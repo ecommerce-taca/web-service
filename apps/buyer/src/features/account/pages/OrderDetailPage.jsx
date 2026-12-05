@@ -18,6 +18,11 @@ import {
 import { orderApi } from '../services/order.api';
 import { shipmentApi } from '../services/shipment.api';
 import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import {
+  getShipmentStatusInfo,
+  getCarrierDisplayName,
+  extractShipmentErrorMessage,
+} from '../../../../../../shared/utils/shipment';
 import { Button } from '@taca/ui-components';
 import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
 import { getOrderStatusInfo } from '../utils/orderStatus';
@@ -30,17 +35,19 @@ const OrderDetailPage = () => {
   const { addToCart } = useCart();
   const [order, setOrder] = useState(null);
   const [shipment, setShipment] = useState(null);
+  const [shipmentError, setShipmentError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reordering, setReordering] = useState(false);
   const [isVnpayModalOpen, setIsVnpayModalOpen] = useState(false);
 
-  const fetchOrderDetail = useCallback(async () => {
+  const fetchOrderDetail = useCallback(async (signal) => {
     setLoading(true);
+    setShipmentError('');
     try {
       const [orderRes, shipmentRes] = await Promise.allSettled([
         orderApi.getOrderDetail(id),
-        shipmentApi.getOrderShipment(id)
+        shipmentApi.getOrderShipment(id, { signal })
       ]);
 
       if (orderRes.status === 'fulfilled') {
@@ -55,17 +62,25 @@ const OrderDetailPage = () => {
       }
 
       if (shipmentRes.status === 'fulfilled') {
-        setShipment(unwrapApiResponse(shipmentRes.value) || null);
+        const shipmentData = unwrapApiResponse(shipmentRes.value);
+        setShipment(shipmentData && !shipmentData.notCreated ? shipmentData : null);
+      } else if (shipmentRes.reason?.name !== 'CanceledError' && shipmentRes.reason?.code !== 'ERR_CANCELED') {
+        setShipment(null);
+        setShipmentError(extractShipmentErrorMessage(shipmentRes.reason));
       }
     } catch (err) {
       setError(err.message || 'Không thể tải chi tiết đơn hàng');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
   useEffect(() => {
-    fetchOrderDetail();
+    const controller = new AbortController();
+    fetchOrderDetail(controller.signal);
+    return () => controller.abort();
   }, [fetchOrderDetail]);
 
   const handleReorder = async () => {
@@ -127,12 +142,12 @@ const OrderDetailPage = () => {
   const StatusIcon = statusInfo.icon;
   const isCancelled = order.status === 'CANCELLED';
 
-  // Timeline steps computation
+  // Timeline steps computation (không hardcode ngày giờ giả khi thiếu timestamp)
   const timelineSteps = [
-    { title: 'Đặt hàng thành công', time: order.created_at ? new Date(order.created_at).toLocaleString('vi-VN') : '27/08 10:30', isPassed: true, icon: Clock },
-    { title: 'Đã xác nhận đơn', time: order.confirmed_at || '27/08 10:45', isPassed: order.status !== 'PENDING' && !isCancelled, icon: PackageCheck },
-    { title: 'Đang vận chuyển', time: order.shipping_at || (order.status === 'SHIPPING' || order.status === 'COMPLETED' ? '28/08 08:15' : ''), isPassed: order.status === 'SHIPPING' || order.status === 'COMPLETED', icon: Truck },
-    { title: isCancelled ? 'Đã hủy đơn' : 'Giao thành công', time: order.completed_at || (order.status === 'COMPLETED' ? '29/08 14:20' : ''), isPassed: order.status === 'COMPLETED' || isCancelled, icon: isCancelled ? AlertCircle : CheckCircle2 },
+    { title: 'Đặt hàng thành công', time: order.created_at ? new Date(order.created_at).toLocaleString('vi-VN') : '', isPassed: true, icon: Clock },
+    { title: 'Đã xác nhận đơn', time: order.confirmed_at ? new Date(order.confirmed_at).toLocaleString('vi-VN') : '', isPassed: order.status !== 'PENDING' && !isCancelled, icon: PackageCheck },
+    { title: 'Đang vận chuyển', time: order.shipping_at ? new Date(order.shipping_at).toLocaleString('vi-VN') : '', isPassed: order.status === 'SHIPPING' || order.status === 'COMPLETED' || order.status === 'DELIVERED', icon: Truck },
+    { title: isCancelled ? 'Đã hủy đơn' : 'Giao thành công', time: order.completed_at ? new Date(order.completed_at).toLocaleString('vi-VN') : '', isPassed: order.status === 'COMPLETED' || order.status === 'DELIVERED' || isCancelled, icon: isCancelled ? AlertCircle : CheckCircle2 },
   ];
 
   const totalItemCount = (order.order_items || []).reduce((sum, item) => sum + (item.quantity || 1), 0);
@@ -302,17 +317,28 @@ const OrderDetailPage = () => {
                     <span>Thông tin vận chuyển</span>
                   </div>
                   {shipment?.status && (
-                    <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full lowercase first-letter:uppercase">
-                      {shipment.status}
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${getShipmentStatusInfo(shipment.status).badgeClass}`}>
+                      {getShipmentStatusInfo(shipment.status).label}
                     </span>
                   )}
                 </div>
 
-                {shipment ? (
+                {shipmentError ? (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12px] flex items-center justify-between gap-2">
+                    <span>{shipmentError}</span>
+                    <button
+                      type="button"
+                      onClick={() => fetchOrderDetail()}
+                      className="px-2.5 py-1 bg-taca-primary text-white text-[11px] font-bold rounded-lg cursor-pointer shrink-0"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                ) : shipment ? (
                   <div className="text-[13px] text-slate-600 space-y-3">
                     <div>
                       <p className="font-bold text-slate-900 m-0">
-                        {shipment.carrier_name || (shipment.carrier === 'GHN' ? 'Giao Hàng Nhanh (GHN Express)' : shipment.carrier)}
+                        {getCarrierDisplayName(shipment.carrier)}
                       </p>
                       {shipment.tracking_code && (
                         <p className="text-slate-500 mt-0.5 mb-1 font-mono text-[12px]">
@@ -331,19 +357,24 @@ const OrderDetailPage = () => {
                       <div className="pt-2 border-t border-slate-100 space-y-2.5">
                         <p className="text-[12px] font-bold text-slate-800 m-0">Tiến trình giao hàng:</p>
                         <div className="space-y-2">
-                          {shipment.timeline.map((step, idx) => (
-                            <div key={idx} className="flex items-start gap-2.5 text-[12px]">
-                              <div className="w-2 h-2 rounded-full bg-indigo-600 mt-1.5 shrink-0" />
-                              <div className="flex-1 min-w-0">
-                                <p className="font-medium text-slate-800 m-0">{step.note || step.status}</p>
-                                {step.occurred_at && (
-                                  <p className="text-[11px] text-slate-400 m-0">
-                                    {new Date(step.occurred_at).toLocaleString('vi-VN')}
+                          {shipment.timeline.map((step, idx) => {
+                            const stepInfo = getShipmentStatusInfo(step.status);
+                            return (
+                              <div key={idx} className="flex items-start gap-2.5 text-[12px]">
+                                <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${stepInfo.dotClass}`} />
+                                <div className="flex-1 min-w-0">
+                                  <p className="font-medium text-slate-800 m-0">
+                                    {step.note || stepInfo.label}
                                   </p>
-                                )}
+                                  {step.occurred_at && (
+                                    <p className="text-[11px] text-slate-400 m-0">
+                                      {new Date(step.occurred_at).toLocaleString('vi-VN')}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

@@ -48,13 +48,14 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
   if (!isOpen || !order) return null;
 
   const handleConfirm = () => {
+    setErrorMessage(null);
     if (!isPacked) {
-      alert('Vui lòng đánh dấu xác nhận đã đóng gói đúng quy cách!');
+      setErrorMessage('Vui lòng đánh dấu xác nhận đã đóng gói đúng quy cách!');
       return;
     }
     const chosen = carriers.find((c) => c.carrier === selectedCarrier);
     if (chosen && !chosen.available) {
-      alert(`Đơn vị vận chuyển ${chosen.carrier} không khả dụng cho đơn hàng này.`);
+      setErrorMessage(`Đơn vị vận chuyển ${chosen.carrier} không khả dụng cho đơn hàng này.`);
       return;
     }
 
