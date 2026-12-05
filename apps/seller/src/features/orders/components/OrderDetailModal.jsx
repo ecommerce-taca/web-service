@@ -1,12 +1,57 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { X, MessageSquare, Package, Check, CheckCircle2 } from 'lucide-react';
+import { X, MessageSquare, Package, Check, CheckCircle2, Truck, AlertCircle } from 'lucide-react';
 import StatusBadge from '../../../components/common/StatusBadge';
+import { getSellerOrderShipment } from '../services/seller-order.api';
+import {
+  getShipmentStatusInfo,
+  getCarrierDisplayName,
+  extractShipmentErrorMessage,
+} from '../../../../../../shared/utils/shipment';
 
 export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, onCancel }) {
   const [copied, setCopied] = useState(false);
   const [actionDone, setActionDone] = useState(null);
+  const [shipment, setShipment] = useState(null);
+  const [shipmentLoading, setShipmentLoading] = useState(false);
+  const [shipmentError, setShipmentError] = useState('');
+  const [shipmentReloadTick, setShipmentReloadTick] = useState(0);
+
+  const orderId = order?.id;
+
+  useEffect(() => {
+    if (!isOpen || !orderId) return;
+    const controller = new AbortController();
+    let ignore = false;
+
+    Promise.resolve().then(() => {
+      if (ignore) return;
+      setShipmentLoading(true);
+      setShipmentError('');
+      return getSellerOrderShipment(orderId, { signal: controller.signal });
+    })
+      .then((data) => {
+        if (!ignore && data !== undefined) {
+          setShipment(data);
+        }
+      })
+      .catch((err) => {
+        if (ignore || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        setShipment(null);
+        setShipmentError(extractShipmentErrorMessage(err));
+      })
+      .finally(() => {
+        if (!ignore) {
+          setShipmentLoading(false);
+        }
+      });
+
+    return () => {
+      ignore = true;
+      controller.abort();
+    };
+  }, [isOpen, orderId, shipmentReloadTick]);
 
   if (!isOpen || !order) return null;
 
@@ -119,16 +164,79 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
                 )}
               </button>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
-              <p className="font-semibold text-slate-900">
-                {order.customer || 'Nguyễn Minh Anh'} · {order.phone || '0909 123 456'}
-              </p>
-              <p className="text-slate-600">
-                {order.address || '28 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP.HCM'}
-              </p>
-              <p className="text-[#4F46E5] font-medium pt-1 text-[12px]">
-                {order.carrier || 'GHN Express'} · Lấy hàng hôm nay 14:00 – 18:00
-              </p>
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+              <div>
+                <p className="font-semibold text-slate-900">
+                  {order.customer || 'Người mua'} {order.phone ? `· ${order.phone}` : ''}
+                </p>
+                {order.address && <p className="text-slate-600">{order.address}</p>}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200/70">
+                {shipmentLoading ? (
+                  <p className="text-[12px] text-slate-500">Đang tải thông tin vận đơn...</p>
+                ) : shipmentError ? (
+                  <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[12px] flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{shipmentError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShipmentReloadTick((t) => t + 1)}
+                      className="px-2.5 py-1 bg-[#4F46E5] text-white text-[11px] font-semibold rounded cursor-pointer shrink-0"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                ) : shipment ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="text-[#4F46E5] font-semibold text-[12px] flex items-center gap-1.5">
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>{getCarrierDisplayName(shipment.carrier)}</span>
+                      </span>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${getShipmentStatusInfo(shipment.status).badgeClass}`}>
+                        {getShipmentStatusInfo(shipment.status).label}
+                      </span>
+                    </div>
+                    {shipment.tracking_code && (
+                      <p className="text-[12px] text-slate-600 font-mono">
+                        Mã vận đơn: <span className="font-bold text-slate-900">{shipment.tracking_code}</span>
+                      </p>
+                    )}
+                    {shipment.estimated_delivery && (
+                      <p className="text-[11px] text-emerald-700 font-medium">
+                        Dự kiến giao: {shipment.estimated_delivery.min_date} — {shipment.estimated_delivery.max_date}
+                      </p>
+                    )}
+                    {shipment.timeline && shipment.timeline.length > 0 && (
+                      <div className="pt-1.5 space-y-1.5">
+                        {shipment.timeline.map((step, idx) => {
+                          const stepInfo = getShipmentStatusInfo(step.status);
+                          return (
+                            <div key={idx} className="flex items-start gap-2 text-[11px]">
+                              <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${stepInfo.dotClass}`} />
+                              <div>
+                                <span className="font-medium text-slate-800">{step.note || stepInfo.label}</span>
+                                {step.occurred_at && (
+                                  <span className="text-slate-400 ml-1.5">
+                                    ({new Date(step.occurred_at).toLocaleString('vi-VN')})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-slate-500">
+                    Đơn hàng chưa tạo vận đơn trên hệ thống vận chuyển.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
