@@ -50,7 +50,11 @@ const ProductContentTabs = ({ description, reviewCount, brand, attributes = [] }
               ? 'font-bold text-taca-primary border-taca-primary'
               : 'font-semibold text-taca-text-main border-transparent hover:text-taca-primary'
           }`}
-          onClick={() => setActiveTab('reviews')}
+          onClick={() => {
+            setActiveTab('reviews');
+            const el = document.getElementById('product-reviews');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         >
           Đánh giá ({reviewCount})
         </button>
