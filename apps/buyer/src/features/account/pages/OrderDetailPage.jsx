@@ -447,11 +447,11 @@ const OrderDetailPage = () => {
                   </Button>
                 )}
 
-                {order.status === 'COMPLETED' && (
+                {(order.status === 'COMPLETED' || order.status === 'DELIVERED') && (
                   <Button 
                     variant="primary" 
                     className="w-full !py-2.5 font-bold text-[13px] rounded-xl cursor-pointer"
-                    onClick={() => navigate('/account/reviews')}
+                    onClick={() => navigate(`/account/reviews?orderId=${encodeURIComponent(order.id)}`)}
                   >
                     Đánh giá sản phẩm
                   </Button>
