@@ -196,7 +196,9 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
           <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[13px] sm:text-[14px] text-taca-text-muted mt-3">
             <div className="flex items-center text-amber-500 text-[14px] font-bold gap-1">
               <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              <span className="text-taca-text-main font-bold">{product.rating || 4.9}</span>
+              <span className="text-taca-text-main font-bold">
+                {Number(product.rating ?? product.rating_summary?.avg ?? 0).toFixed(1)}
+              </span>
             </div>
             <div className="w-[1px] h-3 bg-taca-border"></div>
             <div>{(product.reviewCount ?? product.ratingCount ?? product.rating_summary?.count ?? 0).toLocaleString('vi-VN')} đánh giá</div>

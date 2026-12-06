@@ -1,12 +1,57 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const STORAGE_KEY = 'taca_buyer_submitted_reviews';
+export const REVIEW_EDIT_WINDOW_DAYS = 30;
+export const REVIEW_COMMENT_MAX_LENGTH = 5000;
+
+const ERROR_MESSAGES = {
+  REVIEW_INVALID_INPUT: 'Dữ liệu đánh giá không hợp lệ. Vui lòng kiểm tra lại.',
+  REVIEW_MEDIA_INVALID: 'Hình ảnh đính kèm không hợp lệ hoặc chưa sẵn sàng.',
+  REVIEW_UNAUTHENTICATED: 'Vui lòng đăng nhập để thực hiện thao tác này.',
+  REVIEW_FORBIDDEN: 'Bạn không có quyền thao tác trên đánh giá này.',
+  REVIEW_NOT_FOUND: 'Không tìm thấy đánh giá.',
+  REVIEW_NOT_ELIGIBLE: 'Bạn chỉ có thể đánh giá sản phẩm thuộc đơn hàng đã giao thành công.',
+  REVIEW_ALREADY_EXISTS: 'Bạn đã đánh giá sản phẩm này cho đơn hàng hiện tại.',
+  REVIEW_EDIT_EXPIRED: 'Đã quá thời hạn 30 ngày kể từ lúc tạo, không thể chỉnh sửa đánh giá.',
+  REVIEW_MEDIA_LIMIT_EXCEEDED: 'Tối đa 6 tệp đính kèm cho mỗi đánh giá.',
+  REVIEW_VERSION_CONFLICT: 'Đánh giá đã được cập nhật trước đó. Vui lòng tải lại trang.',
+  REVIEW_DEPENDENCY_UNAVAILABLE: 'Hệ thống đang xác minh trạng thái giao hàng. Vui lòng thử lại sau ít phút.',
+  REVIEW_INTERNAL_ERROR: 'Hệ thống đánh giá đang gặp sự cố. Vui lòng thử lại sau.',
+};
+
+export const extractReviewErrorMessage = (error) => {
+  const errObj = error?.response?.data?.error;
+  if (errObj) {
+    if (errObj.code && ERROR_MESSAGES[errObj.code]) {
+      return ERROR_MESSAGES[errObj.code];
+    }
+    if (errObj.message) {
+      return errObj.message;
+    }
+  }
+  return error?.response?.data?.message || error?.message || 'Có lỗi xảy ra. Vui lòng thử lại.';
+};
+
+const getCurrentUserId = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem('taca_user');
+    const user = raw ? JSON.parse(raw) : null;
+    return user?.id || user?.user_id || user?.sub || null;
+  } catch {
+    return null;
+  }
+};
 
 const getStoredSubmittedReviews = () => {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list = raw ? JSON.parse(raw) : [];
+    const currentUserId = getCurrentUserId();
+    if (!Array.isArray(list)) return [];
+    if (!currentUserId) return list.filter((r) => !r.user_id);
+    return list.filter((r) => !r.user_id || String(r.user_id) === String(currentUserId));
   } catch (e) {
     console.error('Failed to parse buyer reviews from localStorage', e);
     return [];
@@ -22,7 +67,14 @@ const saveStoredSubmittedReviews = (reviews) => {
   }
 };
 
-// Initial default reviews for fallback / mock mode
+export const isWithinEditWindow = (createdAt) => {
+  if (!createdAt) return false;
+  const deadline = new Date(createdAt);
+  deadline.setDate(deadline.getDate() + REVIEW_EDIT_WINDOW_DAYS);
+  return new Date() <= deadline;
+};
+
+// Initial default reviews for mock mode only
 const DEFAULT_PRODUCT_REVIEWS = [
   {
     review_id: 'rv-01912fd0',
@@ -36,10 +88,7 @@ const DEFAULT_PRODUCT_REVIEWS = [
     ],
     author: { display_name: 'Nguyễn M. A', avatar_url: null },
     is_verified_purchase: true,
-    seller_reply: {
-      content: 'Cảm ơn bạn đã tin tưởng và ủng hộ Taca Mall. Chúc bạn có trải nghiệm tuyệt vời cùng sản phẩm!',
-      replied_at: '2026-08-28T02:00:00Z'
-    },
+    seller_reply: null,
     created_at: '2026-08-27T10:00:00Z',
     edited_at: null
   },
@@ -67,10 +116,7 @@ const DEFAULT_PRODUCT_REVIEWS = [
     media: [],
     author: { display_name: 'Lê T. C', avatar_url: null },
     is_verified_purchase: true,
-    seller_reply: {
-      content: 'Dạ shop rất xin lỗi vì sự bất tiện về thời tiết giao hàng, shop đã ghi nhận để cải thiện dịch vụ ạ!',
-      replied_at: '2026-08-27T08:00:00Z'
-    },
+    seller_reply: null,
     created_at: '2026-08-25T09:15:00Z',
     edited_at: null
   }
@@ -78,106 +124,124 @@ const DEFAULT_PRODUCT_REVIEWS = [
 
 export const reviewApi = {
   /**
-   * Lấy danh sách đánh giá công khai của sản phẩm: GET /products/{productId}/reviews
-   * Spec: rating-comment-docs §3.1
+   * Lấy danh sách đánh giá công khai của sản phẩm: GET /api/v1/products/{productId}/reviews
    * @param {string} productId
    * @param {Object} params - { rating, with_media, page, size, sort }
+   * @param {Object} options - { signal }
    */
-  getProductReviews: async (productId, params = {}) => {
+  getProductReviews: async (productId, params = {}, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get(`/products/${productId}/reviews`, { params });
-        const resData = response?.data?.data || response?.data || {};
-        return {
-          data: {
-            aggregate: resData.aggregate || {
-              avg: 5.0,
-              count: (resData.reviews || []).length,
-              distribution: { '1': 0, '2': 0, '3': 0, '4': 0, '5': (resData.reviews || []).length }
-            },
-            reviews: resData.reviews || []
-          },
-          meta: response?.meta || { total: (resData.reviews || []).length }
-        };
-      } catch (err) {
-        console.error(`API Gateway GET /products/${productId}/reviews failed:`, err);
-        throw err;
-      }
+      const queryParams = {};
+      if (params.rating !== undefined && params.rating !== null) queryParams.rating = Number(params.rating);
+      if (params.with_media !== undefined) queryParams.with_media = Boolean(params.with_media);
+      if (params.page !== undefined) queryParams.page = Number(params.page);
+      if (params.size !== undefined) queryParams.size = Math.min(100, Math.max(1, Number(params.size)));
+      if (params.sort === 'newest' || params.sort === 'rating_desc') queryParams.sort = params.sort;
+
+      const response = await apiClient.get(`/products/${productId}/reviews`, {
+        params: queryParams,
+        signal: options.signal,
+      });
+      const resData = response?.data || {};
+      const reviews = Array.isArray(resData.reviews) ? resData.reviews : [];
+      const aggregate = resData.aggregate || {
+        avg: 0,
+        count: 0,
+        distribution: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
+      };
+
+      return {
+        data: { aggregate, reviews },
+        meta: response?.meta || { page: queryParams.page || 1, size: queryParams.size || 20, total: reviews.length, total_pages: 1 }
+      };
     }
 
-    // Mock Mode / Fallback
+    // Mock Mode
     const localSubmitted = getStoredSubmittedReviews().filter(r => r.product_id === String(productId));
     let allReviews = [...localSubmitted, ...DEFAULT_PRODUCT_REVIEWS];
 
-    // Filter by rating if provided
     if (params.rating) {
       allReviews = allReviews.filter(r => Number(r.rating) === Number(params.rating));
     }
-    // Filter with_media
     if (params.with_media) {
       allReviews = allReviews.filter(r => r.media && r.media.length > 0);
     }
+    if (params.sort === 'rating_desc') {
+      allReviews.sort((a, b) => b.rating - a.rating || new Date(b.created_at) - new Date(a.created_at));
+    } else {
+      allReviews.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    }
 
     const count = allReviews.length;
-    const avg = count > 0 ? (allReviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1) : '5.0';
-
+    const avg = count > 0 ? Math.round((allReviews.reduce((sum, r) => sum + r.rating, 0) / count) * 100) / 100 : 0;
     const distribution = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
     allReviews.forEach(r => {
       const star = String(r.rating);
-      if (distribution[star] !== undefined) {
-        distribution[star] += 1;
-      }
+      if (distribution[star] !== undefined) distribution[star] += 1;
     });
 
     return {
       data: {
-        aggregate: {
-          avg: Number(avg),
-          count,
-          distribution
-        },
+        aggregate: { avg, count, distribution },
         reviews: allReviews
       },
       meta: {
         page: params.page || 1,
         size: params.size || 20,
         total: count,
-        total_pages: 1
+        total_pages: Math.max(1, Math.ceil(count / (params.size || 20)))
       }
     };
   },
 
   /**
-   * Gửi đánh giá sản phẩm đã mua: POST /products/{productId}/reviews
-   * Spec: rating-comment-docs §3.2
-   * @param {string} productId - ID của sản phẩm
-   * @param {Object} reviewData - { order_id, sku_id, rating, comment, media_ids }
+   * Gửi đánh giá sản phẩm đã mua: POST /api/v1/products/{productId}/reviews
+   * Contract: { order_id, sku_id, rating, comment?, media_ids? } (forbidNonWhitelisted)
    */
   submitReview: async (productId, reviewData) => {
+    const orderId = String(reviewData.order_id || '').trim();
+    const skuId = String(reviewData.sku_id || '').trim();
+    if (!orderId || !skuId) {
+      throw new Error('Thiếu thông tin đơn hàng (order_id) hoặc phân loại sản phẩm (sku_id) hợp lệ để đánh giá.');
+    }
+
     const cleanPayload = {
-      order_id: String(reviewData.order_id || ''),
-      sku_id: String(reviewData.sku_id || 'DEFAULT'),
-      rating: Number(reviewData.rating || 5),
-      comment: String(reviewData.comment || reviewData.content || ''),
-      media_ids: Array.isArray(reviewData.media_ids) ? reviewData.media_ids : []
+      order_id: orderId,
+      sku_id: skuId,
+      rating: Math.min(5, Math.max(1, Math.round(Number(reviewData.rating)))),
     };
+
+    const trimmedComment = typeof reviewData.comment === 'string' ? reviewData.comment.trim() : '';
+    if (trimmedComment) {
+      cleanPayload.comment = trimmedComment.slice(0, REVIEW_COMMENT_MAX_LENGTH);
+    }
+    if (Array.isArray(reviewData.media_ids) && reviewData.media_ids.length > 0) {
+      cleanPayload.media_ids = reviewData.media_ids.slice(0, 6).map(String);
+    }
+
+    const currentUserId = getCurrentUserId();
 
     if (!isMockMode()) {
       const response = await apiClient.post(`/products/${productId}/reviews`, cleanPayload);
+      const created = response?.data || {};
       const submittedRecord = {
-        review_id: response?.data?.data?.review_id || `rv-${Date.now()}`,
-        product_id: String(productId),
+        review_id: created.review_id || `rv-${Date.now()}`,
+        user_id: currentUserId,
+        product_id: String(created.product_id || productId),
         order_id: cleanPayload.order_id,
-        sku_id: cleanPayload.sku_id,
-        rating: cleanPayload.rating,
-        comment: cleanPayload.comment,
-        variant_label: reviewData.variant_label || 'Tiêu chuẩn',
+        sku_id: String(created.sku_id || cleanPayload.sku_id),
+        rating: Number(created.rating ?? cleanPayload.rating),
+        comment: created.comment ?? cleanPayload.comment ?? '',
+        version: Number(created.version ?? 1),
+        status: created.status || 'PUBLISHED',
+        is_verified_purchase: Boolean(created.is_verified_purchase ?? true),
+        created_at: created.created_at || new Date().toISOString(),
+        edited_at: null,
+        variant_label: reviewData.variant_label || '',
         product_name: reviewData.product_name || 'Sản phẩm đã mua',
         product_image: reviewData.product_image || '',
         shop_name: reviewData.shop_name || 'Gian hàng Taca',
         author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
-        is_verified_purchase: true,
-        created_at: new Date().toISOString()
       };
       const stored = getStoredSubmittedReviews();
       saveStoredSubmittedReviews([submittedRecord, ...stored]);
@@ -187,29 +251,103 @@ export const reviewApi = {
     // Mock Mode
     const newReview = {
       review_id: `rv-${Date.now()}`,
+      user_id: currentUserId,
       product_id: String(productId),
       order_id: cleanPayload.order_id,
       sku_id: cleanPayload.sku_id,
       rating: cleanPayload.rating,
-      comment: cleanPayload.comment,
-      variant_label: reviewData.variant_label || 'Tiêu chuẩn',
+      comment: cleanPayload.comment || '',
+      version: 1,
+      status: 'PUBLISHED',
+      variant_label: reviewData.variant_label || '',
       product_name: reviewData.product_name || 'Sản phẩm đã mua',
       product_image: reviewData.product_image || '',
       shop_name: reviewData.shop_name || 'Gian hàng Taca',
       author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
       is_verified_purchase: true,
-      created_at: new Date().toISOString()
+      created_at: new Date().toISOString(),
+      edited_at: null
     };
 
     const stored = getStoredSubmittedReviews();
     saveStoredSubmittedReviews([newReview, ...stored]);
+    return { data: newReview, meta: { request_id: `req-${Date.now()}` } };
+  },
 
-    return {
-      data: {
-        data: newReview
-      },
-      meta: { request_id: `req-${Date.now()}` }
+  /**
+   * Cập nhật đánh giá trong cửa sổ 30 ngày: PATCH /api/v1/reviews/{reviewId}
+   * Contract: { version, rating?, comment?, media_ids? }
+   */
+  updateReview: async (reviewId, reviewData) => {
+    const cleanPayload = {
+      version: Number(reviewData.version || 1),
     };
+    if (reviewData.rating !== undefined) {
+      cleanPayload.rating = Math.min(5, Math.max(1, Math.round(Number(reviewData.rating))));
+    }
+    if (reviewData.comment !== undefined) {
+      cleanPayload.comment = String(reviewData.comment).trim().slice(0, REVIEW_COMMENT_MAX_LENGTH);
+    }
+    if (Array.isArray(reviewData.media_ids)) {
+      cleanPayload.media_ids = reviewData.media_ids.slice(0, 6).map(String);
+    }
+
+    if (!isMockMode()) {
+      const response = await apiClient.patch(`/reviews/${reviewId}`, cleanPayload);
+      const updated = response?.data || {};
+      const stored = getStoredSubmittedReviews().map((r) =>
+        r.review_id === reviewId
+          ? {
+              ...r,
+              rating: updated.rating ?? cleanPayload.rating ?? r.rating,
+              comment: updated.comment !== undefined ? updated.comment : (cleanPayload.comment ?? r.comment),
+              version: Number(updated.version ?? (r.version || 1) + 1),
+              edited_at: updated.edited_at || new Date().toISOString(),
+            }
+          : r
+      );
+      saveStoredSubmittedReviews(stored);
+      return response;
+    }
+
+    // Mock Mode
+    const editedAt = new Date().toISOString();
+    const stored = getStoredSubmittedReviews().map((r) =>
+      r.review_id === reviewId
+        ? {
+            ...r,
+            rating: cleanPayload.rating ?? r.rating,
+            comment: cleanPayload.comment !== undefined ? cleanPayload.comment : r.comment,
+            version: (r.version || 1) + 1,
+            edited_at: editedAt,
+          }
+        : r
+    );
+    saveStoredSubmittedReviews(stored);
+    return { data: { review_id: reviewId, ...cleanPayload, version: cleanPayload.version + 1, edited_at: editedAt }, meta: { request_id: `req-${Date.now()}` } };
+  },
+
+  /**
+   * Xóa mềm đánh giá: DELETE /api/v1/reviews/{reviewId}
+   * Contract: body { version, reason? }
+   */
+  deleteReview: async (reviewId, { version, reason } = {}) => {
+    const cleanPayload = {
+      version: Number(version || 1),
+      ...(reason ? { reason: String(reason) } : {}),
+    };
+
+    if (!isMockMode()) {
+      const response = await apiClient.delete(`/reviews/${reviewId}`, { data: cleanPayload });
+      const stored = getStoredSubmittedReviews().filter((r) => r.review_id !== reviewId);
+      saveStoredSubmittedReviews(stored);
+      return response;
+    }
+
+    // Mock Mode
+    const stored = getStoredSubmittedReviews().filter((r) => r.review_id !== reviewId);
+    saveStoredSubmittedReviews(stored);
+    return { data: { review_id: reviewId, status: 'DELETED' }, meta: { request_id: `req-${Date.now()}` } };
   },
 
   /**

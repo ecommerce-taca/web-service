@@ -46,6 +46,7 @@ function authReducer(state, action) {
       localStorage.removeItem('taca_seller_kyc_documents');
       localStorage.removeItem('taca_seller_onboarding_data');
       localStorage.removeItem('taca_seller_shop_data');
+      localStorage.removeItem('taca_buyer_submitted_reviews');
       return {
         ...state,
         user: null,

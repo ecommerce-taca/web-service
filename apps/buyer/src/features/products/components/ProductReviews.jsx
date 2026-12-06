@@ -1,57 +1,30 @@
-import { useState, useEffect, useCallback } from 'react';
 import PropTypes from 'prop-types';
-import { Star, Check, ThumbsUp, MessageSquare, Image as ImageIcon } from 'lucide-react';
-import { reviewApi } from '../../account/services/review.api';
+import { Star, Check, MessageSquare, Image as ImageIcon } from 'lucide-react';
+import { useProductReviews } from '../hooks/useProductReviews';
 
 const ProductReviews = ({ productId, rating, reviewCount }) => {
-  const [reviews, setReviews] = useState([]);
-  const [aggregate, setAggregate] = useState({
-    avg: Number(rating) || 5.0,
-    count: Number(reviewCount) || 0,
-    distribution: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
+  const {
+    reviews,
+    aggregate,
+    loading,
+    error,
+    selectedRating,
+    withMediaOnly,
+    sort,
+    page,
+    totalCount,
+    setPage,
+    resetFilters,
+    toggleRatingFilter,
+    toggleWithMedia,
+    changeSort,
+    refetch,
+  } = useProductReviews({
+    productId,
+    initialRating: rating,
+    initialCount: reviewCount,
+    pageSize: 10,
   });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [selectedRating, setSelectedRating] = useState(null); // null = all, 1..5
-  const [withMediaOnly, setWithMediaOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-
-  const fetchReviews = useCallback(async () => {
-    if (!productId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await reviewApi.getProductReviews(productId, {
-        rating: selectedRating,
-        with_media: withMediaOnly ? true : undefined,
-        page,
-        size: 10
-      });
-
-      const resData = res?.data || {};
-      const reviewList = resData.reviews || [];
-      const agg = resData.aggregate || {
-        avg: Number(rating) || 5.0,
-        count: reviewList.length,
-        distribution: { '1': 0, '2': 0, '3': 0, '4': 0, '5': reviewList.length }
-      };
-
-      setReviews(reviewList);
-      setAggregate(agg);
-      setTotalCount(res?.meta?.total || reviewList.length);
-    } catch (err) {
-      console.error('Failed to load reviews for product', productId, err);
-      setReviews([]);
-      setError(err?.message || 'Không thể tải danh sách đánh giá.');
-    } finally {
-      setLoading(false);
-    }
-  }, [productId, selectedRating, withMediaOnly, page, rating]);
-
-  useEffect(() => {
-    fetchReviews();
-  }, [fetchReviews]);
 
   // Compute percentages for distribution
   const totalReviewsForDist = aggregate.count || 1;
@@ -65,11 +38,14 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
     };
   });
 
+  const displayCount = aggregate.count ?? reviewCount ?? 0;
+  const displayAvg = Number(aggregate.avg ?? 0);
+
   return (
-    <div className="bg-white p-4 sm:p-6 md:p-8 rounded-card border border-taca-border shadow-brand flex flex-col gap-6 sm:gap-8">
+    <div id="product-reviews" className="bg-white p-4 sm:p-6 md:p-8 rounded-card border border-taca-border shadow-brand flex flex-col gap-6 sm:gap-8">
       <div className="flex justify-between items-center border-b border-taca-border pb-4">
         <h2 className="text-[16px] font-bold text-taca-text-main uppercase tracking-wide">
-          ĐÁNH GIÁ & NHẬN XÉT ({aggregate.count || reviewCount || 0})
+          ĐÁNH GIÁ & NHẬN XÉT ({displayCount})
         </h2>
       </div>
 
@@ -78,14 +54,14 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
         <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
           <div className="flex flex-col items-center min-w-[120px] text-center">
             <span className="text-[44px] font-extrabold text-taca-sale leading-none">
-              {aggregate.avg ? Number(aggregate.avg).toFixed(1) : '5.0'}
+              {displayAvg.toFixed(1)}
             </span>
             <div className="flex items-center gap-1 mt-2">
               {[1, 2, 3, 4, 5].map((star) => (
                 <Star
                   key={star}
                   className={`w-4 h-4 ${
-                    star <= Math.round(Number(aggregate.avg) || 5)
+                    star <= Math.round(displayAvg)
                       ? 'fill-amber-400 text-amber-400'
                       : 'text-slate-300'
                   }`}
@@ -93,7 +69,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
               ))}
             </div>
             <span className="text-[12px] text-taca-text-muted mt-2">
-              {aggregate.count || reviewCount || 0} đánh giá đã xác thực
+              {displayCount > 0 ? `${displayCount} đánh giá đã xác thực` : 'Chưa có đánh giá'}
             </span>
           </div>
 
@@ -119,15 +95,22 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
 
         {/* Filters */}
         <div className="flex flex-col gap-3 lg:items-end">
-          <span className="text-[13px] font-bold text-taca-text-main">Lọc đánh giá</span>
+          <div className="flex items-center justify-between w-full lg:justify-end gap-3">
+            <span className="text-[13px] font-bold text-taca-text-main">Lọc đánh giá</span>
+            <select
+              aria-label="Sắp xếp đánh giá"
+              value={sort}
+              onChange={(e) => changeSort(e.target.value)}
+              className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white outline-none focus:border-taca-primary cursor-pointer"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="rating_desc">Đánh giá cao nhất</option>
+            </select>
+          </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
             <button
               type="button"
-              onClick={() => {
-                setSelectedRating(null);
-                setWithMediaOnly(false);
-                setPage(1);
-              }}
+              onClick={resetFilters}
               className={`px-3.5 py-1.5 border text-[13px] rounded-lg transition-colors cursor-pointer ${
                 selectedRating === null && !withMediaOnly
                   ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'
@@ -141,11 +124,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
               <button
                 key={star}
                 type="button"
-                onClick={() => {
-                  setSelectedRating(star);
-                  setWithMediaOnly(false);
-                  setPage(1);
-                }}
+                onClick={() => toggleRatingFilter(star)}
                 className={`px-3 py-1.5 border text-[13px] rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
                   selectedRating === star
                     ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'
@@ -159,10 +138,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
 
             <button
               type="button"
-              onClick={() => {
-                setWithMediaOnly(!withMediaOnly);
-                setPage(1);
-              }}
+              onClick={toggleWithMedia}
               className={`px-3 py-1.5 border text-[13px] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 withMediaOnly
                   ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'
@@ -179,13 +155,25 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
       {/* Review List */}
       <div className="flex flex-col gap-6 pt-2">
         {loading ? (
-          <div className="text-center py-12 text-slate-400">Đang tải đánh giá sản phẩm...</div>
+          <div className="flex flex-col gap-5 py-2 animate-pulse" aria-label="Đang tải đánh giá sản phẩm">
+            {[1, 2, 3].map((item) => (
+              <div key={item} className="flex flex-col gap-2.5 pb-5 border-b border-slate-100 last:border-0">
+                <div className="flex items-center justify-between">
+                  <div className="h-4 w-36 bg-slate-200 rounded" />
+                  <div className="h-3 w-20 bg-slate-100 rounded" />
+                </div>
+                <div className="h-3 w-28 bg-slate-100 rounded" />
+                <div className="h-4 w-full bg-slate-100 rounded" />
+                <div className="h-4 w-2/3 bg-slate-100 rounded" />
+              </div>
+            ))}
+          </div>
         ) : error ? (
           <div className="text-center py-8 space-y-2.5 bg-rose-50/50 rounded-xl border border-rose-200">
             <div className="text-[13px] font-semibold text-rose-700">{error}</div>
             <button
               type="button"
-              onClick={fetchReviews}
+              onClick={refetch}
               className="px-4 py-1.5 bg-taca-primary hover:bg-taca-primary-hover text-white text-[12px] font-bold rounded-lg transition-colors cursor-pointer"
             >
               Thử lại
@@ -276,16 +264,6 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
                   </p>
                 </div>
               )}
-
-              <div className="flex gap-4 text-[12px] text-taca-text-muted mt-1">
-                <button
-                  type="button"
-                  className="hover:text-taca-primary flex items-center gap-1.5 transition-colors cursor-pointer bg-transparent border-0 p-0 text-slate-500"
-                >
-                  <ThumbsUp className="w-3.5 h-3.5" />
-                  <span>Hữu ích</span>
-                </button>
-              </div>
             </div>
           ))
         ) : (
@@ -302,7 +280,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
             type="button"
             disabled={page <= 1}
             onClick={() => setPage(p => Math.max(1, p - 1))}
-            className="px-4 py-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             Trang trước
           </button>
@@ -311,7 +289,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
             type="button"
             disabled={page * 10 >= totalCount}
             onClick={() => setPage(p => p + 1)}
-            className="px-4 py-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             Trang sau
           </button>

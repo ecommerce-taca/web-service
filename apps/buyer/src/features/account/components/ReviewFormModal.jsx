@@ -1,36 +1,72 @@
 import PropTypes from 'prop-types';
-import { useState } from 'react';
-import { Star } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Star, AlertCircle } from 'lucide-react';
 import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
-import { reviewApi } from '../services/review.api';
+import {
+  reviewApi,
+  extractReviewErrorMessage,
+  REVIEW_COMMENT_MAX_LENGTH,
+} from '../services/review.api';
 
-const ReviewFormModal = ({ isOpen, onClose, reviewItem, onSuccess }) => {
+const ReviewFormModal = ({ isOpen, onClose, reviewItem, mode = 'create', onSuccess }) => {
+  const isEdit = mode === 'edit';
   const [rating, setRating] = useState(5);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen && reviewItem) {
+      setRating(Number(reviewItem.rating) || 5);
+      setContent(reviewItem.content || reviewItem.comment || '');
+      setErrorMsg('');
+    }
+  }, [isOpen, reviewItem]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
+
+    if (content.length > REVIEW_COMMENT_MAX_LENGTH) {
+      setErrorMsg(`Nhận xét tối đa ${REVIEW_COMMENT_MAX_LENGTH} ký tự.`);
+      return;
+    }
+
     setLoading(true);
     try {
-      const productId = reviewItem?.product_id || reviewItem?.productId || reviewItem?.id;
-      await reviewApi.submitReview(productId, {
-        order_id: reviewItem?.order_id || reviewItem?.orderId || '',
-        sku_id: reviewItem?.sku_id || reviewItem?.sku || 'DEFAULT',
-        rating,
-        comment: content,
-        media_ids: [],
-        variant_label: reviewItem?.variant || reviewItem?.variant_name || '',
-        product_name: reviewItem?.name || reviewItem?.product_name || '',
-        product_image: reviewItem?.image || reviewItem?.product_image || '',
-        shop_name: reviewItem?.shop_name || reviewItem?.shop?.name || 'Gian hàng Taca'
-      });
-      alert('Gửi đánh giá thành công!');
-      onSuccess && onSuccess();
+      if (isEdit) {
+        const reviewId = reviewItem?.review_id || reviewItem?.id;
+        await reviewApi.updateReview(reviewId, {
+          version: Number(reviewItem?.version || 1),
+          rating,
+          comment: content,
+        });
+        onSuccess && onSuccess('Cập nhật đánh giá thành công!');
+      } else {
+        const productId = reviewItem?.product_id || reviewItem?.productId;
+        const orderId = reviewItem?.order_id || reviewItem?.orderId || '';
+        const skuId = reviewItem?.sku_id || reviewItem?.skuId || reviewItem?.sku || '';
+        if (!productId || !orderId || !skuId) {
+          setErrorMsg('Thiếu thông tin sản phẩm, đơn hàng hoặc phân loại (SKU) để gửi đánh giá.');
+          setLoading(false);
+          return;
+        }
+        await reviewApi.submitReview(productId, {
+          order_id: orderId,
+          sku_id: skuId,
+          rating,
+          comment: content,
+          variant_label: reviewItem?.variant || reviewItem?.variant_name || '',
+          product_name: reviewItem?.name || reviewItem?.product_name || '',
+          product_image: reviewItem?.image || reviewItem?.product_image || '',
+          shop_name: reviewItem?.shop_name || reviewItem?.shop?.name || 'Gian hàng Taca',
+        });
+        onSuccess && onSuccess('Gửi đánh giá thành công!');
+      }
       onClose();
     } catch (error) {
-      alert('Có lỗi xảy ra: ' + (error?.response?.data?.message || error.message));
+      setErrorMsg(extractReviewErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -39,14 +75,32 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, onSuccess }) => {
   if (!isOpen || !reviewItem) return null;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Đánh giá sản phẩm" size="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEdit ? 'Chỉnh sửa đánh giá' : 'Đánh giá sản phẩm'}
+      size="md"
+    >
       <div className="flex gap-4 p-4 bg-gray-50 rounded-lg mb-6">
-        <img src={reviewItem.image || 'https://via.placeholder.com/60'} alt={reviewItem.name} className="w-[60px] h-[60px] rounded object-cover border border-gray-200" />
+        <img
+          src={reviewItem.image || 'https://placehold.co/60'}
+          alt={reviewItem.name}
+          className="w-[60px] h-[60px] rounded object-cover border border-gray-200"
+        />
         <div>
           <h4 className="text-[14px] font-semibold text-taca-text-main m-0 mb-1">{reviewItem.name}</h4>
-          <p className="text-[12px] text-gray-500 m-0">Phân loại hàng: {reviewItem.variant}</p>
+          {reviewItem.variant && (
+            <p className="text-[12px] text-gray-500 m-0">Phân loại hàng: {reviewItem.variant}</p>
+          )}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[13px] flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-6">
         <div>
@@ -75,23 +129,27 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, onSuccess }) => {
         </div>
 
         <div>
-          <p className="text-[14px] font-semibold text-taca-text-main mb-2">Nhận xét chi tiết</p>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-[14px] font-semibold text-taca-text-main m-0">Nhận xét chi tiết (không bắt buộc)</p>
+            <span className="text-[12px] text-gray-400">
+              {content.length}/{REVIEW_COMMENT_MAX_LENGTH}
+            </span>
+          </div>
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="Hãy chia sẻ những điều bạn thích về sản phẩm này nhé (tối thiểu 15 ký tự)"
+            placeholder="Hãy chia sẻ cảm nhận của bạn về sản phẩm này nhé..."
+            maxLength={REVIEW_COMMENT_MAX_LENGTH}
             className="w-full h-[120px] p-3 border border-gray-200 rounded-lg outline-none focus:border-taca-primary text-[14px] resize-none"
-            required
-            minLength={15}
-          ></textarea>
+          />
         </div>
 
         <div className="flex justify-end gap-3 pt-2">
           <Button type="button" variant="outline" onClick={onClose} className="!px-6">
             Trở lại
           </Button>
-          <Button type="submit" disabled={loading || content.length < 15} className="!px-8">
-            {loading ? 'Đang gửi...' : 'Hoàn thành'}
+          <Button type="submit" disabled={loading} className="!px-8">
+            {loading ? 'Đang gửi...' : isEdit ? 'Lưu thay đổi' : 'Hoàn thành'}
           </Button>
         </div>
       </form>
@@ -103,7 +161,8 @@ ReviewFormModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   reviewItem: PropTypes.object,
-  onSuccess: PropTypes.func
+  mode: PropTypes.oneOf(['create', 'edit']),
+  onSuccess: PropTypes.func,
 };
 
 export default ReviewFormModal;
