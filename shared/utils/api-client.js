@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api/v1',
+  baseURL: import.meta.env?.VITE_API_URL || '/api/v1',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -110,7 +110,7 @@ apiClient.interceptors.response.use(
       }
 
       return new Promise((resolve, reject) => {
-        axios.post(`${import.meta.env.VITE_API_URL || '/api/v1'}/auth/refresh`, {
+        axios.post(`${import.meta.env?.VITE_API_URL || '/api/v1'}/auth/refresh`, {
           refresh_token: refreshToken
         })
         .then(({ data }) => {
@@ -197,7 +197,7 @@ export const isMockMode = () => {
     if (localStorage.getItem('taca_mock_mode') === 'false') return false;
     if (localStorage.getItem('taca_mock_mode') === 'true') return true;
   }
-  const flag = import.meta.env.VITE_USE_MOCK;
+  const flag = import.meta.env?.VITE_USE_MOCK;
   if (flag === 'false' || flag === false) return false;
   if (flag === 'true' || flag === true) return true;
   return false;

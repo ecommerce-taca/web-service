@@ -18,6 +18,45 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [copied, setCopied] = useState(false);
   const [actionDone, setActionDone] = useState(null);
+  const [shipment, setShipment] = useState(null);
+  const [shipmentLoading, setShipmentLoading] = useState(false);
+  const [shipmentError, setShipmentError] = useState('');
+  const [shipmentReloadTick, setShipmentReloadTick] = useState(0);
+
+  const orderId = order?.id;
+
+  useEffect(() => {
+    if (!isOpen || !orderId) return;
+    const controller = new AbortController();
+    let ignore = false;
+
+    Promise.resolve().then(() => {
+      if (ignore) return;
+      setShipmentLoading(true);
+      setShipmentError('');
+      return getSellerOrderShipment(orderId, { signal: controller.signal });
+    })
+      .then((data) => {
+        if (!ignore && data !== undefined) {
+          setShipment(data);
+        }
+      })
+      .catch((err) => {
+        if (ignore || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        setShipment(null);
+        setShipmentError(extractShipmentErrorMessage(err));
+      })
+      .finally(() => {
+        if (!ignore) {
+          setShipmentLoading(false);
+        }
+      });
+
+    return () => {
+      ignore = true;
+      controller.abort();
+    };
+  }, [isOpen, orderId, shipmentReloadTick]);
 
   useEffect(() => {
     if (!isOpen || !order?.id) return;

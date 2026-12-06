@@ -146,7 +146,7 @@ const OrderCard = ({ order }) => {
         </div>
 
         <div className="flex items-center gap-2.5 self-end sm:self-center shrink-0">
-          {order.status === 'COMPLETED' ? (
+          {order.status === 'COMPLETED' || order.status === 'DELIVERED' ? (
             <>
               <button
                 type="button"
@@ -158,7 +158,7 @@ const OrderCard = ({ order }) => {
               </button>
               <button
                 type="button"
-                onClick={(e) => handleActionClick(e, () => navigate(`/account/reviews`))}
+                onClick={(e) => handleActionClick(e, () => navigate(`/account/reviews?orderId=${encodeURIComponent(order.id)}`))}
                 className="px-5 py-2 rounded-xl bg-taca-primary hover:bg-indigo-700 text-white text-[12px] font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
               >
                 Đánh giá

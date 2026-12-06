@@ -1,4 +1,4 @@
-import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import apiClient, { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import { SELLER_MOCK_DATA } from '../../../services/seller.mock';
 
 const STORAGE_KEY_SELLER_ORDERS = 'taca_seller_orders_data';
@@ -209,6 +209,62 @@ export const bulkAcceptSellerOrders = async (orderIds = []) => {
   };
   saveStoredMockOrders(updatedOrders);
   return { success: true, count: orderIds.length };
+};
+
+/**
+ * Lấy thông tin vận đơn của đơn hàng phía Seller: GET /api/v1/seller/orders/{orderId}/shipment
+ * @param {string} orderId
+ * @param {Object} options - { signal }
+ */
+export const getSellerOrderShipment = async (orderId, options = {}) => {
+  if (!orderId) return null;
+  if (!isMockMode()) {
+    try {
+      const res = await apiClient.get(`/seller/orders/${orderId}/shipment`, {
+        signal: options.signal,
+      });
+      return unwrapApiResponse(res) || null;
+    } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+        throw err;
+      }
+      if (err?.response?.status === 404) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  await new Promise((r) => setTimeout(r, 150));
+  return {
+    shipment_id: `shp-${orderId}`,
+    order_id: String(orderId),
+    shop_id: 'shop-01',
+    carrier: 'GHN',
+    tracking_code: `GHN${String(orderId).replace(/\D/g, '').padEnd(9, '240827')}`,
+    status: 'IN_TRANSIT',
+    shipping_fee: 32000,
+    checkout_shipping_fee: 32000,
+    carrier_quoted_fee: 32000,
+    currency: 'VND',
+    estimated_delivery: { min_date: '2026-09-01', max_date: '2026-09-03' },
+    version: 1,
+    timeline: [
+      {
+        status: 'CREATED',
+        occurred_at: '2026-08-28T14:30:00Z',
+        source: 'SYSTEM',
+        note: 'Đã tạo vận đơn',
+      },
+      {
+        status: 'IN_TRANSIT',
+        occurred_at: '2026-08-29T10:15:00Z',
+        source: 'CARRIER',
+        note: 'Đang luân chuyển đến người nhận',
+      },
+    ],
+    created_at: '2026-08-28T14:30:00Z',
+  };
 };
 
 /**

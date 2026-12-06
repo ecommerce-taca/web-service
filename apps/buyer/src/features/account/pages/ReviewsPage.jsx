@@ -1,90 +1,152 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Star } from 'lucide-react';
-import { reviewApi } from '../services/review.api';
+import { useSearchParams } from 'react-router-dom';
+import { Star, Pencil, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  reviewApi,
+  extractReviewErrorMessage,
+  isWithinEditWindow,
+} from '../services/review.api';
 import { orderApi } from '../services/order.api';
+import { useAuth } from '../../auth/hooks/useAuth';
 import { Button } from '@taca/ui-components';
 import ReviewFormModal from '../components/ReviewFormModal';
 
 const ReviewsPage = () => {
+  const [searchParams] = useSearchParams();
+  const targetOrderId = searchParams.get('orderId');
+  const { isAuthenticated, openAuthModal } = useAuth();
   const [activeTab, setActiveTab] = useState('pending');
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
   const [selectedReview, setSelectedReview] = useState(null);
+  const [modalMode, setModalMode] = useState('create');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   const fetchReviews = useCallback(async (tab) => {
+    if (!isAuthenticated) {
+      setReviews([]);
+      setError('');
+      return;
+    }
+
     setLoading(true);
+    setError('');
     try {
-      // API-002: Lấy danh sách đánh giá từ đơn hàng đã giao (GET /orders) và client records
-      const [ordersRes] = await Promise.all([
-        orderApi.getOrders({ size: 100 }),
-      ]);
-
-      const allOrders = ordersRes?.data?.data || [];
-      // Đơn hàng đủ điều kiện đánh giá là đơn đã giao thành công
-      const deliveredOrders = allOrders.filter(
-        o => o.status === 'DELIVERED' || o.status === 'COMPLETED'
-      );
-
       const submittedReviews = reviewApi.getClientSubmittedReviews();
 
       if (tab === 'pending') {
+        const ordersRes = await orderApi.getOrders({ size: 100 });
+        const allOrders = ordersRes?.data?.data || [];
+        const deliveredOrders = allOrders.filter(
+          (o) => o.status === 'DELIVERED' || o.status === 'COMPLETED'
+        );
+
         const pendingItems = [];
         deliveredOrders.forEach((order) => {
           const items = order.order_items || order.items || [];
           items.forEach((item, index) => {
             const orderId = order.id || order.order_id || '';
-            const productId = item.product_id || item.productId || `PROD_${index + 1}`;
-            const skuId = item.sku_id || item.sku || 'DEFAULT';
+            const productId = item.product_id || item.productId || '';
+            const skuId = item.sku_id || item.skuId || item.sku || '';
 
             const isAlreadyReviewed = submittedReviews.some(
-              r => r.order_id === orderId && (r.product_id === productId || r.sku_id === skuId)
+              (r) => String(r.order_id) === String(orderId) && String(r.product_id) === String(productId)
             );
 
             if (!isAlreadyReviewed) {
               pendingItems.push({
-                id: `${orderId}_${skuId}_${index}`,
+                id: `${orderId}_${skuId || index}_${index}`,
                 order_id: orderId,
                 order_number: order.order_number,
                 product_id: productId,
                 sku_id: skuId,
                 name: item.product_name || item.name || item.title || 'Sản phẩm đã mua',
                 image: item.product_image || item.image || '',
-                variant: item.variant_name || item.variant || 'Tiêu chuẩn',
-                shop_name: order.shop?.name || 'Taca Apple Flagship Store',
-                order_date: order.created_at
+                variant: item.variant_name || item.variant || '',
+                shop_name: order.shop?.name || 'Gian hàng Taca',
+                order_date: order.created_at,
+                canReview: Boolean(orderId && productId && skuId),
               });
             }
           });
         });
+        if (targetOrderId) {
+          pendingItems.sort((a, b) => {
+            const aMatch = String(a.order_id) === String(targetOrderId) ? 0 : 1;
+            const bMatch = String(b.order_id) === String(targetOrderId) ? 0 : 1;
+            return aMatch - bMatch;
+          });
+        }
         setReviews(pendingItems);
       } else {
-        // Tab đã đánh giá
         const completedList = submittedReviews.map((r) => ({
           id: r.review_id,
+          review_id: r.review_id,
           product_id: r.product_id,
+          order_id: r.order_id,
+          sku_id: r.sku_id,
+          version: Number(r.version || 1),
           name: r.product_name || 'Sản phẩm đã đánh giá',
           image: r.product_image || '',
-          variant: r.variant_label || 'Tiêu chuẩn',
+          variant: r.variant_label || '',
           shop_name: r.shop_name || 'Taca Mall',
           rating: r.rating || 5,
           content: r.comment || '',
-          images: (r.media || []).map(m => (typeof m === 'string' ? m : m.url)),
+          images: (r.media || []).map((m) => (typeof m === 'string' ? m : m.url)),
           created_at: r.created_at,
-          seller_reply: r.seller_reply ? (typeof r.seller_reply === 'string' ? r.seller_reply : r.seller_reply.content) : null
+          edited_at: r.edited_at || null,
+          canEdit: isWithinEditWindow(r.created_at),
+          seller_reply: r.seller_reply
+            ? typeof r.seller_reply === 'string'
+              ? r.seller_reply
+              : r.seller_reply.content
+            : null,
         }));
         setReviews(completedList);
       }
-    } catch (error) {
-      console.error('Failed to fetch reviews', error);
+    } catch (err) {
+      console.error('Failed to fetch reviews', err);
       setReviews([]);
+      setError(extractReviewErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated, targetOrderId]);
 
   useEffect(() => {
     fetchReviews(activeTab);
   }, [activeTab, fetchReviews]);
+
+  const handleDelete = async (review) => {
+    setDeletingId(review.id);
+    setError('');
+    try {
+      await reviewApi.deleteReview(review.id, { version: review.version });
+      setConfirmDeleteId(null);
+      setFeedbackMessage('Đã xóa đánh giá.');
+      await fetchReviews(activeTab);
+    } catch (err) {
+      setError(extractReviewErrorMessage(err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full bg-white p-8 text-center gap-4">
+        <p className="text-[15px] font-medium text-taca-text-main m-0">
+          Vui lòng đăng nhập để xem và quản lý đánh giá của bạn.
+        </p>
+        <Button onClick={openAuthModal} className="!px-6">
+          Đăng nhập
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -95,11 +157,15 @@ const ReviewsPage = () => {
         <div className="flex gap-6 border-b border-taca-border mb-6">
           {[
             { id: 'pending', label: 'Chưa đánh giá' },
-            { id: 'completed', label: 'Đã đánh giá' }
+            { id: 'completed', label: 'Đã đánh giá' },
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setFeedbackMessage('');
+                setConfirmDeleteId(null);
+              }}
               className={`pb-3 text-[14px] font-semibold cursor-pointer border-b-2 transition-colors bg-transparent ${
                 activeTab === tab.id
                   ? 'border-taca-primary text-taca-primary'
@@ -111,12 +177,57 @@ const ReviewsPage = () => {
           ))}
         </div>
 
+        {feedbackMessage && (
+          <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[13px] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{feedbackMessage}</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-4 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchReviews(activeTab)}
+              className="px-3 py-1 bg-taca-primary text-white text-[12px] font-bold rounded-lg cursor-pointer shrink-0"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col gap-4">
           {loading ? (
-            <div className="text-center py-12 text-gray-500">Đang tải đánh giá...</div>
+            <div className="flex flex-col gap-4 animate-pulse" aria-label="Đang tải danh sách đánh giá">
+              {[1, 2, 3].map((item) => (
+                <div key={item} className="bg-white p-6 border border-gray-200 rounded-xl flex gap-4">
+                  <div className="w-[80px] h-[80px] bg-slate-200 rounded-lg shrink-0" />
+                  <div className="flex-1 space-y-2.5">
+                    <div className="h-4 w-2/3 bg-slate-200 rounded" />
+                    <div className="h-3 w-1/3 bg-slate-100 rounded" />
+                    <div className="h-3 w-1/4 bg-slate-100 rounded" />
+                  </div>
+                  <div className="w-24 h-9 bg-slate-200 rounded-lg shrink-0" />
+                </div>
+              ))}
+            </div>
           ) : reviews.length > 0 ? (
-            reviews.map((review) => (
-              <div key={review.id} className="bg-white p-6 border border-gray-200 rounded-xl hover:shadow-sm transition-shadow">
+            reviews.map((review) => {
+              const isHighlighted =
+                activeTab === 'pending' &&
+                targetOrderId &&
+                String(review.order_id) === String(targetOrderId);
+              return (
+              <div
+                key={review.id}
+                className={`bg-white p-6 border rounded-xl hover:shadow-sm transition-shadow ${
+                  isHighlighted ? 'border-taca-primary ring-2 ring-taca-primary/15' : 'border-gray-200'
+                }`}
+              >
                 <div className="flex flex-col sm:flex-row gap-4">
                   <div className="w-[80px] h-[80px] bg-gray-50 border border-gray-100 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center">
                     {review.image ? (
@@ -125,12 +236,14 @@ const ReviewsPage = () => {
                       <span className="text-gray-400 text-xs">Hình SP</span>
                     )}
                   </div>
-                  
+
                   <div className="flex-1 flex flex-col justify-center">
                     <h4 className="text-[14px] font-semibold text-taca-text-main m-0 mb-1">{review.name}</h4>
-                    <p className="text-[12px] text-gray-500 m-0 mb-1">Phân loại hàng: {review.variant}</p>
+                    {review.variant && (
+                      <p className="text-[12px] text-gray-500 m-0 mb-1">Phân loại hàng: {review.variant}</p>
+                    )}
                     <p className="text-[12px] text-gray-400 m-0 mb-2">Cung cấp bởi: {review.shop_name}</p>
-                    
+
                     {activeTab === 'completed' && (
                       <div className="mt-2 bg-gray-50 p-4 rounded-lg">
                         <div className="flex items-center gap-1 mb-2">
@@ -145,9 +258,10 @@ const ReviewsPage = () => {
                             />
                           ))}
                         </div>
-                        <p className="text-[13px] text-taca-text-main m-0 leading-relaxed mb-2">{review.content}</p>
-                        
-                        {/* Ảnh đính kèm */}
+                        {review.content && (
+                          <p className="text-[13px] text-taca-text-main m-0 leading-relaxed mb-2">{review.content}</p>
+                        )}
+
                         {review.images && review.images.length > 0 && (
                           <div className="flex gap-2 mb-3">
                             {review.images.map((img, idx) => (
@@ -158,10 +272,10 @@ const ReviewsPage = () => {
                         {review.created_at && (
                           <span className="text-[11px] text-gray-400">
                             {new Date(review.created_at).toLocaleString('vi-VN')}
+                            {review.edited_at ? ' (Đã chỉnh sửa)' : ''}
                           </span>
                         )}
 
-                        {/* Người bán phản hồi */}
                         {review.seller_reply && (
                           <div className="mt-3 bg-white p-3 border border-gray-200 rounded-lg">
                             <p className="text-[12px] font-bold text-taca-text-main mb-1">Phản hồi của người bán:</p>
@@ -171,21 +285,74 @@ const ReviewsPage = () => {
                       </div>
                     )}
                   </div>
-                  
-                  <div className="flex items-start sm:items-center sm:justify-end mt-4 sm:mt-0 min-w-[120px]">
+
+                  <div className="flex flex-col items-start sm:items-end justify-start mt-4 sm:mt-0 min-w-[140px] gap-2">
                     {activeTab === 'pending' ? (
-                      <Button onClick={() => setSelectedReview(review)} className="w-full sm:w-auto !px-6 !rounded-lg text-[13px]">
-                        Đánh giá
+                      <Button
+                        disabled={!review.canReview}
+                        onClick={() => {
+                          setModalMode('create');
+                          setSelectedReview(review);
+                        }}
+                        className="w-full sm:w-auto !px-6 !rounded-lg text-[13px]"
+                      >
+                        {review.canReview ? 'Đánh giá' : 'Thiếu mã SKU'}
                       </Button>
                     ) : (
-                      <span className="text-[12px] font-medium text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-100">
-                        Đã đánh giá
-                      </span>
+                      <>
+                        <span className="text-[12px] font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-100">
+                          Đã đánh giá
+                        </span>
+                        <div className="flex items-center gap-2 mt-1">
+                          {review.canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalMode('edit');
+                                setSelectedReview(review);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:border-taca-primary hover:text-taca-primary text-[12px] font-medium flex items-center gap-1 cursor-pointer bg-white"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Sửa</span>
+                            </button>
+                          )}
+                          {confirmDeleteId === review.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingId === review.id}
+                                onClick={() => handleDelete(review)}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingId === review.id ? 'Đang xóa...' : 'Xác nhận'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-[12px] cursor-pointer bg-white"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(review.id)}
+                              className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[12px] font-medium flex items-center gap-1 cursor-pointer bg-white"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Xóa</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           ) : (
             <div className="text-center py-12 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">
               {activeTab === 'pending' ? 'Không có đơn hàng nào chờ đánh giá' : 'Bạn chưa có đánh giá nào'}
@@ -195,11 +362,15 @@ const ReviewsPage = () => {
       </div>
 
       {selectedReview && (
-        <ReviewFormModal 
-          isOpen={!!selectedReview} 
-          onClose={() => setSelectedReview(null)} 
+        <ReviewFormModal
+          isOpen={!!selectedReview}
+          mode={modalMode}
+          onClose={() => setSelectedReview(null)}
           reviewItem={selectedReview}
-          onSuccess={() => fetchReviews(activeTab)}
+          onSuccess={(msg) => {
+            if (msg) setFeedbackMessage(msg);
+            fetchReviews(activeTab);
+          }}
         />
       )}
     </div>
