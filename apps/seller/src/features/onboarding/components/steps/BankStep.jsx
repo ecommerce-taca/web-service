@@ -1,10 +1,8 @@
 import PropTypes from 'prop-types';
-import { Check, AlertTriangle, ClipboardList } from 'lucide-react';
+import { Check, AlertTriangle, ClipboardList, ArrowLeft, ArrowRight, Clock } from 'lucide-react';
+import { Button } from '@taca/ui-components';
 import { VIETNAM_BANK_CATALOG } from '../../../../services/seller-shop.api';
 
-/**
- * Step 4: Tài khoản ngân hàng đối soát & rút tiền + Khối tổng kết nộp duyệt Admin
- */
 export default function BankStep({
   bankForm,
   setBankForm,
@@ -22,18 +20,18 @@ export default function BankStep({
     <div className="space-y-8 max-w-3xl">
       <form onSubmit={onSaveBank} className="space-y-6 text-[13px]">
         <div>
-          <h2 className="text-[17px] font-bold text-slate-900 uppercase tracking-tight">
-            BƯỚC 4: TÀI KHOẢN NGÂN HÀNG ĐỐI SOÁT & RÚT TIỀN
+          <h2 className="text-[17px] font-bold text-slate-900 tracking-tight">
+            Bước 4: Tài khoản ngân hàng nhận tiền
           </h2>
           <p className="text-[12px] text-slate-500 mt-1">
-            Hệ thống Taca chuyển doanh thu bán hàng định kỳ vào tài khoản này (PUT /seller/onboarding/bank).
+            Doanh thu bán hàng định kỳ sẽ được đối soát và chuyển về tài khoản ngân hàng chính chủ này.
           </p>
         </div>
 
         {bankSummary && (
-          <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-between">
+          <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Tài khoản hiện tại</p>
+              <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Tài khoản đã liên kết</p>
               <p className="text-sm font-extrabold text-slate-900 mt-1">
                 {bankSummary.bank_name}
               </p>
@@ -41,47 +39,20 @@ export default function BankStep({
                 {bankSummary.account_name} · {bankSummary.account_number_masked}
               </p>
             </div>
-            <span className="text-xs font-bold px-2.5 py-1 bg-white text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center gap-1">
+            <span className="text-xs font-bold px-2.5 py-1 bg-white text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center gap-1 shrink-0">
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Đã xác thực</span>
+              <span>Đã liên kết</span>
             </span>
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {/* Hướng dẫn kiểm thử VNPAY Sandbox */}
-          <div className="sm:col-span-2 p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl text-[12px] text-blue-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
-            <div className="space-y-0.5 text-[11px]">
-              <div className="flex items-center gap-1.5 font-bold text-blue-800 uppercase text-[10px]">
-                <span className="px-1.5 py-0.5 bg-blue-100 rounded border border-blue-200">VNPAY Sandbox</span>
-                <span>Ngân hàng kiểm thử chuẩn: NCB (Ngân hàng Quốc Dân)</span>
-              </div>
-              <p className="text-blue-700 font-mono">
-                Số thẻ/TK test: <b>9704198526191432198</b> · Chủ TK: <b>NGUYEN VAN A</b>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setBankForm({
-                  ...bankForm,
-                  bank_code: 'NCB',
-                  bank_name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
-                  account_number: '9704198526191432198',
-                  account_name: 'NGUYEN VAN A',
-                });
-              }}
-              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-300 shadow-2xs transition-colors cursor-pointer shrink-0"
-            >
-              Điền nhanh thẻ test VNPAY
-            </button>
-          </div>
-
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Ngân hàng thụ hưởng * (bank_code / bank_name)
+            <label htmlFor="onb-bank-code" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Ngân hàng thụ hưởng <span className="text-rose-600">*</span>
             </label>
             <select
+              id="onb-bank-code"
               value={bankForm.bank_code}
               onChange={(e) => {
                 const b = VIETNAM_BANK_CATALOG.find((x) => x.code === e.target.value);
@@ -102,12 +73,15 @@ export default function BankStep({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Số tài khoản ngân hàng * (account_number: 8–20 số)
+            <label htmlFor="onb-bank-number" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Số tài khoản (8–20 số) <span className="text-rose-600">*</span>
             </label>
             <input
+              id="onb-bank-number"
               type="text"
               required
+              minLength={8}
+              maxLength={20}
               value={bankForm.account_number}
               onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value.replace(/\D/g, '') })}
               placeholder="VD: 1012345678"
@@ -116,49 +90,59 @@ export default function BankStep({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Tên chủ tài khoản * (account_name: VIẾT HOA KHÔNG DẤU)
+            <label htmlFor="onb-bank-holder" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Tên chủ tài khoản (viết hoa không dấu) <span className="text-rose-600">*</span>
             </label>
             <input
+              id="onb-bank-holder"
               type="text"
               required
               value={bankForm.account_name}
               onChange={(e) => setBankForm({ ...bankForm, account_name: e.target.value.toUpperCase() })}
-              placeholder="VD: NGUYEN MINH ANH"
+              placeholder="VD: NGUYEN VAN A"
               className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <label className="inline-flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(bankForm.confirm_account_name)}
+                onChange={(e) => setBankForm({ ...bankForm, confirm_account_name: e.target.checked })}
+                className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+              />
+              <span>Tôi xác nhận tên chủ tài khoản trùng khớp với chủ thể đăng ký kinh doanh.</span>
+            </label>
+          </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-200 flex justify-between items-center">
+        <div className="pt-4 border-t border-slate-200 flex justify-between items-center gap-3">
           <button
             type="button"
             onClick={onBackToWarehouse}
-            className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+            className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold cursor-pointer inline-flex items-center gap-1.5"
           >
-            ← Quay lại bước 3
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Quay lại bước 3</span>
           </button>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-          >
+          <Button type="submit" variant="secondary" loading={saving}>
             {saving ? 'Đang lưu...' : 'Lưu thông tin ngân hàng'}
-          </button>
+          </Button>
         </div>
       </form>
 
-      {/* KHỐI TỔNG KẾT & NỘP XÉT DUYỆT ADMIN CHÍNH THỨC */}
-      <div className="p-6 bg-indigo-50/70 border-2 border-indigo-200 rounded-2xl space-y-4">
+      {/* KHỐI TỔNG KẾT & NỘP XÉT DUYỆT */}
+      <div className="p-6 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-4">
         <div className="flex items-center gap-3">
           <ClipboardList className="w-6 h-6 text-indigo-600 shrink-0" aria-hidden="true" />
           <div>
-            <h3 className="text-[15px] font-extrabold text-slate-900 uppercase tracking-tight">
-              TỔNG KẾT HỒ SƠ & GỬI THẨM ĐỊNH (FINAL SUBMISSION)
+            <h3 className="text-[15px] font-extrabold text-slate-900 tracking-tight">
+              Tổng kết & Gửi hồ sơ xét duyệt
             </h3>
             <p className="text-[12px] text-slate-600">
-              Kiểm tra lại toàn bộ 4 bước trước khi gửi hồ sơ cho Ban Quản Trị xét duyệt.
+              Kiểm tra lại thông tin cả 4 bước trước khi gửi Ban Quản Trị xét duyệt mở gian hàng.
             </p>
           </div>
         </div>
@@ -166,22 +150,22 @@ export default function BankStep({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
           <div className="bg-white p-3.5 rounded-xl border border-indigo-100">
             <span className="font-bold text-slate-500 uppercase text-[10px] block mb-1">1. Hồ sơ gian hàng</span>
-            <p className="font-bold text-slate-900">{profileForm.name || '---'}</p>
+            <p className="font-bold text-slate-900">{profileForm.name || 'Chưa cập nhật'}</p>
             <p className="text-slate-500">MST: {profileForm.tax_code || profileForm.tax_code_masked || '---'}</p>
           </div>
 
           <div className="bg-white p-3.5 rounded-xl border border-indigo-100">
-            <span className="font-bold text-slate-500 uppercase text-[10px] block mb-1">2. Giấy tờ KYC</span>
+            <span className="font-bold text-slate-500 uppercase text-[10px] block mb-1">2. Giấy tờ pháp lý</span>
             <p className={`font-bold inline-flex items-center gap-1 ${isKycComplete ? 'text-emerald-700' : 'text-amber-700'}`}>
               {isKycComplete ? (
                 <>
                   <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Đã có tài liệu hợp lệ (§2.25)</span>
+                  <span>Đã có tài liệu hợp lệ</span>
                 </>
               ) : (
                 <>
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Chưa có tài liệu</span>
+                  <span>Chưa tải lên tài liệu</span>
                 </>
               )}
             </p>
@@ -202,30 +186,35 @@ export default function BankStep({
         </div>
 
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-500 italic">
-            * Sau khi bấm gửi, hồ sơ sẽ chuyển sang hàng đợi Admin để thẩm định.
+          <span className="text-[11px] text-slate-500">
+            * Hồ sơ sẽ được thẩm định trong vòng 24 giờ làm việc.
           </span>
 
-          <button
+          <Button
             type="button"
+            variant="primary"
             disabled={saving || kycStatus === 'PENDING'}
+            loading={saving}
             onClick={onSubmitKyc}
-            className={`w-full sm:w-auto px-8 py-3 rounded-xl font-bold text-[13px] shadow-sm transition-all flex items-center justify-center gap-2 ${
-              kycStatus === 'PENDING'
-                ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
-                : 'bg-[#4F46E5] hover:bg-[#4338CA] text-white cursor-pointer shadow-indigo-500/20'
-            }`}
+            className="w-full sm:w-auto"
           >
             {kycStatus === 'PENDING' ? (
-              <span>⏳ Đang chờ Admin phê duyệt</span>
-            ) : saving ? (
-              <span>Đang gửi hồ sơ...</span>
+              <>
+                <Clock className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                <span>Đang chờ xét duyệt</span>
+              </>
             ) : kycStatus === 'REJECTED' || kycStatus === 'NEEDS_INFO' ? (
-              <span>CẬP NHẬT & GỬI LẠI HỒ SƠ THẨM ĐỊNH (POST /submit) →</span>
+              <>
+                <span>Cập nhật & Gửi lại xét duyệt</span>
+                <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+              </>
             ) : (
-              <span>GỬI TOÀN BỘ HỒ SƠ THẨM ĐỊNH (POST /submit) →</span>
+              <>
+                <span>Gửi hồ sơ xét duyệt</span>
+                <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+              </>
             )}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

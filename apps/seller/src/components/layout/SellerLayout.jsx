@@ -1,6 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { Check, Clock, Lock, RefreshCw, AlertTriangle, XCircle, FileEdit, Store, ExternalLink } from 'lucide-react';
+import {
+  Check,
+  Clock,
+  Lock,
+  RefreshCw,
+  AlertTriangle,
+  XCircle,
+  FileEdit,
+  Store,
+  ExternalLink,
+  ArrowLeft,
+  ArrowRight,
+} from 'lucide-react';
+import { BrandLogo, Button } from '@taca/ui-components';
 import SellerHeader from './SellerHeader';
 import SellerNav from './SellerNav';
 import SellerPolicyModal from '../common/SellerPolicyModal';
@@ -9,19 +22,27 @@ import { getShopProfile } from '../../services/seller-shop.api';
 export default function SellerLayout() {
   const location = useLocation();
   const isShell = location.pathname.startsWith('/seller');
-  const buyerHomeUrl = isShell ? '/' : 'http://localhost:5173/';
-  const buyerRegisterUrl = isShell ? '/account/seller-register' : 'http://localhost:5173/account/seller-register';
+  const buyerHomeUrl = isShell ? '/' : '/';
+  const buyerRegisterUrl = isShell ? '/account/seller-register' : '/account/seller-register';
 
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [shopError, setShopError] = useState(null);
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
 
   const fetchShopData = useCallback(async () => {
+    setLoading(true);
+    setShopError(null);
     try {
       const data = await getShopProfile();
       setShop(data);
     } catch (err) {
-      console.warn('Lỗi kiểm tra hồ sơ shop:', err);
+      const status = err?.response?.status || err?.status;
+      if (status === 404) {
+        setShop(null);
+      } else {
+        setShopError(err?.message || 'Không thể tải thông tin gian hàng. Vui lòng thử lại.');
+      }
     } finally {
       setLoading(false);
     }
@@ -34,20 +55,31 @@ export default function SellerLayout() {
       .then((data) => {
         if (!ignore) {
           setShop(data);
+          setShopError(null);
           setLoading(false);
         }
       })
       .catch((err) => {
         if (!ignore) {
-          console.warn('Lỗi kiểm tra hồ sơ shop:', err);
+          const status = err?.response?.status || err?.status;
+          if (status === 404) {
+            setShop(null);
+          } else {
+            setShopError(err?.message || 'Không thể tải thông tin gian hàng. Vui lòng thử lại.');
+          }
           setLoading(false);
         }
       });
 
     const handleKycUpdated = () => {
-      getShopProfile().then((data) => {
-        if (!ignore) setShop(data);
-      });
+      getShopProfile()
+        .then((data) => {
+          if (!ignore) {
+            setShop(data);
+            setShopError(null);
+          }
+        })
+        .catch(() => {});
     };
 
     window.addEventListener('taca:kyc_updated', handleKycUpdated);
@@ -70,8 +102,39 @@ export default function SellerLayout() {
       <div className="seller-page-shell flex items-center justify-center px-4">
         <div className="text-center">
           <div className="w-10 h-10 border-4 border-[#4F46E5] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-body text-taca-text-muted font-medium">Đang xác thực quyền truy cập Kênh Người Bán...</p>
+          <p className="text-body text-taca-text-muted font-medium">Đang tải thông tin gian hàng...</p>
         </div>
+      </div>
+    );
+  }
+
+  // Error loading shop profile (do not treat network/auth error as NOT_REGISTERED)
+  if (shopError && !shop) {
+    return (
+      <div className="seller-page-shell flex flex-col">
+        <SellerHeader shop={null} />
+        <main className="flex-1 w-full max-w-[560px] mx-auto px-4 py-12 flex flex-col justify-center">
+          <div className="bg-white rounded-panel border border-taca-border shadow-brand p-8 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-rose-600">
+              <AlertTriangle className="w-7 h-7" aria-hidden="true" />
+            </div>
+            <h1 className="text-xl font-bold text-slate-900">Không thể kết nối Kênh Người Bán</h1>
+            <p className="text-[13px] text-slate-600">{shopError}</p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <Button variant="primary" size="sm" onClick={fetchShopData}>
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                Thử lại
+              </Button>
+              <a
+                href={buyerHomeUrl}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 no-underline inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Về Kênh Người Mua</span>
+              </a>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -83,18 +146,22 @@ export default function SellerLayout() {
       <div className="seller-page-shell flex flex-col">
         <header className="bg-white border-b border-taca-border min-h-[64px] sm:h-[68px] px-3 sm:px-6 lg:px-12 flex items-center justify-between sticky top-0 z-50">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <span className="text-[26px] font-extrabold tracking-tight text-[#4F46E5] font-sans">
-              taca
-            </span>
-            <span className="text-[9px] sm:text-caption font-bold tracking-wider uppercase px-1.5 sm:px-2 py-0.5 rounded-pill bg-indigo-50 text-indigo-700 border border-indigo-200">
-              SELLER ONBOARDING
+            <BrandLogo
+              alt="TACA"
+              width={204}
+              height={46}
+              className="h-[30px] sm:h-[34px] w-auto object-contain"
+            />
+            <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-pill bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Hồ sơ gian hàng
             </span>
           </div>
           <a
             href={buyerHomeUrl}
             className="text-[13px] font-semibold text-slate-600 hover:text-[#4F46E5] flex items-center gap-1.5 transition-colors no-underline"
           >
-            <span>← Kênh người mua</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Kênh người mua</span>
           </a>
         </header>
         <main className="flex-1 max-w-[1200px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8">
@@ -137,11 +204,14 @@ export default function SellerLayout() {
         {/* Minimal Gate Header */}
         <header className="bg-white border-b border-taca-border min-h-[64px] sm:h-[68px] px-3 sm:px-6 lg:px-12 flex items-center justify-between">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <span className="text-[26px] font-extrabold tracking-tight text-[#4F46E5] font-sans">
-              taca
-            </span>
-            <span className="text-[9px] sm:text-caption font-bold tracking-wider uppercase px-1.5 sm:px-2 py-0.5 rounded-pill bg-amber-50 text-amber-700 border border-amber-200">
-              XÉT DUYỆT GIAN HÀNG
+            <BrandLogo
+              alt="TACA"
+              width={204}
+              height={46}
+              className="h-[30px] sm:h-[34px] w-auto object-contain"
+            />
+            <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-pill bg-amber-50 text-amber-700 border border-amber-200">
+              Xét duyệt gian hàng
             </span>
           </div>
 
@@ -149,7 +219,8 @@ export default function SellerLayout() {
             href={buyerHomeUrl}
             className="text-[13px] font-semibold text-slate-600 hover:text-[#4F46E5] flex items-center gap-1.5 transition-colors no-underline"
           >
-            <span>← Kênh người mua</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Kênh người mua</span>
           </a>
         </header>
 
@@ -158,11 +229,11 @@ export default function SellerLayout() {
           <div className="bg-white rounded-panel border border-taca-border shadow-brand p-4 sm:p-8 lg:p-10 text-center">
             {kycStatus === 'PENDING' ? (
               <>
-                <div className="w-20 h-20 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-center text-4xl mx-auto mb-6 text-amber-600 shadow-xs">
-                  ⏳
+                <div className="w-16 h-16 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-center mx-auto mb-5 text-amber-600">
+                  <Clock className="w-8 h-8 text-amber-600" aria-hidden="true" />
                 </div>
                 <div className="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold uppercase tracking-wider mb-3">
-                  Đang chờ Admin phê duyệt (Pending Review)
+                  Đang chờ xét duyệt
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">
                   Hồ sơ gian hàng đang được xét duyệt
@@ -227,14 +298,15 @@ export default function SellerLayout() {
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <a
                     href={buyerHomeUrl}
-                    className="w-full sm:w-auto px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all shadow-xs no-underline flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-2"
                   >
-                    <span>← Quay về Kênh Người Mua</span>
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Quay về Kênh Người Mua</span>
                   </a>
                   <button
                     type="button"
                     onClick={fetchShopData}
-                    className="w-full sm:w-auto px-6 py-3 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-3 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold rounded-xl transition-all cursor-pointer inline-flex items-center justify-center gap-2"
                   >
                     <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Kiểm tra lại trạng thái</span>
@@ -243,15 +315,15 @@ export default function SellerLayout() {
               </>
             ) : kycStatus === 'REJECTED' || kycStatus === 'NEEDS_INFO' ? (
               <>
-                <div className={`w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-xs ${
+                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 ${
                   kycStatus === 'NEEDS_INFO'
                     ? 'bg-amber-50 border border-amber-200 text-amber-600'
                     : 'bg-rose-50 border border-rose-200 text-rose-600'
                 }`}>
                   {kycStatus === 'NEEDS_INFO' ? (
-                    <AlertTriangle className="w-10 h-10 text-amber-600" aria-hidden="true" />
+                    <AlertTriangle className="w-8 h-8 text-amber-600" aria-hidden="true" />
                   ) : (
-                    <XCircle className="w-10 h-10 text-rose-600" aria-hidden="true" />
+                    <XCircle className="w-8 h-8 text-rose-600" aria-hidden="true" />
                   )}
                 </div>
                 <div className={`inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-3 ${
@@ -259,7 +331,7 @@ export default function SellerLayout() {
                     ? 'bg-amber-100 text-amber-800'
                     : 'bg-rose-100 text-rose-800'
                 }`}>
-                  {kycStatus === 'NEEDS_INFO' ? 'Cần bổ sung thông tin (Needs Info)' : 'Hồ sơ bị từ chối (Rejected)'}
+                  {kycStatus === 'NEEDS_INFO' ? 'Cần bổ sung thông tin' : 'Hồ sơ cần chỉnh sửa'}
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">
                   {kycStatus === 'NEEDS_INFO'
@@ -267,13 +339,12 @@ export default function SellerLayout() {
                     : 'Hồ sơ đăng ký chưa được phê duyệt'}
                 </h1>
                 <p className="text-slate-600 text-sm max-w-lg mx-auto leading-relaxed mb-6">
-                  Ban Quản Trị đã phản hồi về hồ sơ của bạn. Toàn bộ thông tin bạn đã nhập trước đó vẫn được lưu trữ nguyên vẹn dưới dạng Bản nháp (Draft). Bạn có thể truy cập trang Onboarding để cập nhật và gửi lại thẩm định.
+                  Toàn bộ thông tin bạn đã nhập trước đó vẫn được lưu giữ. Bạn có thể mở lại trang hồ sơ để cập nhật chứng từ và gửi xét duyệt lại.
                 </p>
 
-                {/* Hộp hiển thị lý do từ chối */}
                 <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-4 max-w-lg mx-auto text-left mb-6 text-xs text-rose-900">
-                  <span className="font-bold block mb-1">Lý do từ Ban Quản Trị:</span>
-                  <p className="font-medium italic bg-white p-3 rounded-lg border border-rose-100 text-slate-800">
+                  <span className="font-bold block mb-1">Phản hồi từ Ban Quản Trị:</span>
+                  <p className="font-medium bg-white p-3 rounded-lg border border-rose-100 text-slate-800">
                     "{shop?.reject_reason || 'Tài liệu hoặc thông tin định danh chưa khớp với hồ sơ đăng ký. Vui lòng kiểm tra lại giấy tờ pháp lý.'}"
                   </p>
                 </div>
@@ -281,51 +352,55 @@ export default function SellerLayout() {
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <a
                     href={isShell ? '/seller/onboarding' : '/onboarding'}
-                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all shadow-xs no-underline flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-2"
                   >
-                    <span>Vào trang Onboarding chỉnh sửa & nộp lại →</span>
+                    <span>Cập nhật hồ sơ & gửi lại</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                   <a
                     href={buyerHomeUrl}
-                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline"
+                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-1.5"
                   >
-                    ← Về Kênh Người Mua
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Về Kênh Người Mua</span>
                   </a>
                 </div>
               </>
             ) : kycStatus === 'DRAFT' ? (
               <>
-                <div className="w-20 h-20 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-center justify-center mx-auto mb-6 text-[#4F46E5] shadow-xs">
-                  <FileEdit className="w-10 h-10 text-[#4F46E5]" aria-hidden="true" />
+                <div className="w-16 h-16 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-center justify-center mx-auto mb-5 text-[#4F46E5]">
+                  <FileEdit className="w-8 h-8 text-[#4F46E5]" aria-hidden="true" />
                 </div>
                 <div className="inline-block px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold uppercase tracking-wider mb-3">
-                  Hoàn thiện hồ sơ (Onboarding)
+                  Hoàn thiện hồ sơ gian hàng
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">
                   Gian hàng đang trong quá trình thiết lập
                 </h1>
                 <p className="text-slate-600 text-sm max-w-lg mx-auto leading-relaxed mb-8">
-                  Gian hàng <strong>{shop?.name}</strong> đã được khởi tạo. Bạn cần hoàn tất tải lên Giấy chứng nhận ĐKKD / Hộ kinh doanh, tài khoản ngân hàng và địa chỉ kho để gửi Ban Quản Trị phê duyệt.
+                  Gian hàng <strong>{shop?.name}</strong> đã được khởi tạo. Bạn cần hoàn tất tải lên giấy phép kinh doanh, tài khoản ngân hàng và địa chỉ kho để gửi xét duyệt.
                 </p>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <a
                     href={isShell ? '/seller/onboarding' : '/onboarding'}
-                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all shadow-xs no-underline flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-2"
                   >
-                    <span>Vào hoàn thiện hồ sơ Onboarding →</span>
+                    <span>Tiếp tục hoàn thiện hồ sơ</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                   <a
                     href={buyerHomeUrl}
-                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline"
+                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-1.5"
                   >
-                    ← Về Kênh Người Mua
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Về Kênh Người Mua</span>
                   </a>
                 </div>
               </>
             ) : (
               <>
-                <div className="w-20 h-20 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-center justify-center mx-auto mb-6 text-[#4F46E5] shadow-xs">
-                  <Store className="w-10 h-10 text-[#4F46E5]" aria-hidden="true" />
+                <div className="w-16 h-16 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-center justify-center mx-auto mb-5 text-[#4F46E5]">
+                  <Store className="w-8 h-8 text-[#4F46E5]" aria-hidden="true" />
                 </div>
                 <div className="inline-block px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold uppercase tracking-wider mb-3">
                   Chưa đăng ký bán hàng
@@ -334,21 +409,22 @@ export default function SellerLayout() {
                   Bạn chưa đăng ký tài khoản Người Bán
                 </h1>
                 <p className="text-slate-600 text-sm max-w-lg mx-auto leading-relaxed mb-8">
-                  Theo quy định hệ thống, thủ tục đăng ký người bán thực hiện tại <strong>Kênh Người Mua</strong>. Sau khi nộp đơn và được Admin phê duyệt, tài khoản của bạn mới có thể truy cập Kênh Người Bán.
+                  Vui lòng hoàn tất đăng ký gian hàng tại <strong>Kênh Người Mua</strong> và chờ phê duyệt để truy cập các công cụ quản lý bán hàng.
                 </p>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <a
                     href={buyerRegisterUrl}
-                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all shadow-xs no-underline flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-2"
                   >
-                    <span>Đến trang Đăng ký Người Bán tại Buyer</span>
+                    <span>Đăng ký mở gian hàng</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                   <a
                     href={buyerHomeUrl}
-                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline"
+                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-1.5"
                   >
-                    ← Về Kênh Người Mua
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Về Kênh Người Mua</span>
                   </a>
                 </div>
               </>
@@ -389,9 +465,9 @@ export default function SellerLayout() {
   return (
     <div className="seller-page-shell flex flex-col">
       {/* Unified Sticky Navigation Bar */}
-      <div className="sticky top-0 z-30 bg-white shadow-xs">
-        <SellerHeader shopName={shop?.name} />
-        <SellerNav />
+      <div className="sticky top-0 z-30 bg-white shadow-sm">
+        <SellerHeader shop={shop} shopName={shop?.name} />
+        <SellerNav kycStatus={kycStatus} />
       </div>
 
       {/* Main Content Area */}
@@ -402,7 +478,7 @@ export default function SellerLayout() {
       {/* Seller Portal Footer */}
       <footer className="seller-footer">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4">
-          <p>© 2026 Taca Ecommerce System. Kênh Người Bán & Quản lý vận hành đa dịch vụ.</p>
+          <p>© 2026 Taca Ecommerce. Kênh Người Bán.</p>
           <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-2 sm:gap-x-6">
             <button
               type="button"

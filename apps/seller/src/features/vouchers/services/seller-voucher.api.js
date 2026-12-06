@@ -30,13 +30,34 @@ const saveStoredMockVouchers = (vouchersData) => {
 export const getSellerVouchers = async (params = {}) => {
   if (!isMockMode()) {
     const res = await apiClient.get('/seller/vouchers', { params });
-    return res?.data || res;
+    const raw = res?.data || res || {};
+    const items = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw.items)
+      ? raw.items
+      : Array.isArray(raw.vouchers)
+      ? raw.vouchers
+      : Array.isArray(raw.data)
+      ? raw.data
+      : [];
+    const total = Number(raw.total ?? raw.meta?.total ?? items.length) || 0;
+    const size = Number(raw.size ?? raw.meta?.size ?? params.size ?? 20) || 20;
+    const page = Number(raw.page ?? raw.meta?.page ?? params.page ?? 1) || 1;
+    const totalPages = Math.max(1, Number(raw.total_pages ?? raw.meta?.total_pages) || Math.ceil(total / size) || 1);
+    return {
+      metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
+      items,
+      total,
+      page,
+      size,
+      total_pages: totalPages,
+    };
   }
 
   await new Promise((r) => setTimeout(r, 200));
 
   const currentVouchers = getStoredMockVouchers();
-  const { status, search } = params;
+  const { status, search, discountType, sort = 'newest', page = 1, size = 20 } = params;
 
   let items = [...currentVouchers.items];
 
@@ -44,21 +65,47 @@ export const getSellerVouchers = async (params = {}) => {
     items = items.filter((item) => item.status_type === status);
   }
 
+  if (discountType && discountType !== 'ALL') {
+    items = items.filter((item) => {
+      if (item.discount_type) return item.discount_type === discountType;
+      const t = (item.type || '').toLowerCase();
+      if (discountType === 'FIXED') return t.includes('đơn') || t.includes('tiền');
+      if (discountType === 'PERCENT') return t.includes('%') || t.includes('phần trăm');
+      if (discountType === 'SHIPPING') return t.includes('ship');
+      return true;
+    });
+  }
+
   if (search) {
     const q = search.toLowerCase();
     items = items.filter(
       (item) =>
-        item.code.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q)
+        (item.code || '').toLowerCase().includes(q) ||
+        (item.name || '').toLowerCase().includes(q)
     );
   }
 
+  if (sort === 'code_asc') {
+    items.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+  } else if (sort === 'used_desc') {
+    items.sort((a, b) => (Number(b.used || b.used_count) || 0) - (Number(a.used || a.used_count) || 0));
+  } else if (sort === 'oldest') {
+    items.reverse();
+  }
+
+  const total = items.length;
+  const pageNum = Math.max(1, Number(page) || 1);
+  const sizeNum = Math.max(1, Number(size) || 20);
+  const start = (pageNum - 1) * sizeNum;
+  const paged = items.slice(start, start + sizeNum);
+
   return {
     metrics: currentVouchers.metrics,
-    items,
-    total: items.length,
-    page: params.page || 1,
-    size: params.size || 20,
+    items: paged,
+    total,
+    page: pageNum,
+    size: sizeNum,
+    total_pages: Math.max(1, Math.ceil(total / sizeNum)),
   };
 };
 
@@ -83,12 +130,18 @@ export const createSellerVoucher = async (voucherData) => {
   const newVoucher = {
     code: voucherData.code || `PROMO_${Date.now()}`,
     name: voucherData.name || 'Voucher khuyến mãi',
-    type: voucherData.discountType === 'FIXED' ? 'Giảm theo đơn' : 'Phần trăm',
-    discount: voucherData.discountValue || '300.000 ₫',
+    discount_type: voucherData.discountType || 'FIXED',
+    type:
+      voucherData.discountType === 'FIXED'
+        ? 'Giảm số tiền'
+        : voucherData.discountType === 'SHIPPING'
+        ? 'Hỗ trợ vận chuyển'
+        : 'Phần trăm',
+    discount: voucherData.discountValue || '0 ₫',
     condition: `Đơn từ ${voucherData.minOrder || '0 ₫'}`,
     used: 0,
-    total: 1000,
-    time_range: voucherData.dateRange || '20/08 – 31/08',
+    total: Number(voucherData.usageLimit) || 1000,
+    time_range: voucherData.dateRange || '',
     status: 'Đang chạy',
     status_type: 'active',
   };

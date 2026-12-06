@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { X, CheckCircle2 } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, ArrowLeft, ArrowRight } from 'lucide-react';
 import sellerProductApi from '../services/seller-product.api';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 
 // Subcomponents & Utilities
 import { generateCartesianCombinations, generateSkusFromCombos, generateSkuCode, hasCombinationsChanged } from './editor/utils/skuGenerator';
@@ -135,20 +136,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       }
     }
 
-    // 2. Khi tạo sản phẩm mới hoặc chưa khớp danh mục sản phẩm:
-    if (flattenedCategories.length > 0) {
-      const defaultMatch = flattenedCategories.find(
-        (c) => c.slug === 'dien-thoai' && UUID_REGEX.test(c.category_id)
-      );
-      if (defaultMatch) {
-        return defaultMatch.category_id;
-      }
-      const firstValid = flattenedCategories.find((c) => UUID_REGEX.test(c.category_id));
-      if (firstValid) {
-        return firstValid.category_id;
-      }
-    }
-
+    // 2. Khi tạo sản phẩm mới: để người bán chủ động chọn danh mục phù hợp
     return '';
   }, [flattenedCategories, product]);
 
@@ -169,23 +157,23 @@ function ProductEditorForm({ product, onClose, onSave }) {
   }, [flattenedCategories]);
 
   const [brand, setBrand] = useState(product ? (product.brand || '') : '');
-  const [spuCode, setSpuCode] = useState(product ? (product.spu_code || product.code || '') : 'SPU-NEW');
-  const [skuPrefix, setSkuPrefix] = useState(product ? (product.spu_code || product.code || 'SPU') : 'SPU');
+  const [spuCode, setSpuCode] = useState(product ? (product.spu_code || product.code || '') : '');
+  const [skuPrefix, setSkuPrefix] = useState(product ? (product.spu_code || product.code || '') : '');
   const [isMultiVariant, setIsMultiVariant] = useState(() => {
     if (product?.attribute_definitions && product.attribute_definitions.length > 0) return true;
     if (product?.skus && product.skus.length > 1) return true;
-    return true;
+    return false;
   });
   const [singleSkuCode, setSingleSkuCode] = useState(
-    product?.skus?.[0]?.sku_code || (product?.spu_code ? `${product.spu_code}-DEFAULT` : 'SPU-DEFAULT')
+    product?.skus?.[0]?.seller_sku || product?.skus?.[0]?.sku_code || (product?.spu_code ? `${product.spu_code}-DEFAULT` : '')
   );
   const [singleSkuPrice, setSingleSkuPrice] = useState(
     product?.skus?.[0]?.price?.sale_price
       ? Number(product.skus[0].price.sale_price).toLocaleString('vi-VN')
-      : '29.490.000'
+      : (product?.skus?.[0]?.price_override ? Number(product.skus[0].price_override).toLocaleString('vi-VN') : '')
   );
   const [singleSkuStock, setSingleSkuStock] = useState(
-    product?.skus?.[0]?.stock_display ?? 50
+    product?.skus?.[0]?.stock_display ?? 0
   );
   const [currentProduct, setCurrentProduct] = useState(product);
   const [currentVersion, setCurrentVersion] = useState(() => Number(product?.version) || 1);
@@ -193,6 +181,8 @@ function ProductEditorForm({ product, onClose, onSave }) {
   const [descriptionError, setDescriptionError] = useState('');
   const [loading, setLoading] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [formError, setFormError] = useState(null);
+  const [showConfirmClose, setShowConfirmClose] = useState(false);
 
   // Quản lý ảnh sản phẩm và S3 Presigned URL (#15, #16)
   const mediaIdMapRef = useRef(() => {
@@ -235,9 +225,8 @@ function ProductEditorForm({ product, onClose, onSave }) {
       }));
     }
     return [
-      { id: 1, name: 'Dung lượng', display_as: 'PLAIN', values: ['256GB', '512GB', '1TB'] },
-      { id: 2, name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Titan tự nhiên', 'Titan đen'] },
-      { id: 3, name: 'Kết nối', display_as: 'PLAIN', values: ['Wi-Fi', '5G'] }
+      { id: 1, name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Đen', 'Trắng'] },
+      { id: 2, name: 'Kích thước', display_as: 'PLAIN', values: ['Tiêu chuẩn'] },
     ];
   });
 
@@ -261,20 +250,25 @@ function ProductEditorForm({ product, onClose, onSave }) {
           name: s.name || Object.values(s.attributes || {}).join(' / ') || `Biến thể ${idx + 1}`,
           price: s.price?.sale_price
             ? Number(s.price.sale_price).toLocaleString('vi-VN')
-            : (s.price_override ? Number(s.price_override).toLocaleString('vi-VN') : '29.490.000'),
-          stock: s.stock_display ?? s.stock ?? 20,
+            : (s.price_override ? Number(s.price_override).toLocaleString('vi-VN') : ''),
+          stock: s.stock_display ?? s.stock ?? 0,
           enabled: s.status !== 'INACTIVE',
           attributes: s.attributes || {}
         };
       });
     }
-    // Khởi tạo trực tiếp từ Cartesian Product ban đầu thay vì hardcode 4 dòng
-    const initialCombos = generateCartesianCombinations([
-      { id: 1, name: 'Dung lượng', display_as: 'PLAIN', values: ['256GB', '512GB', '1TB'] },
-      { id: 2, name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Titan tự nhiên', 'Titan đen'] },
-      { id: 3, name: 'Kết nối', display_as: 'PLAIN', values: ['Wi-Fi', '5G'] }
-    ]);
-    return generateSkusFromCombos(initialCombos, [], product?.spu_code || 'SPU', '29.490.000', 30);
+    return [
+      {
+        id: 'sku-single',
+        code: '',
+        seller_sku: '',
+        name: 'Tiêu chuẩn',
+        price: '',
+        stock: 0,
+        enabled: true,
+        attributes: {}
+      }
+    ];
   });
 
   // State hỗ trợ cập nhật hàng loạt cho SKU
@@ -480,9 +474,22 @@ function ProductEditorForm({ product, onClose, onSave }) {
         })
       : [];
 
-    // 2. Chuẩn hóa SKUs theo đúng SkuItemDto của Backend (loại bỏ field dư thừa: sku_code, name, price, stock_display)
+    const effectiveSkus = !isMultiVariant
+      ? [
+          {
+            id: skus[0]?.id || 'sku-single',
+            sku_id: skus[0]?.sku_id || skus[0]?.id,
+            seller_sku: singleSkuCode.trim() || skus[0]?.seller_sku || skus[0]?.code || `${(spuCode || 'SPU').trim()}-DEFAULT`,
+            code: singleSkuCode.trim() || skus[0]?.code || `${(spuCode || 'SPU').trim()}-DEFAULT`,
+            price: singleSkuPrice || skus[0]?.price || '',
+            enabled: true,
+            attributes: {},
+          },
+        ]
+      : skus;
+
     const seenSellerSkus = new Set();
-    const formattedSkus = skus.map((s, idx) => {
+    const formattedSkus = effectiveSkus.map((s, idx) => {
       let skuCode = (s.seller_sku || s.code || '').trim();
       if (!skuCode) {
         skuCode = `${(spuCode || 'SKU').toUpperCase()}-${idx + 1}`;
@@ -566,7 +573,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
 
     const createRes = await sellerProductApi.createProductDraft({
       title: spuName.trim(),
-      slug: generateSafeSlug(spuCode || spuName),
+      slug: generateSafeSlug(spuName),
       brand: brand.trim(),
       description: description.trim(),
       price_summary: priceSummary
@@ -620,9 +627,9 @@ function ProductEditorForm({ product, onClose, onSave }) {
     } catch (err) {
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
-        alert('Phiên đăng nhập chưa được xác thực (401 Unauthorized). Vui lòng đăng nhập tài khoản Người bán!');
+        setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        alert(`Không thể tải ảnh: ${err?.response?.data?.message || err.message}`);
+        setFormError(`Không thể tải ảnh: ${err?.response?.data?.message || err.message}`);
       }
     } finally {
       setUploadingImage(false);
@@ -653,13 +660,15 @@ function ProductEditorForm({ product, onClose, onSave }) {
   };
 
   const handleSaveDraft = async () => {
+    setFormError(null);
     if (!spuName.trim()) {
-      alert('Vui lòng nhập tên sản phẩm (SPU)!');
+      setFormError('Vui lòng nhập tên sản phẩm trước khi lưu nháp.');
+      setStep(1);
       return;
     }
 
     if (!category || !UUID_REGEX.test(category)) {
-      alert('Vui lòng chọn danh mục chính hợp lệ cho sản phẩm trước khi lưu nháp!');
+      setFormError('Vui lòng chọn danh mục chính hợp lệ trước khi lưu nháp.');
       setStep(1);
       return;
     }
@@ -671,11 +680,15 @@ function ProductEditorForm({ product, onClose, onSave }) {
 
       const { attrDefs, formattedSkus } = buildSkuPayload();
 
-      const activeSkus = skus.filter(s => s.enabled !== false);
-      const prices = (activeSkus.length > 0 ? activeSkus : skus)
-        .map(s => Math.round(Number(String(s.price).replace(/\D/g, '')) || 0))
-        .filter(p => p > 0);
-      const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
+      const activePrices = formattedSkus
+        .filter((s) => s.status !== 'INACTIVE')
+        .map((s) => Number(s.price_override) || 0)
+        .filter((p) => p > 0);
+      const allPrices = formattedSkus
+        .map((s) => Number(s.price_override) || 0)
+        .filter((p) => p > 0);
+      const pickedPrices = activePrices.length > 0 ? activePrices : allPrices;
+      const minPrice = pickedPrices.length > 0 ? Math.min(...pickedPrices) : 0;
       const safeBasePrice = minPrice > 0 ? minPrice : 10000;
       const priceSummary = {
         base_price: safeBasePrice,
@@ -689,7 +702,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
         const updateRes = await sellerProductApi.updateProduct(targetId, {
           version: ver,
           title: spuName.trim(),
-          slug: generateSafeSlug(spuCode || spuName),
+          slug: generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -720,7 +733,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
         // Tạo mới SPU Draft theo DTO thuần túy BE (§3.2 POST /seller/products)
         const createRes = await sellerProductApi.createProductDraft({
           title: spuName.trim(),
-          slug: generateSafeSlug(spuCode || spuName),
+          slug: generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -758,9 +771,9 @@ function ProductEditorForm({ product, onClose, onSave }) {
     } catch (err) {
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
-        alert('Phiên đăng nhập chưa được xác thực (401 Unauthorized). Vui lòng đăng nhập tài khoản Người bán!');
+        setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        alert(`Lỗi khi lưu bản nháp: ${err?.response?.data?.message || err.message}`);
+        setFormError(`Lỗi khi lưu bản nháp: ${err?.response?.data?.message || err.message}`);
       }
     } finally {
       setLoading(false);
@@ -768,19 +781,22 @@ function ProductEditorForm({ product, onClose, onSave }) {
   };
 
   const handlePublish = async () => {
+    setFormError(null);
     if (!spuName.trim()) {
-      alert('Vui lòng nhập tên sản phẩm trước khi đăng bán!');
+      setFormError('Vui lòng nhập tên sản phẩm trước khi đăng bán.');
+      setStep(1);
       return;
     }
 
     if (!category || !UUID_REGEX.test(category)) {
-      alert('Vui lòng chọn danh mục chính hợp lệ cho sản phẩm trước khi xuất bản!');
+      setFormError('Vui lòng chọn danh mục chính hợp lệ cho sản phẩm trước khi đăng bán.');
       setStep(1);
       return;
     }
 
     if (!description || !description.trim()) {
       setDescriptionError('Vui lòng nhập mô tả sản phẩm.');
+      setFormError('Vui lòng nhập mô tả chi tiết sản phẩm.');
       setStep(1);
       setTimeout(() => {
         const descEl = document.getElementById('product-description');
@@ -793,8 +809,19 @@ function ProductEditorForm({ product, onClose, onSave }) {
     }
 
     if (images.length === 0) {
-      alert('Vui lòng tải lên ít nhất một ảnh bìa sản phẩm (bước 1) trước khi xuất bản!');
+      setFormError('Vui lòng tải lên ít nhất một ảnh bìa sản phẩm ở Bước 1 trước khi đăng bán.');
       setStep(1);
+      return;
+    }
+
+    const { attrDefs, formattedSkus } = buildSkuPayload();
+    const activePrices = formattedSkus
+      .filter((s) => s.status !== 'INACTIVE')
+      .map((s) => Number(s.price_override) || 0)
+      .filter((p) => p > 0);
+    if (activePrices.length === 0) {
+      setFormError('Vui lòng nhập giá bán hợp lệ (lớn hơn 0 ₫) cho ít nhất 1 biến thể đang hoạt động.');
+      setStep(isMultiVariant ? 3 : 1);
       return;
     }
 
@@ -803,27 +830,20 @@ function ProductEditorForm({ product, onClose, onSave }) {
       const activeProd = currentProduct || product;
       const targetId = activeProd?.product_id || activeProd?.id || activeProd?.productId;
 
-      const { attrDefs, formattedSkus } = buildSkuPayload();
-
-      const activeSkus = skus.filter(s => s.enabled !== false);
-      const prices = (activeSkus.length > 0 ? activeSkus : skus)
-        .map(s => Math.round(Number(String(s.price).replace(/\D/g, '')) || 0))
-        .filter(p => p > 0);
-      const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
-      const safeBasePrice = minPrice > 0 ? minPrice : 10000;
+      const minPrice = Math.min(...activePrices);
       const priceSummary = {
-        base_price: safeBasePrice,
-        ...(minPrice > 0 ? { sale_price: minPrice } : {}),
+        base_price: minPrice,
+        sale_price: minPrice,
         currency: 'VND'
       };
 
       if (targetId && UUID_REGEX.test(targetId)) {
-        // Cập nhật SPU cơ bản theo DTO (§3.2 PATCH /seller/products/{id})
+        // Cập nhật SPU cơ bản theo DTO (PATCH /seller/products/{id})
         let ver = currentVersion;
         const updateRes = await sellerProductApi.updateProduct(targetId, {
           version: ver,
           title: spuName.trim(),
-          slug: generateSafeSlug(spuCode || spuName),
+          slug: generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -831,7 +851,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
         const updateData = updateRes?.data || updateRes;
         ver = Number(updateData?.version) || (ver + 1);
 
-        // Gán danh mục (§3.2 PUT /seller/products/{id}/categories)
+        // Gán danh mục (PUT /seller/products/{id}/categories)
         if (category) {
           const assignRes = await sellerProductApi.assignCategories(targetId, {
             primary_category_id: category,
@@ -842,23 +862,22 @@ function ProductEditorForm({ product, onClose, onSave }) {
           ver = Number(assignData?.version) || (ver + 1);
         }
 
-        // Cập nhật ma trận SKU (§3.2 PUT /seller/products/{id}/skus)
-        await sellerProductApi.replaceSkus(targetId, {
+        // Cập nhật ma trận SKU (PUT /seller/products/{id}/skus)
+        const skuRes = await sellerProductApi.replaceSkus(targetId, {
           attribute_definitions: attrDefs,
           skus: formattedSkus,
           version: ver
         });
-        // replaceSkus thực hiện atomicCasUpdate nên product version tăng thêm 1
-        ver = ver + 1;
+        ver = Number(skuRes?.data?.version ?? skuRes?.version) || (ver + 1);
         setCurrentVersion(ver);
 
-        // Xuất bản sản phẩm (§3.2 POST /seller/products/{id}/publish)
+        // Xuất bản sản phẩm (POST /seller/products/{id}/publish)
         await sellerProductApi.publishProduct(targetId, ver);
       } else {
-        // Tạo mới SPU Draft theo DTO thuần túy BE (§3.2 POST /seller/products)
+        // Tạo mới SPU Draft theo DTO thuần túy BE (POST /seller/products)
         const createRes = await sellerProductApi.createProductDraft({
           title: spuName.trim(),
-          slug: generateSafeSlug(spuCode || spuName),
+          slug: generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -899,12 +918,32 @@ function ProductEditorForm({ product, onClose, onSave }) {
     } catch (err) {
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
-        alert('Phiên đăng nhập chưa được xác thực (401 Unauthorized). Vui lòng đăng nhập tài khoản Người bán!');
+        setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        alert(`Không thể đăng bán: ${err?.response?.data?.message || err.message}`);
+        setFormError(`Không thể đăng bán: ${err?.response?.data?.message || err.message}`);
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!product) {
+      return Boolean(spuName.trim() || brand.trim() || description.trim() || images.length > 0 || singleSkuPrice);
+    }
+    return (
+      spuName.trim() !== (product.title || product.name || '').trim() ||
+      brand.trim() !== (product.brand || '').trim() ||
+      description.trim() !== (product.description || '').trim()
+    );
+  }, [product, spuName, brand, description, images.length, singleSkuPrice]);
+
+  const handleRequestClose = () => {
+    if (loading) return;
+    if (hasUnsavedChanges) {
+      setShowConfirmClose(true);
+    } else {
+      onClose();
     }
   };
 
@@ -917,12 +956,12 @@ function ProductEditorForm({ product, onClose, onSave }) {
             {product ? 'CHỈNH SỬA SẢN PHẨM' : 'THÊM SẢN PHẨM MỚI'}
           </h2>
           <p className="text-[12px] text-slate-500 mt-0.5">
-            Tạo SPU và các biến thể SKU bán hàng
+            Thiết lập thông tin, phân loại biến thể và giá bán sản phẩm
           </p>
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleRequestClose}
           aria-label="Đóng"
           className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
         >
@@ -930,13 +969,13 @@ function ProductEditorForm({ product, onClose, onSave }) {
         </button>
       </div>
 
-      {/* 4 Steps bar (Khớp Penpot) */}
+      {/* 4 Steps bar */}
       <div className="px-8 py-3 bg-white border-b border-slate-100 flex items-center justify-between text-[12px] font-semibold text-slate-500">
         {[
           { num: 1, title: 'Thông tin cơ bản' },
-          { num: 2, title: 'Phân loại SKU' },
-          { num: 3, title: 'Giá & kho' },
-          { num: 4, title: 'Vận chuyển' }
+          { num: 2, title: 'Phân loại hàng' },
+          { num: 3, title: 'Bảng giá biến thể' },
+          { num: 4, title: 'Xác nhận & Đăng bán' }
         ].map(s => (
           <button
             key={s.num}
@@ -958,6 +997,23 @@ function ProductEditorForm({ product, onClose, onSave }) {
 
       {/* Body Steps */}
       <div className="p-8 overflow-y-auto space-y-8 text-[13px] flex-1">
+        {formError && (
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] font-medium flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFormError(null)}
+              aria-label="Đóng thông báo lỗi"
+              className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {step === 1 && (
           <BasicInfoStep
             spuName={spuName}
@@ -1071,18 +1127,20 @@ function ProductEditorForm({ product, onClose, onSave }) {
             <button
               type="button"
               onClick={() => setStep(step - 1)}
-              className="px-4 py-2 text-slate-600 hover:text-slate-900 text-[13px] font-semibold cursor-pointer"
+              className="px-4 py-2 text-slate-600 hover:text-slate-900 text-[13px] font-semibold cursor-pointer inline-flex items-center gap-1.5"
             >
-              ← Quay lại
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Quay lại</span>
             </button>
           )}
           {step < 4 ? (
             <button
               type="button"
               onClick={handleNextStep}
-              className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors cursor-pointer"
+              className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors cursor-pointer inline-flex items-center gap-1.5"
             >
-              Tiếp theo →
+              <span>Tiếp theo</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           ) : (
             <button
@@ -1097,11 +1155,25 @@ function ProductEditorForm({ product, onClose, onSave }) {
         </div>
       </div>
 
-      {/* Overlay / Add SKU attribute Modal (Khớp Penpot) */}
+      {/* Overlay / Add SKU attribute Modal */}
       <AddAttributeModal
         isOpen={isAddAttrModalOpen}
         onClose={() => setIsAddAttrModalOpen(false)}
         onAddAttribute={handleAddNewAttribute}
+      />
+
+      <ConfirmDialog
+        isOpen={showConfirmClose}
+        title="Rời khỏi trình chỉnh sửa sản phẩm?"
+        message="Bạn có thay đổi chưa được lưu nháp hoặc đăng bán. Bạn có chắc muốn đóng mà không lưu?"
+        confirmText="Đóng không lưu"
+        cancelText="Tiếp tục chỉnh sửa"
+        confirmVariant="danger"
+        onCancel={() => setShowConfirmClose(false)}
+        onConfirm={() => {
+          setShowConfirmClose(false);
+          onClose();
+        }}
       />
     </div>
   );
@@ -1120,7 +1192,7 @@ export default function ProductEditorModal({ isOpen, product = null, onClose, on
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-8 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-8 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
       <ProductEditorForm
         key={product ? (product.product_id || product.id || product.productId) : 'new-product'}
         product={product}

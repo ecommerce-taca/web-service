@@ -1,7 +1,9 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { X, PartyPopper, AlertTriangle, ClipboardList, FileText } from 'lucide-react';
+import { X, PartyPopper, AlertTriangle, ClipboardList, FileText, RefreshCw } from 'lucide-react';
+import { Button } from '@taca/ui-components';
 import SellerPolicyModal from '../../../components/common/SellerPolicyModal';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import {
   getOnboardingProgress,
   updateOnboardingProfile,
@@ -18,41 +20,56 @@ import {
 } from '../../../services/seller-shop.api';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 
-// Subcomponents
 import OnboardingStepper from '../components/OnboardingStepper';
 import OnboardingAlerts from '../components/OnboardingAlerts';
 
-// Lazy-loaded step components to optimize chunk size and isolate address data
 const ProfileStep = lazy(() => import('../components/steps/ProfileStep'));
 const KycStep = lazy(() => import('../components/steps/KycStep'));
 const WarehouseStep = lazy(() => import('../components/steps/WarehouseStep'));
 const BankStep = lazy(() => import('../components/steps/BankStep'));
 import { useSellerRealtimeStatus } from '../../../hooks/useSellerRealtimeStatus';
 
+const KYC_BADGE_MAP = {
+  APPROVED: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  PENDING: { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  NEEDS_INFO: { label: 'Cần bổ sung', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  REJECTED: { label: 'Cần chỉnh sửa', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  DRAFT: { label: 'Đang thiết lập', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+};
+
+const SHOP_STATUS_MAP = {
+  ACTIVE: 'Đang hoạt động',
+  DRAFT: 'Bản nháp',
+  INACTIVE: 'Tạm ngưng',
+  SUSPENDED: 'Tạm khóa',
+};
+
 export default function OnboardingPage() {
   const location = useLocation();
   const isShell = location.pathname.startsWith('/seller');
   const basePath = isShell ? '/seller' : '';
 
-  // Hook WebSocket / SSE Realtime Status (AUD-04)
   const { notification: realtimeNotification, dismissNotification } = useSellerRealtimeStatus();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isPolicyOpen, setIsPolicyOpen] = useState(false);
+  const [pendingDeleteDocId, setPendingDeleteDocId] = useState(null);
+  const successTimerRef = useRef(null);
 
-  // Onboarding metadata
-  const [currentStep, setCurrentStep] = useState('PROFILE'); // 'PROFILE' | 'KYC' | 'WAREHOUSE' | 'BANK'
+  // Onboarding metadata (neutral initial values until loaded)
+  const [currentStep, setCurrentStep] = useState('PROFILE');
   const [stepStatuses, setStepStatuses] = useState({
-    PROFILE: true,
-    KYC: true,
-    WAREHOUSE: true,
-    BANK: true,
+    PROFILE: false,
+    KYC: false,
+    WAREHOUSE: false,
+    BANK: false,
   });
-  const [kycStatus, setKycStatus] = useState('APPROVED'); // 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED'
-  const [shopStatus, setShopStatus] = useState('ACTIVE');
+  const [kycStatus, setKycStatus] = useState('DRAFT');
+  const [shopStatus, setShopStatus] = useState('DRAFT');
   const [blockers, setBlockers] = useState([]);
   const [rejectReason, setRejectReason] = useState('');
 
@@ -92,22 +109,23 @@ export default function OnboardingPage() {
   const [selectedWardCode, setSelectedWardCode] = useState('');
   const [wards, setWards] = useState([]);
 
-  // Step 4: Bank State (Mặc định NCB - Chuẩn kiểm thử VNPAY Sandbox)
+  // Step 4: Bank State
+  const defaultBank = VIETNAM_BANK_CATALOG[0] || { code: 'VCB', name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)' };
   const [bankForm, setBankForm] = useState({
-    bank_code: 'NCB',
-    bank_name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
+    bank_code: defaultBank.code,
+    bank_name: defaultBank.name,
     account_name: '',
     account_number: '',
     confirm_account_name: true,
   });
   const [bankSummary, setBankSummary] = useState(null);
 
-  const applyData = (progress, shop, docs) => {
+  const applyData = useCallback((progress, shop, docs) => {
     if (progress) {
       setKycStatus(progress.kyc_status || 'DRAFT');
       setShopStatus(progress.shop_status || 'DRAFT');
       setBlockers(progress.blockers || []);
-      if (progress.reject_reason) setRejectReason(progress.reject_reason);
+      setRejectReason(progress.reject_reason || '');
 
       const map = {};
       (progress.steps || []).forEach((s) => {
@@ -130,10 +148,14 @@ export default function OnboardingPage() {
         // ignore
       }
 
-      const cachedTax = (userId && localStorage.getItem(`taca_seller_tax_code_${userId}`)) ||
-                        localStorage.getItem('taca_seller_tax_code') || '';
+      const cachedTax =
+        (userId && localStorage.getItem(`taca_seller_tax_code_${userId}`)) ||
+        localStorage.getItem('taca_seller_tax_code') ||
+        '';
       const resolvedTaxCode = shop.tax_code || cachedTax || '';
-      const resolvedTaxMasked = shop.tax_code_masked || (resolvedTaxCode ? `${resolvedTaxCode.slice(0, 3)}*****${resolvedTaxCode.slice(-2)}` : '');
+      const resolvedTaxMasked =
+        shop.tax_code_masked ||
+        (resolvedTaxCode ? `${resolvedTaxCode.slice(0, 3)}*****${resolvedTaxCode.slice(-2)}` : '');
 
       setProfileForm({
         name: shop.name || '',
@@ -159,7 +181,6 @@ export default function OnboardingPage() {
           cod_enabled: ws.cod_enabled !== false,
         });
 
-        // Đồng bộ mã Tỉnh / Phường (nếu backend trả về trực tiếp; WarehouseStep sẽ tự động phân giải nếu chỉ có tên)
         setSelectedProvinceCode(ws.province_code || '');
         setSelectedWardCode(ws.ward_code || '');
       }
@@ -168,8 +189,8 @@ export default function OnboardingPage() {
         setBankSummary(shop.bank_summary);
         setBankForm((prev) => ({
           ...prev,
-          bank_code: shop.bank_summary.bank_code || 'NCB',
-          bank_name: shop.bank_summary.bank_name || 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
+          bank_code: shop.bank_summary.bank_code || defaultBank.code,
+          bank_name: shop.bank_summary.bank_name || defaultBank.name,
           account_name: shop.bank_summary.account_name || '',
         }));
       }
@@ -178,67 +199,92 @@ export default function OnboardingPage() {
     if (docs) {
       setKycDocs(docs);
     }
-  };
+  }, [defaultBank.code, defaultBank.name]);
+
+  const loadAll = useCallback(() => {
+    setLoading(true);
+    setLoadError('');
+    return Promise.all([getOnboardingProgress(), getShopProfile(), getKycDocuments()])
+      .then(([progress, shop, docs]) => {
+        applyData(progress, shop, docs);
+      })
+      .catch((err) => {
+        setLoadError(
+          err?.response?.data?.error?.message ||
+            err?.message ||
+            'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.'
+        );
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [applyData]);
 
   useEffect(() => {
     let ignore = false;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setLoadError('');
 
-    const loadAll = () => {
-      Promise.all([
-        getOnboardingProgress(),
-        getShopProfile(),
-        getKycDocuments(),
-      ])
+      Promise.all([getOnboardingProgress(), getShopProfile(), getKycDocuments()])
         .then(([progress, shop, docs]) => {
-          if (!ignore) {
-            applyData(progress, shop, docs);
-          }
+          if (!ignore) applyData(progress, shop, docs);
         })
         .catch((err) => {
           if (!ignore) {
-            console.error('Lỗi nạp dữ liệu onboarding:', err);
-            setErrorMessage(err?.response?.data?.error?.message || 'Không thể tải tiến độ onboarding. Vui lòng thử lại.');
+            setLoadError(
+              err?.response?.data?.error?.message ||
+                err?.message ||
+                'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.'
+            );
           }
         })
         .finally(() => {
-          if (!ignore) {
-            setLoading(false);
-          }
+          if (!ignore) setLoading(false);
         });
+    }, 0);
+
+    const handleRefresh = () => {
+      if (!ignore) loadAll();
     };
 
-    loadAll();
-
-    const handleKycUpdated = () => {
-      loadAll();
-    };
-
-    window.addEventListener('taca:kyc_updated', handleKycUpdated);
-    window.addEventListener('storage', handleKycUpdated);
-    window.addEventListener('auth:logout', handleKycUpdated);
-    window.addEventListener('auth:login', handleKycUpdated);
+    window.addEventListener('taca:kyc_updated', handleRefresh);
+    window.addEventListener('storage', handleRefresh);
+    window.addEventListener('auth:logout', handleRefresh);
+    window.addEventListener('auth:login', handleRefresh);
 
     return () => {
       ignore = true;
-      window.removeEventListener('taca:kyc_updated', handleKycUpdated);
-      window.removeEventListener('storage', handleKycUpdated);
-      window.removeEventListener('auth:logout', handleKycUpdated);
-      window.removeEventListener('auth:login', handleKycUpdated);
+      clearTimeout(timer);
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      window.removeEventListener('taca:kyc_updated', handleRefresh);
+      window.removeEventListener('storage', handleRefresh);
+      window.removeEventListener('auth:logout', handleRefresh);
+      window.removeEventListener('auth:login', handleRefresh);
     };
-  }, []);
+  }, [applyData, loadAll]);
 
   const notifySuccess = (msg) => {
     setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(''), 3500);
+    if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    successTimerRef.current = setTimeout(() => setSuccessMessage(''), 4000);
   };
 
-  // Step 1: Submit Profile
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    setSaving(true);
     setErrorMessage('');
+    const cleanTax = String(profileForm.tax_code || '').replace(/\D/g, '');
+    if (cleanTax && (cleanTax.length < 10 || cleanTax.length > 14)) {
+      setErrorMessage('Mã số thuế doanh nghiệp phải gồm 10 đến 14 chữ số.');
+      return;
+    }
+    if (!cleanTax && !profileForm.tax_code_masked) {
+      setErrorMessage('Vui lòng nhập Mã số thuế (10–14 chữ số).');
+      return;
+    }
+
+    setSaving(true);
     try {
-      const cleanTax = String(profileForm.tax_code || '').replace(/\D/g, '');
       const userRaw = localStorage.getItem('taca_user');
       let userId = null;
       try {
@@ -253,16 +299,16 @@ export default function OnboardingPage() {
       }
 
       await updateOnboardingProfile({
-        name: profileForm.name,
-        business_name: profileForm.business_name,
+        name: profileForm.name.trim(),
+        business_name: profileForm.business_name.trim(),
         tax_code: cleanTax || profileForm.tax_code,
         description: profileForm.description,
       });
       setStepStatuses((prev) => ({ ...prev, PROFILE: true }));
-      notifySuccess('Đã cập nhật hồ sơ gian hàng thành công!');
+      notifySuccess('Đã lưu thông tin hồ sơ gian hàng.');
       setCurrentStep('KYC');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu hồ sơ.');
+      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu hồ sơ gian hàng.');
     } finally {
       setSaving(false);
     }
@@ -294,21 +340,17 @@ export default function OnboardingPage() {
       });
 
       if (presign?.upload_url && !presign.upload_url.includes('storage.example')) {
-        try {
-          const uploadHeaders = {
-            'Content-Type': file.type || 'application/pdf',
-            ...(presign.required_headers || {}),
-          };
-          const s3Res = await fetch(presign.upload_url, {
-            method: 'PUT',
-            body: file,
-            headers: uploadHeaders,
-          });
-          if (!s3Res.ok && s3Res.status !== 0) {
-            console.warn('Cảnh báo tải file lên S3:', s3Res.status, s3Res.statusText);
-          }
-        } catch (s3Err) {
-          console.warn('Lỗi khi PUT file lên S3 presigned URL:', s3Err);
+        const uploadHeaders = {
+          'Content-Type': file.type || 'application/pdf',
+          ...(presign.required_headers || {}),
+        };
+        const s3Res = await fetch(presign.upload_url, {
+          method: 'PUT',
+          body: file,
+          headers: uploadHeaders,
+        });
+        if (!s3Res.ok && s3Res.status !== 0) {
+          throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
         }
       }
 
@@ -342,16 +384,17 @@ export default function OnboardingPage() {
     }
   };
 
-  // Step 2: Xóa tài liệu đã tải lên
-  const handleDeleteKycDoc = async (docId) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa tài liệu này để tải lại file mới?')) return;
+  // Step 2: Xóa tài liệu đã tải lên (qua ConfirmDialog)
+  const handleConfirmDeleteKycDoc = async () => {
+    if (!pendingDeleteDocId) return;
     setSaving(true);
     setErrorMessage('');
     try {
-      await deleteKycDocument(docId);
+      await deleteKycDocument(pendingDeleteDocId);
       const docs = await getKycDocuments();
       setKycDocs(docs);
-      notifySuccess('Đã xóa tài liệu thành công!');
+      setPendingDeleteDocId(null);
+      notifySuccess('Đã xóa tài liệu pháp lý.');
     } catch (err) {
       setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi xóa tài liệu.');
     } finally {
@@ -430,8 +473,17 @@ export default function OnboardingPage() {
   // Step 4: Submit Bank
   const handleSaveBank = async (e) => {
     e.preventDefault();
-    if (!bankForm.account_number || !bankForm.account_name) {
-      setErrorMessage('Vui lòng điền đầy đủ số tài khoản và tên chủ tài khoản.');
+    const cleanAcc = String(bankForm.account_number || '').replace(/\D/g, '');
+    if (cleanAcc.length < 8 || cleanAcc.length > 20) {
+      setErrorMessage('Số tài khoản ngân hàng phải gồm 8 đến 20 chữ số.');
+      return;
+    }
+    if (!bankForm.account_name || bankForm.account_name.trim().length < 2) {
+      setErrorMessage('Vui lòng nhập đầy đủ tên chủ tài khoản ngân hàng.');
+      return;
+    }
+    if (!bankForm.confirm_account_name) {
+      setErrorMessage('Vui lòng xác nhận tên chủ tài khoản khớp với thông tin ngân hàng.');
       return;
     }
     setSaving(true);
@@ -441,19 +493,19 @@ export default function OnboardingPage() {
       const res = await updateOnboardingBank({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
-        account_name: bankForm.account_name,
-        account_number: bankForm.account_number,
-        confirm_account_name: true,
+        account_name: bankForm.account_name.trim(),
+        account_number: cleanAcc,
+        confirm_account_name: Boolean(bankForm.confirm_account_name),
       });
       setStepStatuses((prev) => ({ ...prev, BANK: true }));
       setBankSummary({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
-        account_name: bankForm.account_name.toUpperCase(),
+        account_name: bankForm.account_name.trim().toUpperCase(),
         account_number_masked: res.account_number_masked,
         verified: true,
       });
-      notifySuccess('Đã liên kết tài khoản ngân hàng nhận tiền thành công!');
+      notifySuccess('Đã liên kết tài khoản ngân hàng nhận tiền!');
     } catch (err) {
       setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi liên kết ngân hàng.');
     } finally {
@@ -461,9 +513,8 @@ export default function OnboardingPage() {
     }
   };
 
-  // Nộp toàn bộ hồ sơ Onboarding cho Admin thẩm định (§2.25)
   const handleSubmitKyc = async () => {
-    if (!profileForm.name || !profileForm.tax_code) {
+    if (!profileForm.name || (!profileForm.tax_code && !profileForm.tax_code_masked)) {
       setErrorMessage('Thông tin gian hàng chưa đầy đủ. Vui lòng hoàn thiện Bước 1.');
       setCurrentStep('PROFILE');
       return;
@@ -478,7 +529,7 @@ export default function OnboardingPage() {
       setCurrentStep('WAREHOUSE');
       return;
     }
-    if (!bankForm.account_number || !bankForm.account_name) {
+    if ((!bankForm.account_number && !bankSummary) || !bankForm.account_name) {
       setErrorMessage('Tài khoản ngân hàng chưa được hoàn tất. Vui lòng kiểm tra Bước 4.');
       setCurrentStep('BANK');
       return;
@@ -489,8 +540,10 @@ export default function OnboardingPage() {
     try {
       await submitKyc();
       setKycStatus('PENDING');
+      setRejectReason('');
+      setBlockers([]);
       setStepStatuses({ PROFILE: true, KYC: true, WAREHOUSE: true, BANK: true });
-      notifySuccess('Toàn bộ hồ sơ gian hàng đã được gửi thành công tới Ban Quản Trị để thẩm định!');
+      notifySuccess('Toàn bộ hồ sơ gian hàng đã được gửi thành công để xét duyệt.');
     } catch (err) {
       setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi nộp hồ sơ thẩm định.');
     } finally {
@@ -500,22 +553,38 @@ export default function OnboardingPage() {
 
   const stepsList = [
     { key: 'PROFILE', number: 1, label: 'Hồ sơ gian hàng', desc: 'Tên, mã số thuế & mô tả' },
-    { key: 'KYC', number: 2, label: 'Định danh KYC', desc: 'Giấy tờ pháp lý & ĐKKD' },
-    { key: 'WAREHOUSE', number: 3, label: 'Kho & Vận chuyển', desc: 'Địa chỉ lấy hàng & ĐVVC' },
+    { key: 'KYC', number: 2, label: 'Giấy tờ pháp lý', desc: 'Giấy phép ĐKKD / Hộ KD' },
+    { key: 'WAREHOUSE', number: 3, label: 'Kho lấy hàng', desc: 'Địa chỉ nhận & trả hàng' },
     { key: 'BANK', number: 4, label: 'Tài khoản nhận tiền', desc: 'Ngân hàng đối soát' },
   ];
 
   if (loading) {
     return (
       <div className="py-24 text-center">
-        <div className="inline-block w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3"></div>
-        <p className="text-[13px] font-semibold text-slate-500">Đang tải thông tin Onboarding...</p>
+        <div className="inline-block w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-[13px] font-semibold text-slate-500">Đang tải thông tin hồ sơ...</p>
       </div>
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="bg-white rounded-xl border border-rose-200 p-10 text-center space-y-3 max-w-lg mx-auto my-12">
+        <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" aria-hidden="true" />
+        <p className="text-[15px] font-bold text-slate-900">Không thể tải hồ sơ gian hàng</p>
+        <p className="text-[13px] text-slate-600">{loadError}</p>
+        <Button variant="primary" size="sm" onClick={loadAll}>
+          <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+          Thử lại
+        </Button>
+      </div>
+    );
+  }
+
+  const kycBadge = KYC_BADGE_MAP[kycStatus] || KYC_BADGE_MAP.DRAFT;
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-300">
+    <div className="space-y-6">
       {/* Realtime Notification Banner (AUD-04) */}
       {realtimeNotification && (
         <div
@@ -555,34 +624,23 @@ export default function OnboardingPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-              SELLER ONBOARDING
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded border ${kycBadge.cls}`}>
+              Hồ sơ: {kycBadge.label}
             </span>
-            <span
-              className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded ${
-                kycStatus === 'APPROVED'
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : kycStatus === 'PENDING'
-                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                  : 'bg-slate-100 text-slate-700 border border-slate-200'
-              }`}
-            >
-              KYC: {kycStatus === 'APPROVED' ? 'ĐÃ DUYỆT' : kycStatus === 'PENDING' ? 'CHỜ DUYỆT' : 'CHƯA NỘP'}
-            </span>
-            <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              TRẠNG THÁI: {shopStatus}
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+              Gian hàng: {SHOP_STATUS_MAP[shopStatus] || 'Đang thiết lập'}
             </span>
           </div>
-          <h1 className="text-[26px] font-extrabold text-slate-900 tracking-tight">
-            Thiết lập gian hàng & Định danh người bán
+          <h1 className="text-[24px] font-extrabold text-slate-900 tracking-tight">
+            Thiết lập gian hàng & Hồ sơ pháp lý
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Hoàn thiện 4 bước theo tiêu chuẩn Sàn thương mại điện tử Taca để bắt đầu kinh doanh.
+            Hoàn thiện 4 bước bên dưới để kích hoạt gian hàng và bắt đầu kinh doanh.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {successMessage && (
             <span className="text-[12px] text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
               {successMessage}
@@ -591,16 +649,16 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => setIsPolicyOpen(true)}
-            className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-[#4F46E5] border border-indigo-200 rounded-lg font-semibold text-[13px] transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-[#4F46E5] border border-indigo-200 rounded-lg font-semibold text-[12px] transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <FileText className="w-4 h-4" aria-hidden="true" />
             <span>Quy chế người bán</span>
           </button>
           <Link
             to={`${basePath}/`}
-            className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[13px] transition-colors shadow-2xs"
+            className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[12px] transition-colors no-underline"
           >
-            Về Dashboard
+            Về Tổng quan
           </Link>
         </div>
       </div>
@@ -630,7 +688,7 @@ export default function OnboardingPage() {
       />
 
       {/* STEP CONTENT PANELS */}
-      <div className="bg-white rounded-xl border border-slate-200 p-8 shadow-xs">
+      <div className="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-sm">
         <Suspense fallback={<div className="py-12 text-center text-slate-400 text-sm">Đang tải biểu mẫu...</div>}>
           {currentStep === 'PROFILE' && (
             <ProfileStep
@@ -650,7 +708,7 @@ export default function OnboardingPage() {
               hasBusinessReg={hasBusinessReg}
               isKycComplete={isKycComplete}
               onUploadKycDoc={handleUploadKycDoc}
-              onDeleteKycDoc={handleDeleteKycDoc}
+              onDeleteKycDoc={(docId) => setPendingDeleteDocId(docId)}
               onBackToProfile={() => setCurrentStep('PROFILE')}
               onContinueToWarehouse={handleContinueToWarehouse}
             />
@@ -694,6 +752,17 @@ export default function OnboardingPage() {
       <SellerPolicyModal
         isOpen={isPolicyOpen}
         onClose={() => setIsPolicyOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteDocId)}
+        onClose={() => setPendingDeleteDocId(null)}
+        onConfirm={handleConfirmDeleteKycDoc}
+        title="Xóa tài liệu pháp lý"
+        description="Bạn có chắc chắn muốn xóa tệp tài liệu này để tải lên tệp mới không?"
+        confirmText="Xóa tài liệu"
+        tone="danger"
+        loading={saving}
       />
     </div>
   );

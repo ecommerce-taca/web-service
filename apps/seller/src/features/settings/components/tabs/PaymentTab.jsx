@@ -1,9 +1,10 @@
 import PropTypes from 'prop-types';
 import { Check } from 'lucide-react';
+import { Button } from '@taca/ui-components';
 import { VIETNAM_BANK_CATALOG } from '../../../../services/seller-shop.api';
 
 /**
- * Tab 5: Tài khoản ngân hàng đối soát & rút tiền (PUT /seller/onboarding/bank - §2.26)
+ * Tab 3: Tài khoản ngân hàng nhận tiền đối soát
  */
 export default function PaymentTab({
   bankSummary,
@@ -15,23 +16,23 @@ export default function PaymentTab({
   return (
     <form onSubmit={onSaveBank} className="space-y-6 text-[13px]">
       <div>
-        <h2 className="text-[16px] font-bold text-slate-900 uppercase tracking-tight">
-          TÀI KHOẢN NGÂN HÀNG ĐỐI SOÁT & RÚT TIỀN (PUT /seller/onboarding/bank - §2.26)
+        <h2 className="text-[16px] font-bold text-slate-900 tracking-tight">
+          Tài khoản ngân hàng đối soát & nhận tiền
         </h2>
         <p className="text-[12px] text-slate-500 mt-1">
-          Doanh thu bán hàng từ ví số dư sẽ được đối soát tự động về tài khoản ngân hàng chính chủ này.
+          Doanh thu bán hàng từ ví sẽ được đối soát và chuyển về tài khoản ngân hàng chính chủ này.
         </p>
       </div>
 
       {bankSummary && (
         <div className="p-5 bg-emerald-50/80 rounded-xl border border-emerald-200 space-y-1">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">
               Tài khoản liên kết hiện tại
             </span>
             <span className="text-xs font-bold px-2 py-0.5 bg-white text-emerald-700 border border-emerald-200 rounded inline-flex items-center gap-1">
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Đã xác thực KYC</span>
+              <span>Đã liên kết</span>
             </span>
           </div>
           <p className="text-[15px] font-extrabold text-slate-900">{bankSummary.bank_name}</p>
@@ -42,13 +43,14 @@ export default function PaymentTab({
       )}
 
       <div className="space-y-4 pt-2">
-        <h3 className="font-bold text-slate-800 text-[14px]">Cập nhật tài khoản thụ hưởng mới</h3>
+        <h3 className="font-bold text-slate-800 text-[14px]">Cập nhật tài khoản thụ hưởng</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Ngân hàng * (bank_code / bank_name)
+            <label htmlFor="settings-bank-code" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Ngân hàng thụ hưởng <span className="text-rose-600">*</span>
             </label>
             <select
+              id="settings-bank-code"
               value={bankForm.bank_code}
               onChange={(e) => {
                 const b = VIETNAM_BANK_CATALOG.find((x) => x.code === e.target.value);
@@ -69,12 +71,15 @@ export default function PaymentTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Số tài khoản ngân hàng * (account_number)
+            <label htmlFor="settings-bank-number" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Số tài khoản (8–20 chữ số) <span className="text-rose-600">*</span>
             </label>
             <input
+              id="settings-bank-number"
               type="text"
               required
+              minLength={8}
+              maxLength={20}
               value={bankForm.account_number}
               onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value.replace(/\D/g, '') })}
               placeholder="Nhập 8–20 chữ số"
@@ -83,29 +88,38 @@ export default function PaymentTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Tên chủ tài khoản * (account_name: VIẾT HOA)
+            <label htmlFor="settings-bank-holder" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Tên chủ tài khoản (viết hoa không dấu) <span className="text-rose-600">*</span>
             </label>
             <input
+              id="settings-bank-holder"
               type="text"
               required
               value={bankForm.account_name}
               onChange={(e) => setBankForm({ ...bankForm, account_name: e.target.value.toUpperCase() })}
-              placeholder="VD: NGUYEN MINH ANH"
+              placeholder="VD: NGUYEN VAN A"
               className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
             />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="inline-flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(bankForm.confirm_account_name)}
+                onChange={(e) => setBankForm({ ...bankForm, confirm_account_name: e.target.checked })}
+                className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+              />
+              <span>Tôi xác nhận tên chủ tài khoản khớp với chủ thể đăng ký gian hàng.</span>
+            </label>
           </div>
         </div>
       </div>
 
       <div className="pt-4 border-t border-slate-200 flex justify-end">
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-        >
+        <Button type="submit" variant="primary" loading={saving}>
           {saving ? 'Đang lưu...' : 'Lưu tài khoản ngân hàng'}
-        </button>
+        </Button>
       </div>
     </form>
   );

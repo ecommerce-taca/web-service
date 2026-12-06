@@ -24,7 +24,7 @@ export default function StockAdjustModal({
   onReloadInventory,
 }) {
   const [mode, setMode] = useState('add'); // 'add' | 'subtract' | 'set'
-  const [amount, setAmount] = useState('10');
+  const [amount, setAmount] = useState('');
   const [reason, setReason] = useState(REASON_PRESETS[0]);
   const [customReason, setCustomReason] = useState('');
   const [loading, setLoading] = useState(false);
@@ -59,7 +59,7 @@ export default function StockAdjustModal({
     setIsConcurrencyError(false);
 
     if (item.status !== 'ACTIVE') {
-      setErrorMsg(`SKU đang ở trạng thái ${item.status}. Backend chỉ cho phép điều chỉnh SKU ACTIVE.`);
+      setErrorMsg('Chỉ có thể điều chỉnh tồn kho cho phân loại đang ở trạng thái Đang bán.');
       return;
     }
 
@@ -69,7 +69,7 @@ export default function StockAdjustModal({
     }
 
     if (delta === 0) {
-      setErrorMsg('Mức thay đổi tồn kho (delta_available) phải khác 0.');
+      setErrorMsg('Số lượng điều chỉnh phải khác 0.');
       return;
     }
 
@@ -97,7 +97,7 @@ export default function StockAdjustModal({
 
     const versionNum = Number(item.version);
     if (!Number.isInteger(versionNum) || versionNum < 1) {
-      setErrorMsg('Thiếu version đồng bộ từ máy chủ. Vui lòng tải lại danh sách tồn kho.');
+      setErrorMsg('Thiếu thông tin đồng bộ dữ liệu. Vui lòng tải lại danh sách tồn kho.');
       return;
     }
 
@@ -127,7 +127,7 @@ export default function StockAdjustModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="stock-adjust-title"
@@ -140,7 +140,7 @@ export default function StockAdjustModal({
               Điều chỉnh tồn kho khả dụng
             </h2>
             <p className="text-[12px] font-mono text-slate-500 mt-0.5">
-              {item.seller_sku || item.sku_id} · v{item.version}
+              {item.seller_sku || item.sku_id}
             </p>
           </div>
           <button
@@ -163,7 +163,7 @@ export default function StockAdjustModal({
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Đang giữ đơn (Reserved)</div>
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Đang giữ cho đơn chờ</div>
               <div className="text-[20px] font-extrabold text-slate-500 mt-0.5">
                 {Number(item.reserved_qty ?? 0).toLocaleString('vi-VN')}
               </div>
@@ -183,7 +183,7 @@ export default function StockAdjustModal({
                   className="px-3 py-1 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                  <span>Tải lại số dư & version mới nhất</span>
+                  <span>Tải lại tồn kho mới nhất</span>
                 </button>
               )}
             </div>
@@ -231,7 +231,7 @@ export default function StockAdjustModal({
                 type="button"
                 onClick={() => {
                   setMode('set');
-                  setAmount(String(currentAvailable));
+                  setAmount('');
                   regenerateIdempotencyKey();
                 }}
                 className={`py-2 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -266,12 +266,13 @@ export default function StockAdjustModal({
                 setAmount(e.target.value);
                 regenerateIdempotencyKey();
               }}
+              placeholder={mode === 'set' ? `Hiện tại: ${currentAvailable}` : 'Nhập số lượng...'}
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-[15px] font-bold text-slate-900 focus:outline-none focus:border-[#4F46E5]"
               required
             />
             <div className="mt-1.5 flex items-center justify-between text-[12px]">
               <span className="text-slate-500">
-                Delta gửi lên BE:{' '}
+                Chênh lệch áp dụng:{' '}
                 <strong className="font-mono text-slate-800">
                   {delta > 0 ? `+${delta}` : delta}
                 </strong>
@@ -297,7 +298,7 @@ export default function StockAdjustModal({
               htmlFor="adjust-reason-select"
               className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
             >
-              Lý do điều chỉnh (Audit Ledger) *
+              Lý do điều chỉnh *
             </label>
             <select
               id="adjust-reason-select"

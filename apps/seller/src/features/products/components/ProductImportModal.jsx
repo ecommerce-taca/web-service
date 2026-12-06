@@ -44,7 +44,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
         window.URL.revokeObjectURL(url);
       }
     } catch (err) {
-      alert(`Không thể tải file mẫu: ${err.message}`);
+      setError(`Không thể tải file mẫu: ${err?.message || err}`);
     } finally {
       setDownloadingTemplate(false);
     }
@@ -186,7 +186,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
         window.URL.revokeObjectURL(url);
       }
     } catch (err) {
-      alert(`Lỗi tải báo cáo: ${err?.message || err}`);
+      setError(`Lỗi tải báo cáo: ${err?.message || err}`);
     }
   };
 
@@ -203,7 +203,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[620px] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
@@ -212,7 +212,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
               NHẬP SẢN PHẨM HÀNG LOẠT (EXCEL)
             </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
-              Tải file mẫu, điền dữ liệu SPU/SKU và tải lên hệ thống.
+              Tải tệp mẫu, điền dữ liệu sản phẩm và tải lên hệ thống.
             </p>
           </div>
           <button

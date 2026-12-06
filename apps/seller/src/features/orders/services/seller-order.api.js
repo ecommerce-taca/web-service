@@ -30,14 +30,35 @@ const saveStoredMockOrders = (ordersData) => {
 export const getSellerOrders = async (params = {}) => {
   if (!isMockMode()) {
     const res = await apiClient.get('/seller/orders', { params });
-    return res?.data || res;
+    const raw = res?.data || res || {};
+    const items = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw.items)
+      ? raw.items
+      : Array.isArray(raw.orders)
+      ? raw.orders
+      : Array.isArray(raw.data)
+      ? raw.data
+      : [];
+    const total = Number(raw.total ?? raw.meta?.total ?? items.length) || 0;
+    const size = Number(raw.size ?? raw.meta?.size ?? params.size ?? 20) || 20;
+    const page = Number(raw.page ?? raw.meta?.page ?? params.page ?? 1) || 1;
+    const totalPages = Math.max(1, Number(raw.total_pages ?? raw.meta?.total_pages) || Math.ceil(total / size) || 1);
+    return {
+      metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
+      items,
+      total,
+      page,
+      size,
+      total_pages: totalPages,
+    };
   }
 
   // Giả lập độ trễ mạng trong môi trường Mock
   await new Promise((r) => setTimeout(r, 200));
 
   const currentOrders = getStoredMockOrders();
-  const { status, search } = params;
+  const { status, search, sort = 'newest', page = 1, size = 20 } = params;
 
   let items = [...currentOrders.items];
 
@@ -49,18 +70,34 @@ export const getSellerOrders = async (params = {}) => {
     const q = search.toLowerCase();
     items = items.filter(
       (item) =>
-        item.id.toLowerCase().includes(q) ||
-        item.customer.toLowerCase().includes(q) ||
-        item.product.toLowerCase().includes(q)
+        (item.id || '').toLowerCase().includes(q) ||
+        (item.customer || '').toLowerCase().includes(q) ||
+        (item.product || '').toLowerCase().includes(q)
     );
   }
 
+  const parseAmountVal = (o) => Number(String(o.cod_amount || o.amount || '0').replace(/\D/g, '')) || 0;
+  if (sort === 'amount_desc') {
+    items.sort((a, b) => parseAmountVal(b) - parseAmountVal(a));
+  } else if (sort === 'amount_asc') {
+    items.sort((a, b) => parseAmountVal(a) - parseAmountVal(b));
+  } else if (sort === 'oldest') {
+    items.reverse();
+  }
+
+  const total = items.length;
+  const pageNum = Math.max(1, Number(page) || 1);
+  const sizeNum = Math.max(1, Number(size) || 20);
+  const start = (pageNum - 1) * sizeNum;
+  const paged = items.slice(start, start + sizeNum);
+
   return {
     metrics: currentOrders.metrics,
-    items,
-    total: items.length,
-    page: params.page || 1,
-    size: params.size || 20,
+    items: paged,
+    total,
+    page: pageNum,
+    size: sizeNum,
+    total_pages: Math.max(1, Math.ceil(total / sizeNum)),
   };
 };
 

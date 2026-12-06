@@ -35,7 +35,7 @@ export default function AddAttributeModal({ isOpen, onClose, onAddAttribute }) {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in">
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[520px] p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h4 className="text-[16px] font-bold text-slate-900 uppercase">
@@ -151,7 +151,7 @@ export default function AddAttributeModal({ isOpen, onClose, onAddAttribute }) {
             {newAttrValues.map((val, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-800 shadow-2xs"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-800 shadow-sm"
               >
                 <span>{val}</span>
                 <button

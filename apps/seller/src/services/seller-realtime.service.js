@@ -7,6 +7,7 @@
  */
 
 import { getOnboardingProgress } from './seller-shop.api';
+import { isMockMode } from '../../../../shared/utils/api-client';
 
 class SellerRealtimeService {
   constructor() {
@@ -36,8 +37,12 @@ class SellerRealtimeService {
       return;
     }
 
+    if (isMockMode()) {
+      this._startFallbackSync();
+      return;
+    }
+
     this._setupWebSocket(token);
-    this._startFallbackSync();
   }
 
   /**
@@ -49,7 +54,7 @@ class SellerRealtimeService {
     }
 
     try {
-      const gatewayTarget = import.meta.env.VITE_GATEWAY_TARGET || 'http://localhost:8081';
+      const gatewayTarget = import.meta.env.VITE_GATEWAY_TARGET || window.location.origin;
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       
       // Xây dựng WS URL qua API Gateway: /ws/notifications hoặc /ws/events

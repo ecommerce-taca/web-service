@@ -15,6 +15,7 @@ import StatusBadge from '../../../components/common/StatusBadge';
 import StockAdjustModal from '../components/StockAdjustModal';
 import { getSellerInventory, isValidUuid } from '../services/seller-inventory.api';
 import { sellerProductApi } from '../../products/services/seller-product.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const FALLBACK_PRODUCT_TITLES = {
   '01912f31-0001-7000-8000-000000000001': 'iPhone 16 Pro Max Chính Hãng VN/A',
@@ -26,15 +27,15 @@ const FALLBACK_PRODUCT_TITLES = {
 
 const STATUS_TABS = [
   { id: 'ALL', label: 'Tất cả' },
-  { id: 'ACTIVE', label: 'Đang bán (ACTIVE)' },
-  { id: 'DISABLED', label: 'Tạm khóa (DISABLED)' },
-  { id: 'ARCHIVED', label: 'Đã lưu trữ (ARCHIVED)' },
+  { id: 'ACTIVE', label: 'Đang bán' },
+  { id: 'DISABLED', label: 'Tạm khóa' },
+  { id: 'ARCHIVED', label: 'Đã lưu trữ' },
 ];
 
 const STATUS_DISPLAY_MAP = {
-  ACTIVE: { label: 'ACTIVE', type: 'active' },
-  DISABLED: { label: 'DISABLED', type: 'pending' },
-  ARCHIVED: { label: 'ARCHIVED', type: 'default' },
+  ACTIVE: { label: 'Đang bán', type: 'active' },
+  DISABLED: { label: 'Tạm khóa', type: 'pending' },
+  ARCHIVED: { label: 'Đã lưu trữ', type: 'archived' },
 };
 
 export default function InventoryPage() {
@@ -49,7 +50,9 @@ export default function InventoryPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [onlyLowStockOnPage, setOnlyLowStockOnPage] = useState(false);
-  const [productDirectory, setProductDirectory] = useState(() => ({ ...FALLBACK_PRODUCT_TITLES }));
+  const [productDirectory, setProductDirectory] = useState(() =>
+    isMockMode() ? { ...FALLBACK_PRODUCT_TITLES } : {}
+  );
 
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -196,22 +199,25 @@ export default function InventoryPage() {
   );
 
   const handleAdjustSuccess = (updatedData) => {
+    let matchedSkuCode = '';
     setItems((prev) =>
-      prev.map((item) =>
-        item.sku_id === updatedData.sku_id
-          ? {
-              ...item,
-              available_qty: updatedData.available_qty,
-              reserved_qty: updatedData.reserved_qty,
-              version: updatedData.version,
-              updated_at: new Date().toISOString(),
-            }
-          : item
-      )
+      prev.map((item) => {
+        if (item.sku_id === updatedData.sku_id) {
+          matchedSkuCode = item.seller_sku || '';
+          return {
+            ...item,
+            available_qty: updatedData.available_qty,
+            reserved_qty: updatedData.reserved_qty,
+            version: updatedData.version,
+            updated_at: new Date().toISOString(),
+          };
+        }
+        return item;
+      })
     );
     setFeedback({
       type: 'success',
-      message: `Đã cập nhật tồn kho SKU ${updatedData.sku_id.slice(0, 8)}... → Khả dụng: ${updatedData.available_qty} (version ${updatedData.version}).`,
+      message: `Đã cập nhật tồn kho ${matchedSkuCode ? `SKU ${matchedSkuCode}` : 'phân loại'} → Khả dụng: ${Number(updatedData.available_qty ?? 0).toLocaleString('vi-VN')}.`,
     });
     setTimeout(() => setFeedback(null), 4000);
     setRefreshTick((t) => t + 1);
@@ -235,7 +241,7 @@ export default function InventoryPage() {
             <span>Quản lý tồn kho SKU</span>
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Theo dõi số dư khả dụng, tồn kho đang giữ cho đơn hàng (reserved) và điều chỉnh tồn kho theo version.
+            Theo dõi số dư khả dụng, tồn kho đang giữ cho đơn hàng và điều chỉnh số lượng theo từng phân loại.
           </p>
         </div>
 
@@ -243,7 +249,7 @@ export default function InventoryPage() {
           type="button"
           onClick={() => setRefreshTick((t) => t + 1)}
           disabled={loading}
-          className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[13px] font-semibold flex items-center gap-2 shadow-2xs transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
+          className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[13px] font-semibold flex items-center gap-2 shadow-sm transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Làm mới</span>
@@ -273,7 +279,7 @@ export default function InventoryPage() {
       {/* KPI Cards computed strictly from real BE response */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          label="Tổng SKU toàn shop"
+          label="Tổng phân loại toàn shop"
           value={Number(meta.total || 0).toLocaleString('vi-VN')}
           subtitle={`Trang ${meta.page || 1}/${Math.max(1, meta.total_pages || 1)}`}
         />
@@ -281,15 +287,15 @@ export default function InventoryPage() {
           label="Khả dụng (trang này)"
           value={pageAvailableTotal.toLocaleString('vi-VN')}
           isPositive
-          subtitle={`Trên ${items.length} SKU đang hiển thị`}
+          subtitle={`Trên ${items.length} phân loại đang hiển thị`}
         />
         <MetricCard
-          label="Đang giữ đơn (trang này)"
+          label="Đang giữ cho đơn chờ"
           value={pageReservedTotal.toLocaleString('vi-VN')}
-          subtitle="Chỉ hệ thống Order/Checkout sửa"
+          subtitle="Tự động cập nhật khi phát sinh đơn hàng"
         />
         <MetricCard
-          label="Cảnh báo low_stock (trang này)"
+          label="Cảnh báo sắp hết hàng"
           value={pageLowStockCount.toLocaleString('vi-VN')}
           isWarning={pageLowStockCount > 0}
           trend={pageLowStockCount > 0 ? 'Cần nhập thêm hàng' : 'Ổn định'}
@@ -312,7 +318,7 @@ export default function InventoryPage() {
                   }}
                   className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all cursor-pointer ${
                     statusTab === tab.id
-                      ? 'bg-white text-[#4F46E5] shadow-2xs'
+                      ? 'bg-white text-[#4F46E5] shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -431,9 +437,9 @@ export default function InventoryPage() {
                   <th className="py-3.5 px-5">MÃ SKU</th>
                   <th className="py-3.5 px-4">SẢN PHẨM</th>
                   <th className="py-3.5 px-4 text-right">KHẢ DỤNG</th>
-                  <th className="py-3.5 px-4 text-right">ĐANG GIỮ (RESERVED)</th>
+                  <th className="py-3.5 px-4 text-right">ĐANG GIỮ CHO ĐƠN</th>
                   <th className="py-3.5 px-4">TRẠNG THÁI & CẢNH BÁO</th>
-                  <th className="py-3.5 px-4">VERSION / CẬP NHẬT</th>
+                  <th className="py-3.5 px-4">CẬP NHẬT LẦN CUỐI</th>
                   <th className="py-3.5 px-5 text-right">THAO TÁC</th>
                 </tr>
               </thead>
@@ -450,22 +456,22 @@ export default function InventoryPage() {
                   return (
                     <tr key={item.sku_id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-3.5 px-5">
-                        <div className="font-mono font-bold text-slate-900 text-[13px]">
-                          {item.seller_sku || '—'}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400 mt-0.5">
-                          {item.sku_id}
+                        <div
+                          className="font-mono font-bold text-slate-900 text-[13px]"
+                          title={item.sku_id}
+                        >
+                          {item.seller_sku || item.sku_id?.slice(0, 8) || '—'}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-900 text-[13px]">
+                        <div
+                          className="font-semibold text-slate-900 text-[13px]"
+                          title={item.product_id}
+                        >
                           {item.product_title ||
                             productDirectory[item.product_id] ||
                             `Sản phẩm (${item.seller_sku || item.product_id?.slice(0, 8) || '—'})`}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400 mt-0.5">
-                          {item.product_id}
                         </div>
                       </td>
 
@@ -505,10 +511,7 @@ export default function InventoryPage() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="text-[11px] font-mono font-semibold text-slate-700">
-                          v{item.version ?? 1}
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
+                        <div className="text-[12px] text-slate-600">
                           {item.updated_at
                             ? new Date(item.updated_at).toLocaleString('vi-VN')
                             : '—'}
@@ -527,11 +530,11 @@ export default function InventoryPage() {
                           </button>
                         ) : (
                           <span
-                            title="Backend chỉ cho phép điều chỉnh SKU đang ACTIVE"
+                            title="Chỉ có thể điều chỉnh tồn kho cho phân loại đang ở trạng thái Đang bán"
                             className="px-3 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
                           >
                             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Bị khóa ({item.status})</span>
+                            <span>{statusCfg.label}</span>
                           </span>
                         )}
                       </td>

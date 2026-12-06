@@ -81,7 +81,7 @@ export default function AttributesStep({
                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all flex items-center gap-1 ${
                   alreadyExists
                     ? 'border-slate-200 bg-slate-100/60 text-slate-400 cursor-not-allowed'
-                    : 'border-indigo-200 bg-white hover:bg-indigo-50 text-[#4F46E5] hover:border-[#4F46E5] cursor-pointer shadow-2xs'
+                    : 'border-indigo-200 bg-white hover:bg-indigo-50 text-[#4F46E5] hover:border-[#4F46E5] cursor-pointer shadow-sm'
                 }`}
               >
                 <Plus className="w-3 h-3" aria-hidden="true" />
@@ -113,7 +113,7 @@ export default function AttributesStep({
           return (
             <div
               key={attr.id}
-              className="p-4 bg-white border border-slate-200 rounded-xl space-y-3 shadow-2xs"
+              className="p-4 bg-white border border-slate-200 rounded-xl space-y-3 shadow-sm"
             >
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
@@ -150,7 +150,7 @@ export default function AttributesStep({
                 {attr.values.map((val) => (
                   <span
                     key={val}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 border border-slate-300 rounded-lg text-[12px] font-semibold text-slate-800 shadow-2xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 border border-slate-300 rounded-lg text-[12px] font-semibold text-slate-800 shadow-sm"
                   >
                     <span>{val}</span>
                     <button
@@ -229,7 +229,7 @@ export default function AttributesStep({
         </div>
 
         <p className="text-[12px] text-slate-600">
-          Hệ thống sẽ tự động sinh ma trận <strong>{combosCount} SKU</strong> từ {attributes.length} nhóm thuộc tính trên. Ở <strong>Bước 3: Giá & kho</strong>, bạn sẽ thiết lập mã SKU, giá bán và số lượng tồn kho (có hỗ trợ áp dụng hàng loạt 1-click).
+          Hệ thống tự động sinh <strong>{combosCount} biến thể</strong> từ {attributes.length} nhóm phân loại trên. Ở <strong>Bước 3: Bảng giá biến thể</strong>, bạn sẽ thiết lập mã SKU và giá bán cho từng phân loại.
         </p>
 
         {/* Xem trước tổ hợp */}
@@ -238,7 +238,7 @@ export default function AttributesStep({
             {combinations.slice(0, 8).map((combo, idx) => (
               <span
                 key={idx}
-                className="px-2 py-1 bg-white border border-indigo-100 rounded-md text-[11px] font-medium text-slate-700 shadow-2xs"
+                className="px-2 py-1 bg-white border border-indigo-100 rounded-md text-[11px] font-medium text-slate-700 shadow-sm"
               >
                 {Object.values(combo).join(' / ')}
               </span>

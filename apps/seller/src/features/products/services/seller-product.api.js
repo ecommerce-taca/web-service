@@ -302,13 +302,20 @@ export const sellerProductApi = {
    * 1. Lấy danh sách sản phẩm của Seller
    * @param {Object} params - { status, q, sort, page, size }
    */
-  getProducts: async ({ status, q, sort = 'newest', page = 1, size = 20, signal } = {}) => {
+  getProducts: async ({ status, q, sort = 'updated_at:desc', page = 1, size = 20, signal } = {}) => {
+    const allowedBeSorts = [
+      'updated_at:asc',
+      'created_at:asc',
+      'created_at:desc',
+      'title:asc',
+      'title:desc',
+    ];
     if (!isMockMode()) {
       const response = await apiClient.get('/seller/products', {
         params: {
           ...((status && status !== 'ALL' && status !== 'OUT_OF_STOCK') ? { status } : {}),
           ...(q && q.trim() ? { q: q.trim() } : {}),
-          sort: ['newest', 'price_asc', 'price_desc'].includes(sort) ? sort : 'newest',
+          ...(allowedBeSorts.includes(sort) ? { sort } : {}),
           page: Number(page) || 1,
           size: Number(size) || 20
         },
@@ -349,6 +356,16 @@ export const sellerProductApi = {
         p.title.toLowerCase().includes(qLower) || 
         (p.spu_code && p.spu_code.toLowerCase().includes(qLower))
       );
+    }
+
+    if (sort === 'title:asc') {
+      items.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'vi'));
+    } else if (sort === 'title:desc') {
+      items.sort((a, b) => (b.title || '').localeCompare(a.title || '', 'vi'));
+    } else if (sort === 'updated_at:asc' || sort === 'created_at:asc') {
+      items.sort((a, b) => new Date(a.updated_at || 0) - new Date(b.updated_at || 0));
+    } else {
+      items.sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
     }
 
     const total = items.length;
@@ -435,7 +452,12 @@ export const sellerProductApi = {
     if (item) {
       Object.assign(item, payload, { version: (item.version || 1) + 1 });
       if (payload.price_summary) {
-        const minP = Number(payload.price_summary.min_price) || 0;
+        const minP = Number(
+          payload.price_summary.min_price ??
+            payload.price_summary.sale_price ??
+            payload.price_summary.base_price ??
+            0
+        );
         const maxP = Number(payload.price_summary.max_price) || minP;
         if (minP > 0) {
           item.price_range = minP === maxP

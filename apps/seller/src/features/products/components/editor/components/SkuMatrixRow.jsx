@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 /**
  * Single SKU Matrix Row - memoized để tránh re-render hàng loạt khi gõ input
  */
-function SkuMatrixRow({ sku, onUpdateCode, onUpdatePrice, onUpdateStock, onToggle }) {
+function SkuMatrixRow({ sku, onUpdateCode, onUpdatePrice, onToggle }) {
   return (
     <tr className="hover:bg-slate-50/60">
       <td className="py-3 px-4 font-semibold text-slate-800">
@@ -41,12 +41,9 @@ function SkuMatrixRow({ sku, onUpdateCode, onUpdatePrice, onUpdateStock, onToggl
         />
       </td>
       <td className="py-3 px-4">
-        <input
-          type="number"
-          value={sku.stock}
-          onChange={(e) => onUpdateStock(sku.id, e.target.value)}
-          className="w-16 px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none focus:border-[#4F46E5]"
-        />
+        <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-medium">
+          Quản lý tại Kho
+        </span>
       </td>
       <td className="py-3 px-4 text-center">
         <button
@@ -78,7 +75,6 @@ SkuMatrixRow.propTypes = {
   }).isRequired,
   onUpdateCode: PropTypes.func.isRequired,
   onUpdatePrice: PropTypes.func.isRequired,
-  onUpdateStock: PropTypes.func.isRequired,
   onToggle: PropTypes.func.isRequired,
 };
 

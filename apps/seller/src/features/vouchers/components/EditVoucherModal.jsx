@@ -8,26 +8,37 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
   const [name, setName] = useState(voucher?.name || '');
   const [code, setCode] = useState(voucher?.code || '');
   const [discountType, setDiscountType] = useState(
-    voucher?.discount_type || (voucher?.type?.includes('Phần trăm') ? 'PERCENT' : 'FIXED')
+    voucher?.discount_type ||
+      (voucher?.type?.includes('ship')
+        ? 'SHIPPING'
+        : voucher?.type?.includes('Phần trăm') || voucher?.type?.includes('%')
+        ? 'PERCENT'
+        : 'FIXED')
   );
   const [discountValue, setDiscountValue] = useState(voucher?.discount || voucher?.value || '');
   const [minOrder, setMinOrder] = useState(
-    voucher?.condition ? voucher.condition.replace('Đơn từ ', '') : '200.000 ₫'
+    voucher?.condition ? voucher.condition.replace('Đơn từ ', '') : '0 ₫'
   );
   const [usageLimit, setUsageLimit] = useState(voucher?.total || voucher?.usage_limit || 1000);
-  const [dateRange, setDateRange] = useState(voucher?.time_range || '20/08 – 31/08');
+  const [dateRange, setDateRange] = useState(voucher?.time_range || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [notification, setNotification] = useState(null);
 
   if (!isOpen || !voucher) return null;
 
-  const isCodeLocked = (voucher.used || voucher.used_count || 0) > 0;
+  const usedCount = Number(voucher.used || voucher.used_count || 0);
+  const isCodeLocked = usedCount > 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
+    const parsedLimit = Number(usageLimit);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < Math.max(1, usedCount)) {
+      setError(`Số lượng phát hành phải lớn hơn hoặc bằng số lượt đã dùng (${usedCount}).`);
+      return;
+    }
+    setSubmitting(true);
 
     try {
       const voucherId = voucher.voucher_id || voucher.id || voucher.code;
@@ -58,7 +69,7 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[580px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
@@ -154,6 +165,7 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
               >
                 <option value="PERCENT">Phần trăm (%)</option>
                 <option value="FIXED">Giảm số tiền cố định (₫)</option>
+                <option value="SHIPPING">Hỗ trợ phí vận chuyển</option>
               </select>
             </div>
 

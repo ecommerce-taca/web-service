@@ -1,91 +1,224 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Download, CreditCard, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Download,
+  CreditCard,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  BarChart3,
+} from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
 import WithdrawModal from '../components/WithdrawModal';
-import { SELLER_MOCK_DATA } from '../../../services/seller.mock';
 import { sellerFinanceApi } from '../services/seller-finance.api';
+import { getShopProfile } from '../../../services/seller-shop.api';
 import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 
+function formatVnd(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'string' && value.includes('₫')) return value;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  return `${num.toLocaleString('vi-VN')} ₫`;
+}
+
+function getDefaultDateRange(days = 30) {
+  const end = new Date();
+  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
+  return {
+    from: start.toISOString().slice(0, 10),
+    to: end.toISOString().slice(0, 10),
+  };
+}
+
 export default function FinancePage() {
-  const { finance: fallbackFinance } = SELLER_MOCK_DATA;
+  const initialRange = useMemo(() => getDefaultDateRange(30), []);
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [wallet, setWallet] = useState(null);
+  const [bankAccount, setBankAccount] = useState(null);
   const [revenue, setRevenue] = useState(null);
+  const [payouts, setPayouts] = useState([]);
   const [ledger, setLedger] = useState([]);
-  const [activeTab, setActiveTab] = useState('PAYOUTS'); // 'PAYOUTS' | 'LEDGER'
+  const [ledgerMeta, setLedgerMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 1 });
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerType, setLedgerType] = useState('');
+  const [activeTab, setActiveTab] = useState('PAYOUTS');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
-  const [exportNotice, setExportNotice] = useState('');
+  const [exportNotice, setExportNotice] = useState(null);
 
-  const [granularity, setGranularity] = useState('MONTH'); // 'MONTH' | 'WEEK' | 'DAY'
+  const [fromDate, setFromDate] = useState(initialRange.from);
+  const [toDate, setToDate] = useState(initialRange.to);
+  const [granularity, setGranularity] = useState('DAY');
 
-  const fetchFinanceData = useCallback(async (selectedGranularity = granularity) => {
+  const fetchFinanceData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const [walletRes, revenueRes, ledgerRes] = await Promise.allSettled([
+      const [walletRes, revenueRes, ledgerRes, payoutsRes, bankRes] = await Promise.allSettled([
         sellerFinanceApi.getWallet(),
-        sellerFinanceApi.getRevenue({ granularity: selectedGranularity }),
-        sellerFinanceApi.getLedger()
+        sellerFinanceApi.getRevenue({ from: fromDate, to: toDate, granularity }),
+        sellerFinanceApi.getLedger({
+          page: ledgerPage,
+          size: 20,
+          from: fromDate,
+          to: toDate,
+          ...(ledgerType ? { type: ledgerType } : {}),
+        }),
+        sellerFinanceApi.getPayouts({ page: 1, size: 20 }),
+        getShopProfile(),
       ]);
 
+      let failedCount = 0;
       if (walletRes.status === 'fulfilled') {
         const walletData = unwrapApiResponse(walletRes.value);
         if (walletData) setWallet(walletData);
+      } else {
+        failedCount += 1;
       }
+
       if (revenueRes.status === 'fulfilled') {
         const revenueData = unwrapApiResponse(revenueRes.value);
         if (revenueData) setRevenue(revenueData);
+      } else {
+        failedCount += 1;
       }
+
       if (ledgerRes.status === 'fulfilled') {
-        const ledgerData = unwrapApiResponse(ledgerRes.value);
-        if (ledgerData) setLedger(ledgerData);
+        const ledgerVal = ledgerRes.value;
+        const ledgerList = unwrapApiResponse(ledgerVal);
+        setLedger(Array.isArray(ledgerList) ? ledgerList : Array.isArray(ledgerList?.items) ? ledgerList.items : []);
+        const metaObj = ledgerVal?.meta || {};
+        const total = Number(metaObj.total ?? (Array.isArray(ledgerList) ? ledgerList.length : 0)) || 0;
+        setLedgerMeta({
+          page: Number(metaObj.page) || ledgerPage,
+          size: Number(metaObj.size) || 20,
+          total,
+          total_pages: Math.max(1, Number(metaObj.total_pages) || Math.ceil(total / 20) || 1),
+        });
+      }
+
+      if (payoutsRes.status === 'fulfilled') {
+        const payoutList = unwrapApiResponse(payoutsRes.value);
+        setPayouts(Array.isArray(payoutList) ? payoutList : Array.isArray(payoutList?.items) ? payoutList.items : []);
+      }
+
+      if (bankRes.status === 'fulfilled') {
+        const shopData = bankRes.value;
+        const bankSummary = shopData?.bank_summary || shopData;
+        if (bankSummary && (bankSummary.bank_name || bankSummary.account_number || bankSummary.account_number_masked || bankSummary.masked_account_number)) {
+          setBankAccount({
+            ...bankSummary,
+            account_number:
+              bankSummary.account_number ||
+              bankSummary.account_number_masked ||
+              bankSummary.masked_account_number ||
+              '',
+          });
+        }
+      }
+
+      if (failedCount >= 2) {
+        setError('Không thể tải dữ liệu tài chính từ máy chủ. Vui lòng thử lại.');
       }
     } catch (err) {
       console.warn('Lỗi khi tải thông tin tài chính người bán:', err);
+      setError(err?.message || 'Không thể tải dữ liệu tài chính.');
+    } finally {
+      setLoading(false);
     }
-  }, [granularity]);
+  }, [fromDate, toDate, granularity, ledgerPage, ledgerType]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchFinanceData(granularity);
-    }, 0);
+      fetchFinanceData();
+    }, 80);
     return () => clearTimeout(timer);
-  }, [fetchFinanceData, granularity]);
+  }, [fetchFinanceData]);
+
+  const handlePresetPeriod = (preset) => {
+    if (preset === 'DAY') {
+      const today = getDefaultDateRange(0);
+      setFromDate(today.from);
+      setToDate(today.to);
+      setGranularity('DAY');
+    } else if (preset === 'WEEK') {
+      const week = getDefaultDateRange(7);
+      setFromDate(week.from);
+      setToDate(week.to);
+      setGranularity('DAY');
+    } else {
+      const month = getDefaultDateRange(90);
+      setFromDate(month.from);
+      setToDate(month.to);
+      setGranularity('MONTH');
+    }
+    setLedgerPage(1);
+  };
 
   const handleExport = async () => {
     try {
       setIsExporting(true);
-      const res = await sellerFinanceApi.exportRevenue({ format: 'xlsx' });
-      const url = res?.data?.export_url;
-      if (url) {
-        window.open(url, '_blank');
+      const res = await sellerFinanceApi.exportRevenue({
+        from: fromDate,
+        to: toDate,
+        granularity,
+        format: 'xlsx',
+      });
+      const payload = res?.data || res;
+      const url = payload?.export_url;
+      if (url && !url.startsWith('blob:')) {
+        window.open(url, '_blank', 'noopener,noreferrer');
       }
-      setExportNotice('Đã xuất báo cáo doanh thu thành công (.xlsx)!');
-      setTimeout(() => setExportNotice(''), 4000);
+      setExportNotice({
+        type: 'success',
+        text: `Đã xuất báo cáo doanh thu (${payload?.format?.toUpperCase() || 'CSV'}) thành công.`,
+      });
+      setTimeout(() => setExportNotice(null), 4000);
     } catch (err) {
       console.warn('Export revenue failed', err);
+      setExportNotice({ type: 'error', text: 'Không thể xuất báo cáo lúc này. Vui lòng thử lại.' });
+      setTimeout(() => setExportNotice(null), 4000);
     } finally {
       setIsExporting(false);
     }
   };
 
-  const displayBalance = wallet?.available_balance != null
-    ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(wallet.available_balance)
-    : fallbackFinance.balance;
+  const availableNumeric = Number(wallet?.available_balance ?? 0);
+  const pendingNumeric = Number(wallet?.pending_balance ?? 0);
+  const displayBalance = wallet?.available_balance != null ? formatVnd(availableNumeric) : '—';
+  const displayPending = wallet?.pending_balance != null ? formatVnd(pendingNumeric) : '—';
 
-  const displayPending = wallet?.pending_balance != null
-    ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(wallet.pending_balance)
-    : fallbackFinance.pending;
+  const resolvedBank = wallet?.bank_account || bankAccount;
+  const displayBankInfo = resolvedBank?.bank_name
+    ? `${resolvedBank.bank_name}${resolvedBank.account_number ? ` · ${resolvedBank.account_number}` : ''}`
+    : 'Chưa liên kết ngân hàng';
 
-  const displayBankInfo = wallet?.bank_account
-    ? `${wallet.bank_account.bank_name} · ${wallet.bank_account.account_number}`
-    : fallbackFinance.bankAccount;
+  const summary = revenue?.summary || {};
+  const grossVal = summary.gross ?? revenue?.total_gmv ?? revenue?.monthly_revenue;
+  const commissionVal = summary.commission ?? revenue?.platform_fee;
+  const taxVal = summary.tax;
+  const refundedVal = summary.refunded;
+  const netVal = summary.net ?? revenue?.net_revenue;
+  const orderCount = summary.orderCount ?? summary.order_count ?? 0;
 
-  const displayCycle = wallet?.settlement_cycle || fallbackFinance.cycle;
-  const displayMonthlyRevenue = revenue?.monthly_revenue || fallbackFinance.monthlyRevenue;
-  const displayGrowth = revenue?.monthly_growth || fallbackFinance.monthlyGrowth;
-  const displayPlatformFee = revenue?.platform_fee || fallbackFinance.platformFee;
-  const displayFeeRate = revenue?.platform_fee_rate || fallbackFinance.platformFeeRate;
-  const displayNetRevenue = revenue?.net_revenue || fallbackFinance.settlement.net;
+  const chartBuckets = useMemo(() => {
+    const raw = Array.isArray(revenue?.buckets) ? revenue.buckets : [];
+    return raw.map((b) => ({
+      period: b.period || b.date || '—',
+      gross: Number(b.gross) || 0,
+      net: Number(b.net) || 0,
+      orderCount: Number(b.orderCount ?? b.order_count ?? 0),
+    }));
+  }, [revenue]);
+
+  const maxBucketGross = useMemo(
+    () => Math.max(...chartBuckets.map((b) => b.gross), 1),
+    [chartBuckets]
+  );
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -96,15 +229,24 @@ export default function FinancePage() {
             Ví doanh thu & Rút tiền
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Đối soát doanh thu, phí sàn, hoàn tiền và lịch sử rút tiền.
+            Đối soát doanh thu, phí sàn, hoàn tiền và lịch sử giao dịch ví.
           </p>
         </div>
-        <div className="flex items-center gap-3 self-start sm:self-auto">
+        <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={fetchFinanceData}
+            disabled={loading}
+            className="px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
           <button
             type="button"
             disabled={isExporting}
             onClick={handleExport}
-            className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg font-bold text-[13px] shadow-2xs transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
             <span>{isExporting ? 'Đang xuất...' : 'Tải báo cáo'}</span>
@@ -121,28 +263,53 @@ export default function FinancePage() {
       </div>
 
       {exportNotice && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
-          <span>{exportNotice}</span>
+        <div
+          className={`p-3 rounded-xl text-[12px] font-semibold flex items-center gap-2 border ${
+            exportNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{exportNotice.text}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-rose-800 text-[13px]">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchFinanceData}
+            className="px-3 py-1.5 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-[12px] font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
       {/* Top Section: Hero Balance + 2 Metrics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Available Balance Hero Card (6 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">
                 SỐ DƯ KHẢ DỤNG
               </span>
               <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
-                Sẵn sàng rút
+                {wallet?.status === 'ACTIVE' ? 'Đang hoạt động' : 'Sẵn sàng'}
               </span>
             </div>
-            <div className="text-[34px] font-black text-slate-900 mt-2 tracking-tight">
-              {displayBalance}
-            </div>
+            {loading && !wallet ? (
+              <div className="h-10 w-48 bg-slate-100 rounded-lg animate-pulse mt-2" />
+            ) : (
+              <div className="text-[34px] font-black text-slate-900 mt-2 tracking-tight">
+                {displayBalance}
+              </div>
+            )}
           </div>
 
           <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[12px]">
@@ -150,189 +317,262 @@ export default function FinancePage() {
               Đang chờ đối soát:{' '}
               <strong className="text-slate-800 font-bold">{displayPending}</strong>
             </div>
-            <div className="text-slate-400">
-              {displayBankInfo} · {displayCycle}
-            </div>
+            <div className="text-slate-500 font-medium">{displayBankInfo}</div>
           </div>
         </div>
 
-        {/* 2 Metrics: Monthly Revenue & Platform Fee (6 cols) */}
         <div className="lg:col-span-3">
           <MetricCard
-            label="Doanh thu tháng"
-            value={displayMonthlyRevenue}
-            trend={displayGrowth}
+            label="Tổng doanh thu kỳ"
+            value={loading && !revenue ? '...' : formatVnd(grossVal)}
+            subtitle={`${orderCount.toLocaleString('vi-VN')} đơn hàng`}
             isPositive={true}
           />
         </div>
         <div className="lg:col-span-3">
           <MetricCard
-            label="Phí nền tảng"
-            value={displayPlatformFee}
-            subtitle={displayFeeRate}
-            isWarning={false}
+            label="Phí sàn & Hoa hồng"
+            value={loading && !revenue ? '...' : formatVnd(commissionVal)}
+            subtitle={revenue?.platform_fee_rate || 'Theo kỳ đang lọc'}
           />
         </div>
       </div>
 
       {/* Middle Section: Net Revenue & Reconciliation Details */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Net Revenue Banner (6 cols) */}
         <div className="lg:col-span-6 bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-xl p-8 shadow-sm flex flex-col justify-between">
           <div>
             <span className="text-[12px] font-bold uppercase tracking-wider text-indigo-200">
-              DOANH THU THUẦN
+              DOANH THU THỰC NHẬN
             </span>
             <p className="text-[12px] text-indigo-300 mt-1">
-              Tháng 8 / sau phí sàn, hoàn tiền và chiết khấu voucher
+              Kỳ {fromDate} đến {toDate} · sau phí sàn, thuế và hoàn tiền
             </p>
             <div className="text-[36px] font-black text-white mt-6 tracking-tight">
-              {displayNetRevenue}
+              {loading && !revenue ? '...' : formatVnd(netVal)}
             </div>
           </div>
 
           <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-between text-[12px] text-indigo-200">
-            <span>Chu kỳ đối soát: {displayCycle}</span>
-            <span className="font-semibold text-white">Trạng thái: Đã chốt</span>
+            <span>Chu kỳ giải ngân: {wallet?.settlement_cycle || 'T+2 định kỳ'}</span>
+            <span className="font-semibold text-white">
+              {orderCount.toLocaleString('vi-VN')} đơn hoàn tất
+            </span>
           </div>
         </div>
 
-        {/* Right: Breakdown Card (6 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
           <span className="text-[12px] font-bold uppercase tracking-wider text-slate-800 mb-4 block">
-            CHI TIẾT ĐỐI SOÁT THÁNG
+            CHI TIẾT ĐỐI SOÁT KỲ ĐANG CHỌN
           </span>
 
           <div className="space-y-3.5 text-[13px]">
             <div className="flex justify-between items-center text-slate-600">
               <span>Doanh thu gộp</span>
-              <span className="font-bold text-slate-900">{fallbackFinance.settlement.gross}</span>
+              <span className="font-bold text-slate-900">{formatVnd(grossVal)}</span>
             </div>
             <div className="flex justify-between items-center text-slate-600">
-              <span>Phí nền tảng (5%)</span>
-              <span className="font-bold text-rose-600">{fallbackFinance.settlement.fee}</span>
+              <span>Phí nền tảng & hoa hồng</span>
+              <span className="font-bold text-rose-600">
+                {commissionVal != null ? `−${formatVnd(commissionVal)}` : '—'}
+              </span>
+            </div>
+            <div className="flex justify-between items-center text-slate-600">
+              <span>Thuế khấu trừ</span>
+              <span className="font-bold text-rose-600">
+                {taxVal != null ? `−${formatVnd(taxVal)}` : '—'}
+              </span>
             </div>
             <div className="flex justify-between items-center text-slate-600">
               <span>Hoàn hàng / Hủy đơn</span>
-              <span className="font-bold text-rose-600">{fallbackFinance.settlement.refunds}</span>
-            </div>
-            <div className="flex justify-between items-center text-slate-600">
-              <span>Hỗ trợ phí vận chuyển từ sàn</span>
-              <span className="font-bold text-emerald-600">{fallbackFinance.settlement.shippingSubsidy}</span>
+              <span className="font-bold text-rose-600">
+                {refundedVal != null ? `−${formatVnd(refundedVal)}` : '—'}
+              </span>
             </div>
             <div className="pt-3 border-t border-slate-200 flex justify-between items-center font-bold text-[14px]">
               <span className="text-slate-900">Doanh thu thực nhận</span>
-              <span className="text-[#4F46E5] text-[16px]">{displayNetRevenue}</span>
+              <span className="text-[#4F46E5] text-[16px]">{formatVnd(netVal)}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Revenue Chart Section - Khớp Penpot Board Finance / Revenue chart */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      {/* Revenue Chart Section */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <div>
             <h3 className="text-[13px] font-bold uppercase tracking-wider text-slate-900">
               BIỂU ĐỒ DOANH THU THEO THỜI GIAN
             </h3>
-            <p className="text-[12px] text-slate-500 mt-0.5">So sánh doanh thu gộp và doanh thu thực nhận sau phí sàn</p>
+            <p className="text-[12px] text-slate-500 mt-0.5">
+              So sánh doanh thu gộp và doanh thu thực nhận theo dữ liệu thực tế
+            </p>
           </div>
-          <div className="flex items-center gap-1.5 self-start sm:self-auto bg-slate-100 p-1 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setGranularity('DAY')}
-              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${granularity === 'DAY' ? 'bg-white text-[#4F46E5] shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Hôm nay
-            </button>
-            <button
-              type="button"
-              onClick={() => setGranularity('WEEK')}
-              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${granularity === 'WEEK' ? 'bg-white text-[#4F46E5] shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              7 ngày qua
-            </button>
-            <button
-              type="button"
-              onClick={() => setGranularity('MONTH')}
-              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${granularity === 'MONTH' ? 'bg-white text-[#4F46E5] shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Theo tháng
-            </button>
-          </div>
-        </div>
-
-        {/* Bar chart bars */}
-        <div className="h-44 flex items-end gap-3 pt-6 pb-2 border-b border-slate-100 overflow-x-auto">
-          {[
-            { day: '01/08', gross: 42, net: 38 },
-            { day: '05/08', gross: 65, net: 60 },
-            { day: '10/08', gross: 80, net: 74 },
-            { day: '15/08', gross: 55, net: 50 },
-            { day: '20/08', gross: 95, net: 88 },
-            { day: '25/08', gross: 110, net: 102 },
-            { day: '30/08', gross: 128, net: 119 },
-          ].map((bar, i) => (
-            <div key={i} className="flex-1 flex flex-col items-center gap-1.5 min-w-[52px]">
-              <span className="text-[10px] font-bold text-slate-700">{bar.gross} tr</span>
-              <div className="w-full flex gap-1 items-end h-28 justify-center">
-                <div 
-                  style={{ height: `${(bar.gross / 130) * 100}%` }} 
-                  className="w-3.5 bg-indigo-200 hover:bg-indigo-300 rounded-t-sm transition-all" 
-                  title={`Doanh thu gộp: ${bar.gross} triệu`}
-                />
-                <div 
-                  style={{ height: `${(bar.net / 130) * 100}%` }} 
-                  className="w-3.5 bg-[#4F46E5] hover:bg-indigo-700 rounded-t-sm transition-all" 
-                  title={`Doanh thu thuần: ${bar.net} triệu`}
-                />
-              </div>
-              <span className="text-[11px] text-slate-500 font-medium">{bar.day}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 text-[12px]">
+              <input
+                type="date"
+                aria-label="Từ ngày"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setLedgerPage(1);
+                }}
+                className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
+              />
+              <span className="text-slate-400">–</span>
+              <input
+                type="date"
+                aria-label="Đến ngày"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setLedgerPage(1);
+                }}
+                className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
+              />
             </div>
-          ))}
+
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+              <button
+                type="button"
+                onClick={() => handlePresetPeriod('DAY')}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                  granularity === 'DAY' && fromDate === toDate
+                    ? 'bg-white text-[#4F46E5] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePresetPeriod('WEEK')}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                  granularity === 'DAY' && fromDate !== toDate
+                    ? 'bg-white text-[#4F46E5] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Theo ngày
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePresetPeriod('MONTH')}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                  granularity === 'MONTH'
+                    ? 'bg-white text-[#4F46E5] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Theo tháng
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center justify-end gap-6 pt-3 text-[12px] text-slate-600">
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-3 bg-indigo-200 rounded-xs" />
-            <span>Doanh thu gộp</span>
+        {loading && chartBuckets.length === 0 ? (
+          <div className="h-44 flex items-center justify-center bg-slate-50 rounded-xl animate-pulse text-slate-400 text-[12px]">
+            Đang tải biểu đồ doanh thu...
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-3 bg-[#4F46E5] rounded-xs" />
-            <span>Doanh thu thực nhận</span>
+        ) : chartBuckets.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center bg-slate-50 rounded-xl text-slate-500 text-[13px] gap-1.5">
+            <BarChart3 className="w-8 h-8 text-slate-300" aria-hidden="true" />
+            <p className="font-semibold text-slate-700">Chưa có dữ liệu doanh thu trong khoảng thời gian này</p>
+            <p className="text-[12px] text-slate-400">Thử mở rộng khoảng ngày để xem thống kê chi tiết.</p>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="h-48 flex items-end gap-3 pt-6 pb-2 border-b border-slate-100 overflow-x-auto">
+              {chartBuckets.map((bar, i) => {
+                const grossPct = Math.max(4, Math.round((bar.gross / maxBucketGross) * 100));
+                const netPct = Math.max(4, Math.round((bar.net / maxBucketGross) * 100));
+                return (
+                  <div key={`${bar.period}-${i}`} className="flex-1 flex flex-col items-center gap-1.5 min-w-[56px]">
+                    <span className="text-[10px] font-bold text-slate-700 whitespace-nowrap">
+                      {bar.gross >= 1000000
+                        ? `${(bar.gross / 1000000).toFixed(1)} tr`
+                        : `${bar.gross.toLocaleString('vi-VN')} ₫`}
+                    </span>
+                    <div className="w-full flex gap-1 items-end h-28 justify-center">
+                      <div
+                        style={{ height: `${grossPct}%` }}
+                        className="w-3.5 bg-indigo-200 hover:bg-indigo-300 rounded-t-sm transition-all"
+                        title={`Doanh thu gộp: ${bar.gross.toLocaleString('vi-VN')} ₫`}
+                      />
+                      <div
+                        style={{ height: `${netPct}%` }}
+                        className="w-3.5 bg-[#4F46E5] hover:bg-indigo-700 rounded-t-sm transition-all"
+                        title={`Doanh thu thực nhận: ${bar.net.toLocaleString('vi-VN')} ₫`}
+                      />
+                    </div>
+                    <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
+                      {bar.period}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-6 pt-3 text-[12px] text-slate-600">
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-indigo-200 rounded-sm" />
+                <span>Doanh thu gộp</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-[#4F46E5] rounded-sm" />
+                <span>Doanh thu thực nhận</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Bottom Section: Transaction & Ledger Tabs */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* Tab Headers */}
-        <div className="px-6 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('PAYOUTS')}
               className={`px-4 py-2 rounded-lg text-[13px] font-bold transition-colors cursor-pointer ${
                 activeTab === 'PAYOUTS'
-                  ? 'bg-white text-[#4F46E5] shadow-xs border border-slate-200'
+                  ? 'bg-white text-[#4F46E5] shadow-sm border border-slate-200'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              LỊCH SỬ RÚT TIỀN ({fallbackFinance.withdrawals.length})
+              LỊCH SỬ RÚT TIỀN ({payouts.length})
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('LEDGER')}
               className={`px-4 py-2 rounded-lg text-[13px] font-bold transition-colors cursor-pointer ${
                 activeTab === 'LEDGER'
-                  ? 'bg-white text-[#4F46E5] shadow-xs border border-slate-200'
+                  ? 'bg-white text-[#4F46E5] shadow-sm border border-slate-200'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              SỔ CÁI TÀI KHOẢN (LEDGER)
+              SỔ CÁI GIAO DỊCH
             </button>
           </div>
-          <span className="text-[12px] text-slate-500 hidden sm:inline">Dữ liệu ghi nhận tự động</span>
+
+          {activeTab === 'LEDGER' ? (
+            <select
+              value={ledgerType}
+              aria-label="Lọc loại giao dịch sổ cái"
+              onChange={(e) => {
+                setLedgerType(e.target.value);
+                setLedgerPage(1);
+              }}
+              className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700"
+            >
+              <option value="">Tất cả loại bút toán</option>
+              <option value="CREDIT">Ghi có (+)</option>
+              <option value="DEBIT">Ghi nợ (−)</option>
+            </select>
+          ) : (
+            <span className="text-[12px] text-slate-500 hidden sm:inline">Quyết toán định kỳ về tài khoản liên kết</span>
+          )}
         </div>
 
         {activeTab === 'PAYOUTS' ? (
@@ -349,67 +589,126 @@ export default function FinancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {fallbackFinance.withdrawals.map((w) => (
-                  <tr key={w.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-4 px-6 font-mono font-bold text-slate-900">{w.id}</td>
-                    <td className="py-4 px-6 text-slate-600">{w.created_at}</td>
-                    <td className="py-4 px-6 font-medium text-slate-800">{w.account}</td>
-                    <td className="py-4 px-6 font-extrabold text-slate-900">{w.amount}</td>
-                    <td className="py-4 px-6 text-emerald-600 font-semibold">{w.fee}</td>
-                    <td className="py-4 px-6">
-                      <StatusBadge status={w.status} type={w.status_type} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[13px]">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
-                  <th className="py-3.5 px-6">MÃ BÚT TOÁN</th>
-                  <th className="py-3.5 px-6">PHÂN LOẠI</th>
-                  <th className="py-3.5 px-6">SỐ TIỀN</th>
-                  <th className="py-3.5 px-6">SỐ DƯ SAU</th>
-                  <th className="py-3.5 px-6">DIỄN GIẢI</th>
-                  <th className="py-3.5 px-6">THỜI GIAN</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ledger.length === 0 ? (
+                {payouts.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="py-8 text-center text-slate-400">
-                      Chưa có bút toán nào trong sổ cái
+                    <td colSpan="6" className="py-10 text-center text-slate-400">
+                      Chưa có giao dịch rút tiền hoặc quyết toán nào.
                     </td>
                   </tr>
                 ) : (
-                  ledger.map((entry) => (
-                    <tr key={entry.entry_id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6 font-mono font-bold text-slate-900">{entry.entry_id}</td>
-                      <td className="py-4 px-6">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                          entry.entry_type === 'CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                        }`}>
-                          {entry.entry_type === 'CREDIT' ? '+ GHI CÓ' : '- GHI NỢ'}
-                        </span>
+                  payouts.map((w) => (
+                    <tr key={w.id || w.payout_id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="py-4 px-6 font-mono font-bold text-slate-900">
+                        {w.id || w.payout_id}
+                      </td>
+                      <td className="py-4 px-6 text-slate-600">{w.created_at || w.requested_at || '—'}</td>
+                      <td className="py-4 px-6 font-medium text-slate-800">
+                        {w.account || w.bank_account_masked || displayBankInfo}
                       </td>
                       <td className="py-4 px-6 font-extrabold text-slate-900">
-                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(entry.amount)}
+                        {formatVnd(w.amount)}
                       </td>
-                      <td className="py-4 px-6 font-semibold text-slate-700">
-                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(entry.balance_after)}
+                      <td className="py-4 px-6 text-emerald-600 font-semibold">
+                        {w.fee ? formatVnd(w.fee) : '0 ₫'}
                       </td>
-                      <td className="py-4 px-6 text-slate-600">{entry.description}</td>
-                      <td className="py-4 px-6 text-slate-500 text-[12px]">
-                        {new Date(entry.created_at).toLocaleString('vi-VN')}
+                      <td className="py-4 px-6">
+                        <StatusBadge
+                          status={w.status_label || w.status || 'Đã xử lý'}
+                          type={w.status_type || (w.status === 'COMPLETED' ? 'success' : 'processing')}
+                        />
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+          </div>
+        ) : (
+          <div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[13px]">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
+                    <th className="py-3.5 px-6">MÃ BÚT TOÁN</th>
+                    <th className="py-3.5 px-6">PHÂN LOẠI</th>
+                    <th className="py-3.5 px-6">SỐ TIỀN</th>
+                    <th className="py-3.5 px-6">SỐ DƯ SAU</th>
+                    <th className="py-3.5 px-6">DIỄN GIẢI</th>
+                    <th className="py-3.5 px-6">THỜI GIAN</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ledger.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="py-10 text-center text-slate-400">
+                        Chưa có bút toán nào trong sổ cái theo bộ lọc hiện tại.
+                      </td>
+                    </tr>
+                  ) : (
+                    ledger.map((entry) => (
+                      <tr key={entry.entry_id || entry.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-4 px-6 font-mono font-bold text-slate-900">
+                          {entry.entry_id || entry.id}
+                        </td>
+                        <td className="py-4 px-6">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                              entry.entry_type === 'CREDIT'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            {entry.entry_type === 'CREDIT' ? '+ Ghi có' : '− Ghi nợ'}
+                          </span>
+                        </td>
+                        <td className="py-4 px-6 font-extrabold text-slate-900">
+                          {formatVnd(entry.amount)}
+                        </td>
+                        <td className="py-4 px-6 font-semibold text-slate-700">
+                          {formatVnd(entry.balance_after)}
+                        </td>
+                        <td className="py-4 px-6 text-slate-600">{entry.description || '—'}</td>
+                        <td className="py-4 px-6 text-slate-500 text-[12px]">
+                          {entry.created_at ? new Date(entry.created_at).toLocaleString('vi-VN') : '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {ledgerMeta.total > 0 && (
+              <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-[12px] text-slate-600">
+                <span>
+                  Hiển thị <strong>{ledger.length}</strong> / tổng{' '}
+                  <strong>{ledgerMeta.total.toLocaleString('vi-VN')}</strong> bút toán
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={ledgerPage <= 1}
+                    onClick={() => setLedgerPage((p) => Math.max(1, p - 1))}
+                    aria-label="Trang trước"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <span className="font-semibold px-2">
+                    Trang {ledgerMeta.page} / {ledgerMeta.total_pages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={ledgerPage >= ledgerMeta.total_pages}
+                    onClick={() => setLedgerPage((p) => p + 1)}
+                    aria-label="Trang sau"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -420,6 +719,8 @@ export default function FinancePage() {
         onClose={() => setIsWithdrawOpen(false)}
         onConfirm={() => fetchFinanceData()}
         balance={displayBalance}
+        availableBalance={availableNumeric}
+        bankAccount={resolvedBank}
       />
     </div>
   );

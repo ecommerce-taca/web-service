@@ -1,16 +1,44 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { FileSpreadsheet, Download, Lock, Zap, AlertTriangle } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  Download,
+  Lock,
+  Zap,
+  AlertTriangle,
+  Package,
+} from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import ProductEditorModal from '../components/ProductEditorModal';
 import ProductImportModal from '../components/ProductImportModal';
 import SellerLoginModal from '../../../components/common/SellerLoginModal';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { quickDemoLogin } from '../../../services/seller-auth.api';
 import sellerProductApi from '../services/seller-product.api';
 import { sanitizeExcelCell } from '../../../../../../shared/utils/security';
 
+const PRODUCT_SORT_OPTIONS = [
+  { value: 'updated_at:desc', label: 'Mới cập nhật nhất' },
+  { value: 'updated_at:asc', label: 'Cập nhật cũ nhất' },
+  { value: 'created_at:desc', label: 'Mới tạo nhất' },
+  { value: 'created_at:asc', label: 'Tạo cũ nhất' },
+  { value: 'title:asc', label: 'Tên sản phẩm A–Z' },
+  { value: 'title:desc', label: 'Tên sản phẩm Z–A' },
+];
+
 export default function ProductsPage() {
   const [items, setItems] = useState([]);
+  const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 1 });
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  const [sort, setSort] = useState('updated_at:desc');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAuthError, setIsAuthError] = useState(false);
@@ -21,6 +49,9 @@ export default function ProductsPage() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [expandedSpuId, setExpandedSpuId] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiving, setArchiving] = useState(false);
 
   const tabs = [
     { id: 'ALL', label: 'Tất cả' },
@@ -41,28 +72,32 @@ export default function ProductsPage() {
       const res = await sellerProductApi.getProducts({
         status: activeTab,
         q: searchQuery.trim(),
-        sort: 'newest',
-        page: 1,
-        size: 50,
+        sort,
+        page,
+        size,
         signal
       });
       const dataItems = Array.isArray(res?.data)
         ? res.data
         : (res?.data?.items || res?.data?.data || []);
+      const resMeta = res?.meta || res?.data || {};
+      const total = Number(resMeta.total ?? dataItems.length) || 0;
+      const totalPages = Math.max(1, Number(resMeta.total_pages) || Math.ceil(total / size) || 1);
       setItems(dataItems);
+      setMeta({ page: Number(resMeta.page) || page, size: Number(resMeta.size) || size, total, total_pages: totalPages });
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
       console.error('Lỗi khi tải danh sách sản phẩm người bán:', err);
       if (err?.response?.status === 401) {
         setIsAuthError(true);
-        setError('Phiên đăng nhập chưa được xác thực (401 Unauthorized). Vui lòng đăng nhập tài khoản Người bán để truy cập kho sản phẩm!');
+        setError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập tài khoản Người bán để tiếp tục.');
       } else {
         setError(err?.response?.data?.error?.message || err?.message || 'Không thể tải danh sách sản phẩm. Vui lòng thử lại!');
       }
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, sort, page, size]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,18 +129,23 @@ export default function ProductsPage() {
     };
   }, [loadProducts]);
 
-  // Tính toán 4 thẻ chỉ số KPI động khớp Penpot "Taca Seller / Products"
-  const totalSpu = items.length;
+  const totalOnPage = items.length;
+  const totalSpu = Number(meta.total || totalOnPage);
   const totalSku = items.reduce((acc, p) => acc + (p.sku_count || (p.skus ? p.skus.length : 1)), 0);
   const activeCount = items.filter(p => p.status === 'ACTIVE').length;
   const lowStockCount = items.filter(p => (Number(p.stock_display) || 0) <= 10).length;
 
   const metrics = [
-    { id: 'spu', label: 'Tổng SPU', value: totalSpu.toLocaleString('vi-VN'), trend: '+24 tháng này', isPositive: true },
-    { id: 'sku', label: 'Tổng SKU', value: totalSku.toLocaleString('vi-VN'), trend: `Bình quân ${(totalSku / (totalSpu || 1)).toFixed(1)} SKU/SPU`, isPositive: true },
-    { id: 'active', label: 'Đang bán', value: activeCount.toLocaleString('vi-VN'), trend: `${Math.round((activeCount / (totalSpu || 1)) * 100)}% danh mục`, isPositive: true },
-    { id: 'warning', label: 'Cảnh báo tồn kho', value: lowStockCount.toLocaleString('vi-VN'), trend: 'Cần nhập hàng', isWarning: lowStockCount > 0 },
+    { id: 'spu', label: 'Tổng sản phẩm', value: totalSpu.toLocaleString('vi-VN'), subtitle: 'Theo bộ lọc hiện tại' },
+    { id: 'sku', label: 'Tổng phân loại (trang này)', value: totalSku.toLocaleString('vi-VN'), subtitle: `Bình quân ${(totalSku / (totalOnPage || 1)).toFixed(1)} SKU/sản phẩm` },
+    { id: 'active', label: 'Đang mở bán (trang này)', value: activeCount.toLocaleString('vi-VN'), isPositive: true, subtitle: `${Math.round((activeCount / (totalOnPage || 1)) * 100)}% trên trang này` },
+    { id: 'warning', label: 'Cảnh báo sắp hết', value: lowStockCount.toLocaleString('vi-VN'), trend: lowStockCount > 0 ? 'Cần kiểm tra kho' : 'Ổn định', isWarning: lowStockCount > 0 },
   ];
+
+  const showToastFeedback = (type, message) => {
+    setFeedback({ type, message });
+    setTimeout(() => setFeedback(null), 4000);
+  };
 
   const displayedItems = activeTab === 'OUT_OF_STOCK'
     ? items.filter((spu) => (Number(spu.stock_display) || 0) === 0)
@@ -145,23 +185,23 @@ export default function ProductsPage() {
       }
       if (spu.status === 'ACTIVE') {
         await sellerProductApi.unpublishProduct(productId, currentVersion);
-        alert('Đã tạm ngừng bán sản phẩm!');
+        showToastFeedback('success', `Đã tạm ẩn sản phẩm "${spu.title || spu.name}".`);
       } else {
         await sellerProductApi.publishProduct(productId, currentVersion);
-        alert('Đã xuất bản sản phẩm thành công!');
+        showToastFeedback('success', `Đã đăng bán sản phẩm "${spu.title || spu.name}".`);
       }
       loadProducts();
     } catch (err) {
-      alert(`Thao tác thất bại: ${err?.response?.data?.message || err.message}`);
+      showToastFeedback('error', `Thao tác thất bại: ${err?.response?.data?.message || err.message}`);
     }
   };
 
-  const handleArchiveProduct = async (spu) => {
-    const isConfirmed = window.confirm(`Bạn có chắc chắn muốn chuyển sản phẩm "${spu.title || spu.name}" vào danh sách lưu trữ?`);
-    if (!isConfirmed) return;
+  const handleConfirmArchiveProduct = async () => {
+    if (!archiveTarget) return;
     try {
-      const productId = spu.product_id || spu.id || spu.productId;
-      let currentVersion = spu.version;
+      setArchiving(true);
+      const productId = archiveTarget.product_id || archiveTarget.id || archiveTarget.productId;
+      let currentVersion = archiveTarget.version;
       if (currentVersion === undefined || currentVersion === null) {
         try {
           const detailRes = await sellerProductApi.getProductEditorDetail(productId);
@@ -172,16 +212,23 @@ export default function ProductsPage() {
         }
       }
       await sellerProductApi.archiveProduct(productId, currentVersion);
-      alert('Đã lưu trữ sản phẩm thành công!');
+      showToastFeedback('success', `Đã chuyển sản phẩm "${archiveTarget.title || archiveTarget.name}" vào lưu trữ.`);
+      setArchiveTarget(null);
       loadProducts();
     } catch (err) {
-      alert(`Lỗi lưu trữ sản phẩm: ${err?.response?.data?.message || err.message}`);
+      showToastFeedback('error', `Lỗi lưu trữ sản phẩm: ${err?.response?.data?.message || err.message}`);
+    } finally {
+      setArchiving(false);
     }
   };
 
   const handleExportExcel = async () => {
     try {
-      const res = await sellerProductApi.exportProductsExcelUrl();
+      const exportParams = {
+        ...((activeTab !== 'ALL' && activeTab !== 'OUT_OF_STOCK') ? { status: activeTab } : {}),
+        ...(searchQuery.trim() ? { q: searchQuery.trim() } : {}),
+      };
+      const res = await sellerProductApi.exportProductsExcelUrl(exportParams);
       const downloadUrl = res?.data?.download_url || res?.data?.export_url;
       if (downloadUrl) {
         if (downloadUrl.startsWith('http') || downloadUrl.startsWith('blob:')) {
@@ -191,12 +238,13 @@ export default function ProductsPage() {
           document.body.appendChild(link);
           link.click();
           link.remove();
+          showToastFeedback('success', 'Đang tải xuống tệp danh sách sản phẩm.');
         } else {
           // Tạo tệp CSV/Excel xuất dữ liệu thực tế cho Seller
           const csvRows = [
-            ['Mã SPU', 'Tên sản phẩm', 'Thương hiệu', 'Danh mục', 'Số SKU', 'Kho', 'Đã bán', 'Trạng thái'],
+            ['Mã sản phẩm', 'Tên sản phẩm', 'Thương hiệu', 'Danh mục', 'Số phân loại', 'Tồn kho', 'Đã bán', 'Trạng thái'],
             ...items.map(p => [
-              p.spu_code || p.id,
+              p.spu_code || p.slug || p.id,
               p.title || p.name,
               p.brand || '',
               p.category_name || p.primary_category_id || '',
@@ -216,10 +264,13 @@ export default function ProductsPage() {
           link.click();
           link.remove();
           URL.revokeObjectURL(url);
+          showToastFeedback('success', 'Đã xuất tệp CSV danh sách sản phẩm.');
         }
+      } else {
+        showToastFeedback('error', 'Không nhận được đường dẫn tải xuống từ hệ thống.');
       }
     } catch (err) {
-      alert(`Lỗi xuất Excel: ${err?.message || err}`);
+      showToastFeedback('error', `Lỗi xuất dữ liệu: ${err?.message || err}`);
     }
   };
 
@@ -240,18 +291,38 @@ export default function ProductsPage() {
           onClick={handleOpenCreateModal}
           className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 self-start sm:self-auto cursor-pointer"
         >
-          <span>＋</span>
+          <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Thêm sản phẩm</span>
         </button>
       </div>
 
-      {/* 4 Metric Cards (Khớp Penpot) */}
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-xl border text-[13px] font-semibold flex items-center justify-between gap-3 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs underline cursor-pointer shrink-0"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
+      {/* 4 Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {metrics.map((m) => (
           <MetricCard
             key={m.id}
             label={m.label}
             value={m.value}
+            subtitle={m.subtitle}
             trend={m.trend}
             isPositive={m.isPositive}
             isWarning={m.isWarning}
@@ -260,19 +331,21 @@ export default function ProductsPage() {
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         {/* Search & Tabs */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 flex-1">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 min-w-0">
           {/* Search Input */}
-          <div className="relative w-full sm:w-72">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[14px]">
-              ⌕
-            </span>
+          <div className="relative w-full sm:w-64 shrink-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
-              placeholder="Tìm tên SPU, mã SKU..."
+              placeholder="Tìm tên sản phẩm, mã SKU..."
+              aria-label="Tìm tên sản phẩm, mã SKU"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#4F46E5] focus:bg-white transition-all"
             />
           </div>
@@ -283,10 +356,13 @@ export default function ProductsPage() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setPage(1);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-[#4F46E5] text-white shadow-2xs'
+                    ? 'bg-[#4F46E5] text-white shadow-sm'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
@@ -296,8 +372,23 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {/* Excel Import / Export Buttons */}
-        <div className="flex items-center gap-2.5">
+        {/* Sort & Excel Import / Export Buttons */}
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <select
+            value={sort}
+            aria-label="Sắp xếp sản phẩm"
+            onChange={(e) => {
+              setSort(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
+          >
+            {PRODUCT_SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => setIsImportModalOpen(true)}
@@ -318,46 +409,64 @@ export default function ProductsPage() {
       </div>
 
       {/* SPU & SKU Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="py-16 text-center text-slate-400 text-[14px]">
-            Đang tải dữ liệu sản phẩm...
+          <div className="p-6 space-y-3 animate-pulse">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-12 bg-slate-100 rounded-xl" />
+            ))}
           </div>
         ) : error ? (
           <div className="py-12 px-6 text-center space-y-3">
             <div className="flex justify-center">
-              <Lock className="w-8 h-8 text-slate-400" aria-hidden="true" />
+              {isAuthError ? (
+                <Lock className="w-8 h-8 text-slate-400" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-8 h-8 text-rose-500" aria-hidden="true" />
+              )}
             </div>
             <p className="text-rose-600 font-semibold text-[14px] max-w-lg mx-auto">
               {error}
             </p>
-            {isAuthError && (
-              <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex items-center justify-center gap-3 pt-2">
+              {isAuthError ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsLoginModalOpen(true)}
+                    className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-xs shadow-sm transition-colors cursor-pointer"
+                  >
+                    Đăng nhập Người bán
+                  </button>
+                  {isMockMode() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        quickDemoLogin();
+                        loadProducts();
+                      }}
+                      className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                      <span>Đăng nhập nhanh Demo</span>
+                    </button>
+                  )}
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setIsLoginModalOpen(true)}
+                  onClick={() => loadProducts()}
                   className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-xs shadow-sm transition-colors cursor-pointer"
                 >
-                  Đăng nhập Người bán
+                  Thử lại
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    quickDemoLogin();
-                    loadProducts();
-                  }}
-                  className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <Zap className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                  <span>Đăng nhập nhanh Demo</span>
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         ) : displayedItems.length === 0 ? (
           <div className="py-16 text-center flex flex-col items-center justify-center gap-3">
             <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-              <FileSpreadsheet className="w-7 h-7" aria-hidden="true" />
+              <Package className="w-7 h-7" aria-hidden="true" />
             </div>
             <div className="text-slate-800 font-bold text-[15px]">
               Không tìm thấy sản phẩm nào phù hợp
@@ -371,9 +480,10 @@ export default function ProductsPage() {
                 setEditingProduct(null);
                 setIsEditorOpen(true);
               }}
-              className="mt-1 px-4 py-2 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-xs transition-colors cursor-pointer"
+              className="mt-1 px-4 py-2 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
             >
-              + Thêm sản phẩm mới
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Thêm sản phẩm mới</span>
             </button>
           </div>
         ) : (
@@ -406,18 +516,12 @@ export default function ProductsPage() {
                               {spu.title || spu.name}
                             </div>
                             <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                              {spu.spu_code || spu.code || `SPU-${spuId}`}
+                              {spu.spu_code || spu.code || spu.slug || '—'}
                             </div>
                             {spu.status === 'BLOCKED' && spu.block_reason && (
                               <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded mt-1 font-medium inline-flex items-center gap-1">
                                 <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" aria-hidden="true" />
                                 <span>Vi phạm: {spu.block_reason}</span>
-                              </div>
-                            )}
-                            {spu.status === 'REJECTED' && (spu.rejection_reason || spu.rejected_reason) && (
-                              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded mt-1 font-medium inline-flex items-center gap-1">
-                                <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
-                                <span>Lý do từ chối: {spu.rejection_reason || spu.rejected_reason}</span>
                               </div>
                             )}
                           </div>
@@ -471,16 +575,12 @@ export default function ProductsPage() {
 
                         {/* Status */}
                         <td className="py-4 px-6 whitespace-nowrap">
-                          <StatusBadge 
+                          <StatusBadge
                             status={
                               spu.status === 'ARCHIVED'
                                 ? 'Đã lưu trữ'
                                 : spu.status === 'BLOCKED'
                                 ? 'Bị khóa'
-                                : spu.status === 'REJECTED'
-                                ? 'Bị từ chối'
-                                : spu.status === 'PENDING_APPROVAL'
-                                ? 'Chờ duyệt'
                                 : spu.status === 'DRAFT'
                                 ? 'Bản nháp'
                                 : spu.status === 'ACTIVE'
@@ -488,20 +588,20 @@ export default function ProductsPage() {
                                 : isOutOfStock
                                 ? 'Hết hàng'
                                 : 'Tạm ẩn'
-                            } 
+                            }
                             type={
                               spu.status === 'ARCHIVED'
                                 ? 'archived'
-                                : spu.status === 'BLOCKED' || spu.status === 'REJECTED'
+                                : spu.status === 'BLOCKED'
                                 ? 'danger'
-                                : spu.status === 'PENDING_APPROVAL' || spu.status === 'DRAFT'
+                                : spu.status === 'DRAFT'
                                 ? 'pending'
                                 : spu.status === 'ACTIVE'
                                 ? 'active'
                                 : isOutOfStock
                                 ? 'out_of_stock'
                                 : 'hidden'
-                            } 
+                            }
                           />
                         </td>
 
@@ -512,53 +612,51 @@ export default function ProductsPage() {
                               <button
                                 type="button"
                                 onClick={() => setExpandedSpuId(isExpanded ? null : spuId)}
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center gap-1"
+                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center gap-1"
                               >
                                 <span>{isExpanded ? 'Thu gọn' : 'Xem SKU'}</span>
-                                <span className="text-[9px]">{isExpanded ? '▴' : '▾'}</span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => handleOpenEditModal(spu)}
-                              className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-[#4F46E5] bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                              className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-[#4F46E5] bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
                             >
                               Chỉnh sửa
                             </button>
                             {spu.status === 'BLOCKED' ? (
-                              <span 
+                              <span
                                 title={spu.block_reason || 'Bị khóa bởi quản trị viên'}
                                 className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed inline-flex items-center justify-center"
                               >
                                 Bị khóa
                               </span>
-                            ) : spu.status === 'PENDING_APPROVAL' ? (
-                              <span 
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg inline-flex items-center justify-center"
-                              >
-                                Chờ duyệt
-                              </span>
-                            ) : spu.status === 'DRAFT' || spu.status === 'REJECTED' ? (
+                            ) : spu.status === 'DRAFT' ? (
                               <button
                                 type="button"
                                 onClick={() => handleTogglePublish(spu)}
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
                               >
-                                {spu.status === 'REJECTED' ? 'Nộp duyệt lại' : 'Gửi duyệt'}
+                                Đăng bán
                               </button>
                             ) : spu.status !== 'ARCHIVED' ? (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => handleTogglePublish(spu)}
-                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
                                 >
-                                  {spu.status === 'ACTIVE' ? 'Ẩn' : 'Hiện'}
+                                  {spu.status === 'ACTIVE' ? 'Tạm ẩn' : 'Mở bán'}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleArchiveProduct(spu)}
-                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-rose-600 bg-rose-50/70 hover:bg-rose-100/80 border border-rose-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                                  onClick={() => setArchiveTarget(spu)}
+                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-rose-600 bg-rose-50/70 hover:bg-rose-100/80 border border-rose-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
                                 >
                                   Lưu trữ
                                 </button>
@@ -567,7 +665,7 @@ export default function ProductsPage() {
                               <button
                                 type="button"
                                 onClick={() => handleTogglePublish(spu)}
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
                               >
                                 Khôi phục
                               </button>
@@ -578,7 +676,7 @@ export default function ProductsPage() {
                       {isExpanded && spu.skus && spu.skus.length > 0 && (
                         <tr className="bg-slate-50/60">
                           <td colSpan={7} className="py-3 px-8">
-                            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
+                            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
                               <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                 Danh sách biến thể SKU ({spu.skus.length})
                               </div>
@@ -605,9 +703,70 @@ export default function ProductsPage() {
                 })}
               </tbody>
             </table>
+
+            {meta.total > 0 && (
+              <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
+                <div>
+                  Hiển thị <strong>{displayedItems.length}</strong> / tổng{' '}
+                  <strong>{Number(meta.total).toLocaleString('vi-VN')}</strong> sản phẩm
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={size}
+                    aria-label="Số sản phẩm mỗi trang"
+                    onChange={(e) => {
+                      setSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700"
+                  >
+                    <option value={20}>20 / trang</option>
+                    <option value={50}>50 / trang</option>
+                    <option value={100}>100 / trang</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    aria-label="Trang trước"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <span className="font-semibold px-2">
+                    Trang {meta.page || page} / {Math.max(1, meta.total_pages || 1)}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={page >= (meta.total_pages || 1)}
+                    onClick={() => setPage((p) => p + 1)}
+                    aria-label="Trang sau"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(archiveTarget)}
+        title="Lưu trữ sản phẩm"
+        message={`Bạn có chắc muốn chuyển sản phẩm "${archiveTarget?.title || archiveTarget?.name || ''}" vào danh sách lưu trữ? Sản phẩm sẽ ngừng hiển thị với khách hàng.`}
+        confirmText="Chuyển vào lưu trữ"
+        cancelText="Hủy bỏ"
+        confirmVariant="danger"
+        loading={archiving}
+        onCancel={() => !archiving && setArchiveTarget(null)}
+        onConfirm={handleConfirmArchiveProduct}
+      />
 
       {/* Product SPU/SKU Editor Modal */}
       <ProductEditorModal

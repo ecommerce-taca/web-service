@@ -1,11 +1,12 @@
 import PropTypes from 'prop-types';
+import { ChevronRight } from 'lucide-react';
 
 /**
  * Sidebar Navigation cho trang Cài đặt gian hàng
  */
 export default function SettingsSidebarNav({ subTabs, activeSubTab, onSelectTab }) {
   return (
-    <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200 p-2 shadow-xs space-y-1">
+    <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200 p-2 shadow-sm space-y-1">
       {subTabs.map((t) => (
         <button
           key={t.id}
@@ -18,7 +19,7 @@ export default function SettingsSidebarNav({ subTabs, activeSubTab, onSelectTab 
           }`}
         >
           <span>{t.label}</span>
-          {activeSubTab === t.id && <span className="text-xs">›</span>}
+          {activeSubTab === t.id && <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />}
         </button>
       ))}
     </div>

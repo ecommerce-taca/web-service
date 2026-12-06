@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import PropTypes from 'prop-types';
-import { MapPin } from 'lucide-react';
+import { MapPin, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Button } from '@taca/ui-components';
 import {
   ALL_PROVINCES,
   getWardsByProvince,
@@ -47,34 +48,36 @@ export default function WarehouseStep({
   return (
     <form onSubmit={onSaveWarehouse} className="space-y-6 text-[13px] max-w-3xl">
       <div>
-        <h2 className="text-[17px] font-bold text-slate-900 uppercase tracking-tight">
-          BƯỚC 3: ĐỊA CHỈ KHO HÀNG & LẤY HÀNG
+        <h2 className="text-[17px] font-bold text-slate-900 tracking-tight">
+          Bước 3: Địa chỉ kho lấy hàng
         </h2>
         <p className="text-[12px] text-slate-500 mt-1">
-          Chọn địa chỉ lấy hàng chuẩn hóa để đối tác vận chuyển đến lấy kiện hàng (PUT /seller/onboarding/warehouse).
+          Chọn địa chỉ kho chuẩn hóa để đối tác vận chuyển đến lấy và trả hàng.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Tên kho lấy hàng * (warehouse_name)
+          <label htmlFor="onb-wh-name" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Tên kho lấy hàng <span className="text-rose-600">*</span>
           </label>
           <input
+            id="onb-wh-name"
             type="text"
             required
             value={warehouseForm.warehouse_name}
             onChange={(e) => setWarehouseForm({ ...warehouseForm, warehouse_name: e.target.value })}
-            placeholder="VD: Kho Tổng Quận 1, Kho Hàng Thủ Đức..."
+            placeholder="VD: Kho Tổng Quận 1"
             className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Người phụ trách kho * (contact_name)
+          <label htmlFor="onb-wh-contact" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Người phụ trách kho <span className="text-rose-600">*</span>
           </label>
           <input
+            id="onb-wh-contact"
             type="text"
             required
             value={warehouseForm.contact_name}
@@ -85,10 +88,11 @@ export default function WarehouseStep({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Hotline liên hệ lấy hàng * (contact_phone)
+          <label htmlFor="onb-wh-phone" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Số điện thoại liên hệ lấy hàng <span className="text-rose-600">*</span>
           </label>
           <input
+            id="onb-wh-phone"
             type="text"
             required
             value={warehouseForm.contact_phone}
@@ -100,10 +104,11 @@ export default function WarehouseStep({
 
         {/* Dropdown Tỉnh / Thành phố */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Tỉnh / Thành phố *
+          <label htmlFor="onb-wh-province" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Tỉnh / Thành phố <span className="text-rose-600">*</span>
           </label>
           <select
+            id="onb-wh-province"
             value={selectedProvinceCode}
             onChange={(e) => {
               const code = e.target.value;
@@ -133,10 +138,11 @@ export default function WarehouseStep({
 
         {/* Dropdown Phường / Xã */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Phường / Xã *
+          <label htmlFor="onb-wh-ward" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Phường / Xã <span className="text-rose-600">*</span>
           </label>
           <select
+            id="onb-wh-ward"
             value={selectedWardCode}
             onChange={(e) => {
               const wCode = e.target.value;
@@ -162,15 +168,16 @@ export default function WarehouseStep({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Địa chỉ cụ thể * (line1: Số nhà, tên đường, tòa nhà...)
+          <label htmlFor="onb-wh-line1" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Địa chỉ chi tiết (số nhà, tên đường, tòa nhà) <span className="text-rose-600">*</span>
           </label>
           <input
+            id="onb-wh-line1"
             type="text"
             required
             value={warehouseForm.line1}
             onChange={(e) => setWarehouseForm({ ...warehouseForm, line1: e.target.value })}
-            placeholder="VD: Số 28 Đường Nguyễn Huệ, Tòa nhà Bitexco..."
+            placeholder="VD: Số 28 Đường Nguyễn Huệ..."
             className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
           />
         </div>
@@ -180,31 +187,29 @@ export default function WarehouseStep({
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[12px] text-slate-700 flex items-start gap-2.5">
         <MapPin className="w-4 h-4 text-[#4F46E5] shrink-0 mt-0.5" aria-hidden="true" />
         <div>
-          <span className="font-bold">Địa chỉ lấy hàng hoàn chỉnh: </span>
+          <span className="font-bold">Địa chỉ lấy hàng: </span>
           <span className="font-medium text-slate-900">
             {warehouseForm.line1 ? `${warehouseForm.line1}, ` : ''}
             {warehouseForm.ward ? `${warehouseForm.ward}, ` : ''}
-            {warehouseForm.province || 'Chưa hoàn tất chọn địa chỉ'}
+            {warehouseForm.province || 'Chưa chọn địa chỉ'}
           </span>
         </div>
       </div>
 
-      <div className="pt-4 border-t border-slate-200 flex justify-between items-center">
+      <div className="pt-4 border-t border-slate-200 flex justify-between items-center gap-3">
         <button
           type="button"
           onClick={onBackToKyc}
-          className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+          className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold cursor-pointer inline-flex items-center gap-1.5"
         >
-          ← Quay lại bước 2
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Quay lại bước 2</span>
         </button>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {saving ? 'Đang lưu...' : 'Lưu địa chỉ kho & Sang bước Ngân hàng →'}
-        </button>
+        <Button type="submit" variant="primary" loading={saving}>
+          <span>{saving ? 'Đang lưu...' : 'Lưu & Tiếp tục bước 4'}</span>
+          <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+        </Button>
       </div>
     </form>
   );
