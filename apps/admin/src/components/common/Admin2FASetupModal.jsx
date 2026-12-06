@@ -115,7 +115,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
                 Thiết lập Xác thực 2 yếu tố (2FA TOTP)
               </h2>
               <span className="text-[11px] text-slate-400">
-                #11 POST /auth/2fa/setup & #12 POST /auth/2fa/verify
+                Bảo vệ tài khoản quản trị bằng mã OTP 6 chữ số
               </span>
             </div>
           </div>

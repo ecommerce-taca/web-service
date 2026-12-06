@@ -274,7 +274,7 @@ export default function ProductDetailModal({
                 Xác nhận mở khóa sản phẩm về trạng thái INACTIVE
               </div>
               <p className="text-xs text-blue-800">
-                Theo đặc tả §3.3, sản phẩm sau khi mở khóa sẽ trở về trạng thái <code>INACTIVE</code> để Người bán tự kiểm tra lại nội dung trước khi xuất bản lại.
+                Sau khi mở khóa, sản phẩm sẽ trở về trạng thái <code>INACTIVE</code> (Tạm ẩn) để Người bán tự kiểm tra lại nội dung trước khi mở bán lại.
               </p>
               <input
                 type="text"

@@ -1,233 +1,417 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 
-const STORAGE_KEY_SELLER_INVENTORY = 'taca_seller_inventory_data';
+export const INVENTORY_ITEM_STATUSES = ['ACTIVE', 'DISABLED', 'ARCHIVED'];
+export const INVENTORY_QTY_MAX = 999_999_999;
+export const INVENTORY_REASON_MAX_LENGTH = 255;
 
+export const INVENTORY_ERROR_MESSAGES = {
+  INVENTORY_INVALID_INPUT: 'Tham số truy vấn hoặc định dạng UUID không hợp lệ.',
+  INVENTORY_ADJUSTMENT_INVALID:
+    'Dữ liệu điều chỉnh không hợp lệ (delta khác 0, lý do tối đa 255 ký tự, tồn kho từ 0 đến 999.999.999 và cần Idempotency-Key).',
+  INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn hoặc thiếu xác thực.',
+  INVENTORY_FORBIDDEN: 'Bạn không có quyền hoặc sai phạm vi gian hàng (Shop Scope) cho SKU này.',
+  INVENTORY_SKU_NOT_FOUND: 'Không tìm thấy SKU trong hệ thống tồn kho.',
+  INVENTORY_SKU_DISABLED: 'SKU đang ở trạng thái tạm khóa hoặc lưu trữ (không phải ACTIVE), không thể điều chỉnh kho.',
+  INVENTORY_STOCK_INSUFFICIENT: 'Số lượng điều chỉnh âm làm tồn kho khả dụng nhỏ hơn 0.',
+  INVENTORY_RESERVATION_NOT_FOUND: 'Không tìm thấy bản ghi giữ hàng.',
+  INVENTORY_RESERVATION_STATE_INVALID: 'Trạng thái giữ hàng không hợp lệ cho thao tác hiện tại.',
+  INVENTORY_RESERVATION_EXPIRED: 'Lệnh giữ hàng đã hết hạn.',
+  INVENTORY_IDEMPOTENCY_CONFLICT:
+    'Xung đột Idempotency-Key: khóa giao dịch này đã được dùng cho một nội dung điều chỉnh khác.',
+  INVENTORY_CONCURRENCY_CONFLICT:
+    'Tồn kho SKU vừa thay đổi ở phiên khác (xung đột version). Vui lòng tải lại dữ liệu mới nhất trước khi điều chỉnh.',
+  INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ tồn kho tạm thời bận (khóa DB/hạ tầng). Vui lòng thử lại sau.',
+  INVENTORY_INTERNAL_ERROR: 'Lỗi hệ thống dịch vụ tồn kho. Vui lòng thử lại sau.',
+};
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isValidUuid = (value) =>
+  typeof value === 'string' && UUID_REGEX.test(value.trim());
+
+/**
+ * Chuẩn hóa lỗi từ Inventory Service GlobalExceptionHandler:
+ * { error: { code, message, details, trace_id } }
+ */
+export const normalizeInventoryError = (err) => {
+  const status = err?.response?.status || err?.status || 0;
+  const apiError = err?.response?.data?.error;
+  let code = apiError?.code || err?.code;
+
+  if (!code) {
+    if (status === 401) code = 'INVENTORY_UNAUTHENTICATED';
+    else if (status === 403) code = 'INVENTORY_FORBIDDEN';
+    else if (status === 404) code = 'INVENTORY_SKU_NOT_FOUND';
+    else if (status === 409) code = 'INVENTORY_CONCURRENCY_CONFLICT';
+    else if (status === 400) code = 'INVENTORY_INVALID_INPUT';
+    else if (status === 503) code = 'INVENTORY_DEPENDENCY_UNAVAILABLE';
+    else code = 'INVENTORY_INTERNAL_ERROR';
+  }
+
+  const mappedMessage = INVENTORY_ERROR_MESSAGES[code];
+  const message = mappedMessage || apiError?.message || err?.message || 'Không thể kết nối dịch vụ tồn kho.';
+  const normalized = new Error(message);
+  normalized.code = code;
+  normalized.status = status;
+  normalized.details = apiError?.details ?? null;
+  normalized.traceId = apiError?.trace_id ?? null;
+  normalized.isConcurrencyConflict = code === 'INVENTORY_CONCURRENCY_CONFLICT';
+  return normalized;
+};
+
+/**
+ * Whitelist các query params được BE SellerInventoryController hỗ trợ:
+ * sku_id, product_id, status (ACTIVE|DISABLED|ARCHIVED), page (>=1), size (1..100)
+ */
+export const buildSellerInventoryQuery = (params = {}) => {
+  const query = {};
+  const pageNum = Number(params.page);
+  const sizeNum = Number(params.size);
+
+  query.page = Number.isFinite(pageNum) && pageNum >= 1 ? Math.trunc(pageNum) : 1;
+  query.size =
+    Number.isFinite(sizeNum) && sizeNum >= 1
+      ? Math.min(100, Math.trunc(sizeNum))
+      : 20;
+
+  if (typeof params.sku_id === 'string' && params.sku_id.trim()) {
+    const trimmed = params.sku_id.trim();
+    if (!isValidUuid(trimmed)) {
+      const invalidErr = new Error('Mã sku_id phải đúng định dạng UUID.');
+      invalidErr.code = 'INVENTORY_INVALID_INPUT';
+      invalidErr.status = 400;
+      throw invalidErr;
+    }
+    query.sku_id = trimmed;
+  }
+
+  if (typeof params.product_id === 'string' && params.product_id.trim()) {
+    const trimmed = params.product_id.trim();
+    if (!isValidUuid(trimmed)) {
+      const invalidErr = new Error('Mã product_id phải đúng định dạng UUID.');
+      invalidErr.code = 'INVENTORY_INVALID_INPUT';
+      invalidErr.status = 400;
+      throw invalidErr;
+    }
+    query.product_id = trimmed;
+  }
+
+  if (typeof params.status === 'string' && params.status.trim()) {
+    const normalizedStatus = params.status.trim().toUpperCase();
+    if (INVENTORY_ITEM_STATUSES.includes(normalizedStatus)) {
+      query.status = normalizedStatus;
+    }
+  }
+
+  return query;
+};
+
+export const generateInventoryIdempotencyKey = (prefix = 'seller-adj') => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+/**
+ * Mock Data chuẩn khớp DTO SellerInventoryItemResponse từ inventory-services
+ * Fields: sku_id, product_id, seller_sku, available_qty, reserved_qty, status, low_stock, version, updated_at
+ */
 const DEFAULT_MOCK_INVENTORY = [
   {
-    sku_id: 'sku-ip16pm-256-nat',
-    product_id: 'spu-ip16pm',
+    sku_id: '01912f33-0001-7000-8000-000000000101',
+    product_id: '01912f31-0001-7000-8000-000000000001',
     seller_sku: 'IP16PM-256-NAT',
-    product_name: 'iPhone 16 Pro Max',
-    sku_label: '256GB / Titan Tự Nhiên',
-    available_qty: 42,
-    reserved_qty: 5,
+    available_qty: 38,
+    reserved_qty: 4,
     status: 'ACTIVE',
     low_stock: false,
-    version: 12,
-    updated_at: '2026-08-30T09:00:00Z',
+    version: 5,
+    updated_at: '2026-12-01T09:00:00Z',
   },
   {
-    sku_id: 'sku-ip16pm-512-blk',
-    product_id: 'spu-ip16pm',
+    sku_id: '01912f33-0001-7000-8000-000000000102',
+    product_id: '01912f31-0001-7000-8000-000000000001',
     seller_sku: 'IP16PM-512-BLK',
-    product_name: 'iPhone 16 Pro Max',
-    sku_label: '512GB / Titan Đen',
-    available_qty: 6,
+    available_qty: 3,
     reserved_qty: 2,
     status: 'ACTIVE',
     low_stock: true,
     version: 8,
-    updated_at: '2026-08-30T10:15:00Z',
+    updated_at: '2026-12-01T08:45:00Z',
   },
   {
-    sku_id: 'sku-ip16pm-1tb-nat',
-    product_id: 'spu-ip16pm',
-    seller_sku: 'IP16PM-1TB-NAT',
-    product_name: 'iPhone 16 Pro Max',
-    sku_label: '1TB / Titan Tự Nhiên',
-    available_qty: 0,
-    reserved_qty: 0,
-    status: 'ACTIVE',
-    low_stock: true,
-    version: 4,
-    updated_at: '2026-08-29T16:20:00Z',
-  },
-  {
-    sku_id: 'sku-ipad-m2-128-wf',
-    product_id: 'spu-ipad-air-m2',
-    seller_sku: 'IPAD-M2-128-WF',
-    product_name: 'iPad Air M2 11 inch',
-    sku_label: '128GB / Wi-Fi / Blue',
-    available_qty: 18,
-    reserved_qty: 3,
-    status: 'ACTIVE',
-    low_stock: false,
-    version: 6,
-    updated_at: '2026-08-30T08:00:00Z',
-  },
-  {
-    sku_id: 'sku-sony-xm5-blk',
-    product_id: 'spu-sony-xm5',
-    seller_sku: 'SONY-XM5-BLK',
-    product_name: 'Tai nghe Sony WH-1000XM5',
-    sku_label: 'Đen nhám / Chống ồn chủ động',
-    available_qty: 24,
-    reserved_qty: 4,
-    status: 'ACTIVE',
-    low_stock: false,
-    version: 9,
-    updated_at: '2026-08-30T11:45:00Z',
-  },
-  {
-    sku_id: 'sku-anker-65w-blk',
-    product_id: 'spu-anker-65w',
-    seller_sku: 'ANKER-65W-GAN',
-    product_name: 'Củ sạc Anker GaNPrime 65W',
-    sku_label: 'Đen / 3 cổng (2C1A)',
-    available_qty: 4,
+    sku_id: '01912f33-0002-7000-8000-000000000201',
+    product_id: '01912f31-0002-7000-8000-000000000002',
+    seller_sku: 'MBA-M3-16-256',
+    available_qty: 12,
     reserved_qty: 1,
     status: 'ACTIVE',
+    low_stock: false,
+    version: 3,
+    updated_at: '2026-11-30T14:20:00Z',
+  },
+  {
+    sku_id: '01912f33-0003-7000-8000-000000000301',
+    product_id: '01912f31-0003-7000-8000-000000000003',
+    seller_sku: 'SONY-XM5-BLK',
+    available_qty: 0,
+    reserved_qty: 3,
+    status: 'ACTIVE',
     low_stock: true,
-    version: 15,
-    updated_at: '2026-08-30T07:30:00Z',
+    version: 14,
+    updated_at: '2026-12-01T07:10:00Z',
+  },
+  {
+    sku_id: '01912f33-0004-7000-8000-000000000401',
+    product_id: '01912f31-0004-7000-8000-000000000004',
+    seller_sku: 'LOGI-MX3S-GRY',
+    available_qty: 5,
+    reserved_qty: 0,
+    status: 'DISABLED',
+    low_stock: true,
+    version: 4,
+    updated_at: '2026-11-28T11:30:00Z',
+  },
+  {
+    sku_id: '01912f33-0005-7000-8000-000000000501',
+    product_id: '01912f31-0005-7000-8000-000000000005',
+    seller_sku: 'IPAD-AIR-M2-128',
+    available_qty: 0,
+    reserved_qty: 0,
+    status: 'ARCHIVED',
+    low_stock: true,
+    version: 9,
+    updated_at: '2026-11-20T16:00:00Z',
   },
 ];
 
-const getStoredMockInventory = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_SELLER_INVENTORY);
-    if (raw) {
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.warn('Lỗi đọc mock inventory từ localStorage:', err);
-  }
-  return DEFAULT_MOCK_INVENTORY;
-};
+let mockInventoryStore = DEFAULT_MOCK_INVENTORY.map((item) => ({ ...item }));
+const mockAdjustIdempotencyStore = new Map();
 
-const saveStoredMockInventory = (items) => {
-  try {
-    localStorage.setItem(STORAGE_KEY_SELLER_INVENTORY, JSON.stringify(items));
-  } catch (err) {
-    console.warn('Lỗi ghi mock inventory vào localStorage:', err);
-  }
+export const resetMockInventoryStore = () => {
+  mockInventoryStore = DEFAULT_MOCK_INVENTORY.map((item) => ({ ...item }));
+  mockAdjustIdempotencyStore.clear();
 };
 
 /**
- * Lấy danh sách tồn kho cho Seller (MISS-004)
- * @param {Object} params - { sku_id, product_id, status, page, size, search }
+ * Lấy danh sách tồn kho SKU của Seller hiện tại:
+ * GET /api/v1/seller/inventory
+ * Trả về { data: SellerInventoryItemResponse[], meta: { request_id, page, size, total, total_pages } }
  */
-export const getSellerInventory = async (params = {}) => {
+export const getSellerInventory = async (params = {}, options = {}) => {
+  const query = buildSellerInventoryQuery(params);
+
   if (!isMockMode()) {
-    const res = await apiClient.get('/seller/inventory', { params });
-    return res?.data || res;
+    try {
+      const res = await apiClient.get('/seller/inventory', {
+        params: query,
+        signal: options.signal || params.signal,
+      });
+
+      const items = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+      const total = Number(res?.meta?.total ?? items.length);
+      const totalPages = Number(
+        res?.meta?.total_pages ?? (total > 0 ? Math.ceil(total / query.size) : 0)
+      );
+
+      return {
+        data: items,
+        meta: {
+          request_id: res?.meta?.request_id || null,
+          page: Number(res?.meta?.page ?? query.page),
+          size: Number(res?.meta?.size ?? query.size),
+          total,
+          total_pages: totalPages,
+        },
+      };
+    } catch (err) {
+      throw normalizeInventoryError(err);
+    }
+  }
+
+  await new Promise((r) => setTimeout(r, 150));
+  let filtered = [...mockInventoryStore];
+
+  if (query.sku_id) {
+    filtered = filtered.filter((item) => item.sku_id.toLowerCase() === query.sku_id.toLowerCase());
+  }
+  if (query.product_id) {
+    filtered = filtered.filter((item) => item.product_id.toLowerCase() === query.product_id.toLowerCase());
+  }
+  if (query.status) {
+    filtered = filtered.filter((item) => item.status === query.status);
+  }
+
+  const total = filtered.length;
+  const totalPages = total > 0 ? Math.ceil(total / query.size) : 0;
+  const offset = (query.page - 1) * query.size;
+  const pagedItems = filtered.slice(offset, offset + query.size);
+
+  return {
+    data: pagedItems.map((item) => ({ ...item })),
+    meta: {
+      request_id: `req-mock-inv-${Date.now()}`,
+      page: query.page,
+      size: query.size,
+      total,
+      total_pages: totalPages,
+    },
+  };
+};
+
+/**
+ * Điều chỉnh số lượng tồn kho khả dụng (Delta):
+ * PATCH /api/v1/seller/inventory/{skuId}/adjust
+ * Header: Idempotency-Key
+ * Body: { delta_available, reason, version }
+ * Response: { data: { sku_id, available_qty, reserved_qty, version }, meta: { request_id } }
+ */
+export const adjustSellerInventory = async (
+  skuId,
+  { delta_available, reason, version },
+  options = {}
+) => {
+  const cleanSkuId = typeof skuId === 'string' ? skuId.trim() : '';
+  if (!cleanSkuId) {
+    const err = new Error('Thiếu mã SKU cần điều chỉnh.');
+    err.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    err.status = 400;
+    throw err;
+  }
+
+  const delta = Number(delta_available);
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > INVENTORY_QTY_MAX) {
+    const err = new Error('Giá trị delta_available phải là số nguyên khác 0.');
+    err.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    err.status = 400;
+    throw err;
+  }
+
+  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+  if (!cleanReason || cleanReason.length > INVENTORY_REASON_MAX_LENGTH) {
+    const err = new Error(
+      `Lý do điều chỉnh bắt buộc nhập và tối đa ${INVENTORY_REASON_MAX_LENGTH} ký tự.`
+    );
+    err.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    err.status = 400;
+    throw err;
+  }
+
+  const ver = Number(version);
+  if (!Number.isInteger(ver) || ver < 1) {
+    const err = new Error('Version optimistic lock phải là số nguyên >= 1.');
+    err.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    err.status = 400;
+    throw err;
+  }
+
+  const idempotencyKey =
+    typeof options.idempotencyKey === 'string' && options.idempotencyKey.trim()
+      ? options.idempotencyKey.trim()
+      : generateInventoryIdempotencyKey('seller-adj');
+
+  const payload = {
+    delta_available: delta,
+    reason: cleanReason,
+    version: ver,
+  };
+
+  if (!isMockMode()) {
+    try {
+      const res = await apiClient.patch(
+        `/seller/inventory/${encodeURIComponent(cleanSkuId)}/adjust`,
+        payload,
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        }
+      );
+
+      return {
+        data: res?.data ?? res,
+        meta: res?.meta ?? { request_id: null },
+      };
+    } catch (err) {
+      throw normalizeInventoryError(err);
+    }
   }
 
   await new Promise((r) => setTimeout(r, 200));
-  let items = getStoredMockInventory();
-  const { sku_id, product_id, status, search, low_stock } = params;
-
-  if (sku_id) {
-    items = items.filter((i) => i.sku_id === sku_id);
+  const payloadHash = JSON.stringify({ skuId: cleanSkuId, ...payload });
+  const existingReplay = mockAdjustIdempotencyStore.get(idempotencyKey);
+  if (existingReplay) {
+    if (existingReplay.payloadHash !== payloadHash) {
+      const conflictErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_IDEMPOTENCY_CONFLICT);
+      conflictErr.code = 'INVENTORY_IDEMPOTENCY_CONFLICT';
+      conflictErr.status = 409;
+      throw conflictErr;
+    }
+    return existingReplay.response;
   }
 
-  if (product_id) {
-    items = items.filter((i) => i.product_id === product_id);
+  const idx = mockInventoryStore.findIndex((item) => item.sku_id === cleanSkuId);
+  if (idx === -1) {
+    const notFoundErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_SKU_NOT_FOUND);
+    notFoundErr.code = 'INVENTORY_SKU_NOT_FOUND';
+    notFoundErr.status = 404;
+    throw notFoundErr;
   }
 
-  if (status && status !== 'all') {
-    items = items.filter((i) => i.status === status);
+  const target = mockInventoryStore[idx];
+  if (target.status !== 'ACTIVE') {
+    const disabledErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_SKU_DISABLED);
+    disabledErr.code = 'INVENTORY_SKU_DISABLED';
+    disabledErr.status = 409;
+    throw disabledErr;
   }
 
-  if (low_stock === true || low_stock === 'true') {
-    items = items.filter((i) => i.low_stock);
+  if (Number(target.version) !== ver) {
+    const conflictErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_CONCURRENCY_CONFLICT);
+    conflictErr.code = 'INVENTORY_CONCURRENCY_CONFLICT';
+    conflictErr.status = 409;
+    conflictErr.isConcurrencyConflict = true;
+    throw conflictErr;
   }
 
-  if (search) {
-    const q = search.toLowerCase();
-    items = items.filter(
-      (i) =>
-        i.sku_id.toLowerCase().includes(q) ||
-        (i.seller_sku && i.seller_sku.toLowerCase().includes(q)) ||
-        (i.product_name && i.product_name.toLowerCase().includes(q)) ||
-        (i.sku_label && i.sku_label.toLowerCase().includes(q))
-    );
+  const newAvailable = target.available_qty + delta;
+  if (newAvailable < 0) {
+    const insufficientErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_STOCK_INSUFFICIENT);
+    insufficientErr.code = 'INVENTORY_STOCK_INSUFFICIENT';
+    insufficientErr.status = 409;
+    throw insufficientErr;
+  }
+  if (newAvailable > INVENTORY_QTY_MAX) {
+    const overflowErr = new Error(INVENTORY_ERROR_MESSAGES.INVENTORY_ADJUSTMENT_INVALID);
+    overflowErr.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    overflowErr.status = 400;
+    throw overflowErr;
   }
 
-  const page = Number(params.page) || 1;
-  const size = Number(params.size) || 20;
-  const total = items.length;
-  const start = (page - 1) * size;
-  const pagedItems = items.slice(start, start + size);
+  const nextVersion = target.version + 1;
+  const updatedItem = {
+    ...target,
+    available_qty: newAvailable,
+    low_stock: newAvailable <= 5,
+    version: nextVersion,
+    updated_at: new Date().toISOString(),
+  };
 
-  // Tính metrics tổng hợp
-  const allStored = getStoredMockInventory();
-  const totalAvailable = allStored.reduce((sum, item) => sum + (item.available_qty || 0), 0);
-  const totalReserved = allStored.reduce((sum, item) => sum + (item.reserved_qty || 0), 0);
-  const lowStockCount = allStored.filter((item) => item.low_stock || item.available_qty <= 5).length;
+  mockInventoryStore[idx] = updatedItem;
 
-  return {
-    data: pagedItems,
-    metrics: {
-      total_skus: allStored.length,
-      total_available: totalAvailable,
-      total_reserved: totalReserved,
-      low_stock_count: lowStockCount,
+  const response = {
+    data: {
+      sku_id: updatedItem.sku_id,
+      available_qty: updatedItem.available_qty,
+      reserved_qty: updatedItem.reserved_qty,
+      version: updatedItem.version,
     },
     meta: {
-      page,
-      size,
-      total,
-      total_pages: Math.ceil(total / size) || 1,
+      request_id: `req-mock-adj-${Date.now()}`,
     },
   };
-};
 
-/**
- * Điều chỉnh tồn kho thực tế của SKU bằng delta (MISS-004)
- * @param {string} skuId
- * @param {Object} payload - { delta_available, reason, version }
- */
-export const adjustSellerInventory = async (skuId, { delta_available = 0, reason = 'Nhập thêm hàng', version = 1 } = {}) => {
-  if (!isMockMode()) {
-    try {
-      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-      const res = await apiClient.patch(
-        `/seller/inventory/${skuId}/adjust`,
-        { delta_available, reason, version },
-        { headers: { 'Idempotency-Key': idempotencyKey } }
-      );
-      return res?.data || res;
-    } catch (err) {
-      console.warn(`Lỗi khi gọi PATCH /seller/inventory/${skuId}/adjust:`, err);
-      throw err;
-    }
-  }
-
-  await new Promise((r) => setTimeout(r, 300));
-  const items = getStoredMockInventory();
-  const target = items.find((i) => i.sku_id === skuId || i.seller_sku === skuId);
-
-  if (!target) {
-    throw new Error(`Không tìm thấy SKU ${skuId}`);
-  }
-
-  const newAvailable = target.available_qty + delta_available;
-  if (newAvailable < 0) {
-    const error = new Error('Số lượng tồn khả dụng không thể nhỏ hơn 0.');
-    error.response = { data: { error: { code: 'INVENTORY_STOCK_INSUFFICIENT', message: 'Tồn kho không đủ để xuất lượng yêu cầu.' } } };
-    throw error;
-  }
-
-  const newVersion = (target.version || 1) + 1;
-  const updatedItems = items.map((i) => {
-    if (i.sku_id === target.sku_id) {
-      return {
-        ...i,
-        available_qty: newAvailable,
-        low_stock: newAvailable <= 5,
-        version: newVersion,
-        updated_at: new Date().toISOString(),
-      };
-    }
-    return i;
-  });
-
-  saveStoredMockInventory(updatedItems);
-  return {
-    sku_id: target.sku_id,
-    available_qty: newAvailable,
-    reserved_qty: target.reserved_qty,
-    version: newVersion,
-  };
+  mockAdjustIdempotencyStore.set(idempotencyKey, { payloadHash, response });
+  return response;
 };

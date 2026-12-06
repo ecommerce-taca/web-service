@@ -331,7 +331,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
       <StepUpMfaModal
         isOpen={isMfaOpen}
         title="Xác thực Từ chối Hồ sơ KYC"
-        description={`Thao tác từ chối hồ sơ người bán ${effectiveItem?.shop_name || ''} yêu cầu xác thực 2FA Step-Up (§2.31 auth-user.md). Vui lòng nhập mã OTP.`}
+        description={`Thao tác từ chối hồ sơ người bán ${effectiveItem?.shop_name || ''} cần xác thực 2FA để ghi nhận quyết định. Vui lòng nhập mã OTP.`}
         onClose={() => setIsMfaOpen(false)}
         onSuccess={(stepUpToken) => {
           setIsMfaOpen(false);

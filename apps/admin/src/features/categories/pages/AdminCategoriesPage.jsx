@@ -15,9 +15,11 @@ import {
   Tag,
   Check,
   Loader2,
+  X,
 } from 'lucide-react';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import CreateCategoryModal from '../components/CreateCategoryModal';
+import AdminPageGuide from '../../../components/common/AdminPageGuide';
 
 export default function AdminCategoriesPage() {
   const [categories, setCategories] = useState([]);
@@ -26,6 +28,7 @@ export default function AdminCategoriesPage() {
 
   // Filters & Selection
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [expandedKeys, setExpandedKeys] = useState(new Set());
   const [reloadTrigger, setReloadTrigger] = useState(0);
@@ -66,7 +69,7 @@ export default function AdminCategoriesPage() {
 
   useEffect(() => {
     let isMounted = true;
-    adminCatalogApi.getAdminCategories()
+    adminCatalogApi.getAdminCategories({ status: statusFilter, size: 100 })
       .then((res) => {
         if (!isMounted) return;
         const list = res?.data || [];
@@ -91,7 +94,7 @@ export default function AdminCategoriesPage() {
     return () => {
       isMounted = false;
     };
-  }, [reloadTrigger, selectCategory]);
+  }, [reloadTrigger, selectCategory, statusFilter]);
 
   const handleRefresh = () => {
     setLoading(true);
@@ -296,7 +299,12 @@ export default function AdminCategoriesPage() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-5">
+      <AdminPageGuide
+        title="Quản lý cây danh mục & thuế suất ngành hàng"
+        description="Xây dựng cấu trúc ngành hàng tối đa 5 cấp. Chọn một danh mục ở cột bên trái để chỉnh sửa tên, trạng thái hoặc thuế suất VAT."
+      />
+
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs font-medium animate-in fade-in slide-in-from-top-4 duration-200">
@@ -305,12 +313,35 @@ export default function AdminCategoriesPage() {
         </div>
       )}
 
-      {/* Page Header */}
-      {/* Page Actions Bar (Giữ 1 tiêu đề chính trên AdminHeader, hiển thị thanh công cụ thao tác nhanh) */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-600 uppercase tracking-wider">
-          <Layers className="w-4 h-4 text-[#0A68FF]" />
-          <span>Sơ đồ danh mục sàn</span>
+      {/* Compact Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <select
+            value={statusFilter}
+            aria-label="Lọc trạng thái danh mục"
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0A68FF]"
+          >
+            <option value="ALL">Trạng thái: Tất cả</option>
+            <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
+            <option value="INACTIVE">Tạm ẩn (INACTIVE)</option>
+            <option value="ARCHIVED">Đã lưu trữ (ARCHIVED)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setExpandedKeys(new Set(categories.map((c) => c.category_id)))}
+            className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 cursor-pointer"
+          >
+            Mở rộng hết
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpandedKeys(new Set())}
+            className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 cursor-pointer"
+          >
+            Thu gọn
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -356,9 +387,20 @@ export default function AdminCategoriesPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm danh mục hoặc slug..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#0A68FF]/20 focus:border-[#0A68FF]"
+                placeholder="Tìm theo tên hoặc slug danh mục..."
+                aria-label="Tìm danh mục theo tên hoặc slug"
+                className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#0A68FF]/20 focus:border-[#0A68FF]"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -533,7 +575,7 @@ export default function AdminCategoriesPage() {
                     </div>
                   )}
                   <p className="text-[11px] text-blue-800 leading-relaxed">
-                    Theo đặc tả Product Catalog §3.4: Thuế suất VAT lưu dạng basis point, 10% tương đương 1000 bps. Danh mục gốc bắt buộc phải có thuế suất.
+                    Thuế suất VAT được quy đổi theo đơn vị 0,01% (ví dụ 10% tương đương 1.000 bps). Danh mục cấp cao nhất bắt buộc phải có thuế suất để làm mặc định cho các nhánh con.
                   </p>
                 </div>
 

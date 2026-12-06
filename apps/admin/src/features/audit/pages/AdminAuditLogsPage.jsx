@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
-import { Search, Layers, ShieldCheck } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Search, Layers, ShieldCheck, RefreshCw, X } from 'lucide-react';
 import { getAuditLogs } from '../../../services/admin-kyc.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
+import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const DEFAULT_CATALOG_LOGS = [
@@ -32,7 +33,7 @@ const DEFAULT_CATALOG_LOGS = [
     target_name: 'Tai nghe Bluetooth Air-Pro',
     ip_address: '10.0.4.12',
     status: 'REJECTED',
-    details: 'Khóa sản phẩm vi phạm thương hiệu Apple theo phản ánh từ người tiêu dùng.',
+    details: 'Khóa sản phẩm vi phạm chính sách thương hiệu.',
     created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   },
   {
@@ -47,7 +48,7 @@ const DEFAULT_CATALOG_LOGS = [
     target_name: 'Điện tử & Công nghệ',
     ip_address: '10.0.4.15',
     status: 'SUCCESS',
-    details: 'Cập nhật thuế suất ngành hàng sang 1000 bps (10% VAT). Version: 3.',
+    details: 'Cập nhật thuế suất ngành hàng sang 1000 bps (10% VAT).',
     created_at: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
   },
 ];
@@ -83,51 +84,6 @@ const DEFAULT_DEMO_LOGS = [
     details: 'Xác thực TOTP 2FA thành công khi đăng nhập Admin Console.',
     created_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
   },
-  {
-    id: 'log-003',
-    actor_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    actor_name: 'Trần Hoàng',
-    actor_email: 'admin@taca.vn',
-    actor_role: 'SUPER_ADMIN',
-    action: 'ROLE_UPDATE',
-    target_type: 'USER',
-    target_id: '01912f31-7a1b-7c12-9c55-8b1c34a6d925',
-    target_name: 'Lê Văn Cường',
-    ip_address: '14.241.120.45',
-    status: 'SUCCESS',
-    details: 'Cấp thêm vai trò SELLER cho người dùng sau khi hoàn tất Onboarding.',
-    created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'log-004',
-    actor_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    actor_name: 'Trần Hoàng',
-    actor_email: 'admin@taca.vn',
-    actor_role: 'RISK_MANAGER',
-    action: 'USER_STATUS_SUSPENDED',
-    target_type: 'USER',
-    target_id: '01912f31-7a1b-7c12-9c55-8b1c34a6d925',
-    target_name: 'Lê Văn Cường',
-    ip_address: '14.241.120.45',
-    status: 'WARNING',
-    details: 'Khóa tạm thời do phát hiện bất thường trong giao dịch thanh toán.',
-    created_at: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'log-005',
-    actor_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    actor_name: 'Trần Hoàng',
-    actor_email: 'admin@taca.vn',
-    actor_role: 'SUPER_ADMIN',
-    action: 'KYC_REVIEW_REJECTED',
-    target_type: 'SHOP',
-    target_id: '01912f31-7a1b-7c12-9c55-8b1c34a6d926',
-    target_name: 'Cửa hàng Phụ Kiện Giá Rẻ',
-    ip_address: '14.241.120.45',
-    status: 'REJECTED',
-    details: 'Từ chối duyệt: Ảnh chụp CMND/CCCD mờ, không trùng khớp tên tài khoản ngân hàng.',
-    created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-  },
 ];
 
 export default function AdminAuditLogsPage() {
@@ -136,8 +92,14 @@ export default function AdminAuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadTrigger, setReloadTrigger] = useState(0);
+
+  // Full filters
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
+  const [actorIdFilter, setActorIdFilter] = useState('');
+  const [targetIdFilter, setTargetIdFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
 
@@ -189,7 +151,6 @@ export default function AdminAuditLogsPage() {
         })
         .catch((err) => {
           if (!isMounted) return;
-          console.warn('[AdminAuditLogsPage] catalog audit error:', err);
           if (isMockMode()) {
             setLogs(DEFAULT_CATALOG_LOGS);
             setTotal(DEFAULT_CATALOG_LOGS.length);
@@ -205,6 +166,8 @@ export default function AdminAuditLogsPage() {
         page,
         size: 15,
         action: actionFilter !== 'ALL' ? actionFilter : undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
         search: effectiveSystemSearch || undefined,
       };
 
@@ -213,7 +176,6 @@ export default function AdminAuditLogsPage() {
           if (!isMounted) return;
           const list = res?.data || [];
           if (list.length === 0 && isMockMode()) {
-            // Fallback demo mock logs
             const filtered = DEFAULT_DEMO_LOGS.filter((log) => {
               const matchAction = actionFilter === 'ALL' || log.action.includes(actionFilter);
               const qLower = effectiveSystemSearch.toLowerCase();
@@ -234,7 +196,6 @@ export default function AdminAuditLogsPage() {
         })
         .catch((err) => {
           if (!isMounted) return;
-          console.error('[AdminAuditLogsPage] fetch error:', err);
           if (isMockMode()) {
             setLogs(DEFAULT_DEMO_LOGS);
             setTotal(DEFAULT_DEMO_LOGS.length);
@@ -250,21 +211,47 @@ export default function AdminAuditLogsPage() {
     return () => {
       isMounted = false;
     };
-  }, [scope, page, actionFilter, reloadTrigger, effectiveSystemSearch]);
+  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, effectiveSystemSearch]);
 
-  const displayedLogs =
-    scope === 'CATALOG' && search.trim()
-      ? logs.filter((log) => {
-          const q = search.trim().toLowerCase();
-          return (
-            String(log.actor_email || '').toLowerCase().includes(q) ||
-            String(log.target_name || '').toLowerCase().includes(q) ||
-            String(log.target_id || '').toLowerCase().includes(q) ||
-            String(log.action || '').toLowerCase().includes(q) ||
-            String(log.details || '').toLowerCase().includes(q)
-          );
-        })
-      : logs;
+  const displayedLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const actorQ = actorIdFilter.trim().toLowerCase();
+    const targetQ = targetIdFilter.trim().toLowerCase();
+
+    return logs.filter((log) => {
+      if (scope === 'CATALOG' && q) {
+        const hay = `${log.actor_email || ''} ${log.actor_name || ''} ${log.target_name || ''} ${log.action || ''} ${log.details || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (actorQ) {
+        const actorHay = `${log.actor_name || ''} ${log.actor_email || ''} ${log.actor_id || ''}`.toLowerCase();
+        if (!actorHay.includes(actorQ)) return false;
+      }
+      if (targetQ) {
+        const targetHay = `${log.target_name || ''} ${log.target_type || ''} ${log.target_id || ''}`.toLowerCase();
+        if (!targetHay.includes(targetQ)) return false;
+      }
+      return true;
+    });
+  }, [scope, logs, search, actorIdFilter, targetIdFilter]);
+
+  const warningCount = useMemo(
+    () =>
+      displayedLogs.filter(
+        (l) => l.status === 'REJECTED' || l.status === 'WARNING' || l.action?.includes('BLOCK')
+      ).length,
+    [displayedLogs]
+  );
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setActionFilter('ALL');
+    setActorIdFilter('');
+    setTargetIdFilter('');
+    setFromDate('');
+    setToDate('');
+    setPage(1);
+  };
 
   const getActionBadge = (action, status) => {
     if (action.includes('APPROVED') || status === 'SUCCESS') {
@@ -296,154 +283,230 @@ export default function AdminAuditLogsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-          <div className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
+    <div className="space-y-5">
+      <AdminPageGuide
+        title="Nhật ký kiểm toán & truy vết thao tác quản trị"
+        description="Theo dõi ai đã thực hiện thao tác gì, vào thời điểm nào trên hệ thống sản phẩm, danh mục, hồ sơ KYC và phân quyền để đảm bảo minh bạch vận hành."
+      />
+
+      {/* Real Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Tổng sự kiện
           </div>
-          <div className="text-[28px] font-black text-slate-900 mt-1">
-            {(total || 1482).toLocaleString('vi-VN')}
+          <div className="text-[24px] font-black text-slate-900 mt-1">
+            {Number(total || 0).toLocaleString('vi-VN')}
           </div>
-          <div className="text-[11px] font-semibold text-blue-600 mt-1">
-            Ghi nhận toàn sàn
-          </div>
+          <div className="text-[11px] text-slate-400">Trang {page}</div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-          <div className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
-            Sự kiện KYC
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Đang hiển thị
           </div>
-          <div className="text-[28px] font-black text-slate-900 mt-1">
-            342
+          <div className="text-[24px] font-black text-[#0A68FF] mt-1">
+            {displayedLogs.length.toLocaleString('vi-VN')}
           </div>
-          <div className="text-[11px] font-semibold text-emerald-600 mt-1">
-            Duyệt & từ chối
-          </div>
+          <div className="text-[11px] text-slate-400">Sau bộ lọc hiện tại</div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-          <div className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
-            Xác thực 2FA
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Khóa / Từ chối (trang)
           </div>
-          <div className="text-[28px] font-black text-slate-900 mt-1">
-            128
+          <div
+            className={`text-[24px] font-black mt-1 ${
+              warningCount > 0 ? 'text-rose-600' : 'text-slate-900'
+            }`}
+          >
+            {warningCount.toLocaleString('vi-VN')}
           </div>
-          <div className="text-[11px] font-semibold text-indigo-600 mt-1">
-            TOTP enrollment & verify
-          </div>
+          <div className="text-[11px] text-slate-400">BLOCK / REJECTED / WARNING</div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-          <div className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
-            Cảnh báo rủi ro
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Phạm vi đang xem
           </div>
-          <div className="text-[28px] font-black text-rose-600 mt-1">
-            14
+          <div className="text-[20px] font-black text-indigo-600 mt-1.5">
+            {scope === 'CATALOG' ? 'Catalog' : 'Hệ thống'}
           </div>
-          <div className="text-[11px] font-semibold text-rose-600 mt-1">
-            Khóa & hạ quyền
+          <div className="text-[11px] text-slate-400">
+            {scope === 'CATALOG' ? 'Sản phẩm & Danh mục' : 'Auth, KYC & Phân quyền'}
           </div>
         </div>
       </div>
 
-      {/* Scope Selector Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-        <button
-          type="button"
-          onClick={() => {
-            setScope('CATALOG');
-            setActionFilter('ALL');
-            setPage(1);
-          }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
-            scope === 'CATALOG'
-              ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
-              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>Danh mục & Sản phẩm (GET /admin/catalog/audits)</span>
-        </button>
+      {/* Scope Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setScope('CATALOG');
+              setActionFilter('ALL');
+              setPage(1);
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
+              scope === 'CATALOG'
+                ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Layers className="w-4 h-4" aria-hidden="true" />
+            <span>Kiểm toán Catalog</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setScope('SYSTEM');
+              setActionFilter('ALL');
+              setPage(1);
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
+              scope === 'SYSTEM'
+                ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            <span>Kiểm toán Hệ thống & KYC</span>
+          </button>
+        </div>
 
         <button
           type="button"
-          onClick={() => {
-            setScope('SYSTEM');
-            setActionFilter('ALL');
-            setPage(1);
-          }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
-            scope === 'SYSTEM'
-              ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
-              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-          }`}
+          onClick={triggerReload}
+          disabled={loading}
+          className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
-          <ShieldCheck className="w-4 h-4" />
-          <span>Hệ thống & KYC (GET /admin/audit-logs)</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <span>Làm mới</span>
         </button>
       </div>
 
       {/* Main Table Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        {/* Table Controls */}
-        <div className="p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[16px] font-bold text-slate-900 m-0">
-              {scope === 'CATALOG'
-                ? 'Nhật ký kiểm toán Catalog (#8.7 GET /admin/catalog/audits)'
-                : 'Nhật ký kiểm toán hệ thống (#35 GET /admin/audit-logs)'}
-            </h2>
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-600">
-              {total} bản ghi
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Action / Entity Filter */}
-            <select
-              value={actionFilter}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        {/* Full Filter Toolbar */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+          <div className="relative lg:col-span-2">
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={search}
               onChange={(e) => {
-                setActionFilter(e.target.value);
+                setSearch(e.target.value);
                 setPage(1);
               }}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[12px] font-medium text-slate-700 outline-none focus:border-[#0A68FF]"
-            >
-              {scope === 'CATALOG' ? (
-                <>
-                  <option value="ALL">Tất cả đối tượng</option>
-                  <option value="PRODUCT">Sản phẩm (PRODUCT)</option>
-                  <option value="CATEGORY">Danh mục (CATEGORY)</option>
-                  <option value="SKU">Biến thể (SKU)</option>
-                </>
-              ) : (
-                <>
-                  <option value="ALL">Tất cả hành động</option>
-                  <option value="KYC">Kiểm duyệt KYC</option>
-                  <option value="ROLE">Thay đổi vai trò (Role)</option>
-                  <option value="USER_STATUS">Khóa / Mở tài khoản</option>
-                  <option value="AUTH">Xác thực & 2FA</option>
-                </>
-              )}
-            </select>
-
-            {/* Search Input */}
-            <div className="relative">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
+              placeholder="Tìm email, đối tượng, lý do..."
+              aria-label="Tìm kiếm nhật ký kiểm toán"
+              className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[12px] text-slate-800 outline-none focus:border-[#0A68FF] focus:bg-white"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
                   setPage(1);
                 }}
-                placeholder="Tìm email, đối tượng, lý do..."
-                className="pl-8 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[12px] text-slate-800 outline-none focus:border-[#0A68FF] w-[220px]"
-              />
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400">
-                <Search className="w-3.5 h-3.5" aria-hidden="true" />
-              </span>
-            </div>
+                aria-label="Xóa từ khóa"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={actionFilter}
+            aria-label="Lọc theo hành động hoặc đối tượng"
+            onChange={(e) => {
+              setActionFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] font-medium text-slate-700 outline-none focus:border-[#0A68FF]"
+          >
+            {scope === 'CATALOG' ? (
+              <>
+                <option value="ALL">Tất cả đối tượng</option>
+                <option value="PRODUCT">Sản phẩm (PRODUCT)</option>
+                <option value="CATEGORY">Danh mục (CATEGORY)</option>
+                <option value="SKU">Biến thể (SKU)</option>
+              </>
+            ) : (
+              <>
+                <option value="ALL">Tất cả hành động</option>
+                <option value="KYC">Kiểm duyệt KYC</option>
+                <option value="ROLE">Thay đổi vai trò</option>
+                <option value="USER_STATUS">Khóa / Mở tài khoản</option>
+                <option value="AUTH">Xác thực & 2FA</option>
+              </>
+            )}
+          </select>
+
+          <input
+            type="text"
+            value={actorIdFilter}
+            onChange={(e) => {
+              setActorIdFilter(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Người thực hiện (tên / email)..."
+            aria-label="Lọc theo tên hoặc email người thực hiện"
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] outline-none focus:border-[#0A68FF]"
+          />
+
+          <input
+            type="text"
+            value={targetIdFilter}
+            onChange={(e) => {
+              setTargetIdFilter(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Đối tượng (tên SP, shop)..."
+            aria-label="Lọc theo tên đối tượng"
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] outline-none focus:border-[#0A68FF]"
+          />
+
+          <div className="flex items-center gap-2">
+            {scope === 'SYSTEM' && (
+              <>
+                <input
+                  type="date"
+                  value={fromDate}
+                  aria-label="Từ ngày"
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setPage(1);
+                  }}
+                  title="Từ ngày"
+                  className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-xl text-[11px] outline-none focus:border-[#0A68FF]"
+                />
+                <input
+                  type="date"
+                  value={toDate}
+                  aria-label="Đến ngày"
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setPage(1);
+                  }}
+                  title="Đến ngày"
+                  className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-xl text-[11px] outline-none focus:border-[#0A68FF]"
+                />
+              </>
+            )}
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold cursor-pointer shrink-0"
+            >
+              Đặt lại
+            </button>
           </div>
         </div>
 
@@ -457,7 +520,7 @@ export default function AdminAuditLogsPage() {
                 <th className="py-3 px-4">Hành động</th>
                 <th className="py-3 px-4">Đối tượng</th>
                 <th className="py-3 px-4">Địa chỉ IP</th>
-                <th className="py-3 px-4">Chi tiết kiểm toán</th>
+                <th className="py-3 px-4">Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -484,7 +547,7 @@ export default function AdminAuditLogsPage() {
               ) : displayedLogs.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-12 text-center text-slate-400">
-                    Không tìm thấy bản ghi kiểm toán nào phù hợp với bộ lọc.
+                    Không tìm thấy bản ghi kiểm toán nào phù hợp bộ lọc.
                   </td>
                 </tr>
               ) : (
@@ -511,7 +574,7 @@ export default function AdminAuditLogsPage() {
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900">{log.actor_name}</div>
                         <div className="text-[11px] text-slate-400">{log.actor_email}</div>
-                        <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600">
+                        <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">
                           {log.actor_role}
                         </span>
                       </td>
@@ -542,25 +605,27 @@ export default function AdminAuditLogsPage() {
           </table>
         </div>
 
-        {/* Footer info */}
+        {/* Pagination */}
         <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-[11px] text-slate-500">
           <div>
-            Hiển thị <span className="font-bold text-slate-700">{logs.length}</span> trên tổng số{' '}
+            Hiển thị <span className="font-bold text-slate-700">{displayedLogs.length}</span> / tổng{' '}
             <span className="font-bold text-slate-700">{total}</span> sự kiện
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50"
+              className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 disabled:opacity-40 cursor-pointer hover:bg-slate-50"
             >
               Trang trước
             </button>
             <span className="px-2 font-bold text-slate-700">{page}</span>
             <button
+              type="button"
               disabled={logs.length < 15}
               onClick={() => setPage((p) => p + 1)}
-              className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50"
+              className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 disabled:opacity-40 cursor-pointer hover:bg-slate-50"
             >
               Trang sau
             </button>

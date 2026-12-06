@@ -1,61 +1,109 @@
-# Inventory Service API Specification
+# API Spec (Frontend Reference) — Inventory Service
 
-> **Dịch vụ Upstream:** `inventory-service` (Port nội bộ `8086`)  
-> **Prefix Gateway:** `/api/v1/seller/inventory/**`, `/api/v1/admin/inventory/**`  
-> **Nguồn đối chiếu:** `ecommerce-taca/docs/inventory-docs/docs/api/inventory.md`
-
----
-
-## 1. Vai Trò & Nguyên Tắc Kho Hàng
-
-1. **Nguồn chân lý tồn kho (Source of Truth for Stock)**:
-   - Dịch vụ `inventory-service` chịu trách nhiệm độc quyền về việc khóa giữ chỗ tồn kho (Hold/Reserve) khi khách hàng đặt hàng và giải phóng tồn kho nếu đơn hủy hoặc thanh toán thất bại.
-   - Dữ liệu hiển thị tồn kho ở Product Catalog chỉ là bản chiếu (Projection Display) không đồng bộ tức thời.
-
-2. **Các mức độ số lượng**:
-   - `availableQuantity`: Tồn kho thực tế sẵn sàng để bán.
-   - `reservedQuantity`: Số lượng đang tạm khóa giữ chỗ cho các đơn hàng đang chờ thanh toán hoặc chuẩn bị giao.
-   - `lowStockThreshold`: Ngưỡng cảnh báo sắp hết hàng (mặc định 5 cái) để gửi thông báo cho Seller.
+> **Chuẩn nguồn:** `ecommerce-taca/inventory-services` (`develop@1e6ee21`) & `ecommerce-taca/docs/inventory-docs` (`main@ff3f1db`)  
+> **Gateway Base Path:** `/api/v1` (mọi request từ Frontend đi qua `shared/utils/api-client.js`)
 
 ---
 
-## 2. API Quản Lý Kho Phía Người Bán (Seller Inventory)
+## 1. Seller Inventory
 
-### 2.1 `GET /seller/inventory`
-- **Quyền:** Authenticated Seller
-- **Query:** `page`, `size`, `status` (`IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`), `q` (tìm theo tên sản phẩm hoặc mã Seller SKU)
-- **Response 200:**
+### 1.1 `GET /api/v1/seller/inventory`
+- **Auth / Role:** `SELLER` hoặc `SELLER_STAFF` + `X-User-Shop-Scope` (Gateway tự inject từ JWT).
+- **Query Params:**
+  - `sku_id` (`UUID`, optional)
+  - `product_id` (`UUID`, optional)
+  - `status` (`ACTIVE | DISABLED | ARCHIVED`, optional)
+  - `page` (`integer >= 1`, default `1`)
+  - `size` (`integer 1..100`, default `20`)
+- **Response `200 OK`:**
   ```json
   {
     "data": [
       {
-        "skuId": "sku-ip16-titan-256",
-        "sellerSku": "IP16-SM-256",
-        "productTitle": "Apple iPhone 16 Pro Max",
-        "variantName": "Titan Sa Mạc / 256GB",
-        "availableQuantity": 42,
-        "reservedQuantity": 3,
-        "lowStockThreshold": 5,
-        "status": "IN_STOCK",
-        "updatedAt": "2026-10-14T15:00:00Z"
+        "sku_id": "01912f33-...",
+        "product_id": "01912f31-...",
+        "seller_sku": "AC-COTTON-01",
+        "available_qty": 42,
+        "reserved_qty": 5,
+        "status": "ACTIVE",
+        "low_stock": false,
+        "version": 12,
+        "updated_at": "2026-08-30T09:00:00Z"
       }
     ],
-    "meta": { "page": 1, "size": 20, "total": 1 }
+    "meta": {
+      "request_id": "req-01912fb5",
+      "page": 1,
+      "size": 20,
+      "total": 84,
+      "total_pages": 5
+    }
   }
   ```
 
-### 2.2 `PUT /seller/inventory/{skuId}` (Điều chỉnh tồn kho)
-- **Body:**
+### 1.2 `PATCH /api/v1/seller/inventory/{skuId}/adjust`
+- **Auth / Role:** `SELLER` hoặc `SELLER_STAFF` + `X-User-Shop-Scope`.
+- **Headers:** `Idempotency-Key` (bắt buộc).
+- **Request Body:**
   ```json
   {
-    "newQuantity": 50,
-    "reason": "RESTOCK" // hoặc "CORRECTION", "DAMAGE"
+    "delta_available": 10,
+    "reason": "Nhập thêm hàng",
+    "version": 4
   }
   ```
-- **Response 200:** Cập nhật số lượng tồn kho mới và tự động phát sinh sự kiện đồng bộ sang Product Catalog.
+  - `delta_available`: số nguyên khác `0` (cho phép âm nhưng `available_qty + delta_available` phải trong `[0, 999999999]`).
+  - `reason`: chuỗi không rỗng, tối đa `255` ký tự.
+  - `version`: số nguyên `>= 1` cho optimistic locking.
+- **Response `200 OK`:**
+  ```json
+  {
+    "data": {
+      "sku_id": "01912f33-...",
+      "available_qty": 52,
+      "reserved_qty": 5,
+      "version": 5
+    },
+    "meta": { "request_id": "req-01912fa4" }
+  }
+  ```
 
 ---
 
-## 3. Cổng Quản Trị Hệ Thống (Admin Inventory Monitoring)
+## 2. Admin Inventory Reconciliation (Read-Only)
 
-- `GET /admin/inventory`: Giám sát tổng tồn kho của các gian hàng trên sàn, hỗ trợ phát hiện gian lận hoặc thiếu hụt nguồn cung hàng hóa quy mô lớn.
+### 2.1 `GET /api/v1/admin/inventory/reconciliation`
+- **Auth / Role:** `ADMIN` hoặc `SUPER_ADMIN` + `X-MFA-Step-Up` (2FA Step-Up) + permission `inventory.reconciliation.read`.
+- **Query Params:** `sku_id?` (`UUID`), `shop_id?` (`UUID`), `from?` (ISO-8601), `to?` (ISO-8601), `status?` (`MATCHED | MISMATCH`), `page` (`>=1`), `size` (`1..100`).
+- **Response `200 OK`:**
+  ```json
+  {
+    "data": [
+      {
+        "sku_id": "01912f33-...",
+        "shop_id": "01912f31-...",
+        "balance": { "available_qty": 42, "reserved_qty": 5 },
+        "movement_sum": { "delta_available": 42, "delta_reserved": 5 },
+        "active_reservations": 2,
+        "difference": 0,
+        "reconciliation_status": "MATCHED",
+        "as_of": "2026-08-30T09:00:00Z"
+      }
+    ],
+    "meta": {
+      "request_id": "req-01912fb6",
+      "page": 1,
+      "size": 20,
+      "total": 3,
+      "total_pages": 1
+    }
+  }
+  ```
+
+---
+
+## 3. Internal Endpoints (Không gọi trực tiếp từ FE)
+- `GET /internal/inventory/availability` (`cart-service`, `checkout-service`)
+- `POST /internal/inventory/reservations` (`checkout-service`)
+- `POST /internal/inventory/reservations/{reservationId}/commit` (`order-service`)
+- `POST /internal/inventory/reservations/{reservationId}/release` (`checkout-service`, `order-service`)

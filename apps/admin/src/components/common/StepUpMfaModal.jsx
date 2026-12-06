@@ -8,7 +8,7 @@ export default function StepUpMfaModal({
   isOpen,
   onClose,
   onSuccess,
-  title = 'Xác thực Bước Tăng cường (MFA Step-Up)',
+  title = 'Xác thực bảo mật 2 lớp (2FA)',
   description = 'Thao tác nhạy cảm yêu cầu xác thực OTP 2FA trước khi hệ thống chấp thuận yêu cầu.',
 }) {
   const [code, setCode] = useState('');
@@ -123,7 +123,7 @@ export default function StepUpMfaModal({
               className="w-full px-4 py-3 border border-slate-300 rounded-xl text-[20px] font-mono font-bold tracking-[0.35em] text-center text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
             />
             <p className="text-[11px] text-slate-400 mt-1.5 text-center">
-              Header xác thực <code className="text-slate-600 font-mono">X-MFA-Step-Up</code> sẽ được đính kèm tự động.
+              Nhập mã 6 số từ ứng dụng xác thực (Authenticator) để xác nhận thao tác.
             </p>
           </div>
 

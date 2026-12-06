@@ -312,7 +312,7 @@ export default function BasicInfoStep({
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                Số lượng tồn kho *
+                Số lượng tồn kho tham khảo
               </label>
               <input
                 type="number"
@@ -321,6 +321,9 @@ export default function BasicInfoStep({
                 onChange={(e) => setSingleSkuStock(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] font-semibold text-xs mb-1.5"
               />
+              <p className="text-[10px] text-slate-400 mb-1.5">
+                Tồn kho thực tế được đồng bộ và điều chỉnh tại mục Quản lý kho hàng sau khi tạo SKU.
+              </p>
               <div className="flex flex-wrap gap-1">
                 {SINGLE_STOCK_PRESETS.map((cnt) => (
                   <button

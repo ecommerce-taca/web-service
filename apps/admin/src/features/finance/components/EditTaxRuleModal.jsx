@@ -159,7 +159,7 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           {/* Security requirement banner */}
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[11.5px] flex items-center gap-2 font-medium">
             <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
-            <span>Thao tác yêu cầu xác thực 2FA OTP qua header <strong>X-MFA-Step-Up</strong></span>
+            <span>Thao tác này yêu cầu nhập mã xác thực OTP 2FA để bảo vệ cấu hình thuế.</span>
           </div>
 
           {/* Footer actions */}

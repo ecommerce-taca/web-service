@@ -36,7 +36,7 @@ export default function SkuMatrixStep({
             BIẾN THỂ ĐA THUỘC TÍNH (SKU MATRIX)
           </span>
           <p className="text-[12px] text-slate-500">
-            Thiết lập mã SKU, giá bán, tồn kho cho từng biến thể tổ hợp thuộc tính. Tiền tố SKU: <span className="font-mono font-bold text-[#4F46E5]">{skuPrefix || 'SKU'}</span>
+            Thiết lập mã SKU và giá bán cho từng biến thể tổ hợp thuộc tính (tồn kho thực được điều chỉnh tại mục Quản lý kho hàng). Tiền tố SKU: <span className="font-mono font-bold text-[#4F46E5]">{skuPrefix || 'SKU'}</span>
           </p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
