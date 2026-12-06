@@ -22,13 +22,13 @@ export function useSellerRealtimeStatus() {
         if (event.data.decision === 'APPROVED') {
           setNotification({
             type: 'success',
-            title: '🎉 Hồ sơ Người Bán đã được phê duyệt!',
-            message: 'Chúc mừng bạn! Cửa hàng đã được kích hoạt thành công. Bạn có thể bắt đầu đăng bán sản phẩm ngay bây giờ.',
+            title: 'Hồ sơ Người Bán đã được phê duyệt',
+            message: 'Cửa hàng đã được kích hoạt thành công. Bạn có thể bắt đầu đăng bán sản phẩm ngay bây giờ.',
           });
         } else if (event.data.decision === 'REJECTED') {
           setNotification({
             type: 'error',
-            title: '⚠️ Hồ sơ Người Bán bị từ chối',
+            title: 'Hồ sơ Người Bán bị từ chối',
             message: event.data.reason
               ? `Lý do: ${event.data.reason}. Vui lòng cập nhật lại hồ sơ.`
               : 'Hồ sơ KYC chưa đạt yêu cầu. Vui lòng kiểm tra lại tài liệu đã tải lên.',
@@ -36,7 +36,7 @@ export function useSellerRealtimeStatus() {
         } else if (event.data.decision === 'NEEDS_INFO') {
           setNotification({
             type: 'warning',
-            title: '📋 Cần bổ sung thông tin hồ sơ',
+            title: 'Cần bổ sung thông tin hồ sơ',
             message: event.data.reason
               ? `Yêu cầu: ${event.data.reason}`
               : 'Admin yêu cầu bổ sung thông tin chứng từ pháp lý.',

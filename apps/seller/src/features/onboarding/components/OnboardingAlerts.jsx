@@ -23,16 +23,16 @@ export default function OnboardingAlerts({ kycStatus, rejectReason, blockers }) 
           <div className="space-y-1.5 flex-1">
             <div className="flex items-center gap-2">
               <h3 className="font-extrabold text-[14px]">
-                {kycStatus === 'NEEDS_INFO' ? 'Hồ sơ cần bổ sung thông tin theo yêu cầu của Ban Quản Trị' : 'Hồ sơ thẩm định chưa được phê duyệt (Đã giữ nguyên bản nháp)'}
+                {kycStatus === 'NEEDS_INFO' ? 'Hồ sơ cần bổ sung thông tin' : 'Hồ sơ thẩm định chưa được phê duyệt'}
               </h3>
-              <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
+              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
                 kycStatus === 'NEEDS_INFO' ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300'
               }`}>
-                {kycStatus}
+                {kycStatus === 'NEEDS_INFO' ? 'Cần bổ sung' : 'Cần chỉnh sửa'}
               </span>
             </div>
             <p className="text-[12px] opacity-90 leading-relaxed">
-              Toàn bộ thông tin bạn đã nhập ở cả 4 bước vẫn được lưu trữ nguyên vẹn dưới dạng <strong>Bản nháp (Draft)</strong>. Vui lòng kiểm tra lý do bên dưới, chỉnh sửa các mục cần cập nhật và nhấn <strong>"Cập nhật & Gửi lại thẩm định"</strong> ở cuối trang.
+              Thông tin bạn đã nhập ở cả 4 bước vẫn được lưu giữ. Vui lòng cập nhật theo lý do bên dưới và nhấn <strong>"Cập nhật & Gửi lại xét duyệt"</strong> ở Bước 4.
             </p>
             {(rejectReason || blockers[0]) && (
               <div className="mt-2 p-3 bg-white/90 rounded-xl border border-rose-200/80 text-[12px] font-medium text-slate-800">

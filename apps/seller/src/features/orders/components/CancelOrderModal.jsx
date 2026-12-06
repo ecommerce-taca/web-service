@@ -5,7 +5,7 @@ import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { cancelSellerOrder } from '../services/seller-order.api';
 
 const CANCEL_REASONS = [
-  { value: 'OUT_OF_STOCK', label: 'Hết hàng trong kho (Out of stock)' },
+  { value: 'OUT_OF_STOCK', label: 'Hết hàng trong kho' },
   { value: 'CUSTOMER_REQUEST', label: 'Khách hàng liên hệ yêu cầu hủy đơn' },
   { value: 'UNDELIVERABLE_AREA', label: 'Địa chỉ giao hàng ngoài vùng phủ sóng vận chuyển' },
   { value: 'SELLER_REQUEST', label: 'Lý do vận hành khác từ phía người bán' },
@@ -26,9 +26,9 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
 
     try {
       const orderVersion = order.version || 1;
+      const finalReason = customNote.trim() ? `${reason}: ${customNote.trim()}` : reason;
       const result = await cancelSellerOrder(order.id, {
-        reason,
-        note: customNote.trim() || undefined,
+        reason: finalReason,
         version: orderVersion,
       });
 
@@ -46,7 +46,7 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[520px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-rose-50/60 shrink-0">
@@ -81,7 +81,7 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-[12px] text-amber-900 leading-relaxed">
-                <strong>Chính sách người bán:</strong> Việc hủy đơn do hết hàng có thể ảnh hưởng đến tỷ lệ đơn hàng không thành công (NFR) của gian hàng. Kho hàng sẽ tự động hoàn lại tồn nếu đơn đã giữ chỗ.
+                <strong>Chính sách người bán:</strong> Việc hủy đơn do hết hàng có thể ảnh hưởng đến tỷ lệ hoàn thành đơn của gian hàng. Kho hàng sẽ tự động hoàn lại số lượng tồn nếu đơn đã giữ chỗ.
               </div>
             </div>
 

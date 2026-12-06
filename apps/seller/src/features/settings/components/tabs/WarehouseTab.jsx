@@ -1,7 +1,20 @@
+import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
+import { Check, MapPin } from 'lucide-react';
+import { Button } from '@taca/ui-components';
+import {
+  ALL_PROVINCES,
+  getWardsByProvince,
+  findProvinceByCode,
+  findWardByCode,
+  findProvinceByName,
+  findWardByName,
+} from '../../../../../../../shared/utils/location';
+
+const AVAILABLE_CARRIERS = ['GHTK', 'GHN', 'SPX', 'Viettel Post', 'J&T Express'];
 
 /**
- * Tab 3: Địa chỉ kho hàng & Lấy hàng (PUT /seller/onboarding/warehouse - §2.22)
+ * Tab 2: Địa chỉ kho lấy hàng & Cấu hình vận chuyển mặc định
  */
 export default function WarehouseTab({
   warehouseName,
@@ -20,51 +33,81 @@ export default function WarehouseTab({
   setWarehousePostalCode,
   warehouseAddressLine1,
   setWarehouseAddressLine1,
+  codEnabled,
+  setCodEnabled,
+  carrierPreferences,
+  setCarrierPreferences,
   saving,
-  onSaveWarehouse
+  onSaveWarehouse,
 }) {
+  const [selectedProvinceCode, setSelectedProvinceCode] = useState('');
+  const [selectedWardCode, setSelectedWardCode] = useState('');
+  const [wards, setWards] = useState([]);
+
+  useEffect(() => {
+    if (warehouseProvince && !selectedProvinceCode) {
+      const matchedP = findProvinceByName(warehouseProvince);
+      if (matchedP) {
+        const wList = getWardsByProvince(matchedP.code);
+        Promise.resolve().then(() => {
+          setSelectedProvinceCode(matchedP.code);
+          setWards(wList);
+          if (warehouseWard) {
+            const matchedW = findWardByName(matchedP.code, warehouseWard);
+            if (matchedW) setSelectedWardCode(matchedW.code);
+          }
+        });
+      }
+    }
+  }, [warehouseProvince, warehouseWard, selectedProvinceCode]);
+
   return (
     <form onSubmit={onSaveWarehouse} className="space-y-6 text-[13px]">
       <div>
-        <h2 className="text-[16px] font-bold text-slate-900 uppercase tracking-tight">
-          ĐỊA CHỈ KHO HÀNG & LẤY HÀNG (PUT /seller/onboarding/warehouse - §2.22)
+        <h2 className="text-[16px] font-bold text-slate-900 tracking-tight">
+          Kho lấy hàng & Tùy chọn vận chuyển
         </h2>
         <p className="text-[12px] text-slate-500 mt-1">
-          Đơn vị vận chuyển sẽ căn cứ theo địa chỉ này để đến lấy hàng. Hotline tự động chuyển chuẩn E.164 khi lưu.
+          Đơn vị vận chuyển sẽ đến lấy kiện hàng theo địa chỉ này. Bạn có thể bật thanh toán COD và chọn đối tác ưu tiên.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Tên kho lấy hàng * (warehouse_name)
+          <label htmlFor="settings-wh-name" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Tên kho lấy hàng <span className="text-rose-600">*</span>
           </label>
           <input
+            id="settings-wh-name"
             type="text"
             required
             value={warehouseName}
             onChange={(e) => setWarehouseName(e.target.value)}
+            placeholder="VD: Kho Tổng Quận 1"
             className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
           />
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Người phụ trách kho * (contact_name)
+          <label htmlFor="settings-wh-contact" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Người phụ trách kho <span className="text-rose-600">*</span>
           </label>
           <input
+            id="settings-wh-contact"
             type="text"
             required
             value={warehouseContact}
             onChange={(e) => setWarehouseContact(e.target.value)}
+            placeholder="Họ tên người bàn giao hàng"
             className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
           />
         </div>
 
-        <div className="sm:col-span-2">
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Số điện thoại liên hệ kho * (contact_phone)
+        <div>
+          <label htmlFor="settings-wh-phone" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Số điện thoại liên hệ kho <span className="text-rose-600">*</span>
           </label>
           <input
+            id="settings-wh-phone"
             type="text"
             required
             value={warehousePhone}
@@ -75,61 +118,99 @@ export default function WarehouseTab({
         </div>
 
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Tỉnh / Thành phố * (province)
+          <label htmlFor="settings-wh-postal" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Mã bưu chính
           </label>
           <input
-            type="text"
-            required
-            value={warehouseProvince}
-            onChange={(e) => setWarehouseProvince(e.target.value)}
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Quận / Huyện * (district)
-          </label>
-          <input
-            type="text"
-            required
-            value={warehouseDistrict}
-            onChange={(e) => setWarehouseDistrict(e.target.value)}
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Phường / Xã * (ward)
-          </label>
-          <input
-            type="text"
-            required
-            value={warehouseWard}
-            onChange={(e) => setWarehouseWard(e.target.value)}
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Mã bưu chính (postal_code)
-          </label>
-          <input
+            id="settings-wh-postal"
             type="text"
             value={warehousePostalCode}
             onChange={(e) => setWarehousePostalCode(e.target.value)}
+            placeholder="VD: 700000"
             className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
           />
         </div>
 
+        <div>
+          <label htmlFor="settings-wh-province" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Tỉnh / Thành phố <span className="text-rose-600">*</span>
+          </label>
+          <select
+            id="settings-wh-province"
+            required
+            value={selectedProvinceCode}
+            onChange={(e) => {
+              const code = e.target.value;
+              setSelectedProvinceCode(code);
+              setSelectedWardCode('');
+              const p = findProvinceByCode(code);
+              const wList = getWardsByProvince(code);
+              setWards(wList);
+              setWarehouseProvince(p ? p.name : '');
+              setWarehouseWard('');
+              setWarehouseDistrict('');
+            }}
+            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+          >
+            <option value="">-- Chọn Tỉnh / Thành phố --</option>
+            {ALL_PROVINCES.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="settings-wh-ward" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Phường / Xã <span className="text-rose-600">*</span>
+          </label>
+          <select
+            id="settings-wh-ward"
+            required
+            disabled={!selectedProvinceCode}
+            value={selectedWardCode}
+            onChange={(e) => {
+              const wCode = e.target.value;
+              setSelectedWardCode(wCode);
+              const w = findWardByCode(selectedProvinceCode, wCode);
+              setWarehouseWard(w ? w.name : '');
+              setWarehouseDistrict('');
+            }}
+            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-[#4F46E5] disabled:bg-slate-100 disabled:text-slate-400"
+          >
+            <option value="">
+              {selectedProvinceCode ? '-- Chọn Phường / Xã --' : 'Chọn Tỉnh/Thành trước'}
+            </option>
+            {wards.map((w) => (
+              <option key={w.code} value={w.code}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {warehouseDistrict && (
+          <div className="sm:col-span-2">
+            <label htmlFor="settings-wh-district" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+              Quận / Huyện (tùy chọn)
+            </label>
+            <input
+              id="settings-wh-district"
+              type="text"
+              value={warehouseDistrict}
+              onChange={(e) => setWarehouseDistrict(e.target.value)}
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+            />
+          </div>
+        )}
+
         <div className="sm:col-span-2">
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-            Địa chỉ chi tiết kho * (line1)
+          <label htmlFor="settings-wh-line1" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+            Địa chỉ chi tiết (số nhà, tên đường, tòa nhà) <span className="text-rose-600">*</span>
           </label>
           <input
+            id="settings-wh-line1"
             type="text"
             required
             value={warehouseAddressLine1}
@@ -140,14 +221,77 @@ export default function WarehouseTab({
         </div>
       </div>
 
+      {/* Preview địa chỉ */}
+      <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[12px] text-slate-700 flex items-start gap-2.5">
+        <MapPin className="w-4 h-4 text-[#4F46E5] shrink-0 mt-0.5" aria-hidden="true" />
+        <div>
+          <span className="font-bold">Địa chỉ lấy hàng: </span>
+          <span className="font-medium text-slate-900">
+            {[warehouseAddressLine1, warehouseWard, warehouseDistrict, warehouseProvince]
+              .filter(Boolean)
+              .join(', ') || 'Chưa hoàn tất chọn địa chỉ'}
+          </span>
+        </div>
+      </div>
+
+      {/* COD & Preferred Carriers */}
+      <div className="space-y-4 pt-2 border-t border-slate-100">
+        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-4">
+          <div>
+            <p className="font-bold text-slate-800">Thanh toán khi nhận hàng (COD)</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Cho phép người mua thanh toán tiền mặt khi shipper giao hàng.
+            </p>
+          </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={codEnabled}
+              onChange={(e) => setCodEnabled(e.target.checked)}
+              aria-label="Bật hoặc tắt thanh toán khi nhận hàng COD"
+              className="sr-only peer"
+            />
+            <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#4F46E5]" />
+          </label>
+        </div>
+
+        <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+          <p className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+            Đơn vị vận chuyển ưu tiên
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {AVAILABLE_CARRIERS.map((carrier) => {
+              const isSelected = carrierPreferences.includes(carrier);
+              return (
+                <button
+                  key={carrier}
+                  type="button"
+                  onClick={() => {
+                    if (isSelected) {
+                      setCarrierPreferences(carrierPreferences.filter((c) => c !== carrier));
+                    } else {
+                      setCarrierPreferences([...carrierPreferences, carrier]);
+                    }
+                  }}
+                  className={`p-3 rounded-lg border text-left font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-indigo-50 border-[#4F46E5] text-[#4F46E5]'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{carrier}</span>
+                  {isSelected && <Check className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       <div className="pt-4 border-t border-slate-200 flex justify-end">
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {saving ? 'Đang lưu...' : 'Lưu thay đổi kho hàng'}
-        </button>
+        <Button type="submit" variant="primary" loading={saving}>
+          {saving ? 'Đang lưu...' : 'Lưu cấu hình kho & vận chuyển'}
+        </Button>
       </div>
     </form>
   );
@@ -162,7 +306,7 @@ WarehouseTab.propTypes = {
   setWarehousePhone: PropTypes.func.isRequired,
   warehouseProvince: PropTypes.string.isRequired,
   setWarehouseProvince: PropTypes.func.isRequired,
-  warehouseDistrict: PropTypes.string.isRequired,
+  warehouseDistrict: PropTypes.string,
   setWarehouseDistrict: PropTypes.func.isRequired,
   warehouseWard: PropTypes.string.isRequired,
   setWarehouseWard: PropTypes.func.isRequired,
@@ -170,6 +314,10 @@ WarehouseTab.propTypes = {
   setWarehousePostalCode: PropTypes.func.isRequired,
   warehouseAddressLine1: PropTypes.string.isRequired,
   setWarehouseAddressLine1: PropTypes.func.isRequired,
+  codEnabled: PropTypes.bool.isRequired,
+  setCodEnabled: PropTypes.func.isRequired,
+  carrierPreferences: PropTypes.arrayOf(PropTypes.string).isRequired,
+  setCarrierPreferences: PropTypes.func.isRequired,
   saving: PropTypes.bool.isRequired,
   onSaveWarehouse: PropTypes.func.isRequired,
 };

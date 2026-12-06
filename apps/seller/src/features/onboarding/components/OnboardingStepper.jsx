@@ -6,8 +6,8 @@ import { Check } from 'lucide-react';
  */
 export default function OnboardingStepper({ stepsList, stepStatuses, currentStep, onSelectStep }) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {stepsList.map((step) => {
           const isCompleted = stepStatuses[step.key];
           const isActive = currentStep === step.key;
@@ -17,12 +17,12 @@ export default function OnboardingStepper({ stepsList, stepStatuses, currentStep
               key={step.key}
               type="button"
               onClick={() => onSelectStep(step.key)}
-              className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3.5 ${
+              className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                 isActive
-                  ? 'bg-indigo-50/70 border-[#4F46E5] shadow-xs'
+                  ? 'bg-indigo-50/70 border-[#4F46E5]'
                   : isCompleted
                   ? 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
-                  : 'bg-white border-slate-200 hover:border-slate-300 opacity-80'
+                  : 'bg-white border-slate-200 hover:border-slate-300 opacity-85'
               }`}
             >
               <div

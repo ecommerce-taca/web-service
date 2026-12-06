@@ -1,24 +1,36 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ClipboardList, X } from 'lucide-react';
+import { ClipboardList, X, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Button } from '@taca/ui-components';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import {
   getShopProfile,
   updateShopProfile,
   updateOnboardingWarehouse,
   updateOnboardingBank,
+  getShopFollowersCount,
   VIETNAM_BANK_CATALOG,
 } from '../../../services/seller-shop.api';
-import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
+import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 
-// Subcomponents
 import SettingsSidebarNav from '../components/SettingsSidebarNav';
 import ShopInfoTab from '../components/tabs/ShopInfoTab';
-import BrandingTab from '../components/tabs/BrandingTab';
 import WarehouseTab from '../components/tabs/WarehouseTab';
-import ShippingTab from '../components/tabs/ShippingTab';
 import PaymentTab from '../components/tabs/PaymentTab';
-import NotificationsTab from '../components/tabs/NotificationsTab';
-import PermissionsTab from '../components/tabs/PermissionsTab';
+
+const KYC_LABELS = {
+  APPROVED: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  PENDING: { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  NEEDS_INFO: { label: 'Cần bổ sung', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  REJECTED: { label: 'Cần chỉnh sửa', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  DRAFT: { label: 'Đang thiết lập', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+};
+
+const SUB_TABS = [
+  { id: 'info', label: 'Hồ sơ gian hàng' },
+  { id: 'warehouse', label: 'Kho lấy hàng & Vận chuyển' },
+  { id: 'payment', label: 'Tài khoản ngân hàng' },
+];
 
 export default function SettingsPage() {
   const location = useLocation();
@@ -26,12 +38,17 @@ export default function SettingsPage() {
   const basePath = isShell ? '/seller' : '';
 
   const [activeSubTab, setActiveSubTab] = useState('info');
+  const [pendingTab, setPendingTab] = useState(null);
+  const [isDirty, setIsDirty] = useState(false);
+
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedNotification, setSavedNotification] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const toastTimerRef = useRef(null);
 
-  // Shop Profile State (§2.27 & §2.28)
+  // Shop Profile State
   const [shopId, setShopId] = useState('');
   const [shopName, setShopName] = useState('');
   const [slug, setSlug] = useState('');
@@ -39,10 +56,10 @@ export default function SettingsPage() {
   const [taxCodeMasked, setTaxCodeMasked] = useState('');
   const [desc, setDesc] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
-  const [shopStatus, setShopStatus] = useState('ACTIVE');
-  const [kycStatus, setKycStatus] = useState('APPROVED');
+  const [kycStatus, setKycStatus] = useState('DRAFT');
+  const [followerCount, setFollowerCount] = useState(null);
 
-  // Warehouse State (§2.22)
+  // Warehouse & Shipping State
   const [warehouseName, setWarehouseName] = useState('');
   const [warehouseContact, setWarehouseContact] = useState('');
   const [warehousePhone, setWarehousePhone] = useState('');
@@ -55,106 +72,127 @@ export default function SettingsPage() {
   const [carrierPreferences, setCarrierPreferences] = useState(['GHTK', 'GHN', 'SPX']);
   const [codEnabled, setCodEnabled] = useState(true);
 
-  // Bank State (§2.26 - Mặc định NCB cho VNPAY Sandbox)
+  // Bank State
+  const defaultBank = VIETNAM_BANK_CATALOG[0] || {
+    code: 'VCB',
+    name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)',
+  };
   const [bankSummary, setBankSummary] = useState(null);
   const [bankForm, setBankForm] = useState({
-    bank_code: 'NCB',
-    bank_name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
+    bank_code: defaultBank.code,
+    bank_name: defaultBank.name,
     account_name: '',
     account_number: '',
+    confirm_account_name: true,
   });
 
-  const subTabs = [
-    { id: 'info', label: 'Thông tin cửa hàng' },
-    { id: 'branding', label: 'Nhận diện thương hiệu' },
-    { id: 'warehouse', label: 'Địa chỉ kho & Lấy hàng' },
-    { id: 'shipping', label: 'Vận chuyển & ĐVVC' },
-    { id: 'payment', label: 'Tài khoản ngân hàng' },
-    { id: 'notifications', label: 'Cài đặt thông báo' },
-    { id: 'permissions', label: 'Phân quyền nhân viên' },
-  ];
-
-  const applyShopData = (data) => {
-    if (data) {
+  const applyShopData = useCallback(
+    (data) => {
+      if (!data) return;
       setShopId(data.id || '');
       setShopName(data.name || '');
       setSlug(data.slug || '');
       setBusinessName(data.business_name || '');
-      setTaxCodeMasked(data.tax_code_masked || data.tax_code || '031*****78');
+      setTaxCodeMasked(data.tax_code_masked || data.tax_code || '');
       setDesc(data.description || '');
       setLogoUrl(data.logo_url || '');
-      setShopStatus(data.status || 'ACTIVE');
-      setKycStatus(data.kyc_status || 'APPROVED');
+      setKycStatus(data.kyc_status || 'DRAFT');
 
       if (data.warehouse_summary) {
-        setWarehouseName(data.warehouse_summary.warehouse_name || '');
-        setWarehouseContact(data.warehouse_summary.contact_name || '');
-        setWarehousePhone(formatPhoneDisplay(data.warehouse_summary.contact_phone || ''));
-        setWarehouseAddressLine1(data.warehouse_summary.line1 || '');
-        setWarehouseAddressLine2(data.warehouse_summary.line2 || '');
-        setWarehouseWard(data.warehouse_summary.ward || '');
-        setWarehouseDistrict(data.warehouse_summary.district || '');
-        setWarehouseProvince(data.warehouse_summary.province || '');
-        setWarehousePostalCode(data.warehouse_summary.postal_code || '700000');
-        setCarrierPreferences(data.warehouse_summary.carrier_preferences || ['GHTK', 'GHN', 'SPX']);
-        setCodEnabled(data.warehouse_summary.cod_enabled !== false);
+        const ws = data.warehouse_summary;
+        setWarehouseName(ws.warehouse_name || '');
+        setWarehouseContact(ws.contact_name || '');
+        setWarehousePhone(formatPhoneDisplay(ws.contact_phone || ''));
+        setWarehouseAddressLine1(ws.line1 || '');
+        setWarehouseAddressLine2(ws.line2 || '');
+        setWarehouseWard(ws.ward || '');
+        setWarehouseDistrict(ws.district || '');
+        setWarehouseProvince(ws.province || '');
+        setWarehousePostalCode(ws.postal_code || '700000');
+        setCarrierPreferences(ws.carrier_preferences || ['GHTK', 'GHN', 'SPX']);
+        setCodEnabled(ws.cod_enabled !== false);
       }
 
       if (data.bank_summary) {
         setBankSummary(data.bank_summary);
         setBankForm((prev) => ({
           ...prev,
-          bank_code: data.bank_summary.bank_code || 'VCB',
-          bank_name: data.bank_summary.bank_name || 'Vietcombank',
+          bank_code: data.bank_summary.bank_code || defaultBank.code,
+          bank_name: data.bank_summary.bank_name || defaultBank.name,
           account_name: data.bank_summary.account_name || '',
         }));
       }
-    }
-  };
+      setIsDirty(false);
+    },
+    [defaultBank.code, defaultBank.name]
+  );
 
-  useEffect(() => {
-    let ignore = false;
-    getShopProfile()
+  const loadShopProfile = useCallback(() => {
+    setLoading(true);
+    setLoadError('');
+    return getShopProfile()
       .then((data) => {
-        if (!ignore) {
-          applyShopData(data);
+        applyShopData(data);
+        if (data?.id) {
+          getShopFollowersCount(data.id)
+            .then((res) => {
+              const count = res?.follower_count ?? res?.count;
+              if (typeof count === 'number') setFollowerCount(count);
+            })
+            .catch(() => {});
         }
       })
       .catch((err) => {
-        if (!ignore) {
-          console.error('Lỗi nạp thông tin cửa hàng:', err);
-          setErrorMessage(err?.response?.data?.error?.message || 'Không thể tải thông tin gian hàng.');
-        }
+        setLoadError(err?.response?.data?.error?.message || 'Không thể tải cấu hình gian hàng.');
       })
       .finally(() => {
-        if (!ignore) {
-          setLoading(false);
-        }
+        setLoading(false);
       });
+  }, [applyShopData]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadShopProfile();
+    }, 0);
     return () => {
-      ignore = true;
+      clearTimeout(timer);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [loadShopProfile]);
 
   const notifySuccess = (msg) => {
     setSavedNotification(msg);
-    setTimeout(() => setSavedNotification(''), 3500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setSavedNotification(''), 4000);
   };
 
-  // Cập nhật hồ sơ shop (PUT /seller/shop - §2.28)
+  const handleSelectTab = (tabId) => {
+    if (tabId === activeSubTab) return;
+    if (isDirty) {
+      setPendingTab(tabId);
+      return;
+    }
+    setErrorMessage('');
+    setActiveSubTab(tabId);
+  };
+
   const handleSaveInfo = async (e) => {
-    if (e) e.preventDefault();
+    e.preventDefault();
+    if (!shopName.trim()) {
+      setErrorMessage('Tên gian hàng không được để trống.');
+      return;
+    }
     setSaving(true);
     setErrorMessage('');
     try {
       const res = await updateShopProfile({
-        name: shopName,
+        name: shopName.trim(),
         description: desc,
-        logo_object_key: logoUrl,
+        logo_object_key: logoUrl.trim(),
       });
       if (res?.name) setShopName(res.name);
-      notifySuccess('Đã lưu thay đổi hồ sơ gian hàng thành công!');
+      setIsDirty(false);
+      notifySuccess('Đã lưu hồ sơ gian hàng.');
     } catch (err) {
       setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu thông tin cửa hàng.');
     } finally {
@@ -162,42 +200,69 @@ export default function SettingsPage() {
     }
   };
 
-  // Cập nhật địa chỉ kho (PUT /seller/onboarding/warehouse - §2.22)
   const handleSaveWarehouse = async (e) => {
     e.preventDefault();
-    setSaving(true);
     setErrorMessage('');
+
+    if (!warehouseName.trim() || warehouseName.trim().length < 2) {
+      setErrorMessage('Vui lòng nhập Tên kho lấy hàng (tối thiểu 2 ký tự).');
+      return;
+    }
+    if (!warehouseContact.trim() || warehouseContact.trim().length < 2) {
+      setErrorMessage('Vui lòng nhập Người phụ trách kho.');
+      return;
+    }
+    if (!warehousePhone.trim() || !isValidVietnamesePhone(warehousePhone)) {
+      setErrorMessage('Số điện thoại liên hệ kho không hợp lệ (VD: 0901234567).');
+      return;
+    }
+    if (!warehouseProvince || !warehouseWard || warehouseAddressLine1.trim().length < 4) {
+      setErrorMessage('Vui lòng chọn đầy đủ Tỉnh/Thành, Phường/Xã và nhập địa chỉ chi tiết.');
+      return;
+    }
+
+    setSaving(true);
     try {
       await updateOnboardingWarehouse({
-        warehouse_name: warehouseName,
-        contact_name: warehouseContact,
-        contact_phone: warehousePhone,
+        warehouse_name: warehouseName.trim(),
+        contact_name: warehouseContact.trim(),
+        contact_phone: warehousePhone.trim(),
         address: {
-          line1: warehouseAddressLine1,
-          line2: warehouseAddressLine2,
+          line1: warehouseAddressLine1.trim(),
+          line2: warehouseAddressLine2.trim(),
           ward: warehouseWard,
-          district: warehouseDistrict,
+          district: warehouseDistrict || '',
           province: warehouseProvince,
-          postal_code: warehousePostalCode,
+          postal_code: warehousePostalCode || '700000',
         },
         carrier_preferences: carrierPreferences,
         cod_enabled: codEnabled,
       });
-      notifySuccess('Đã cập nhật địa chỉ kho hàng và lấy hàng!');
+      setIsDirty(false);
+      notifySuccess('Đã lưu cấu hình kho lấy hàng và vận chuyển.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu địa chỉ kho.');
+      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu cấu hình kho.');
     } finally {
       setSaving(false);
     }
   };
 
-  // Cập nhật tài khoản ngân hàng (PUT /seller/onboarding/bank - §2.26)
   const handleSaveBank = async (e) => {
     e.preventDefault();
-    if (!bankForm.account_number || !bankForm.account_name) {
-      setErrorMessage('Vui lòng điền đầy đủ số tài khoản và tên chủ tài khoản.');
+    const cleanAcc = String(bankForm.account_number || '').replace(/\D/g, '');
+    if (cleanAcc.length < 8 || cleanAcc.length > 20) {
+      setErrorMessage('Số tài khoản ngân hàng phải gồm 8 đến 20 chữ số.');
       return;
     }
+    if (!bankForm.account_name || bankForm.account_name.trim().length < 2) {
+      setErrorMessage('Vui lòng nhập đầy đủ tên chủ tài khoản ngân hàng.');
+      return;
+    }
+    if (!bankForm.confirm_account_name) {
+      setErrorMessage('Vui lòng xác nhận tên chủ tài khoản trùng khớp chủ gian hàng.');
+      return;
+    }
+
     setSaving(true);
     setErrorMessage('');
     try {
@@ -205,19 +270,20 @@ export default function SettingsPage() {
       const res = await updateOnboardingBank({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
-        account_name: bankForm.account_name,
-        account_number: bankForm.account_number,
-        confirm_account_name: true,
+        account_name: bankForm.account_name.trim(),
+        account_number: cleanAcc,
+        confirm_account_name: Boolean(bankForm.confirm_account_name),
       });
       setBankSummary({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
-        account_name: bankForm.account_name.toUpperCase(),
+        account_name: bankForm.account_name.trim().toUpperCase(),
         account_number_masked: res.account_number_masked,
         verified: true,
       });
       setBankForm((prev) => ({ ...prev, account_number: '' }));
-      notifySuccess('Đã cập nhật tài khoản ngân hàng nhận tiền đối soát!');
+      setIsDirty(false);
+      notifySuccess('Đã cập nhật tài khoản ngân hàng nhận tiền.');
     } catch (err) {
       setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu tài khoản ngân hàng.');
     } finally {
@@ -228,141 +294,166 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="py-24 text-center">
-        <div className="inline-block w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3"></div>
+        <div className="inline-block w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3" />
         <p className="text-[13px] font-semibold text-slate-500">Đang tải cấu hình gian hàng...</p>
       </div>
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="bg-white rounded-xl border border-rose-200 p-10 text-center space-y-3 max-w-lg mx-auto my-12">
+        <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" aria-hidden="true" />
+        <p className="text-[15px] font-bold text-slate-900">Không thể tải cài đặt gian hàng</p>
+        <p className="text-[13px] text-slate-600">{loadError}</p>
+        <Button variant="primary" size="sm" onClick={loadShopProfile}>
+          <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+          Thử lại
+        </Button>
+      </div>
+    );
+  }
+
+  const kycBadge = KYC_LABELS[kycStatus] || KYC_LABELS.DRAFT;
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-300">
+    <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-              SELLER SETTINGS
-            </span>
-            <span
-              className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded ${
-                kycStatus === 'APPROVED'
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-              }`}
-            >
-              KYC: {kycStatus}
-            </span>
-            <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              TRẠNG THÁI: {shopStatus}
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded border ${kycBadge.cls}`}>
+              Hồ sơ pháp lý: {kycBadge.label}
             </span>
           </div>
-          <h1 className="text-[26px] font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-[24px] font-extrabold text-slate-900 tracking-tight">
             Cài đặt gian hàng
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Quản lý nhận diện thương hiệu, thông tin pháp lý, địa chỉ kho và tài khoản ngân hàng nhận tiền.
+            Cập nhật thông tin hiển thị, địa chỉ kho lấy hàng, tùy chọn vận chuyển và tài khoản ngân hàng.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {savedNotification && (
-            <span className="text-[12px] text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 animate-in fade-in">
+            <span className="text-[12px] text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
               {savedNotification}
             </span>
           )}
           <Link
             to={`${basePath}/onboarding`}
-            className="px-4 py-2 border border-indigo-200 hover:bg-indigo-50 text-[#4F46E5] rounded-lg font-semibold text-[13px] shadow-2xs transition-colors inline-flex items-center gap-1.5"
+            className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[12px] transition-colors inline-flex items-center gap-1.5 no-underline"
           >
-            <ClipboardList className="w-4 h-4" aria-hidden="true" />
-            <span>Tiến độ Onboarding & KYC</span>
+            <ClipboardList className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
+            <span>Hồ sơ pháp lý & KYC</span>
           </Link>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={activeSubTab === 'warehouse' ? handleSaveWarehouse : activeSubTab === 'payment' ? handleSaveBank : handleSaveInfo}
-            className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-          </button>
         </div>
       </div>
 
       {errorMessage && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-[13px] text-rose-700 flex items-center justify-between">
           <span>{errorMessage}</span>
-          <button type="button" onClick={() => setErrorMessage('')} aria-label="Đóng lỗi" className="text-rose-500 hover:text-rose-700 p-1">
+          <button
+            type="button"
+            onClick={() => setErrorMessage('')}
+            aria-label="Đóng thông báo lỗi"
+            className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+          >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Main Settings Section with Sidebar Sub-Navigation */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Sub-nav sidebar (3 cols) */}
+      {/* Main Settings Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <SettingsSidebarNav
-          subTabs={subTabs}
+          subTabs={SUB_TABS}
           activeSubTab={activeSubTab}
-          onSelectTab={setActiveSubTab}
+          onSelectTab={handleSelectTab}
         />
 
-        {/* Content Panel (9 cols) */}
-        <div className="lg:col-span-9 bg-white rounded-xl border border-slate-200 p-8 shadow-xs">
+        <div className="lg:col-span-9 bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-sm">
           {activeSubTab === 'info' && (
             <ShopInfoTab
+              shopId={shopId}
               shopName={shopName}
-              setShopName={setShopName}
+              setShopName={(val) => {
+                setShopName(val);
+                setIsDirty(true);
+              }}
               slug={slug}
               businessName={businessName}
               taxCodeMasked={taxCodeMasked}
               desc={desc}
-              setDesc={setDesc}
+              setDesc={(val) => {
+                setDesc(val);
+                setIsDirty(true);
+              }}
               logoUrl={logoUrl}
-              setLogoUrl={setLogoUrl}
+              setLogoUrl={(val) => {
+                setLogoUrl(val);
+                setIsDirty(true);
+              }}
+              followerCount={followerCount}
               saving={saving}
               onSaveInfo={handleSaveInfo}
-            />
-          )}
-
-          {activeSubTab === 'branding' && (
-            <BrandingTab
-              shopId={shopId}
-              shopName={shopName}
-              slug={slug}
-              logoUrl={logoUrl}
-              isShell={isShell}
             />
           )}
 
           {activeSubTab === 'warehouse' && (
             <WarehouseTab
               warehouseName={warehouseName}
-              setWarehouseName={setWarehouseName}
+              setWarehouseName={(val) => {
+                setWarehouseName(val);
+                setIsDirty(true);
+              }}
               warehouseContact={warehouseContact}
-              setWarehouseContact={setWarehouseContact}
+              setWarehouseContact={(val) => {
+                setWarehouseContact(val);
+                setIsDirty(true);
+              }}
               warehousePhone={warehousePhone}
-              setWarehousePhone={setWarehousePhone}
+              setWarehousePhone={(val) => {
+                setWarehousePhone(val);
+                setIsDirty(true);
+              }}
               warehouseProvince={warehouseProvince}
-              setWarehouseProvince={setWarehouseProvince}
+              setWarehouseProvince={(val) => {
+                setWarehouseProvince(val);
+                setIsDirty(true);
+              }}
               warehouseDistrict={warehouseDistrict}
-              setWarehouseDistrict={setWarehouseDistrict}
+              setWarehouseDistrict={(val) => {
+                setWarehouseDistrict(val);
+                setIsDirty(true);
+              }}
               warehouseWard={warehouseWard}
-              setWarehouseWard={setWarehouseWard}
+              setWarehouseWard={(val) => {
+                setWarehouseWard(val);
+                setIsDirty(true);
+              }}
               warehousePostalCode={warehousePostalCode}
-              setWarehousePostalCode={setWarehousePostalCode}
+              setWarehousePostalCode={(val) => {
+                setWarehousePostalCode(val);
+                setIsDirty(true);
+              }}
               warehouseAddressLine1={warehouseAddressLine1}
-              setWarehouseAddressLine1={setWarehouseAddressLine1}
+              setWarehouseAddressLine1={(val) => {
+                setWarehouseAddressLine1(val);
+                setIsDirty(true);
+              }}
+              codEnabled={codEnabled}
+              setCodEnabled={(val) => {
+                setCodEnabled(val);
+                setIsDirty(true);
+              }}
+              carrierPreferences={carrierPreferences}
+              setCarrierPreferences={(val) => {
+                setCarrierPreferences(val);
+                setIsDirty(true);
+              }}
               saving={saving}
               onSaveWarehouse={handleSaveWarehouse}
-            />
-          )}
-
-          {activeSubTab === 'shipping' && (
-            <ShippingTab
-              codEnabled={codEnabled}
-              setCodEnabled={setCodEnabled}
-              carrierPreferences={carrierPreferences}
-              setCarrierPreferences={setCarrierPreferences}
             />
           )}
 
@@ -370,17 +461,33 @@ export default function SettingsPage() {
             <PaymentTab
               bankSummary={bankSummary}
               bankForm={bankForm}
-              setBankForm={setBankForm}
+              setBankForm={(val) => {
+                setBankForm(val);
+                setIsDirty(true);
+              }}
               saving={saving}
               onSaveBank={handleSaveBank}
             />
           )}
-
-          {activeSubTab === 'notifications' && <NotificationsTab />}
-
-          {activeSubTab === 'permissions' && <PermissionsTab />}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingTab)}
+        onClose={() => setPendingTab(null)}
+        onConfirm={() => {
+          const next = pendingTab;
+          setPendingTab(null);
+          setIsDirty(false);
+          setErrorMessage('');
+          if (next) setActiveSubTab(next);
+        }}
+        title="Thay đổi chưa được lưu"
+        description="Bạn có thay đổi chưa lưu trong mục này. Nếu chuyển mục khác, các chỉnh sửa chưa lưu sẽ bị bỏ qua."
+        confirmText="Bỏ thay đổi & chuyển mục"
+        cancelText="Ở lại chỉnh sửa"
+        tone="warning"
+      />
     </div>
   );
 }

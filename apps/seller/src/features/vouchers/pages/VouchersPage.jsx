@@ -1,7 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
-import { X, Ticket, Plus } from 'lucide-react';
+import {
+  X,
+  Ticket,
+  Plus,
+  Search,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+} from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import CreateVoucherModal from '../components/CreateVoucherModal';
 import EditVoucherModal from '../components/EditVoucherModal';
 import {
@@ -10,29 +20,49 @@ import {
   deleteSellerVoucher,
 } from '../services/seller-voucher.api';
 
+const VOUCHER_SORT_OPTIONS = [
+  { value: 'newest', label: 'Mới nhất' },
+  { value: 'oldest', label: 'Cũ nhất' },
+  { value: 'used_desc', label: 'Lượt dùng cao nhất' },
+  { value: 'code_asc', label: 'Mã A–Z' },
+];
+
 export default function VouchersPage() {
-  const [vouchersData, setVouchersData] = useState({ metrics: [], items: [] });
+  const [vouchersData, setVouchersData] = useState({ metrics: [], items: [], total: 0, page: 1, size: 20, total_pages: 1 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [activeTab, setActiveTab] = useState('all');
+  const [discountTypeFilter, setDiscountTypeFilter] = useState('ALL');
+  const [sort, setSort] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState(null);
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [deactivating, setDeactivating] = useState(false);
 
   const fetchVouchers = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await getSellerVouchers({
         status: activeTab,
-        search: searchQuery,
+        search: searchQuery.trim() || undefined,
+        discountType: discountTypeFilter !== 'ALL' ? discountTypeFilter : undefined,
+        sort,
+        page,
+        size,
       });
       setVouchersData(data);
     } catch (err) {
       console.warn('Lỗi tải danh sách vouchers:', err);
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách voucher. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, discountTypeFilter, sort, page, size]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -72,23 +102,24 @@ export default function VouchersPage() {
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  const handleDeactivateVoucher = async (voucher) => {
-    const code = voucher.code;
-    const confirmMsg = `Bạn có chắc chắn muốn kết thúc sớm voucher "${code}" không? Sau khi kết thúc, khách hàng sẽ không thể tiếp tục áp dụng mã này.`;
-    if (!window.confirm(confirmMsg)) return;
-
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateTarget) return;
+    const code = deactivateTarget.code;
+    setDeactivating(true);
     try {
-      const voucherId = voucher.voucher_id || voucher.id || voucher.code;
-      await deleteSellerVoucher(voucherId, { version: voucher.version || 1 });
+      const voucherId = deactivateTarget.voucher_id || deactivateTarget.id || deactivateTarget.code;
+      await deleteSellerVoucher(voucherId, { version: deactivateTarget.version || 1 });
       setFeedback({
         type: 'success',
         text: `Đã dừng kích hoạt voucher "${code}" thành công!`,
       });
+      setDeactivateTarget(null);
       fetchVouchers();
     } catch (err) {
       console.warn('Lỗi dừng kích hoạt voucher:', err);
-      setFeedback({ type: 'error', text: 'Không thể kết thúc voucher vào lúc này. Vui lòng thử lại.' });
+      setFeedback({ type: 'error', text: err?.response?.data?.message || 'Không thể kết thúc voucher vào lúc này. Vui lòng thử lại.' });
     } finally {
+      setDeactivating(false);
       setTimeout(() => setFeedback(null), 4000);
     }
   };
@@ -105,14 +136,25 @@ export default function VouchersPage() {
             Tạo mã giảm giá theo cửa hàng, sản phẩm, khách hàng và thời gian áp dụng.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsCreateOpen(true)}
-          className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Tạo voucher</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={fetchVouchers}
+            disabled={loading}
+            className="px-3.5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Tạo voucher</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -149,17 +191,20 @@ export default function VouchersPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         {/* Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === tab.id
-                  ? 'bg-[#4F46E5] text-white shadow-2xs'
+                  ? 'bg-[#4F46E5] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
@@ -168,29 +213,76 @@ export default function VouchersPage() {
           ))}
         </div>
 
-        {/* Search */}
-        <div className="flex items-center gap-3">
-          <div className="relative w-full sm:w-64">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[13px]">
-              ⌕
-            </span>
+        {/* Search, Type & Sort */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-full sm:w-56">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
-              placeholder="Tìm mã voucher..."
+              placeholder="Tìm mã hoặc tên voucher..."
+              aria-label="Tìm mã hoặc tên voucher"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#4F46E5] focus:bg-white transition-all"
             />
           </div>
+
+          <select
+            value={discountTypeFilter}
+            aria-label="Lọc theo loại giảm giá"
+            onChange={(e) => {
+              setDiscountTypeFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
+          >
+            <option value="ALL">Tất cả loại</option>
+            <option value="FIXED">Giảm số tiền</option>
+            <option value="PERCENT">Giảm theo %</option>
+            <option value="SHIPPING">Freeship</option>
+          </select>
+
+          <select
+            value={sort}
+            aria-label="Sắp xếp voucher"
+            onChange={(e) => {
+              setSort(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
+          >
+            {VOUCHER_SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       {/* Vouchers Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-500 text-[13px]">
-            <div className="inline-block w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mb-2" />
-            <p>Đang tải danh sách voucher...</p>
+          <div className="p-6 space-y-3 animate-pulse">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-12 bg-slate-100 rounded-xl" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="p-10 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" aria-hidden="true" />
+            <p className="text-[14px] font-bold text-slate-900">Không thể tải danh sách voucher</p>
+            <p className="text-[12px] text-rose-700 max-w-md mx-auto">{error}</p>
+            <button
+              type="button"
+              onClick={fetchVouchers}
+              className="px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white rounded-lg text-[12px] font-bold cursor-pointer"
+            >
+              Thử lại
+            </button>
           </div>
         ) : (vouchersData.items || []).length === 0 ? (
           <div className="p-12 text-center text-slate-500 text-[13px]">
@@ -268,7 +360,7 @@ export default function VouchersPage() {
                           {!isExpired && (
                             <button
                               type="button"
-                              onClick={() => handleDeactivateVoucher(v)}
+                              onClick={() => setDeactivateTarget(v)}
                               className="text-[12px] font-semibold text-rose-600 hover:underline cursor-pointer"
                             >
                               Dừng
@@ -281,9 +373,65 @@ export default function VouchersPage() {
                 })}
               </tbody>
             </table>
+
+            {vouchersData.total > 0 && (
+              <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
+                <div>
+                  Hiển thị <strong>{(vouchersData.items || []).length}</strong> / tổng{' '}
+                  <strong>{Number(vouchersData.total).toLocaleString('vi-VN')}</strong> voucher
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={size}
+                    aria-label="Số voucher mỗi trang"
+                    onChange={(e) => {
+                      setSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700"
+                  >
+                    <option value={20}>20 / trang</option>
+                    <option value={50}>50 / trang</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    aria-label="Trang trước"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <span className="font-semibold px-2">
+                    Trang {vouchersData.page || page} / {Math.max(1, vouchersData.total_pages || 1)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= (vouchersData.total_pages || 1)}
+                    onClick={() => setPage((p) => p + 1)}
+                    aria-label="Trang sau"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(deactivateTarget)}
+        title="Dừng áp dụng voucher"
+        message={`Bạn có chắc muốn kết thúc sớm voucher "${deactivateTarget?.code || ''}"? Khách hàng sẽ không thể tiếp tục sử dụng mã này.`}
+        confirmText="Dừng voucher"
+        cancelText="Giữ nguyên"
+        confirmVariant="danger"
+        loading={deactivating}
+        onCancel={() => !deactivating && setDeactivateTarget(null)}
+        onConfirm={handleConfirmDeactivate}
+      />
 
       {/* Create Voucher Modal */}
       <CreateVoucherModal

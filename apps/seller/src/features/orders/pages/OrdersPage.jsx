@@ -1,7 +1,19 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Package, X, ClipboardList, Download } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Package,
+  X,
+  ClipboardList,
+  Download,
+  Search,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+} from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import OrderDetailModal from '../components/OrderDetailModal';
 import PrepareShipmentModal from '../components/PrepareShipmentModal';
 import CancelOrderModal from '../components/CancelOrderModal';
@@ -12,12 +24,42 @@ import {
   exportSellerOrders,
 } from '../services/seller-order.api';
 
+const ORDER_TABS = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'pending', label: 'Chờ xác nhận' },
+  { id: 'preparing', label: 'Chuẩn bị' },
+  { id: 'shipping', label: 'Đang giao' },
+  { id: 'completed', label: 'Hoàn tất' },
+  { id: 'cancelled', label: 'Đã hủy' },
+];
+
+const ORDER_SORT_OPTIONS = [
+  { value: 'newest', label: 'Mới nhất' },
+  { value: 'oldest', label: 'Cũ nhất' },
+  { value: 'amount_desc', label: 'Giá trị cao nhất' },
+  { value: 'amount_asc', label: 'Giá trị thấp nhất' },
+];
+
 export default function OrdersPage() {
-  const [ordersData, setOrdersData] = useState({ metrics: [], items: [] });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = ORDER_TABS.some((t) => t.id === searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : 'all';
+
+  const [ordersData, setOrdersData] = useState({ metrics: [], items: [], total: 0, page: 1, size: 20, total_pages: 1 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [feedback, setFeedback] = useState(null);
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sort, setSort] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
   const [selectedOrderShipment, setSelectedOrderShipment] = useState(null);
   const [selectedOrderCancel, setSelectedOrderCancel] = useState(null);
@@ -25,54 +67,80 @@ export default function OrdersPage() {
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await getSellerOrders({
         status: activeTab,
-        search: searchQuery,
+        search: searchQuery.trim() || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        sort,
+        page,
+        size,
       });
       setOrdersData(data);
+      setSelectedIds([]);
     } catch (err) {
       console.warn('Lỗi tải danh sách đơn hàng:', err);
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, fromDate, toDate, sort, page, size]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchOrders();
-    }, 100);
+    }, 120);
     return () => clearTimeout(timer);
   }, [fetchOrders]);
 
-  const tabs = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'pending', label: 'Chờ xác nhận' },
-    { id: 'preparing', label: 'Chuẩn bị' },
-    { id: 'shipping', label: 'Đang giao' },
-    { id: 'completed', label: 'Hoàn tất' },
-    { id: 'cancelled', label: 'Đã hủy' },
-  ];
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (tabId === 'all') nextParams.delete('tab');
+    else nextParams.set('tab', tabId);
+    setSearchParams(nextParams, { replace: true });
+  };
 
-  const handleBulkAccept = async () => {
-    const pendingOrders = ordersData.items.filter((item) => item.status_type === 'pending');
-    if (pendingOrders.length === 0) {
-      setFeedback({ type: 'info', text: 'Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận.' });
+  const pendingOnPage = useMemo(
+    () => (ordersData.items || []).filter((item) => item.status_type === 'pending'),
+    [ordersData.items]
+  );
+
+  const targetBulkIds = useMemo(() => {
+    if (selectedIds.length > 0) return selectedIds;
+    return pendingOnPage.map((o) => o.id);
+  }, [selectedIds, pendingOnPage]);
+
+  const handleOpenBulkAccept = () => {
+    if (targetBulkIds.length === 0) {
+      setFeedback({ type: 'info', text: 'Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận trên trang này.' });
       setTimeout(() => setFeedback(null), 3500);
       return;
     }
+    setBulkConfirmOpen(true);
+  };
 
+  const handleConfirmBulkAccept = async () => {
+    if (targetBulkIds.length === 0) return;
+    setBulkSubmitting(true);
     try {
-      const ids = pendingOrders.map((o) => o.id);
-      await bulkAcceptSellerOrders(ids);
+      await bulkAcceptSellerOrders(targetBulkIds);
       setFeedback({
         type: 'success',
-        text: `Đã xác nhận hàng loạt ${ids.length} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`,
+        text: `Đã xác nhận hàng loạt ${targetBulkIds.length} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`,
       });
+      setBulkConfirmOpen(false);
       fetchOrders();
-    } catch {
-      setFeedback({ type: 'error', text: 'Lỗi khi thực hiện xác nhận hàng loạt!' });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || 'Lỗi khi thực hiện xác nhận hàng loạt!',
+      });
     } finally {
+      setBulkSubmitting(false);
       setTimeout(() => setFeedback(null), 4000);
     }
   };
@@ -101,6 +169,8 @@ export default function OrdersPage() {
     try {
       const res = await exportSellerOrders({
         status: activeTab !== 'all' ? activeTab : undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
         format,
       });
 
@@ -148,14 +218,27 @@ export default function OrdersPage() {
             Xác nhận, chuẩn bị, bàn giao vận chuyển và hỗ trợ người mua.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleBulkAccept}
-          className="px-5 py-2.5 bg-white border border-slate-300 hover:border-slate-400 text-slate-800 rounded-lg font-bold text-[13px] shadow-2xs hover:bg-slate-50 transition-colors flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Package className="w-4 h-4 text-slate-700" aria-hidden="true" />
-          <span>Xử lý hàng loạt</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={fetchOrders}
+            disabled={loading}
+            className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenBulkAccept}
+            className="px-5 py-2 bg-white border border-slate-300 hover:border-slate-400 text-slate-800 rounded-lg font-bold text-[13px] shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 cursor-pointer"
+          >
+            <Package className="w-4 h-4 text-slate-700" aria-hidden="true" />
+            <span>
+              {selectedIds.length > 0 ? `Xác nhận ${selectedIds.length} đơn đã chọn` : 'Xử lý hàng loạt'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -195,63 +278,138 @@ export default function OrdersPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-        {/* Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-[#4F46E5] text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Search & Actions */}
-        <div className="flex items-center gap-3">
-          <div className="relative w-full sm:w-64">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[13px]">
-              ⌕
-            </span>
-            <input
-              type="text"
-              placeholder="Mã đơn / khách hàng..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#4F46E5] focus:bg-white transition-all"
-            />
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          {/* Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {ORDER_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-[#4F46E5] text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Export Orders Button (MISS-006) */}
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={() => handleExportOrders('xlsx')}
-            className="px-3.5 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-[12px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {exporting ? (
-              <div className="w-3.5 h-3.5 border-2 border-slate-600 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+          {/* Search & Export */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-60">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <input
+                type="text"
+                placeholder="Mã đơn / khách hàng..."
+                aria-label="Tìm theo mã đơn hoặc khách hàng"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#4F46E5] focus:bg-white transition-all"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => handleExportOrders('xlsx')}
+              className="px-3.5 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-[12px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {exporting ? (
+                <div className="w-3.5 h-3.5 border-2 border-slate-600 border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              )}
+              <span>Xuất file</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Date range & Sort */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-500 font-medium">Thời gian:</span>
+            <input
+              type="date"
+              aria-label="Từ ngày"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+              className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
+            />
+            <span className="text-slate-400">đến</span>
+            <input
+              type="date"
+              aria-label="Đến ngày"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+              className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
+            />
+            {(fromDate || toDate || searchQuery) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                  setSearchQuery('');
+                  setPage(1);
+                }}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer ml-1"
+              >
+                Xóa lọc
+              </button>
             )}
-            <span>Xuất file</span>
-          </button>
+          </div>
+
+          <select
+            value={sort}
+            aria-label="Sắp xếp đơn hàng"
+            onChange={(e) => {
+              setSort(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
+          >
+            {ORDER_SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       {/* Orders Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-500 text-[13px]">
-            <div className="inline-block w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mb-2" />
-            <p>Đang tải danh sách đơn hàng...</p>
+          <div className="p-6 space-y-3 animate-pulse">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-12 bg-slate-100 rounded-xl" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="p-10 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" aria-hidden="true" />
+            <p className="text-[14px] font-bold text-slate-900">Không thể tải danh sách đơn hàng</p>
+            <p className="text-[12px] text-rose-700 max-w-md mx-auto">{error}</p>
+            <button
+              type="button"
+              onClick={fetchOrders}
+              className="px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white rounded-lg text-[12px] font-bold cursor-pointer"
+            >
+              Thử lại
+            </button>
           </div>
         ) : (ordersData.items || []).length === 0 ? (
           <div className="p-12 text-center text-slate-500 text-[13px]">
@@ -264,35 +422,74 @@ export default function OrdersPage() {
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
-                  <th className="py-3.5 px-6">MÃ ĐƠN</th>
-                  <th className="py-3.5 px-6">KHÁCH HÀNG</th>
-                  <th className="py-3.5 px-6">SẢN PHẨM</th>
-                  <th className="py-3.5 px-6">TỔNG TIỀN</th>
-                  <th className="py-3.5 px-6">TRẠNG THÁI / SLA</th>
-                  <th className="py-3.5 px-6">VẬN CHUYỂN</th>
-                  <th className="py-3.5 px-6 text-right">THAO TÁC</th>
+                  <th className="py-3.5 pl-5 pr-2 w-10">
+                    {pendingOnPage.length > 0 && (
+                      <input
+                        type="checkbox"
+                        aria-label="Chọn tất cả đơn chờ xác nhận"
+                        checked={
+                          pendingOnPage.length > 0 &&
+                          pendingOnPage.every((o) => selectedIds.includes(o.id))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedIds(pendingOnPage.map((o) => o.id));
+                          } else {
+                            setSelectedIds([]);
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+                      />
+                    )}
+                  </th>
+                  <th className="py-3.5 px-4">MÃ ĐƠN</th>
+                  <th className="py-3.5 px-4">KHÁCH HÀNG</th>
+                  <th className="py-3.5 px-4">SẢN PHẨM</th>
+                  <th className="py-3.5 px-4">TỔNG TIỀN</th>
+                  <th className="py-3.5 px-4">TRẠNG THÁI / SLA</th>
+                  <th className="py-3.5 px-4">VẬN CHUYỂN</th>
+                  <th className="py-3.5 px-5 text-right">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(ordersData.items || []).map((order) => {
                   const isCancellable = order.status_type === 'pending' || order.status_type === 'preparing';
+                  const isPending = order.status_type === 'pending';
+                  const isChecked = selectedIds.includes(order.id);
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6 font-bold text-slate-900">{order.id}</td>
-                      <td className="py-4 px-6">
+                      <td className="py-4 pl-5 pr-2">
+                        {isPending && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Chọn đơn ${order.id}`}
+                            checked={isChecked}
+                            onChange={(e) => {
+                              setSelectedIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, order.id]
+                                  : prev.filter((id) => id !== order.id)
+                              );
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+                          />
+                        )}
+                      </td>
+                      <td className="py-4 px-4 font-bold text-slate-900">{order.id}</td>
+                      <td className="py-4 px-4">
                         <div className="font-semibold text-slate-800">{order.customer}</div>
                         <div className="text-[11px] text-slate-400">{order.phone}</div>
                       </td>
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-4">
                         <div className="font-semibold text-slate-900">{order.product}</div>
                         <div className="text-[11px] text-slate-400">
                           {order.sku} · x{order.quantity}
                         </div>
                       </td>
-                      <td className="py-4 px-6 font-extrabold text-slate-900">
+                      <td className="py-4 px-4 font-extrabold text-slate-900">
                         {order.cod_amount || order.amount}
                       </td>
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-4">
                         <div className="flex flex-col gap-1 items-start">
                           <StatusBadge status={order.status} type={order.status_type} />
                           {order.sla && (
@@ -302,19 +499,19 @@ export default function OrdersPage() {
                           )}
                         </div>
                       </td>
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-4">
                         <span className="text-[12px] font-medium text-slate-700 bg-slate-100 px-2 py-1 rounded">
-                          {order.carrier}
+                          {order.carrier || '—'}
                         </span>
                       </td>
-                      <td className="py-4 px-6 text-right">
+                      <td className="py-4 px-5 text-right">
                         <div className="flex items-center justify-end gap-2.5">
                           {isCancellable ? (
                             <>
                               <button
                                 type="button"
                                 onClick={() => setSelectedOrderShipment(order)}
-                                className="px-3 py-1 bg-indigo-50 text-[#4F46E5] hover:bg-[#4F46E5] hover:text-white rounded-lg text-[12px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                                className="px-3 py-1 bg-indigo-50 text-[#4F46E5] hover:bg-[#4F46E5] hover:text-white rounded-lg text-[12px] font-semibold transition-colors cursor-pointer"
                               >
                                 Chuẩn bị
                               </button>
@@ -341,9 +538,65 @@ export default function OrdersPage() {
                 })}
               </tbody>
             </table>
+
+            {ordersData.total > 0 && (
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
+                <div>
+                  Hiển thị <strong>{(ordersData.items || []).length}</strong> / tổng{' '}
+                  <strong>{Number(ordersData.total).toLocaleString('vi-VN')}</strong> đơn hàng
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={size}
+                    aria-label="Số đơn mỗi trang"
+                    onChange={(e) => {
+                      setSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700"
+                  >
+                    <option value={20}>20 / trang</option>
+                    <option value={50}>50 / trang</option>
+                    <option value={100}>100 / trang</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    aria-label="Trang trước"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <span className="font-semibold px-2">
+                    Trang {ordersData.page || page} / {Math.max(1, ordersData.total_pages || 1)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= (ordersData.total_pages || 1)}
+                    onClick={() => setPage((p) => p + 1)}
+                    aria-label="Trang sau"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={bulkConfirmOpen}
+        title="Xác nhận đơn hàng hàng loạt"
+        message={`Bạn sắp xác nhận ${targetBulkIds.length} đơn hàng chờ xử lý và chuyển sang trạng thái Chuẩn bị hàng. Tiếp tục?`}
+        confirmText="Xác nhận ngay"
+        cancelText="Hủy bỏ"
+        loading={bulkSubmitting}
+        onCancel={() => !bulkSubmitting && setBulkConfirmOpen(false)}
+        onConfirm={handleConfirmBulkAccept}
+      />
 
       {/* Order Detail Modal */}
       <OrderDetailModal

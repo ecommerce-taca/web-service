@@ -50,7 +50,7 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
   const handleConfirm = () => {
     setErrorMessage(null);
     if (!isPacked) {
-      setErrorMessage('Vui lòng đánh dấu xác nhận đã đóng gói đúng quy cách!');
+      setErrorMessage('Vui lòng đánh dấu xác nhận đã đóng gói đúng quy cách.');
       return;
     }
     const chosen = carriers.find((c) => c.carrier === selectedCarrier);
@@ -70,7 +70,7 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
       }
       setIsConfirmed(false);
       onClose();
-    }, 1200);
+    }, 1000);
   };
 
   const formatPrice = (val) => {
@@ -79,7 +79,7 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[620px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
@@ -89,7 +89,13 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
               <span>CHUẨN BỊ HÀNG & BÀN GIAO VẬN CHUYỂN</span>
             </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
-              Đơn <span className="font-semibold text-slate-800">{order.id}</span> · SLA: <span className="text-amber-600 font-bold">{order.sla || '01:42:18'}</span>
+              Đơn <span className="font-semibold text-slate-800">{order.id}</span>
+              {order.sla ? (
+                <>
+                  {' · Hạn xử lý: '}
+                  <span className="text-amber-600 font-bold">{order.sla}</span>
+                </>
+              ) : null}
             </p>
           </div>
           <button
@@ -126,7 +132,7 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
                 SO SÁNH & CHỌN ĐƠN VỊ VẬN CHUYỂN
               </label>
               <span className="text-[11px] text-slate-500">
-                (API: GET /seller/orders/{order.id}/shipment/carriers)
+                Biểu phí dự kiến theo tuyến
               </span>
             </div>
 

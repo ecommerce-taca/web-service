@@ -1,16 +1,26 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { X, MessageSquare, Package, Check, CheckCircle2, Truck, AlertCircle } from 'lucide-react';
+import { X, Package, Check, CheckCircle2, Truck, AlertCircle } from 'lucide-react';
 import StatusBadge from '../../../components/common/StatusBadge';
-import { getSellerOrderShipment } from '../services/seller-order.api';
+import { getSellerOrderById, getSellerOrderShipment } from '../services/seller-order.api';
 import {
   getShipmentStatusInfo,
   getCarrierDisplayName,
   extractShipmentErrorMessage,
 } from '../../../../../../shared/utils/shipment';
 
+function formatMoneyVnd(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'string' && val.includes('₫')) return val;
+  const num = Number(val);
+  if (Number.isFinite(num)) return `${num.toLocaleString('vi-VN')} ₫`;
+  return String(val);
+}
+
 export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, onCancel }) {
+  const [detail, setDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const [copied, setCopied] = useState(false);
   const [actionDone, setActionDone] = useState(null);
   const [shipment, setShipment] = useState(null);
@@ -53,41 +63,85 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
     };
   }, [isOpen, orderId, shipmentReloadTick]);
 
+  useEffect(() => {
+    if (!isOpen || !order?.id) return;
+    let ignore = false;
+    const timer = setTimeout(() => {
+      setLoadingDetail(true);
+      getSellerOrderById(order.id)
+        .then((res) => {
+          if (!ignore && res) setDetail(res);
+        })
+        .catch(() => {
+          // Fallback sang dữ liệu tóm tắt từ bảng
+        })
+        .finally(() => {
+          if (!ignore) setLoadingDetail(false);
+        });
+    }, 0);
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, order?.id]);
+
   if (!isOpen || !order) return null;
 
-  const isCancelled = order.status_type === 'cancelled' || order.status === 'Đã hủy' || order.status === 'CANCELLED';
-  const isPendingOrPreparing = order.status_type === 'pending' || order.status_type === 'preparing';
+  const viewOrder = detail || order;
+  const isCancelled =
+    viewOrder.status_type === 'cancelled' ||
+    viewOrder.status === 'Đã hủy' ||
+    viewOrder.status === 'CANCELLED';
+  const isPendingOrPreparing =
+    viewOrder.status_type === 'pending' || viewOrder.status_type === 'preparing';
+
+  const displayAddress = viewOrder.address || viewOrder.shipping_address || 'Chưa có địa chỉ giao hàng';
+  const orderItems = Array.isArray(viewOrder.items) && viewOrder.items.length > 0
+    ? viewOrder.items
+    : [
+        {
+          id: viewOrder.sku || 'item-1',
+          name: viewOrder.product || 'Sản phẩm đơn hàng',
+          sku: viewOrder.sku || '—',
+          quantity: viewOrder.quantity || 1,
+          amount: viewOrder.cod_amount || viewOrder.amount,
+        },
+      ];
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(order.address || '28 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP.HCM');
+    if (!viewOrder.address && !viewOrder.shipping_address) return;
+    navigator.clipboard.writeText(displayAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[760px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Modal Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
           <div>
             <div className="flex items-center gap-3">
               <h2 className="text-[18px] font-bold text-slate-900 tracking-tight">
-                ĐƠN HÀNG {order.id || '#TACA2408271'}
+                ĐƠN HÀNG {viewOrder.id}
               </h2>
               <StatusBadge
-                status={order.status || 'Chờ xác nhận'}
-                type={order.status_type || order.statusType || 'pending'}
+                status={viewOrder.status || 'Chờ xác nhận'}
+                type={viewOrder.status_type || viewOrder.statusType || 'pending'}
               />
             </div>
             <p className="text-[12px] text-slate-500 mt-1">
-              Đặt lúc 14:22 · 26/08/2026 · Thanh toán khi nhận hàng (COD)
+              {viewOrder.created_at
+                ? `Đặt lúc ${new Date(viewOrder.created_at).toLocaleString('vi-VN')}`
+                : 'Thông tin chi tiết đơn hàng'}
+              {viewOrder.payment_method ? ` · ${viewOrder.payment_method}` : ''}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -95,51 +149,50 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
 
         {/* Modal Body - Scrollable */}
         <div className="p-6 overflow-y-auto space-y-6 text-[13px]">
+          {loadingDetail && (
+            <div className="text-[12px] text-slate-500 animate-pulse">
+              Đang đồng bộ thông tin chi tiết đơn hàng...
+            </div>
+          )}
+
           {/* Section: Buyer */}
           <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                NGƯỜI MUA
-              </span>
-              <button
-                type="button"
-                onClick={() => alert(`Mở khung chat với ${order.customer || 'Nguyễn Minh Anh'}`)}
-                className="text-[11px] font-semibold text-[#4F46E5] hover:underline flex items-center gap-1.5"
-              >
-                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Chat với buyer</span>
-              </button>
-            </div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+              NGƯỜI MUA
+            </span>
             <p className="text-[13px] font-semibold text-slate-900 mt-1.5">
-              {order.customer || 'Nguyễn Minh Anh'} · <span className="text-amber-600 font-bold">Taca Gold</span> · 42 đơn · 0 tranh chấp
+              {viewOrder.customer || 'Khách hàng'}
+              {viewOrder.phone ? ` · ${viewOrder.phone}` : ''}
             </p>
           </div>
 
           {/* Section: Products */}
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-3">
-              SẢN PHẨM
+              SẢN PHẨM ({orderItems.length})
             </span>
-            <div className="flex items-start gap-4 p-4 rounded-xl border border-slate-200 bg-white">
-              <div className="w-16 h-16 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                <Package className="w-7 h-7 text-slate-400" aria-hidden="true" />
-              </div>
-              <div className="flex-1">
-                <div className="flex items-start justify-between">
-                  <h4 className="font-bold text-[14px] text-slate-900">
-                    {order.product || 'iPhone 16 Pro Max 256GB'}
-                  </h4>
-                  <span className="font-extrabold text-[14px] text-slate-900">
-                    {order.cod_amount || order.amount || '29.490.000 ₫'}
-                  </span>
+            <div className="space-y-2.5">
+              {orderItems.map((it, idx) => (
+                <div key={it.id || idx} className="flex items-start gap-4 p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                    <Package className="w-6 h-6 text-slate-400" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-bold text-[14px] text-slate-900">
+                        {it.name || it.title || 'Sản phẩm'}
+                      </h4>
+                      <span className="font-extrabold text-[14px] text-slate-900 shrink-0">
+                        {formatMoneyVnd(it.amount ?? it.price ?? it.subtotal)}
+                      </span>
+                    </div>
+                    <p className="text-[12px] text-slate-500 mt-1">
+                      {it.variant ? `${it.variant} · ` : ''}
+                      {it.sku || it.seller_sku || '—'} · Số lượng: {it.quantity || 1}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-[12px] text-slate-500 mt-1">
-                  Titan tự nhiên · {order.sku || 'SKU IP16PM-256-NAT'} · x{order.quantity || 1}
-                </p>
-                <div className="mt-2 text-[11px] text-emerald-700 font-medium">
-                  Kho sau đơn: 37 sản phẩm
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 
@@ -149,27 +202,35 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 GIAO HÀNG
               </span>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="text-[11px] font-semibold text-[#4F46E5] hover:underline"
-              >
-                {copied ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
-                    <span>Đã sao chép</span>
-                  </span>
-                ) : (
-                  'Sao chép địa chỉ'
-                )}
-              </button>
+              {(viewOrder.address || viewOrder.shipping_address) && (
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="text-[11px] font-semibold text-[#4F46E5] hover:underline cursor-pointer"
+                >
+                  {copied ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                      <span>Đã sao chép</span>
+                    </span>
+                  ) : (
+                    'Sao chép địa chỉ'
+                  )}
+                </button>
+              )}
             </div>
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
               <div>
                 <p className="font-semibold text-slate-900">
-                  {order.customer || 'Người mua'} {order.phone ? `· ${order.phone}` : ''}
+                  {viewOrder.customer || 'Khách hàng'}
+                  {viewOrder.phone ? ` · ${viewOrder.phone}` : ''}
                 </p>
-                {order.address && <p className="text-slate-600">{order.address}</p>}
+                <p className="text-slate-600">{displayAddress}</p>
+                {viewOrder.carrier && !shipment && (
+                  <p className="text-[#4F46E5] font-medium pt-1 text-[12px]">
+                    Đơn vị vận chuyển: {viewOrder.carrier}
+                  </p>
+                )}
               </div>
 
               <div className="pt-2 border-t border-slate-200/70">
@@ -178,7 +239,7 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
                 ) : shipmentError ? (
                   <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[12px] flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{shipmentError}</span>
                     </span>
                     <button
@@ -193,10 +254,14 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
                   <div className="space-y-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <span className="text-[#4F46E5] font-semibold text-[12px] flex items-center gap-1.5">
-                        <Truck className="w-3.5 h-3.5" />
+                        <Truck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{getCarrierDisplayName(shipment.carrier)}</span>
                       </span>
-                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${getShipmentStatusInfo(shipment.status).badgeClass}`}>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                          getShipmentStatusInfo(shipment.status).badgeClass
+                        }`}
+                      >
                         {getShipmentStatusInfo(shipment.status).label}
                       </span>
                     </div>
@@ -243,32 +308,45 @@ export default function OrderDetailModal({ order, isOpen, onClose, onPrepare, on
           {/* Section: Financial breakdown */}
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-3">
-              THANH TOÁN & ĐỐI SOÁT
+              THANH TOÁN
             </span>
             <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5">
               <div className="flex justify-between text-slate-600">
-                <span>Giá sản phẩm</span>
-                <span className="font-semibold text-slate-900">29.490.000 ₫</span>
+                <span>Tiền hàng</span>
+                <span className="font-semibold text-slate-900">
+                  {formatMoneyVnd(viewOrder.subtotal ?? viewOrder.cod_amount ?? viewOrder.amount)}
+                </span>
               </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Voucher shop</span>
-                <span className="text-rose-600 font-semibold">−300.000 ₫</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Phí nền tảng (5%)</span>
-                <span className="text-rose-600 font-semibold">−1.459.500 ₫</span>
-              </div>
+              {viewOrder.discount !== undefined && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Giảm giá / Voucher</span>
+                  <span className="text-rose-600 font-semibold">
+                    −{formatMoneyVnd(viewOrder.discount)}
+                  </span>
+                </div>
+              )}
+              {viewOrder.platform_fee !== undefined && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Phí nền tảng</span>
+                  <span className="text-rose-600 font-semibold">
+                    −{formatMoneyVnd(viewOrder.platform_fee)}
+                  </span>
+                </div>
+              )}
               <div className="pt-2 border-t border-slate-100 flex justify-between items-center">
-                <span className="font-bold text-slate-900 text-[14px]">Doanh thu dự kiến</span>
-                <span className="font-extrabold text-[16px] text-emerald-600">27.730.500 ₫</span>
+                <span className="font-bold text-slate-900 text-[14px]">Tổng thanh toán / thu hộ</span>
+                <span className="font-extrabold text-[16px] text-emerald-600">
+                  {formatMoneyVnd(viewOrder.net_amount ?? viewOrder.cod_amount ?? viewOrder.amount)}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Buyer note */}
-          <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-lg text-[12px] text-amber-800">
-            <strong>Ghi chú người mua:</strong> Gọi trước khi giao.
-          </div>
+          {viewOrder.buyer_note && (
+            <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-lg text-[12px] text-amber-800">
+              <strong>Ghi chú người mua:</strong> {viewOrder.buyer_note}
+            </div>
+          )}
 
           {actionDone && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 font-semibold text-[13px] text-center flex items-center justify-center gap-2">

@@ -916,7 +916,16 @@ export const getPublicShopProfile = async (shopIdOrSlug) => {
  * Danh sách Ngân hàng chuẩn phục vụ thanh toán / rút tiền (Tối ưu cho VNPAY Sandbox & VietQR)
  */
 export const VIETNAM_BANK_CATALOG = [
-  { code: 'NCB', name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)', isSandbox: true },
+  { code: 'VCB', name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)' },
+  { code: 'TCB', name: 'Ngân hàng TMCP Kỹ thương Việt Nam (Techcombank)' },
+  { code: 'BIDV', name: 'Ngân hàng TMCP Đầu tư và Phát triển Việt Nam (BIDV)' },
+  { code: 'CTG', name: 'Ngân hàng TMCP Công Thương Việt Nam (VietinBank)' },
+  { code: 'MB', name: 'Ngân hàng TMCP Quân đội (MB Bank)' },
+  { code: 'ACB', name: 'Ngân hàng TMCP Á Châu (ACB)' },
+  { code: 'VPB', name: 'Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)' },
+  { code: 'TPB', name: 'Ngân hàng TMCP Tiên Phong (TPBank)' },
+  { code: 'STB', name: 'Ngân hàng TMCP Sài Gòn Thương Tín (Sacombank)' },
+  { code: 'NCB', name: 'Ngân hàng TMCP Quốc Dân (NCB)' },
 ];
 
 /**

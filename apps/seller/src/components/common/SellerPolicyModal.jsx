@@ -22,7 +22,7 @@ export default function SellerPolicyModal({ isOpen, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="seller-policy-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
@@ -99,9 +99,9 @@ export default function SellerPolicyModal({ isOpen, onClose }) {
               2.2. <strong>Quy chuẩn thông tin sản phẩm</strong>:
             </p>
             <ul className="list-disc pl-6 space-y-1 text-slate-700">
-              <li>Mỗi sản phẩm SPU phải có tối thiểu 1 mã SKU hoạt động, có hình ảnh thực tế chất lượng cao, mô tả đúng công năng, xuất xứ và quy cách.</li>
-              <li>Giá niêm yết trên sàn là giá Việt Nam Đồng (VND), <strong>đã bao gồm thuế giá trị gia tăng (VAT)</strong> theo thuế suất ngành hàng (<code>tax_rate_bps</code>).</li>
-              <li>Sản phẩm vi phạm chính sách sẽ bị Quản trị viên xử lý khóa (<code>BLOCKED</code>) và thông báo lý do xử lý cụ thể.</li>
+              <li>Mỗi sản phẩm phải có tối thiểu 1 phân loại hàng hoạt động, có hình ảnh thực tế rõ nét, mô tả đúng công năng, xuất xứ và quy cách.</li>
+              <li>Giá niêm yết trên sàn là giá Việt Nam Đồng (VND), <strong>đã bao gồm thuế giá trị gia tăng (VAT)</strong> theo thuế suất ngành hàng.</li>
+              <li>Sản phẩm vi phạm chính sách sẽ bị Quản trị viên tạm khóa hiển thị và thông báo lý do xử lý cụ thể.</li>
             </ul>
           </section>
 
@@ -112,13 +112,13 @@ export default function SellerPolicyModal({ isOpen, onClose }) {
               <h3>ĐIỀU 3. THANH TOÁN, ĐỐI SOÁT & DÒNG TIỀN VÍ NGƯỜI BÁN</h3>
             </div>
             <p>
-              3.1. Sàn Taca hỗ trợ phương thức thanh toán trực tuyến qua <strong>Cổng VNPAY Gateway (Sandbox / VNPAY QR)</strong> và phương thức thanh toán khi nhận hàng (COD).
+              3.1. Sàn Taca hỗ trợ phương thức thanh toán trực tuyến qua <strong>VNPAY QR</strong> và thanh toán khi nhận hàng (COD).
             </p>
             <p>
-              3.2. Tiền bán hàng của mỗi đơn hàng sau khi hoàn tất thành công sẽ được tự động cộng vào <strong>Số dư khả dụng trong Ví Người Bán (Seller Wallet)</strong>.
+              3.2. Tiền bán hàng của mỗi đơn hàng sau khi hoàn tất thành công sẽ được ghi nhận vào <strong>Ví Người Bán</strong> theo chu kỳ đối soát.
             </p>
             <p>
-              3.3. Người bán có thể tạo lệnh rút tiền (Payout/Withdraw) về tài khoản ngân hàng thụ hưởng đã xác thực (Hỗ trợ tài khoản đối soát VNPAY Sandbox - Ngân hàng Quốc Dân NCB). Lệnh rút tiền được kiểm tra hạn mức số dư khả dụng tức thời.
+              3.3. Doanh thu khả dụng sẽ được đối soát và chuyển về tài khoản ngân hàng thụ hưởng chính chủ đã xác thực của Người bán.
             </p>
           </section>
 
@@ -146,7 +146,7 @@ export default function SellerPolicyModal({ isOpen, onClose }) {
               5.1. Người bán cam kết bảo mật tuyệt đối dữ liệu cá nhân của Người mua (Họ tên, Số điện thoại, Địa chỉ giao hàng), không được sao chép, mua bán hoặc sử dụng cho bất kỳ mục đích nào ngoài việc thực hiện giao hàng.
             </p>
             <p>
-              5.2. Các hành vi gian lận (đặt đơn ảo, tự đánh giá ảo, lừa đảo khách hàng chuyển khoản ngoài sàn) sẽ bị xử lý nghiêm khắc: Tạm đóng băng ví thanh toán, đình chỉ hoạt động gian hàng vĩnh viễn (<code>SUSPENDED</code>).
+              5.2. Các hành vi gian lận (đặt đơn ảo, tự đánh giá ảo, lừa đảo khách hàng chuyển khoản ngoài sàn) sẽ bị xử lý nghiêm khắc: Tạm đóng băng ví thanh toán hoặc đình chỉ hoạt động gian hàng.
             </p>
           </section>
         </div>
