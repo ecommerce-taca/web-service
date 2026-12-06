@@ -10,6 +10,9 @@ const AdminAuditLogsPage = lazy(() => import('../features/audit/pages/AdminAudit
 const AdminFinancePage = lazy(() => import('../features/finance/pages/AdminFinancePage'));
 const AdminFeesTaxesPage = lazy(() => import('../features/finance/pages/AdminFeesTaxesPage'));
 const AdminProductsPage = lazy(() => import('../features/products/pages/AdminProductsPage'));
+const AdminInventoryReconciliationPage = lazy(() =>
+  import('../features/inventory/pages/AdminInventoryReconciliationPage')
+);
 const AdminCategoriesPage = lazy(() => import('../features/categories/pages/AdminCategoriesPage'));
 const AdminVouchersPage = lazy(() => import('../features/vouchers/pages/AdminVouchersPage'));
 
@@ -36,13 +39,13 @@ function AppRoutes() {
           <Route index element={<AdminKycPage />} />
           <Route path="shops/kyc" element={<AdminKycPage />} />
           <Route path="products" element={<AdminProductsPage />} />
+          <Route path="inventory" element={<AdminInventoryReconciliationPage />} />
           <Route path="categories" element={<AdminCategoriesPage />} />
           <Route path="users/roles" element={<AdminUsersRolesPage />} />
           <Route path="audit-logs" element={<AdminAuditLogsPage />} />
           <Route path="finance" element={<AdminFinancePage />} />
           <Route path="fees" element={<AdminFeesTaxesPage />} />
           <Route path="vouchers" element={<AdminVouchersPage />} />
-          <Route path="dashboard" element={<SafeAdminFallback />} />
           <Route path="*" element={<SafeAdminFallback />} />
         </Route>
       </Routes>

@@ -176,7 +176,7 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
                     className="rounded bg-slate-800 border-slate-700 text-[#0A68FF] focus:ring-0 cursor-pointer"
                   />
                   <label htmlFor="force2fa" className="text-[11px] text-slate-400 cursor-pointer select-none">
-                    Mô phỏng tài khoản bắt buộc mã 2FA TOTP (#12 POST /auth/2fa/verify)
+                    Kiểm tra đăng nhập kèm xác thực 2FA TOTP
                   </label>
                 </div>
 

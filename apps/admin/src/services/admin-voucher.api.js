@@ -107,20 +107,22 @@ const saveStoredVouchers = (list) => {
   }
 };
 
+const normalizeEnvelope = (res) => {
+  if (res && typeof res === 'object' && 'data' in res) {
+    return res;
+  }
+  return { data: res, meta: {} };
+};
+
 export const adminVoucherApi = {
   /**
-   * Danh sách voucher toàn sàn: GET /admin/vouchers (#24, order-commerce.md §3.8)
+   * Danh sách voucher toàn sàn: GET /admin/vouchers
    * Query: status?, code?, scope?, page?, size?
    */
   getAdminVouchers: async (params = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/vouchers', { params });
-        return response?.data;
-      } catch (err) {
-        console.error('API Gateway GET /admin/vouchers failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/vouchers', { params });
+      return normalizeEnvelope(response);
     }
 
     const { status, code, scope, page = 1, size = 20 } = params;
@@ -134,7 +136,9 @@ export const adminVoucherApi = {
     }
     if (code) {
       const q = code.toUpperCase();
-      list = list.filter((v) => v.code.toUpperCase().includes(q) || v.title?.toUpperCase().includes(q));
+      list = list.filter(
+        (v) => v.code.toUpperCase().includes(q) || v.title?.toUpperCase().includes(q)
+      );
     }
 
     const total = list.length;
@@ -149,28 +153,31 @@ export const adminVoucherApi = {
         total,
         total_pages: Math.ceil(total / size) || 1,
         active_count: getStoredVouchers().filter((v) => v.status === 'ACTIVE').length,
-        freeship_count: getStoredVouchers().filter((v) => v.scope === 'FREESHIP' && v.status === 'ACTIVE').length,
+        freeship_count: getStoredVouchers().filter(
+          (v) => v.scope === 'FREESHIP' && v.status === 'ACTIVE'
+        ).length,
         total_redemptions: getStoredVouchers().reduce((sum, v) => sum + (v.used_count || 0), 0),
       },
     };
   },
 
   /**
-   * Tạo voucher toàn sàn mới: POST /admin/vouchers (#23, order-commerce.md §3.8)
-   * Quyền: VOUCHER_MANAGE + header 2FA: X-MFA-Step-Up
+   * Tạo voucher toàn sàn mới: POST /admin/vouchers
    */
   createAdminVoucher: async (payload, stepUpToken = '') => {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       const response = await apiClient.post('/admin/vouchers', payload, { headers });
-      return response?.data;
+      return normalizeEnvelope(response);
     }
 
     const list = getStoredVouchers();
     const existing = list.find((v) => v.code.toUpperCase() === payload.code.toUpperCase());
     if (existing) {
       const err = new Error(`Mã voucher '${payload.code}' đã tồn tại trên hệ thống.`);
-      err.response = { data: { error: { code: 'ORDER_VOUCHER_CODE_EXISTS', message: err.message } } };
+      err.response = {
+        data: { error: { code: 'ORDER_VOUCHER_CODE_EXISTS', message: err.message } },
+      };
       throw err;
     }
 
@@ -178,8 +185,8 @@ export const adminVoucherApi = {
       voucher_id: `vch-${Date.now().toString(36)}`,
       code: payload.code.toUpperCase(),
       title: payload.title || `Voucher ${payload.code.toUpperCase()}`,
-      scope: payload.scope || 'PLATFORM', // PLATFORM | FREESHIP
-      discount_type: payload.discount_type || 'FIXED', // FIXED | PERCENT
+      scope: payload.scope || 'PLATFORM',
+      discount_type: payload.discount_type || 'FIXED',
       value: Number(payload.value) || 0,
       min_order: Number(payload.min_order) || 0,
       usage_limit: Number(payload.usage_limit) || 1000,
@@ -201,14 +208,13 @@ export const adminVoucherApi = {
   },
 
   /**
-   * Cập nhật voucher toàn sàn: PUT /admin/vouchers/{voucherId} (#25, order-commerce.md §3.8)
-   * Quyền: VOUCHER_MANAGE + header 2FA: X-MFA-Step-Up
+   * Cập nhật voucher toàn sàn: PUT /admin/vouchers/{voucherId}
    */
   updateAdminVoucher: async (voucherId, payload, stepUpToken = '') => {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       const response = await apiClient.put(`/admin/vouchers/${voucherId}`, payload, { headers });
-      return response?.data;
+      return normalizeEnvelope(response);
     }
 
     const list = getStoredVouchers();
@@ -237,9 +243,7 @@ export const adminVoucherApi = {
   },
 
   /**
-   * Dừng phát hành / Ngừng kích hoạt voucher: DELETE /admin/vouchers/{voucherId} (#26, order-commerce.md §3.8)
-   * Soft archive/inactivate
-   * Body: { version } + header 2FA: X-MFA-Step-Up
+   * Dừng phát hành / Ngừng kích hoạt voucher: DELETE /admin/vouchers/{voucherId}
    */
   deleteAdminVoucher: async (voucherId, { version = 1 } = {}, stepUpToken = '') => {
     if (!isMockMode()) {
@@ -248,7 +252,7 @@ export const adminVoucherApi = {
         data: { version },
         headers,
       });
-      return response?.data;
+      return normalizeEnvelope(response);
     }
 
     const list = getStoredVouchers();

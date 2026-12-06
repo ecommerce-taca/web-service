@@ -27,7 +27,7 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
       return;
     }
     if (!stepUpToken.trim()) {
-      setError('Vui lòng nhập mã xác thực 2FA Step-up (X-MFA-Step-Up)');
+      setError('Vui lòng nhập mã xác thực 2FA (6 chữ số)');
       return;
     }
 
@@ -253,7 +253,7 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
             <div className="flex items-center gap-2 mb-1.5">
               <ShieldCheck className="w-4 h-4 text-indigo-700" aria-hidden="true" />
               <label className="text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                Xác thực 2FA Quản trị viên (X-MFA-Step-Up) *
+                Xác thực 2FA Quản trị viên *
               </label>
             </div>
             <input
@@ -266,7 +266,7 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
               className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-[13px] font-bold tracking-widest text-indigo-950 focus:outline-none focus:border-indigo-600"
             />
             <p className="text-[11px] text-indigo-700 mt-1">
-              Bắt buộc đối với thay đổi biểu phí tài chính theo hợp đồng bảo mật API Gateway.
+              Bắt buộc nhập mã 2FA mỗi khi thay đổi biểu phí tài chính trên sàn.
             </p>
           </div>
 

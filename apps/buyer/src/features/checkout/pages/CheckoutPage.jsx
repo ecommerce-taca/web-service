@@ -225,6 +225,17 @@ export default function CheckoutPage() {
         setCheckoutError('Xung đột loại voucher: Mỗi đơn hàng chỉ được dùng tối đa 1 voucher sàn, 1 voucher shop và 1 mã freeship.');
       } else if (errCode === 'ORDER_VOUCHER_INVALID') {
         setCheckoutError('Mã voucher áp dụng không hợp lệ hoặc đã hết hạn sử dụng.');
+      } else if (
+        errCode === 'CHECKOUT_STOCK_UNAVAILABLE' ||
+        errCode === 'INVENTORY_STOCK_INSUFFICIENT'
+      ) {
+        setCheckoutError(
+          'Một hoặc nhiều sản phẩm trong đơn không còn đủ tồn kho khả dụng. Vui lòng quay lại giỏ hàng để kiểm tra và cập nhật số lượng.'
+        );
+      } else if (errCode === 'INVENTORY_SKU_DISABLED' || errCode === 'INVENTORY_SKU_NOT_FOUND') {
+        setCheckoutError(
+          'Phân loại sản phẩm (SKU) hiện đã ngừng kinh doanh hoặc chưa sẵn sàng bán. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.'
+        );
       } else if (e?.response?.status === 409) {
         setCheckoutError('Giá sản phẩm hoặc tồn kho đã thay đổi trong giỏ hàng. Vui lòng kiểm tra lại đơn hàng.');
       } else {

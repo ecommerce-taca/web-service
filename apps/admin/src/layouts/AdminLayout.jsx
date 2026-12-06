@@ -11,7 +11,6 @@ export default function AdminLayout() {
   const [adminUser, setAdminUser] = useState(() => getAdminUser());
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [is2FASetupOpen, setIs2FASetupOpen] = useState(false);
-  const [searchValue, setSearchValue] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const location = useLocation();
 
@@ -19,67 +18,55 @@ export default function AdminLayout() {
     const path = location.pathname;
     if (path.includes('/categories')) {
       return {
-        title: 'Categories & Taxonomy',
-        subtitle: 'Quản trị cây danh mục sàn, thuế suất VAT và thuộc tính chuẩn ngành hàng.',
+        title: 'Danh mục sàn',
+        subtitle: 'Tổ chức cây danh mục tối đa 5 cấp và cấu hình thuế suất VAT theo ngành hàng.',
       };
     }
     if (path.includes('/products')) {
       return {
-        title: 'Products / SKU',
-        subtitle: 'Kiểm duyệt sản phẩm sàn, quản lý phân loại SKU và trạng thái hiển thị.',
+        title: 'Kiểm duyệt sản phẩm',
+        subtitle: 'Giám sát sản phẩm đang bán, xử lý cảnh báo rủi ro và khóa/mở khóa vi phạm.',
+      };
+    }
+    if (path.includes('/inventory')) {
+      return {
+        title: 'Đối soát tồn kho',
+        subtitle: 'Kiểm tra sự khớp nhau giữa tồn kho hiện tại và tổng lịch sử nhập xuất của từng gian hàng.',
       };
     }
     if (path.includes('/fees')) {
       return {
-        title: 'Fees & Taxes',
-        subtitle: 'Biểu phí nền tảng, thuế VAT tự động và cấu hình khấu trừ người bán.',
+        title: 'Phí sàn & Thuế GTGT',
+        subtitle: 'Cấu hình mức phí hoa hồng theo ngành hàng và quy tắc khấu trừ thuế GTGT.',
       };
     }
     if (path.includes('/finance')) {
       return {
-        title: 'Finance & Settlements',
-        subtitle: 'Đối soát tài chính theo phiên, quản lý số dư ký quỹ sàn và giải ngân.',
-      };
-    }
-    if (path.includes('/campaigns')) {
-      return {
-        title: 'Campaigns & Marketing',
-        subtitle: 'Chương trình khuyến mãi toàn sàn, mega sales và banner quảng bá.',
-      };
-    }
-    if (path.includes('/orders')) {
-      return {
-        title: 'Orders & Disputes',
-        subtitle: 'Xử lý khiếu nại đơn hàng, tranh chấp người mua - người bán và hoàn tiền.',
+        title: 'Tài chính & Quyết toán',
+        subtitle: 'Theo dõi doanh thu sàn, tạo đợt quyết toán trả shop và đối soát giao dịch VNPAY.',
       };
     }
     if (path.includes('/vouchers')) {
       return {
-        title: 'Platform Vouchers',
-        subtitle: 'Mã giảm giá toàn sàn, ngân sách trợ giá và chính sách phát hành.',
+        title: 'Voucher toàn sàn',
+        subtitle: 'Phát hành, chỉnh sửa và kiểm soát ngân sách mã giảm giá sàn & hỗ trợ phí ship.',
       };
     }
     if (path.includes('/users') || path.includes('/roles')) {
       return {
-        title: 'Users & Roles',
-        subtitle: 'Phân quyền tài khoản quản trị, ma trận RBAC và bảo mật 2FA.',
+        title: 'Người dùng & Phân quyền',
+        subtitle: 'Quản lý tài khoản, phân quyền vai trò vận hành và khóa/mở khóa tài khoản vi phạm.',
       };
     }
     if (path.includes('/audit-logs')) {
       return {
-        title: 'Audit Logs',
-        subtitle: 'Nhật ký kiểm toán an ninh, vết truy vết thao tác và an toàn dữ liệu.',
-      };
-    }
-    if (path.includes('/settings')) {
-      return {
-        title: 'System Settings',
-        subtitle: 'Cấu hình hệ thống, ngưỡng rủi ro gian hàng và kết nối dịch vụ.',
+        title: 'Nhật ký kiểm toán',
+        subtitle: 'Tra cứu lịch sử thao tác quản trị trên sản phẩm, danh mục và hồ sơ người bán.',
       };
     }
     return {
-      title: 'Shops / KYC Review',
-      subtitle: 'Xác minh hồ sơ người bán, thẩm định pháp lý và kiểm soát rủi ro gian hàng.',
+      title: 'Thẩm định hồ sơ KYC',
+      subtitle: 'Xét duyệt hồ sơ pháp lý người bán mới đăng ký để mở hoặc từ chối gian hàng.',
     };
   }, [location.pathname]);
 
@@ -129,7 +116,7 @@ export default function AdminLayout() {
       )}
 
       {/* Desktop Sticky Sidebar (Part of flex flow, never overlaps content) */}
-      <div className="hidden lg:flex w-[260px] shrink-0 flex-col h-screen sticky top-0 z-30 border-r border-slate-800 overflow-hidden">
+      <div className="hidden lg:flex w-[250px] shrink-0 flex-col h-screen sticky top-0 z-30 border-r border-slate-800 overflow-hidden">
         <AdminSidebar
           user={adminUser}
           onSignOut={handleSignOut}
@@ -142,8 +129,7 @@ export default function AdminLayout() {
         <AdminHeader
           title={headerInfo.title}
           subtitle={headerInfo.subtitle}
-          searchValue={searchValue}
-          onSearch={setSearchValue}
+          user={adminUser}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         />
 

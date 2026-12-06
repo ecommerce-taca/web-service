@@ -90,7 +90,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
   const currentOriginalPrice = typeof rawOriginal === 'object' ? (rawOriginal?.base_price || currentPrice) : rawOriginal;
 
   // stock_display: API thật trả { status, available_qty_snapshot?, as_of } (docs product-catalog §ProductDetail)
-  const stockInfo = toStockInfo(activeSku?.stock_display ?? product.stock_display ?? 38);
+  const stockInfo = toStockInfo(activeSku?.stock_display ?? product.stock_display);
   const isOutOfStock = stockInfo.status === 'OUT_OF_STOCK';
   const currentSkuCode = activeSku?.sku_code || activeSku?.seller_sku || activeSku?.sku_id || product.sku || 'SPU-DEFAULT';
   const targetSkuId = activeSku?.sku_id || activeSku?.id || currentSkuCode;
@@ -292,7 +292,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
               <strong className="text-rose-600">Tạm hết hàng</strong>
             ) : stockInfo.status === 'LOW_STOCK' ? (
               <span className="text-amber-700 font-bold">
-                {stockInfo.qty ? `Chỉ còn ${stockInfo.qty} sản phẩm` : 'Sắp hết hàng'}
+                {stockInfo.qty != null ? `Chỉ còn ${stockInfo.qty} sản phẩm` : 'Sắp hết hàng'}
               </span>
             ) : stockInfo.status === 'UNKNOWN' ? (
               <span>Đang cập nhật tồn kho</span>

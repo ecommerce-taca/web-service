@@ -1,174 +1,230 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { X, Package, ArrowUpRight, ArrowDownRight, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { adjustSellerInventory } from '../services/seller-inventory.api';
+import { X, AlertCircle, PackagePlus, PackageMinus, RefreshCw } from 'lucide-react';
+import {
+  adjustSellerInventory,
+  generateInventoryIdempotencyKey,
+  INVENTORY_QTY_MAX,
+  INVENTORY_REASON_MAX_LENGTH,
+} from '../services/seller-inventory.api';
 
 const REASON_PRESETS = [
-  'Nhập thêm hàng từ nhà phân phối',
-  'Kiểm kê định kỳ cân đối sổ sách',
-  'Hàng lỗi / hư hỏng / quá hạn',
-  'Xuất mẫu trưng bày hoặc tặng kèm',
-  'Khác (nhập chi tiết bên dưới)',
+  'Nhập thêm hàng mới từ kho',
+  'Kiểm kê lại thực tế kho',
+  'Hàng hư hỏng / xuất hủy',
+  'Thu hồi hàng lỗi từ vận chuyển',
 ];
 
-export default function StockAdjustModal({ item, isOpen, onClose, onSuccess }) {
+export default function StockAdjustModal({
+  isOpen,
+  onClose,
+  item,
+  onSuccess,
+  onReloadInventory,
+}) {
   const [mode, setMode] = useState('add'); // 'add' | 'subtract' | 'set'
   const [amount, setAmount] = useState('10');
-  const [selectedReason, setSelectedReason] = useState(REASON_PRESETS[0]);
+  const [reason, setReason] = useState(REASON_PRESETS[0]);
   const [customReason, setCustomReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
-  const [notification, setNotification] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [isConcurrencyError, setIsConcurrencyError] = useState(false);
+
+  const idempotencyKeyRef = useRef(generateInventoryIdempotencyKey('seller-adj'));
+
+  const regenerateIdempotencyKey = () => {
+    idempotencyKeyRef.current = generateInventoryIdempotencyKey('seller-adj');
+  };
 
   if (!isOpen || !item) return null;
 
-  const currentAvailable = Number(item.available_qty) || 0;
-  const numAmount = Math.abs(parseInt(amount, 10)) || 0;
+  const currentAvailable = Number(item.available_qty ?? 0);
+  const parsedRaw = amount === '' ? NaN : Number(amount);
+  const isValidInt = Number.isInteger(parsedRaw) && parsedRaw >= 0;
 
   let delta = 0;
-  if (mode === 'add') {
-    delta = numAmount;
-  } else if (mode === 'subtract') {
-    delta = -numAmount;
-  } else if (mode === 'set') {
-    delta = numAmount - currentAvailable;
+  if (isValidInt) {
+    if (mode === 'add') delta = parsedRaw;
+    else if (mode === 'subtract') delta = -parsedRaw;
+    else delta = parsedRaw - currentAvailable;
   }
 
   const finalAvailable = currentAvailable + delta;
-  const isInvalid = finalAvailable < 0;
-
-  const finalReason = selectedReason === 'Khác (nhập chi tiết bên dưới)'
-    ? (customReason.trim() || 'Điều chỉnh thủ công')
-    : selectedReason;
+  const finalReason = (reason === 'CUSTOM' ? customReason : reason).trim();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isInvalid) {
-      setError('Số lượng tồn sau điều chỉnh không thể nhỏ hơn 0.');
-      return;
-    }
-    if (delta === 0) {
-      setError('Số lượng điều chỉnh không tạo ra thay đổi.');
+    setErrorMsg(null);
+    setIsConcurrencyError(false);
+
+    if (item.status !== 'ACTIVE') {
+      setErrorMsg(`SKU đang ở trạng thái ${item.status}. Backend chỉ cho phép điều chỉnh SKU ACTIVE.`);
       return;
     }
 
-    setSubmitting(true);
-    setError(null);
+    if (!isValidInt) {
+      setErrorMsg('Số lượng phải là số nguyên không âm.');
+      return;
+    }
+
+    if (delta === 0) {
+      setErrorMsg('Mức thay đổi tồn kho (delta_available) phải khác 0.');
+      return;
+    }
+
+    if (finalAvailable < 0) {
+      setErrorMsg(`Không thể giảm vượt quá số lượng khả dụng hiện tại (${currentAvailable}).`);
+      return;
+    }
+
+    if (finalAvailable > INVENTORY_QTY_MAX) {
+      setErrorMsg(
+        `Tồn kho sau điều chỉnh không được vượt quá ${INVENTORY_QTY_MAX.toLocaleString('vi-VN')}.`
+      );
+      return;
+    }
+
+    if (!finalReason) {
+      setErrorMsg('Vui lòng nhập hoặc chọn lý do điều chỉnh tồn kho.');
+      return;
+    }
+
+    if (finalReason.length > INVENTORY_REASON_MAX_LENGTH) {
+      setErrorMsg(`Lý do không được vượt quá ${INVENTORY_REASON_MAX_LENGTH} ký tự.`);
+      return;
+    }
+
+    const versionNum = Number(item.version);
+    if (!Number.isInteger(versionNum) || versionNum < 1) {
+      setErrorMsg('Thiếu version đồng bộ từ máy chủ. Vui lòng tải lại danh sách tồn kho.');
+      return;
+    }
 
     try {
-      const res = await adjustSellerInventory(item.sku_id, {
-        delta_available: delta,
-        reason: finalReason,
-        version: item.version || 1,
-      });
-
-      setNotification('Cập nhật tồn kho thành công!');
-      setTimeout(() => {
-        if (onSuccess) onSuccess(res);
-        onClose();
-      }, 900);
+      setLoading(true);
+      const res = await adjustSellerInventory(
+        item.sku_id,
+        {
+          delta_available: delta,
+          reason: finalReason,
+          version: versionNum,
+        },
+        { idempotencyKey: idempotencyKeyRef.current }
+      );
+      const updated = res?.data || res;
+      if (onSuccess) {
+        onSuccess(updated);
+      }
+      onClose();
     } catch (err) {
-      console.warn('Lỗi điều chỉnh tồn kho:', err);
-      const msg = err?.response?.data?.error?.message || err?.message || 'Có lỗi xảy ra khi điều chỉnh tồn kho. Vui lòng thử lại.';
-      setError(msg);
+      setIsConcurrencyError(Boolean(err?.isConcurrencyConflict));
+      setErrorMsg(err?.message || 'Điều chỉnh tồn kho thất bại.');
     } finally {
-      setSubmitting(false);
+      setLoading(false);
     }
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
-      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[540px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="stock-adjust-title"
+    >
+      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[500px] overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
+        <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
           <div>
-            <h2 className="text-[17px] font-bold text-slate-900 tracking-tight uppercase flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
-              <span>ĐIỀU CHỈNH TỒN KHO SKU</span>
+            <h2 id="stock-adjust-title" className="text-[16px] font-bold text-slate-900">
+              Điều chỉnh tồn kho khả dụng
             </h2>
-            <p className="text-[12px] text-slate-500 mt-0.5">
-              Mã SKU: <span className="font-semibold text-slate-800">{item.seller_sku || item.sku_id}</span>
+            <p className="text-[12px] font-mono text-slate-500 mt-0.5">
+              {item.seller_sku || item.sku_id} · v{item.version}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            disabled={submitting}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
           >
-            <X className="w-5 h-5" aria-hidden="true" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 p-6 overflow-y-auto space-y-5 text-[13px] flex flex-col">
-          {/* SKU Summary Card */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3">
-            <div className="w-11 h-11 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0">
-              <Package className="w-5 h-5 text-slate-500" aria-hidden="true" />
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-[13px]">
+          {/* Current Balances Summary */}
+          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Khả dụng hiện tại</div>
+              <div className="text-[20px] font-extrabold text-slate-900 mt-0.5">
+                {currentAvailable.toLocaleString('vi-VN')}
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="font-bold text-slate-900 text-[13px] truncate">
-                {item.product_name || 'Tên sản phẩm'}
-              </h4>
-              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                Phân loại: <span className="text-slate-700 font-medium">{item.sku_label || item.seller_sku}</span>
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <div className="text-[11px] text-slate-500">Tồn hiện tại</div>
-              <div className="text-[15px] font-extrabold text-[#4F46E5]">
-                {currentAvailable.toLocaleString()}
+            <div>
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Đang giữ đơn (Reserved)</div>
+              <div className="text-[20px] font-extrabold text-slate-500 mt-0.5">
+                {Number(item.reserved_qty ?? 0).toLocaleString('vi-VN')}
               </div>
             </div>
           </div>
 
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[12px] flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {notification && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-              <span>{notification}</span>
+          {errorMsg && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[12px] space-y-2">
+              <div className="flex items-start gap-2 font-semibold">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorMsg}</span>
+              </div>
+              {isConcurrencyError && onReloadInventory && (
+                <button
+                  type="button"
+                  onClick={onReloadInventory}
+                  className="px-3 py-1 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Tải lại số dư & version mới nhất</span>
+                </button>
+              )}
             </div>
           )}
 
           {/* Mode Tabs */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-2">
-              HÌNH THỨC ĐIỀU CHỈNH
-            </label>
+            <span className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+              Phương thức điều chỉnh
+            </span>
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setMode('add')}
-                className={`py-2 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                onClick={() => {
+                  setMode('add');
+                  regenerateIdempotencyKey();
+                }}
+                className={`py-2 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                   mode === 'add'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                    ? 'bg-indigo-50 border-[#4F46E5] text-[#4F46E5]'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <ArrowUpRight className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-                <span>Nhập thêm</span>
+                <PackagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Nhập thêm (+)</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setMode('subtract')}
-                className={`py-2 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                onClick={() => {
+                  setMode('subtract');
+                  regenerateIdempotencyKey();
+                }}
+                className={`py-2 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                   mode === 'subtract'
-                    ? 'border-rose-600 bg-rose-50 text-rose-700'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                    ? 'bg-rose-50 border-rose-500 text-rose-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <ArrowDownRight className="w-4 h-4 text-rose-600" aria-hidden="true" />
-                <span>Xuất bớt</span>
+                <PackageMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Giảm trừ (-)</span>
               </button>
 
               <button
@@ -176,108 +232,122 @@ export default function StockAdjustModal({ item, isOpen, onClose, onSuccess }) {
                 onClick={() => {
                   setMode('set');
                   setAmount(String(currentAvailable));
+                  regenerateIdempotencyKey();
                 }}
-                className={`py-2 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-2 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                   mode === 'set'
-                    ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5]'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                    ? 'bg-emerald-50 border-emerald-600 text-emerald-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <RefreshCw className="w-3.5 h-3.5 text-[#4F46E5]" aria-hidden="true" />
-                <span>Cân đối lại</span>
+                <span>Đặt số mới (=)</span>
               </button>
             </div>
           </div>
 
           {/* Quantity Input */}
           <div>
-            <label htmlFor="adjust-quantity-input" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              {mode === 'add' ? 'Số lượng nhập thêm *' : mode === 'subtract' ? 'Số lượng xuất kho *' : 'Số lượng tồn thực tế mới *'}
+            <label
+              htmlFor="adjust-amount-input"
+              className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
+            >
+              {mode === 'set'
+                ? 'Số lượng khả dụng mới (0 – 999.999.999) *'
+                : 'Số lượng thay đổi *'}
             </label>
             <input
-              id="adjust-quantity-input"
+              id="adjust-amount-input"
               type="number"
-              min="1"
-              required
+              min={mode === 'set' ? '0' : '1'}
+              max={INVENTORY_QTY_MAX}
+              step="1"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold text-[14px] focus:outline-none focus:border-[#4F46E5]"
+              onChange={(e) => {
+                setAmount(e.target.value);
+                regenerateIdempotencyKey();
+              }}
+              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-[15px] font-bold text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              required
             />
+            <div className="mt-1.5 flex items-center justify-between text-[12px]">
+              <span className="text-slate-500">
+                Delta gửi lên BE:{' '}
+                <strong className="font-mono text-slate-800">
+                  {delta > 0 ? `+${delta}` : delta}
+                </strong>
+              </span>
+              <span className="text-slate-500">
+                Sau điều chỉnh:{' '}
+                <strong
+                  className={
+                    finalAvailable < 0 || finalAvailable > INVENTORY_QTY_MAX
+                      ? 'text-rose-600'
+                      : 'text-emerald-700'
+                  }
+                >
+                  {Number.isFinite(finalAvailable) ? finalAvailable.toLocaleString('vi-VN') : '—'}
+                </strong>
+              </span>
+            </div>
           </div>
 
-          {/* Reason preset */}
+          {/* Reason Selector */}
           <div>
-            <label htmlFor="adjust-reason-select" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              LÝ DO ĐIỀU CHỈNH
+            <label
+              htmlFor="adjust-reason-select"
+              className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
+            >
+              Lý do điều chỉnh (Audit Ledger) *
             </label>
             <select
               id="adjust-reason-select"
-              value={selectedReason}
-              onChange={(e) => setSelectedReason(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-800 text-[13px] focus:outline-none focus:border-[#4F46E5]"
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                regenerateIdempotencyKey();
+              }}
+              className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-[13px] text-slate-900 focus:outline-none focus:border-[#4F46E5] bg-white"
             >
-              {REASON_PRESETS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
+              {REASON_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>
+                  {preset}
                 </option>
               ))}
+              <option value="CUSTOM">Nhập lý do khác...</option>
             </select>
-          </div>
 
-          {selectedReason === 'Khác (nhập chi tiết bên dưới)' && (
-            <div>
+            {reason === 'CUSTOM' && (
               <input
                 type="text"
+                maxLength={INVENTORY_REASON_MAX_LENGTH}
                 value={customReason}
-                onChange={(e) => setCustomReason(e.target.value)}
-                placeholder="Nhập lý do chi tiết để lưu vết sổ kho..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-[12px] focus:outline-none focus:border-[#4F46E5]"
+                onChange={(e) => {
+                  setCustomReason(e.target.value);
+                  regenerateIdempotencyKey();
+                }}
+                placeholder="Nhập lý do chi tiết (tối đa 255 ký tự)..."
+                className="mt-2 w-full px-3.5 py-2 border border-slate-300 rounded-xl text-[13px] text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+                required
               />
-            </div>
-          )}
-
-          {/* Calculation Preview */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-[12px]">
-            <div>
-              <span className="text-slate-500">Tồn khả dụng trước: </span>
-              <span className="font-semibold text-slate-800">{currentAvailable}</span>
-              <span className="text-slate-400 mx-2">→</span>
-              <span className="text-slate-500">Biến động: </span>
-              <span className={`font-bold ${delta > 0 ? 'text-emerald-600' : delta < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
-                {delta > 0 ? `+${delta}` : delta}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-slate-500 mr-1.5">Tồn mới:</span>
-              <span className={`font-extrabold text-[15px] ${isInvalid ? 'text-rose-600' : 'text-slate-900'}`}>
-                {finalAvailable.toLocaleString()}
-              </span>
-            </div>
+            )}
           </div>
 
-          {/* Footer */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0 mt-auto">
+          {/* Actions */}
+          <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
-              disabled={submitting}
-              className="px-4 py-2 text-slate-600 hover:text-slate-800 text-[12px] font-semibold transition-colors cursor-pointer"
+              disabled={loading}
+              className="px-4 py-2 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
             >
-              Hủy
+              Hủy bỏ
             </button>
             <button
               type="submit"
-              disabled={submitting || isInvalid}
-              className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-50 text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+              disabled={loading || item.status !== 'ACTIVE'}
+              className="px-5 py-2 text-[13px] font-bold text-white bg-[#4F46E5] hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl cursor-pointer transition-colors"
             >
-              {submitting ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Đang cập nhật...</span>
-                </>
-              ) : (
-                <span>Xác nhận cập nhật</span>
-              )}
+              {loading ? 'Đang lưu...' : 'Xác nhận điều chỉnh'}
             </button>
           </div>
         </form>
@@ -288,8 +358,17 @@ export default function StockAdjustModal({ item, isOpen, onClose, onSuccess }) {
 }
 
 StockAdjustModal.propTypes = {
-  item: PropTypes.object,
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
+  item: PropTypes.shape({
+    sku_id: PropTypes.string.isRequired,
+    product_id: PropTypes.string,
+    seller_sku: PropTypes.string,
+    available_qty: PropTypes.number,
+    reserved_qty: PropTypes.number,
+    status: PropTypes.string,
+    version: PropTypes.number,
+  }),
   onSuccess: PropTypes.func,
+  onReloadInventory: PropTypes.func,
 };

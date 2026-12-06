@@ -95,9 +95,10 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
         res = await adminVoucherApi.createAdminVoucher(payload, stepUpToken);
       }
 
-      if (res?.data) {
+      const saved = res?.data ?? res;
+      if (saved) {
         if (onSuccess) {
-          onSuccess(res.data, isEditing);
+          onSuccess(saved, isEditing);
         }
         onClose();
       }
@@ -145,7 +146,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
           {/* Scope Selection */}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Phạm vi áp dụng (§3.8 order-commerce.md)
+              Phạm vi áp dụng
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -334,7 +335,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
       <StepUpMfaModal
         isOpen={isMfaOpen}
         title="Xác thực Quản lý Voucher Toàn Sàn"
-        description="Thao tác phát hành hoặc sửa voucher toàn sàn yêu cầu quyền VOUCHER_MANAGE và xác thực bảo mật 2FA Step-Up (§3.8 order-commerce.md). Vui lòng nhập mã OTP."
+        description="Thao tác phát hành hoặc sửa voucher toàn sàn yêu cầu xác thực bảo mật 2FA. Vui lòng nhập mã OTP."
         onClose={() => setIsMfaOpen(false)}
         onSuccess={(stepUpToken) => {
           setIsMfaOpen(false);

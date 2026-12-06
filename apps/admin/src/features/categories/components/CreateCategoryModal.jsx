@@ -41,7 +41,7 @@ export default function CreateCategoryModal({ isOpen, onClose, categories, onSuc
     }
 
     if (isRoot && (inheritTax || taxPercent === '' || isNaN(Number(taxPercent)))) {
-      setError('Danh mục gốc (Root category) bắt buộc phải cấu hình thuế suất VAT cụ thể theo đặc tả §3.4.');
+      setError('Danh mục gốc bắt buộc phải cấu hình thuế suất VAT mặc định cho các nhánh con.');
       return;
     }
 

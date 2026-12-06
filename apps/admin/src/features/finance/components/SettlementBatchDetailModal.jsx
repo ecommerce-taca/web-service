@@ -138,7 +138,7 @@ export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetai
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <div className="text-[12px] text-slate-500">
-            Hạch toán tự động qua Double-entry Ledger theo hợp đồng `payment-wallet-service §3.8`
+            Số liệu được hạch toán tự động từ ví người bán và lịch sử giao dịch thanh toán.
           </div>
           <div className="flex items-center gap-3">
             {status === 'FAILED' && onRetry && (

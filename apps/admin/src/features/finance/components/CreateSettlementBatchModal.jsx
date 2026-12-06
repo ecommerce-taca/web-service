@@ -281,8 +281,8 @@ export default function CreateSettlementBatchModal({ isOpen, onClose, onSuccess 
           </div>
 
           <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl text-[11px] text-amber-800 leading-relaxed">
-            <span className="font-bold">Quy chuẩn tài chính: </span>
-            Lô quyết toán sẽ chuyển số dư chờ đối soát sang số dư khả dụng sau khi so khớp hoàn tất. Thao tác yêu cầu xác thực 2FA Step-Up.
+            <span className="font-bold">Lưu ý tài chính: </span>
+            Đợt quyết toán sẽ chuyển số dư chờ đối soát sang ví khả dụng của người bán sau khi so khớp hoàn tất. Thao tác này yêu cầu xác thực 2FA.
           </div>
 
           {/* Footer Action */}
@@ -310,7 +310,7 @@ export default function CreateSettlementBatchModal({ isOpen, onClose, onSuccess 
       <StepUpMfaModal
         isOpen={isMfaOpen}
         title="Xác thực Tạo Đợt Quyết Toán"
-        description="Thao tác khởi tạo đợt quyết toán doanh thu người bán yêu cầu xác thực bảo mật 2FA Step-Up. Vui lòng nhập mã OTP để tiếp tục."
+        description="Thao tác tạo đợt quyết toán doanh thu người bán yêu cầu xác thực 2FA. Vui lòng nhập mã OTP để tiếp tục."
         onClose={() => setIsMfaOpen(false)}
         onSuccess={(stepUpToken) => {
           setIsMfaOpen(false);

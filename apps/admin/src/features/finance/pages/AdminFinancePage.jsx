@@ -1,9 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Download, Check, CheckCircle2, AlertTriangle, Eye, Calendar, Filter, RotateCcw } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Download,
+  Check,
+  CheckCircle2,
+  AlertTriangle,
+  Eye,
+  Calendar,
+  Filter,
+  RotateCcw,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import SettlementBatchDetailModal from '../components/SettlementBatchDetailModal';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import CreateRefundModal from '../components/CreateRefundModal';
+import AdminPageGuide from '../../../components/common/AdminPageGuide';
 
 export default function AdminFinancePage() {
   const [summary, setSummary] = useState(null);
@@ -19,10 +32,14 @@ export default function AdminFinancePage() {
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [selectedPaymentForRefund, setSelectedPaymentForRefund] = useState(null);
 
-  // Giới hạn ngày: chỉ cho phép chọn ngày trong quá khứ hoặc hôm nay (<= today)
+  // Filters for Settlement Batches & VNPAY Reconciliation
+  const [batchSearch, setBatchSearch] = useState('');
+  const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
+  const [reconSearch, setReconSearch] = useState('');
+  const [reconMatchFilter, setReconMatchFilter] = useState('ALL');
+
   const today = new Date().toISOString().slice(0, 10);
 
-  // Bộ lọc thời gian cho báo cáo tài chính tổng quan (MISS-010)
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
@@ -31,15 +48,11 @@ export default function AdminFinancePage() {
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [loadingSummary, setLoadingSummary] = useState(false);
 
-  // Helper tính toán các khoảng ngày chọn nhanh (Quick Presets)
   const getPresetRange = useCallback((preset) => {
     const now = new Date();
     const to = now.toISOString().slice(0, 10);
     let from = to;
-
-    if (preset === 'today') {
-      from = to;
-    } else if (preset === '7d') {
+    if (preset === '7d') {
       const d = new Date();
       d.setDate(d.getDate() - 7);
       from = d.toISOString().slice(0, 10);
@@ -54,36 +67,40 @@ export default function AdminFinancePage() {
     return { from, to };
   }, []);
 
-  const isPresetActive = useCallback((presetKey) => {
-    const { from, to } = getPresetRange(presetKey);
-    return fromDate === from && toDate === to;
-  }, [fromDate, toDate, getPresetRange]);
+  const isPresetActive = useCallback(
+    (presetKey) => {
+      const { from, to } = getPresetRange(presetKey);
+      return fromDate === from && toDate === to;
+    },
+    [fromDate, toDate, getPresetRange]
+  );
 
-  const loadData = useCallback(async (customParams = null) => {
-    try {
-      setLoadingSummary(true);
-      const summaryParams = customParams || { from: fromDate, to: toDate };
-      const [sumRes, reconRes, setRes] = await Promise.allSettled([
-        adminFinanceApi.getFinanceSummary(summaryParams),
-        adminFinanceApi.getPaymentReconciliation(),
-        adminFinanceApi.getSettlements()
-      ]);
+  const loadData = useCallback(
+    async (customParams = null) => {
+      try {
+        setLoadingSummary(true);
+        const summaryParams = customParams || { from: fromDate, to: toDate };
+        const [sumRes, reconRes, setRes] = await Promise.allSettled([
+          adminFinanceApi.getFinanceSummary(summaryParams),
+          adminFinanceApi.getPaymentReconciliation(),
+          adminFinanceApi.getSettlements(),
+        ]);
 
-      if (sumRes.status === 'fulfilled' && sumRes.value?.data) {
-        setSummary(sumRes.value.data);
+        if (sumRes.status === 'fulfilled' && sumRes.value?.data) {
+          setSummary(sumRes.value.data);
+        }
+        if (reconRes.status === 'fulfilled' && reconRes.value?.data) {
+          setReconciliation(Array.isArray(reconRes.value.data) ? reconRes.value.data : []);
+        }
+        if (setRes.status === 'fulfilled' && setRes.value?.data) {
+          setSettlements(Array.isArray(setRes.value.data) ? setRes.value.data : []);
+        }
+      } finally {
+        setLoadingSummary(false);
       }
-      if (reconRes.status === 'fulfilled' && reconRes.value?.data) {
-        setReconciliation(reconRes.value.data);
-      }
-      if (setRes.status === 'fulfilled' && setRes.value?.data) {
-        setSettlements(setRes.value.data);
-      }
-    } catch (err) {
-      console.warn('Lỗi tải dữ liệu tài chính:', err);
-    } finally {
-      setLoadingSummary(false);
-    }
-  }, [fromDate, toDate]);
+    },
+    [fromDate, toDate]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -92,12 +109,38 @@ export default function AdminFinancePage() {
     return () => clearTimeout(timer);
   }, [loadData]);
 
-  // Điều chỉnh an toàn khi người dùng nhập hoặc chọn ngày
+  const filteredSettlements = useMemo(() => {
+    const q = batchSearch.trim().toLowerCase();
+    return settlements.filter((b) => {
+      if (batchStatusFilter !== 'ALL' && b.status !== batchStatusFilter) return false;
+      if (q) {
+        const hay = `${b.batch_id || ''} ${b.period || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [settlements, batchSearch, batchStatusFilter]);
+
+  const filteredReconciliation = useMemo(() => {
+    const q = reconSearch.trim().toLowerCase();
+    return reconciliation.filter((r) => {
+      if (reconMatchFilter === 'MATCHED' && !r.match) return false;
+      if (reconMatchFilter === 'MISMATCH' && r.match) return false;
+      if (q) {
+        const hay = `${r.payment_id || ''} ${r.provider || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [reconciliation, reconSearch, reconMatchFilter]);
+
+  const reconMatchedCount = useMemo(
+    () => reconciliation.filter((r) => r.match).length,
+    [reconciliation]
+  );
+
   const handleFromDateChange = (val) => {
-    let nextFrom = val;
-    if (nextFrom > today) {
-      nextFrom = today;
-    }
+    const nextFrom = val > today ? today : val;
     setFromDate(nextFrom);
     if (toDate && nextFrom > toDate) {
       setToDate(nextFrom);
@@ -105,10 +148,7 @@ export default function AdminFinancePage() {
   };
 
   const handleToDateChange = (val) => {
-    let nextTo = val;
-    if (nextTo > today) {
-      nextTo = today;
-    }
+    const nextTo = val > today ? today : val;
     setToDate(nextTo);
     if (fromDate && nextTo < fromDate) {
       setFromDate(nextTo);
@@ -120,46 +160,22 @@ export default function AdminFinancePage() {
     setFromDate(from);
     setToDate(to);
     loadData({ from, to });
-    const labels = {
-      today: 'Hôm nay',
-      '7d': '7 ngày qua',
-      '30d': '30 ngày qua',
-      month: 'Tháng này'
-    };
-    setNotice(`Đã chọn nhanh khoảng thời gian: ${labels[presetKey] || presetKey} (${from} → ${to})`);
-    setTimeout(() => setNotice(''), 3000);
   };
 
   const handleFilter = (e) => {
     e.preventDefault();
-    let validFrom = fromDate;
-    let validTo = toDate;
-
-    // Ràng buộc bảo vệ: không cho phép vượt quá ngày hôm nay
-    if (validTo > today) {
-      validTo = today;
-      setToDate(today);
-    }
-    if (validFrom > validTo) {
-      validFrom = validTo;
-      setFromDate(validTo);
-    }
-
+    const validTo = toDate > today ? today : toDate;
+    const validFrom = fromDate > validTo ? validTo : fromDate;
+    setToDate(validTo);
+    setFromDate(validFrom);
     loadData({ from: validFrom, to: validTo });
-    setNotice(`Đã cập nhật số liệu tài chính từ ${validFrom} đến ${validTo}`);
-    setTimeout(() => setNotice(''), 3000);
   };
 
   const handleResetFilter = () => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    const defaultFrom = d.toISOString().slice(0, 10);
-    const defaultTo = new Date().toISOString().slice(0, 10);
-    setFromDate(defaultFrom);
-    setToDate(defaultTo);
-    loadData({ from: defaultFrom, to: defaultTo });
-    setNotice(`Đã đặt lại phạm vi 30 ngày gần nhất (${defaultFrom} → ${defaultTo})`);
-    setTimeout(() => setNotice(''), 3000);
+    const { from, to } = getPresetRange('30d');
+    setFromDate(from);
+    setToDate(to);
+    loadData({ from, to });
   };
 
   const handleExport = async () => {
@@ -168,16 +184,14 @@ export default function AdminFinancePage() {
       const res = await adminFinanceApi.exportFinanceSummary({
         from: fromDate,
         to: toDate,
-        format: exportFormat
+        format: exportFormat,
       });
       const url = res?.data?.export_url;
       if (url) {
         window.open(url, '_blank');
       }
-      setNotice(`Đã xuất báo cáo tài chính toàn sàn thành công (.${exportFormat})!`);
+      setNotice(`Đã xuất báo cáo tài chính (.${exportFormat}).`);
       setTimeout(() => setNotice(''), 4000);
-    } catch (err) {
-      console.warn('Lỗi xuất báo cáo tài chính:', err);
     } finally {
       setIsExporting(false);
     }
@@ -190,8 +204,8 @@ export default function AdminFinancePage() {
         setSelectedBatchDetail(res.data);
         setIsDetailModalOpen(true);
       }
-    } catch (err) {
-      console.warn('Lỗi tải chi tiết batch:', err);
+    } catch {
+      // ignore
     }
   };
 
@@ -204,238 +218,235 @@ export default function AdminFinancePage() {
     if (!retryBatchId) return;
     try {
       await adminFinanceApi.retrySettlement(retryBatchId, stepUpToken);
-      setNotice(`Đã xác thực 2FA thành công và gửi yêu cầu xử lý lại đợt quyết toán #${retryBatchId}!`);
+      setNotice(`Đã gửi yêu cầu xử lý lại lô quyết toán #${retryBatchId}.`);
       setTimeout(() => setNotice(''), 4000);
       loadData();
-      if (isDetailModalOpen) {
-        setIsDetailModalOpen(false);
-      }
-    } catch (err) {
-      console.warn('Lỗi retry settlement:', err);
-      setNotice('Không thể thử lại đợt quyết toán. Vui lòng kiểm tra lại mã 2FA.');
+      if (isDetailModalOpen) setIsDetailModalOpen(false);
+    } catch {
+      setNotice('Không thể thử lại lô quyết toán. Vui lòng kiểm tra mã 2FA.');
     } finally {
       setRetryBatchId(null);
       setIsRetryMfaOpen(false);
     }
   };
 
-  const handleApproveBatch = (batchId) => {
-    setSettlements((prev) =>
-      prev.map((b) =>
-        b.batch_id === batchId
-          ? { ...b, status: 'COMPLETED', status_label: 'Đã quyết toán' }
-          : b
-      )
-    );
-    setNotice(`Đã phê duyệt giải ngân cho đợt quyết toán #${batchId}!`);
-    setTimeout(() => setNotice(''), 4000);
+  const formatMoneySummary = (val) => {
+    if (val === undefined || val === null) return '—';
+    return `${(Number(val) / 1_000_000_000).toFixed(2)} tỷ ₫`;
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-300">
-      {/* Header - Khớp Penpot Board Taca Admin / Finance */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[24px] font-extrabold text-slate-900 tracking-tight">
-              Finance
-            </h1>
-            <p className="text-[13px] text-slate-500 mt-0.5">
-              Đối soát Marketplace, settlement seller, reserve và chargeback.
-            </p>
-          </div>
+    <div className="space-y-6">
+      <AdminPageGuide
+        title="Tổng quan Tài chính, Quyết toán Shop & Đối soát VNPAY"
+        description="Giám sát dòng tiền toàn sàn theo khoảng thời gian, chi trả doanh thu định kỳ cho gian hàng và kiểm tra chênh lệch với cổng thanh toán."
+        items={[
+          {
+            label: 'Đợt quyết toán người bán',
+            detail: 'Tổng hợp các đơn hàng đủ điều kiện để chuyển tiền từ trạng thái chờ sang ví khả dụng của shop.',
+          },
+          {
+            label: 'Đối soát cổng VNPAY',
+            detail: 'So sánh số tiền thực thu từ VNPAY với ghi nhận trên hệ thống để phát hiện giao dịch lệch.',
+            tone: 'warning',
+          },
+          {
+            label: 'Xử lý hoàn tiền',
+            detail: 'Với các giao dịch cần hoàn lại cho người mua, Admin tạo lệnh hoàn tiền có xác thực 2FA.',
+            tone: 'positive',
+          },
+        ]}
+      />
 
-          {/* Export Action */}
-          <div className="flex items-center gap-2">
-            <select
-              id="admin-finance-export-format"
-              name="adminFinanceExportFormat"
-              aria-label="Định dạng xuất báo cáo tài chính"
-              value={exportFormat}
-              onChange={(e) => setExportFormat(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold focus:outline-none focus:border-indigo-500 cursor-pointer shadow-2xs"
-            >
-              <option value="xlsx">Excel (.xlsx)</option>
-              <option value="csv">CSV (.csv)</option>
-            </select>
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleExport}
-              className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl font-bold text-[13px] shadow-2xs transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 hover:shadow-xs"
-            >
-              <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
-              <span>{isExporting ? 'Đang xuất...' : 'Xuất báo cáo'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Date Filter Toolbar & Quick Presets (Chỉ cho phép ngày quá khứ & hôm nay: <= today) */}
-        <div className="p-3 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-          {/* Quick Preset Boxes - Thao tác 1-Click thuận tiện UX */}
+      {/* Compact Date Toolbar + Export */}
+      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">
-              Kỳ nhanh:
-            </span>
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('today')}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-                isPresetActive('today')
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 border border-slate-200/50'
-              }`}
-            >
-              Hôm nay
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('7d')}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-                isPresetActive('7d')
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 border border-slate-200/50'
-              }`}
-            >
-              7 ngày qua
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('30d')}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-                isPresetActive('30d')
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 border border-slate-200/50'
-              }`}
-            >
-              30 ngày qua
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('month')}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-                isPresetActive('month')
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 border border-slate-200/50'
-              }`}
-            >
-              Tháng này
-            </button>
+            {[
+              { key: 'today', label: 'Hôm nay' },
+              { key: '7d', label: '7 ngày' },
+              { key: '30d', label: '30 ngày' },
+              { key: 'month', label: 'Tháng này' },
+            ].map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => handleSelectPreset(p.key)}
+                className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
+                  isPresetActive(p.key)
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
 
-          {/* Custom Date Form (Ràng buộc max={today} không vượt quá ngày hiện tại) */}
-          <form onSubmit={handleFilter} className="flex items-center gap-2 flex-wrap sm:flex-nowrap bg-slate-50/80 px-3 py-1.5 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-1.5 text-slate-600">
-              <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
-              <span className="text-[11px] font-bold text-slate-500 uppercase">Từ:</span>
-              <input
-                id="admin-finance-from-date"
-                name="adminFinanceFromDate"
-                type="date"
-                max={toDate < today ? toDate : today}
-                aria-label="Từ ngày (chỉ trong quá khứ hoặc hôm nay)"
-                value={fromDate}
-                onChange={(e) => handleFromDateChange(e.target.value)}
-                className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
-                title="Chỉ chọn ngày trong quá khứ hoặc hôm nay"
-              />
-            </div>
-
-            <span className="text-slate-400 text-[12px] font-bold">→</span>
-
-            <div className="flex items-center gap-1.5 text-slate-600">
-              <span className="text-[11px] font-bold text-slate-500 uppercase">Đến:</span>
-              <input
-                id="admin-finance-to-date"
-                name="adminFinanceToDate"
-                type="date"
-                max={today}
-                min={fromDate}
-                aria-label="Đến ngày (tối đa ngày hôm nay)"
-                value={toDate}
-                onChange={(e) => handleToDateChange(e.target.value)}
-                className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
-                title="Chỉ chọn ngày trong quá khứ hoặc hôm nay (tối đa hôm nay)"
-              />
-            </div>
-
+          <form
+            onSubmit={handleFilter}
+            className="flex items-center gap-2 flex-wrap sm:flex-nowrap bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200"
+          >
+            <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+            <input
+              type="date"
+              max={toDate < today ? toDate : today}
+              aria-label="Từ ngày"
+              value={fromDate}
+              onChange={(e) => handleFromDateChange(e.target.value)}
+              className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
+            />
+            <span className="text-slate-400 text-[12px]">→</span>
+            <input
+              type="date"
+              max={today}
+              min={fromDate}
+              aria-label="Đến ngày"
+              value={toDate}
+              onChange={(e) => handleToDateChange(e.target.value)}
+              className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
+            />
             <button
               type="submit"
               disabled={loadingSummary}
-              className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer border border-indigo-200/50"
+              className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-indigo-200/50"
             >
               <Filter className="w-3 h-3" aria-hidden="true" />
-              <span>{loadingSummary ? 'Đang lọc...' : 'Lọc'}</span>
+              <span>{loadingSummary ? 'Đang lọc...' : 'Áp dụng'}</span>
             </button>
             <button
               type="button"
               onClick={handleResetFilter}
               title="Đặt lại 30 ngày gần nhất"
-              className="p-1 text-slate-400 hover:text-slate-600 rounded-lg transition-colors cursor-pointer"
               aria-label="Đặt lại 30 ngày gần nhất"
+              className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </form>
+        </div>
+
+        <div className="flex items-center gap-2 self-start xl:self-auto">
+          <select
+            aria-label="Định dạng xuất báo cáo tài chính"
+            value={exportFormat}
+            onChange={(e) => setExportFormat(e.target.value)}
+            className="px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold focus:outline-none"
+          >
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="csv">CSV (.csv)</option>
+          </select>
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleExport}
+            className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
+            <span>{isExporting ? 'Đang xuất...' : 'Xuất báo cáo'}</span>
+          </button>
         </div>
       </div>
 
       {notice && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2 animate-in fade-in">
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* 4 Metric Cards - Khớp Penpot Board Taca Admin / Finance */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">GMV CHỜ ĐỐI SOÁT</span>
-          <div className="text-[26px] font-black text-slate-900 mt-2">
-            {summary?.gmv ? `${(summary.gmv / 1000000000).toFixed(1)} tỷ ₫` : '286,4 tỷ ₫'}
+      {/* Real Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            GMV trong kỳ
+          </span>
+          <div className="text-[24px] font-black text-slate-900 mt-1">
+            {formatMoneySummary(summary?.gmv)}
           </div>
-          <span className="text-[11px] font-semibold text-indigo-600 mt-1 inline-block">T+1 / T+2</span>
+          <span className="text-[11px] text-slate-400">Tổng giá trị đơn hàng</span>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">PHẢI TRẢ SELLER</span>
-          <div className="text-[26px] font-black text-indigo-600 mt-2">
-            {summary?.payout_volume ? `${(summary.payout_volume / 1000000000).toFixed(1)} tỷ ₫` : '248,8 tỷ ₫'}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Doanh số giải ngân
+          </span>
+          <div className="text-[24px] font-black text-indigo-600 mt-1">
+            {formatMoneySummary(summary?.payout_volume)}
           </div>
-          <span className="text-[11px] font-semibold text-slate-500 mt-1 inline-block">4.218 seller</span>
+          <span className="text-[11px] text-slate-400">Payout Seller</span>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">RESERVE</span>
-          <div className="text-[26px] font-black text-amber-600 mt-2">
-            {summary?.tax_collected ? `${((summary.tax_collected * 3.75) / 1000000000).toFixed(1)} tỷ ₫` : '18,2 tỷ ₫'}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Thuế khấu trừ
+          </span>
+          <div className="text-[24px] font-black text-amber-600 mt-1">
+            {formatMoneySummary(summary?.tax_collected)}
           </div>
-          <span className="text-[11px] font-semibold text-slate-500 mt-1 inline-block">6,4% GMV</span>
+          <span className="text-[11px] text-slate-400">VAT khấu trừ theo kỳ</span>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">CHARGEBACK</span>
-          <div className="text-[26px] font-black text-rose-600 mt-2">
-            {summary?.refunded ? `${((summary.refunded * 10) / 1000000000).toFixed(2)} tỷ ₫` : '1,28 tỷ ₫'}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Hoàn tiền
+          </span>
+          <div className="text-[24px] font-black text-rose-600 mt-1">
+            {formatMoneySummary(summary?.refunded)}
           </div>
-          <span className="text-[11px] font-semibold text-rose-500 mt-1 inline-block">0,45%</span>
+          <span className="text-[11px] text-slate-400">Refund trong kỳ</span>
         </div>
       </div>
 
-      {/* Table 1: Đợt Quyết toán cho Nhà bán hàng (Settlement Batches) - Khớp Penpot Board Taca Admin / Finance */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+      {/* Table 1: Settlement Batches with Search & Status Filter */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
           <div>
-            <h3 className="text-[13px] font-bold uppercase tracking-wider text-slate-900">
-              Settlement batches
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Đợt chuyển tiền tự động từ số dư chờ đối soát sang số dư khả dụng sau chu kỳ T+2 (§3.8 payment-wallet.md)
+            <h2 className="text-[14px] font-bold text-slate-900 m-0">
+              Đợt quyết toán cho Seller ({filteredSettlements.length})
+            </h2>
+            <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+              Tiến trình tự động T+2; cho phép xem chi tiết và thử lại (2FA) lô bị lỗi.
             </p>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-100 rounded-xl text-[12px] font-semibold text-indigo-700 shadow-xs">
-            <Calendar className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-            <span>Chu kỳ tự động: 02:00 sáng Thứ Hai (T+2)</span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={batchSearch}
+                onChange={(e) => setBatchSearch(e.target.value)}
+                placeholder="Tìm mã Batch, kỳ..."
+                aria-label="Tìm lô quyết toán"
+                className="pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-[12px] w-44 focus:outline-none focus:border-indigo-500"
+              />
+              {batchSearch && (
+                <button
+                  type="button"
+                  onClick={() => setBatchSearch('')}
+                  aria-label="Xóa tìm kiếm lô"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={batchStatusFilter}
+              aria-label="Lọc trạng thái lô quyết toán"
+              onChange={(e) => setBatchStatusFilter(e.target.value)}
+              className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
+            >
+              <option value="ALL">Trạng thái: Tất cả</option>
+              <option value="PENDING_RECONCILIATION">Chờ đối soát</option>
+              <option value="COMPLETED">Đã quyết toán</option>
+              <option value="FAILED">Lỗi (cần thử lại)</option>
+            </select>
           </div>
         </div>
 
@@ -443,124 +454,160 @@ export default function AdminFinancePage() {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">BATCH</th>
-                <th className="py-3 px-6">KỲ</th>
-                <th className="py-3 px-6 text-center">SELLER</th>
+                <th className="py-3 px-6">Batch</th>
+                <th className="py-3 px-6">Kỳ</th>
+                <th className="py-3 px-6 text-center">Seller</th>
                 <th className="py-3 px-6 text-right">GMV</th>
-                <th className="py-3 px-6 text-right">PHÍ</th>
-                <th className="py-3 px-6 text-right">NET PAYOUT</th>
-                <th className="py-3 px-6 text-center">TRẠNG THÁI</th>
-                <th className="py-3 px-6 text-center">THAO TÁC</th>
+                <th className="py-3 px-6 text-right">Phí</th>
+                <th className="py-3 px-6 text-right">Net Payout</th>
+                <th className="py-3 px-6 text-center">Trạng thái</th>
+                <th className="py-3 px-6 text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {settlements.map((batch) => {
-                const isPending = batch.status === 'PENDING_RECONCILIATION';
-                const isFailed = batch.status === 'FAILED';
-                const isCompleted = batch.status === 'COMPLETED';
-
-                return (
-                  <tr key={batch.batch_id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3.5 px-6 font-mono font-bold text-indigo-600">
-                      <button
-                        type="button"
-                        onClick={() => handleViewBatchDetail(batch.batch_id)}
-                        className="hover:underline font-bold text-indigo-700 cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
-                        <span>{batch.batch_id}</span>
-                      </button>
-                    </td>
-                    <td className="py-3.5 px-6 font-medium text-slate-700">{batch.period}</td>
-                    <td className="py-3.5 px-6 text-center font-bold text-slate-800">
-                      {(batch.sellers_count || 1842).toLocaleString('vi-VN')}
-                    </td>
-                    <td className="py-3.5 px-6 text-right font-bold text-slate-900">
-                      {(batch.total_gross / 1000000000).toFixed(1)} tỷ
-                    </td>
-                    <td className="py-3.5 px-6 text-right font-bold text-rose-600">
-                      {(batch.total_commission / 1000000000).toFixed(2)} tỷ
-                    </td>
-                    <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600">
-                      {(batch.total_net / 1000000000).toFixed(2)} tỷ
-                    </td>
-                    <td className="py-3.5 px-6 text-center">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-bold ${
-                          isCompleted
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : isFailed
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
-                      >
-                        {batch.status_label || (isCompleted ? 'Đã quyết toán' : isFailed ? 'Lỗi' : 'Chờ đối soát')}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-6 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        {isPending && (
-                          <button
-                            type="button"
-                            onClick={() => handleApproveBatch(batch.batch_id)}
-                            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-bold cursor-pointer"
-                          >
-                            Duyệt
-                          </button>
-                        )}
-                        {isFailed && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenRetryMfa(batch.batch_id)}
-                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold cursor-pointer flex items-center gap-1"
-                          >
-                            <span>Thử lại (2FA)</span>
-                          </button>
-                        )}
+              {filteredSettlements.length === 0 ? (
+                <tr>
+                  <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
+                    Không có lô quyết toán nào khớp bộ lọc.
+                  </td>
+                </tr>
+              ) : (
+                filteredSettlements.map((batch) => {
+                  const isFailed = batch.status === 'FAILED';
+                  const isCompleted = batch.status === 'COMPLETED';
+                  return (
+                    <tr key={batch.batch_id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="py-3.5 px-6 font-mono font-bold text-indigo-600">
                         <button
                           type="button"
                           onClick={() => handleViewBatchDetail(batch.batch_id)}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
+                          className="hover:underline font-bold text-indigo-700 cursor-pointer inline-flex items-center gap-1.5"
                         >
-                          Chi tiết
+                          <Eye className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
+                          <span>{batch.batch_id}</span>
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+                      <td className="py-3.5 px-6 font-medium text-slate-700">{batch.period}</td>
+                      <td className="py-3.5 px-6 text-center font-bold text-slate-800">
+                        {Number(batch.sellers_count ?? 0).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-3.5 px-6 text-right font-bold text-slate-900">
+                        {(Number(batch.total_gross || 0) / 1_000_000_000).toFixed(2)} tỷ
+                      </td>
+                      <td className="py-3.5 px-6 text-right font-bold text-rose-600">
+                        {(Number(batch.total_commission || 0) / 1_000_000_000).toFixed(2)} tỷ
+                      </td>
+                      <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600">
+                        {(Number(batch.total_net || 0) / 1_000_000_000).toFixed(2)} tỷ
+                      </td>
+                      <td className="py-3.5 px-6 text-center">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-bold ${
+                            isCompleted
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : isFailed
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {batch.status_label ||
+                            (isCompleted
+                              ? 'Đã quyết toán'
+                              : isFailed
+                              ? 'Lỗi'
+                              : 'Chờ đối soát')}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-6 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          {isFailed && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRetryMfa(batch.batch_id)}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <span>Thử lại (2FA)</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleViewBatchDetail(batch.batch_id)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
+                          >
+                            Chi tiết
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Table 2: Đối soát Cổng thanh toán VNPAY (#10, API-007) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
+      {/* Table 2: Payment Reconciliation with Search & Match Filter */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
           <div>
-            <h3 className="text-[13px] font-bold uppercase tracking-wider text-slate-900">
-              ĐỐI SOÁT CỔNG THANH TOÁN (VNPAY RECONCILIATION)
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Tiến trình Cron tự động chạy hàng ngày lúc 00:00 (UTC+7) so khớp giao dịch Taca và VNPAY
+            <h2 className="text-[14px] font-bold text-slate-900 m-0 flex items-center gap-2">
+              <span>Đối soát cổng thanh toán VNPAY</span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Khớp {reconMatchedCount}/{reconciliation.length}
+              </span>
+            </h2>
+            <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+              So khớp giao dịch nội bộ và phản hồi cổng thanh toán.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded border border-slate-200">
-              Lịch Cron: 00:00 UTC+7
-            </span>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
-              Khớp 100%
-            </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={reconSearch}
+                onChange={(e) => setReconSearch(e.target.value)}
+                placeholder="Tìm mã thanh toán, cổng..."
+                aria-label="Tìm giao dịch đối soát"
+                className="pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-[12px] w-44 focus:outline-none focus:border-indigo-500"
+              />
+              {reconSearch && (
+                <button
+                  type="button"
+                  onClick={() => setReconSearch('')}
+                  aria-label="Xóa tìm kiếm giao dịch"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={reconMatchFilter}
+              aria-label="Lọc kết quả đối soát"
+              onChange={(e) => setReconMatchFilter(e.target.value)}
+              className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
+            >
+              <option value="ALL">Kết quả: Tất cả</option>
+              <option value="MATCHED">Khớp dữ liệu</option>
+              <option value="MISMATCH">Lệch dữ liệu</option>
+            </select>
+
             <button
               type="button"
               onClick={() => {
                 setSelectedPaymentForRefund(null);
                 setIsRefundModalOpen(true);
               }}
-              className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
+              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
             >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <RotateCw className="w-3 h-3" aria-hidden="true" />
               <span>Tạo hoàn tiền (2FA)</span>
             </button>
           </div>
@@ -570,71 +617,83 @@ export default function AdminFinancePage() {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">MÃ PAYMENT</th>
-                <th className="py-3 px-6">CỔNG THANH TOÁN</th>
-                <th className="py-3 px-6">TRẠNG THÁI TACA</th>
-                <th className="py-3 px-6">TRẠNG THÁI VNPAY</th>
-                <th className="py-3 px-6 text-right">SỐ TIỀN</th>
-                <th className="py-3 px-6 text-center">KẾT QUẢ ĐỐI SOÁT</th>
-                <th className="py-3 px-6 text-right">THỜI GIAN</th>
-                <th className="py-3 px-6 text-center">THAO TÁC</th>
+                <th className="py-3 px-6">Mã Payment</th>
+                <th className="py-3 px-6">Cổng thanh toán</th>
+                <th className="py-3 px-6">Trạng thái Taca</th>
+                <th className="py-3 px-6">Trạng thái VNPAY</th>
+                <th className="py-3 px-6 text-right">Số tiền</th>
+                <th className="py-3 px-6 text-center">Đối soát</th>
+                <th className="py-3 px-6 text-right">Thời gian</th>
+                <th className="py-3 px-6 text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {reconciliation.map((r, i) => (
-                <tr key={r.payment_id || i} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-3.5 px-6 font-mono font-bold text-slate-900">{r.payment_id}</td>
-                  <td className="py-3.5 px-6 font-semibold text-slate-700">{r.provider}</td>
-                  <td className="py-3.5 px-6">
-                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700">
-                      {r.local_status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-6">
-                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 uppercase">
-                      {r.provider_status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-6 text-right font-extrabold text-slate-900">
-                    {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(r.amount)}
-                  </td>
-                  <td className="py-3.5 px-6 text-center">
-                    {r.match ? (
-                      <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 text-[12px]">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                        <span>Khớp hoàn toàn</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 text-[12px]">
-                        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Lệch dữ liệu ({r.mismatch_reason})</span>
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3.5 px-6 text-right text-slate-500 text-[12px]">
-                    {new Date(r.checked_at).toLocaleString('vi-VN')}
-                  </td>
-                  <td className="py-3.5 px-6 text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPaymentForRefund(r);
-                        setIsRefundModalOpen(true);
-                      }}
-                      className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                      <span>Hoàn tiền</span>
-                    </button>
+              {filteredReconciliation.length === 0 ? (
+                <tr>
+                  <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
+                    Không có giao dịch đối soát nào phù hợp bộ lọc.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredReconciliation.map((r, i) => (
+                  <tr key={r.payment_id || i} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3.5 px-6 font-mono font-bold text-slate-900">
+                      {r.payment_id}
+                    </td>
+                    <td className="py-3.5 px-6 font-semibold text-slate-700">{r.provider}</td>
+                    <td className="py-3.5 px-6">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700">
+                        {r.local_status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-6">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 uppercase">
+                        {r.provider_status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-6 text-right font-extrabold text-slate-900">
+                      {new Intl.NumberFormat('vi-VN', {
+                        style: 'currency',
+                        currency: 'VND',
+                      }).format(r.amount || 0)}
+                    </td>
+                    <td className="py-3.5 px-6 text-center">
+                      {r.match ? (
+                        <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 text-[12px]">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Khớp</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 text-[12px]">
+                          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Lệch ({r.mismatch_reason || 'N/A'})</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-6 text-right text-slate-500 text-[12px]">
+                      {r.checked_at ? new Date(r.checked_at).toLocaleString('vi-VN') : '—'}
+                    </td>
+                    <td className="py-3.5 px-6 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPaymentForRefund(r);
+                          setIsRefundModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <RotateCw className="w-3 h-3" aria-hidden="true" />
+                        <span>Hoàn tiền</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Modal Xem chi tiết đợt quyết toán theo Shop (#16) */}
       <SettlementBatchDetailModal
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
@@ -642,7 +701,6 @@ export default function AdminFinancePage() {
         onRetry={handleOpenRetryMfa}
       />
 
-      {/* Modal Xác thực 2FA khi Thử lại Quyết toán */}
       <StepUpMfaModal
         isOpen={isRetryMfaOpen}
         onClose={() => {
@@ -651,19 +709,24 @@ export default function AdminFinancePage() {
         }}
         onSuccess={handleConfirmRetrySettlement}
         title="Xác thực 2FA Thử lại Quyết toán"
-        description={`Kích hoạt chạy lại đợt quyết toán #${retryBatchId || ''} yêu cầu mã OTP 2FA từ ứng dụng Authenticator để đảm bảo tính an toàn tài chính sàn.`}
+        description={`Xác thực OTP 2FA để xử lý lại đợt quyết toán #${retryBatchId || ''}.`}
       />
 
-      {/* Modal Tạo Lệnh Hoàn Tiền (#4, REQ-04) */}
       <CreateRefundModal
         isOpen={isRefundModalOpen}
-        onClose={() => setIsRefundModalOpen(false)}
-        onSuccess={({ paymentId, amount }) => {
-          loadData();
-          setNotice(`Đã tạo lệnh hoàn tiền thành công ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)} cho giao dịch #${paymentId}! Bút toán đảo sổ cái đã được ghi nhận.`);
-          setTimeout(() => setNotice(''), 4000);
+        onClose={() => {
+          setIsRefundModalOpen(false);
+          setSelectedPaymentForRefund(null);
         }}
-        initialPayment={selectedPaymentForRefund}
+        paymentId={selectedPaymentForRefund?.payment_id}
+        defaultAmount={selectedPaymentForRefund?.amount}
+        onSuccess={(refundData) => {
+          setNotice(
+            `Đã tạo lệnh hoàn tiền #${refundData?.refund_id || 'REF'} thành công.`
+          );
+          setTimeout(() => setNotice(''), 5000);
+          loadData();
+        }}
       />
     </div>
   );

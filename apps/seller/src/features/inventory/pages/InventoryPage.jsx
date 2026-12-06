@@ -1,318 +1,611 @@
-import { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, X, RefreshCw, Layers, CheckCircle } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Package,
+  AlertTriangle,
+  RefreshCw,
+  Edit3,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  X,
+} from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
+import StatusBadge from '../../../components/common/StatusBadge';
 import StockAdjustModal from '../components/StockAdjustModal';
-import { getSellerInventory } from '../services/seller-inventory.api';
+import { getSellerInventory, isValidUuid } from '../services/seller-inventory.api';
+import { sellerProductApi } from '../../products/services/seller-product.api';
+
+const FALLBACK_PRODUCT_TITLES = {
+  '01912f31-0001-7000-8000-000000000001': 'iPhone 16 Pro Max Chính Hãng VN/A',
+  '01912f31-0002-7000-8000-000000000002': 'MacBook Air M3 13 inch 16GB/256GB',
+  '01912f31-0003-7000-8000-000000000003': 'Tai nghe Sony WH-1000XM5',
+  '01912f31-0004-7000-8000-000000000004': 'Chuột Logitech MX Master 3S',
+  '01912f31-0005-7000-8000-000000000005': 'iPad Air M2 11 inch Wi-Fi 128GB',
+};
+
+const STATUS_TABS = [
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'ACTIVE', label: 'Đang bán (ACTIVE)' },
+  { id: 'DISABLED', label: 'Tạm khóa (DISABLED)' },
+  { id: 'ARCHIVED', label: 'Đã lưu trữ (ARCHIVED)' },
+];
+
+const STATUS_DISPLAY_MAP = {
+  ACTIVE: { label: 'ACTIVE', type: 'active' },
+  DISABLED: { label: 'DISABLED', type: 'pending' },
+  ARCHIVED: { label: 'ARCHIVED', type: 'default' },
+};
 
 export default function InventoryPage() {
-  const [inventoryState, setInventoryState] = useState({ data: [], metrics: {}, meta: {} });
+  const [items, setItems] = useState([]);
+  const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const [statusTab, setStatusTab] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [onlyLowStockOnPage, setOnlyLowStockOnPage] = useState(false);
+  const [productDirectory, setProductDirectory] = useState(() => ({ ...FALLBACK_PRODUCT_TITLES }));
+
+  const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [feedback, setFeedback] = useState(null);
-  const [activeTab, setActiveTab] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedAdjustItem, setSelectedAdjustItem] = useState(null);
-
-  const fetchInventory = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getSellerInventory({
-        status: activeTab === 'ACTIVE' ? 'ACTIVE' : undefined,
-        low_stock: activeTab === 'low_stock' ? true : undefined,
-        search: searchQuery,
-      });
-
-      let items = res?.data || [];
-      if (activeTab === 'out_of_stock') {
-        items = items.filter((i) => i.available_qty === 0);
-      }
-
-      setInventoryState({
-        data: items,
-        metrics: res?.metrics || {},
-        meta: res?.meta || {},
-      });
-    } catch (err) {
-      console.warn('Lỗi tải dữ liệu kho hàng:', err);
-      setFeedback({ type: 'error', text: 'Không thể tải danh sách tồn kho. Vui lòng thử lại.' });
-    } finally {
-      setLoading(false);
-    }
-  }, [activeTab, searchQuery]);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+
+    sellerProductApi
+      .getProducts({ page: 1, size: 100, signal: controller.signal })
+      .then((res) => {
+        if (cancelled) return;
+        const rawList = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray(res?.data?.items)
+          ? res.data.items
+          : [];
+        if (rawList.length === 0) return;
+
+        setProductDirectory((prev) => {
+          const next = { ...prev };
+          rawList.forEach((product) => {
+            const pid = product?.product_id || product?.productId || product?.id;
+            const title = product?.title || product?.name;
+            if (pid && title) {
+              next[pid] = title;
+            }
+          });
+          return next;
+        });
+      })
+      .catch(() => {
+        // Bỏ qua lỗi phụ khi tải danh mục sản phẩm — vẫn giữ bảng tồn kho hoạt động
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
+
+  const fetchInventory = useCallback(
+    async (signal) => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const params = { page, size };
+        if (statusTab !== 'ALL') {
+          params.status = statusTab;
+        }
+        if (selectedProductId && isValidUuid(selectedProductId)) {
+          params.product_id = selectedProductId;
+        }
+
+        const res = await getSellerInventory(params, { signal });
+        setItems(Array.isArray(res?.data) ? res.data : []);
+        setMeta(
+          res?.meta || {
+            page,
+            size,
+            total: Array.isArray(res?.data) ? res.data.length : 0,
+            total_pages: 1,
+          }
+        );
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+        setError(err?.message || 'Không thể tải dữ liệu tồn kho.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [statusTab, page, size, selectedProductId]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchInventory();
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [fetchInventory]);
+      fetchInventory(controller.signal);
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchInventory, refreshTick]);
 
-  const tabs = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'ACTIVE', label: 'Đang hoạt động' },
-    { id: 'low_stock', label: 'Cảnh báo sắp hết' },
-    { id: 'out_of_stock', label: 'Hết hàng' },
-  ];
+  const productOptions = useMemo(() => {
+    const map = new Map();
+    Object.entries(productDirectory).forEach(([pid, title]) => {
+      if (isValidUuid(pid) && title) {
+        map.set(pid, title);
+      }
+    });
+    items.forEach((item) => {
+      if (item.product_id && !map.has(item.product_id)) {
+        map.set(
+          item.product_id,
+          item.product_title ||
+            productDirectory[item.product_id] ||
+            `Sản phẩm (${item.seller_sku || item.product_id.slice(0, 8)})`
+        );
+      }
+    });
+    return Array.from(map.entries())
+      .map(([id, title]) => ({ id, title }))
+      .sort((a, b) => a.title.localeCompare(b.title, 'vi'));
+  }, [productDirectory, items]);
 
-  const handleAdjustSuccess = (res) => {
+  const displayedItems = useMemo(() => {
+    let list = items;
+    if (onlyLowStockOnPage) {
+      list = list.filter((i) => Boolean(i.low_stock) || i.available_qty === 0);
+    }
+    if (selectedProductId) {
+      list = list.filter((i) => i.product_id === selectedProductId);
+    }
+    if (searchKeyword.trim()) {
+      const q = searchKeyword.trim().toLowerCase();
+      list = list.filter((i) => {
+        const productTitle = (i.product_title || productDirectory[i.product_id] || '').toLowerCase();
+        return (
+          (i.seller_sku && i.seller_sku.toLowerCase().includes(q)) ||
+          productTitle.includes(q) ||
+          (i.sku_id && i.sku_id.toLowerCase().includes(q)) ||
+          (i.product_id && i.product_id.toLowerCase().includes(q))
+        );
+      });
+    }
+    return list;
+  }, [items, onlyLowStockOnPage, selectedProductId, searchKeyword, productDirectory]);
+
+  const pageAvailableTotal = useMemo(
+    () => items.reduce((acc, i) => acc + (Number(i.available_qty) || 0), 0),
+    [items]
+  );
+  const pageReservedTotal = useMemo(
+    () => items.reduce((acc, i) => acc + (Number(i.reserved_qty) || 0), 0),
+    [items]
+  );
+  const pageLowStockCount = useMemo(
+    () => items.filter((i) => Boolean(i.low_stock)).length,
+    [items]
+  );
+
+  const handleAdjustSuccess = (updatedData) => {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.sku_id === updatedData.sku_id
+          ? {
+              ...item,
+              available_qty: updatedData.available_qty,
+              reserved_qty: updatedData.reserved_qty,
+              version: updatedData.version,
+              updated_at: new Date().toISOString(),
+            }
+          : item
+      )
+    );
     setFeedback({
       type: 'success',
-      text: `Đã cập nhật tồn kho SKU ${res.sku_id} thành công! Số lượng khả dụng mới: ${res.available_qty}.`,
+      message: `Đã cập nhật tồn kho SKU ${updatedData.sku_id.slice(0, 8)}... → Khả dụng: ${updatedData.available_qty} (version ${updatedData.version}).`,
     });
-    fetchInventory();
     setTimeout(() => setFeedback(null), 4000);
+    setRefreshTick((t) => t + 1);
   };
 
-  const metrics = inventoryState.metrics || {};
-  const metricCards = [
-    {
-      id: 'total_skus',
-      label: 'Tổng SKU quản lý',
-      value: String(metrics.total_skus || (inventoryState.data || []).length),
-      trend: 'Toàn bộ danh mục shop',
-      isPositive: true,
-    },
-    {
-      id: 'total_available',
-      label: 'Tồn khả dụng (Available)',
-      value: (metrics.total_available || 0).toLocaleString(),
-      trend: 'Sẵn sàng phục vụ đơn mới',
-      isPositive: true,
-    },
-    {
-      id: 'total_reserved',
-      label: 'Đang giữ theo đơn (Reserved)',
-      value: (metrics.total_reserved || 0).toLocaleString(),
-      trend: 'Chờ hoàn tất fulfillment',
-      isWarning: (metrics.total_reserved || 0) > 0,
-    },
-    {
-      id: 'low_stock_count',
-      label: 'Cảnh báo tồn thấp',
-      value: String(metrics.low_stock_count || 0),
-      trend: (metrics.low_stock_count || 0) > 0 ? 'Cần nhập thêm hàng' : 'Tồn kho ổn định',
-      isWarning: (metrics.low_stock_count || 0) > 0,
-      isPositive: (metrics.low_stock_count || 0) === 0,
-    },
-  ];
-
-  const formatDate = (isoString) => {
-    if (!isoString) return '—';
-    try {
-      const d = new Date(isoString);
-      return `${d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · ${d.toLocaleDateString('vi-VN')}`;
-    } catch {
-      return isoString;
-    }
+  const handleResetFilters = () => {
+    setStatusTab('ALL');
+    setSelectedProductId('');
+    setSearchKeyword('');
+    setOnlyLowStockOnPage(false);
+    setPage(1);
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-300">
-      {/* Page Header */}
+    <div className="space-y-6 pb-8">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-extrabold text-slate-900 tracking-tight">
-            Quản lý kho hàng
+          <h1 className="text-[22px] sm:text-heading font-bold text-taca-text-main tracking-tight flex items-center gap-2.5">
+            <Package className="w-6 h-6 text-[#4F46E5]" aria-hidden="true" />
+            <span>Quản lý tồn kho SKU</span>
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Theo dõi lượng tồn khả dụng, số lượng giữ theo đơn và điều chỉnh tồn kho SKU.
+            Theo dõi số dư khả dụng, tồn kho đang giữ cho đơn hàng (reserved) và điều chỉnh tồn kho theo version.
           </p>
         </div>
+
         <button
           type="button"
-          onClick={fetchInventory}
-          className="px-4 py-2 bg-white border border-slate-300 hover:border-slate-400 text-slate-700 rounded-lg font-semibold text-[13px] shadow-2xs hover:bg-slate-50 transition-colors flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          onClick={() => setRefreshTick((t) => t + 1)}
+          disabled={loading}
+          className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[13px] font-semibold flex items-center gap-2 shadow-2xs transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
         >
-          <RefreshCw className="w-4 h-4 text-slate-600" aria-hidden="true" />
-          <span>Làm mới kho</span>
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <span>Làm mới</span>
         </button>
       </div>
 
+      {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`p-3.5 rounded-xl border text-[13px] font-semibold flex items-center justify-between transition-all ${
+          className={`p-3.5 rounded-xl border text-[13px] font-semibold flex items-center justify-between gap-3 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
-          <span>{feedback.text}</span>
+          <span>{feedback.message}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            aria-label="Đóng thông báo"
-            className="text-slate-400 hover:text-slate-600 p-1 ml-3 cursor-pointer"
+            className="text-xs underline cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            Đóng
           </button>
         </div>
       )}
 
-      {/* 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {metricCards.map((m) => (
-          <MetricCard
-            key={m.id}
-            label={m.label}
-            value={m.value}
-            trend={m.trend}
-            isPositive={m.isPositive}
-            isWarning={m.isWarning}
-          />
-        ))}
+      {/* KPI Cards computed strictly from real BE response */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          label="Tổng SKU toàn shop"
+          value={Number(meta.total || 0).toLocaleString('vi-VN')}
+          subtitle={`Trang ${meta.page || 1}/${Math.max(1, meta.total_pages || 1)}`}
+        />
+        <MetricCard
+          label="Khả dụng (trang này)"
+          value={pageAvailableTotal.toLocaleString('vi-VN')}
+          isPositive
+          subtitle={`Trên ${items.length} SKU đang hiển thị`}
+        />
+        <MetricCard
+          label="Đang giữ đơn (trang này)"
+          value={pageReservedTotal.toLocaleString('vi-VN')}
+          subtitle="Chỉ hệ thống Order/Checkout sửa"
+        />
+        <MetricCard
+          label="Cảnh báo low_stock (trang này)"
+          value={pageLowStockCount.toLocaleString('vi-VN')}
+          isWarning={pageLowStockCount > 0}
+          trend={pageLowStockCount > 0 ? 'Cần nhập thêm hàng' : 'Ổn định'}
+        />
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-        {/* Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-[#4F46E5] text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
+      {/* Filters & Table Card */}
+      <div className="bg-white rounded-card border border-taca-border shadow-brand overflow-hidden">
+        {/* Status Tabs + Server/Client Filters */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl flex-wrap">
+              {STATUS_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusTab(tab.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all cursor-pointer ${
+                    statusTab === tab.id
+                      ? 'bg-white text-[#4F46E5] shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyLowStockOnPage}
+                onChange={(e) => setOnlyLowStockOnPage(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+              />
+              <span>Chỉ hiện cảnh báo sắp hết / hết hàng (trang hiện tại)</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="relative md:col-span-2">
+              <Search
+                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                placeholder="Tìm theo mã SKU hoặc tên sản phẩm..."
+                aria-label="Tìm theo mã SKU hoặc tên sản phẩm"
+                className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              />
+              {searchKeyword && (
+                <button
+                  type="button"
+                  onClick={() => setSearchKeyword('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={selectedProductId}
+              onChange={(e) => {
+                setSelectedProductId(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Lọc theo sản phẩm"
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-[#4F46E5]"
             >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Search */}
-        <div className="flex items-center gap-3">
-          <div className="relative w-full sm:w-64">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[13px]">
-              ⌕
-            </span>
-            <input
-              type="text"
-              placeholder="Tìm theo SKU, tên SP..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#4F46E5] focus:bg-white transition-all"
-            />
+              <option value="">Tất cả sản phẩm</option>
+              {productOptions.map((prod) => (
+                <option key={prod.id} value={prod.id}>
+                  {prod.title}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-      </div>
 
-      {/* Inventory Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-slate-500 text-[13px]">
-            <div className="inline-block w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mb-2" />
-            <p>Đang tải dữ liệu kho hàng...</p>
-          </div>
-        ) : (inventoryState.data || []).length === 0 ? (
-          <div className="p-12 text-center text-slate-500 text-[13px]">
-            <Layers className="w-10 h-10 mx-auto mb-2 text-slate-300" aria-hidden="true" />
-            <p className="font-semibold text-slate-700">Không tìm thấy mã SKU nào</p>
-            <p className="text-[12px] text-slate-400 mt-1">Hãy thử đổi bộ lọc hoặc từ khóa tìm kiếm.</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
+        {/* Table / 4 States */}
+        <div className="overflow-x-auto">
+          {loading ? (
+            <div className="p-8 space-y-3 animate-pulse">
+              {[1, 2, 3, 4].map((row) => (
+                <div key={row} className="h-12 bg-slate-100 rounded-xl" />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="p-10 text-center space-y-3">
+              <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-rose-600">
+                <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <p className="text-[14px] font-bold text-slate-900">Không thể tải dữ liệu tồn kho</p>
+              <p className="text-[13px] text-rose-700 max-w-md mx-auto">{error}</p>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRefreshTick((t) => t + 1)}
+                  className="px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white rounded-xl text-[12px] font-bold cursor-pointer"
+                >
+                  Thử lại
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold cursor-pointer"
+                >
+                  Đặt lại bộ lọc
+                </button>
+              </div>
+            </div>
+          ) : displayedItems.length === 0 ? (
+            <div className="p-12 text-center space-y-3">
+              <Package className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
+              <p className="text-[14px] font-bold text-slate-800">Không có bản ghi tồn kho phù hợp</p>
+              <p className="text-[12px] text-slate-500">
+                Các SKU mới tạo trong Product Catalog sẽ xuất hiện tại đây sau khi được đồng bộ.
+              </p>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-bold cursor-pointer"
+              >
+                Xóa bộ lọc
+              </button>
+            </div>
+          ) : (
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
-                  <th className="py-3.5 px-6">MÃ SKU</th>
-                  <th className="py-3.5 px-6">SẢN PHẨM & BIẾN THỂ</th>
-                  <th className="py-3.5 px-6 text-center">TỒN KHẢ DỤNG</th>
-                  <th className="py-3.5 px-6 text-center">ĐANG GIỮ (RESERVED)</th>
-                  <th className="py-3.5 px-6">CẢNH BÁO TỒN</th>
-                  <th className="py-3.5 px-6">CẬP NHẬT LẦN CUỐI</th>
-                  <th className="py-3.5 px-6 text-right">THAO TÁC</th>
+                  <th className="py-3.5 px-5">MÃ SKU</th>
+                  <th className="py-3.5 px-4">SẢN PHẨM</th>
+                  <th className="py-3.5 px-4 text-right">KHẢ DỤNG</th>
+                  <th className="py-3.5 px-4 text-right">ĐANG GIỮ (RESERVED)</th>
+                  <th className="py-3.5 px-4">TRẠNG THÁI & CẢNH BÁO</th>
+                  <th className="py-3.5 px-4">VERSION / CẬP NHẬT</th>
+                  <th className="py-3.5 px-5 text-right">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(inventoryState.data || []).map((item) => {
-                  const isLow = item.low_stock || item.available_qty <= 5;
-                  const isOutOfStock = item.available_qty === 0;
+                {displayedItems.map((item) => {
+                  const statusCfg = STATUS_DISPLAY_MAP[item.status] || {
+                    label: item.status || 'UNKNOWN',
+                    type: 'default',
+                  };
+                  const isActive = item.status === 'ACTIVE';
+                  const isLow = Boolean(item.low_stock);
+                  const isOut = Number(item.available_qty) === 0;
 
                   return (
-                    <tr key={item.sku_id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6">
+                    <tr key={item.sku_id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3.5 px-5">
                         <div className="font-mono font-bold text-slate-900 text-[13px]">
-                          {item.seller_sku || item.sku_id}
+                          {item.seller_sku || '—'}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          ID: {item.sku_id}
-                        </div>
-                      </td>
-                      <td className="py-4 px-6">
-                        <div className="font-semibold text-slate-900">
-                          {item.product_name || 'Sản phẩm'}
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {item.sku_label || 'Tiêu chuẩn'}
+                        <div className="font-mono text-[11px] text-slate-400 mt-0.5">
+                          {item.sku_id}
                         </div>
                       </td>
-                      <td className="py-4 px-6 text-center">
+
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-slate-900 text-[13px]">
+                          {item.product_title ||
+                            productDirectory[item.product_id] ||
+                            `Sản phẩm (${item.seller_sku || item.product_id?.slice(0, 8) || '—'})`}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-400 mt-0.5">
+                          {item.product_id}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right">
                         <span
-                          className={`font-extrabold text-[15px] ${
-                            isOutOfStock
+                          className={`text-[15px] font-extrabold ${
+                            isOut
                               ? 'text-rose-600'
                               : isLow
                               ? 'text-amber-600'
                               : 'text-slate-900'
                           }`}
                         >
-                          {(item.available_qty || 0).toLocaleString()}
+                          {Number(item.available_qty ?? 0).toLocaleString('vi-VN')}
                         </span>
                       </td>
-                      <td className="py-4 px-6 text-center">
-                        <span className="font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full text-[12px]">
-                          {(item.reserved_qty || 0).toLocaleString()}
-                        </span>
+
+                      <td className="py-3.5 px-4 text-right font-semibold text-slate-600">
+                        {Number(item.reserved_qty ?? 0).toLocaleString('vi-VN')}
                       </td>
-                      <td className="py-4 px-6">
-                        {isOutOfStock ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                            <span>Hết hàng</span>
-                          </span>
-                        ) : isLow ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                            <span>Tồn thấp (&le;5)</span>
-                          </span>
+
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={statusCfg.label} type={statusCfg.type} />
+                          {isOut ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                              <span>Hết hàng</span>
+                            </span>
+                          ) : isLow ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                              <span>Sắp hết hàng</span>
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        <div className="text-[11px] font-mono font-semibold text-slate-700">
+                          v{item.version ?? 1}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {item.updated_at
+                            ? new Date(item.updated_at).toLocaleString('vi-VN')
+                            : '—'}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-5 text-right">
+                        {isActive ? (
+                          <button
+                            type="button"
+                            onClick={() => setAdjustModalItem(item)}
+                            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-[#4F46E5] border border-indigo-200 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Điều chỉnh kho</span>
+                          </button>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                            <CheckCircle className="w-3 h-3" aria-hidden="true" />
-                            <span>Đầy đủ</span>
+                          <span
+                            title="Backend chỉ cho phép điều chỉnh SKU đang ACTIVE"
+                            className="px-3 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
+                          >
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Bị khóa ({item.status})</span>
                           </span>
                         )}
-                      </td>
-                      <td className="py-4 px-6 text-slate-500 text-[12px]">
-                        {formatDate(item.updated_at)}
-                      </td>
-                      <td className="py-4 px-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedAdjustItem(item)}
-                          className="px-3 py-1 bg-indigo-50 text-[#4F46E5] hover:bg-[#4F46E5] hover:text-white rounded-lg text-[12px] font-semibold transition-colors shadow-2xs cursor-pointer"
-                        >
-                          Điều chỉnh kho
-                        </button>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          )}
+        </div>
+
+        {/* Pagination */}
+        {!loading && !error && meta.total > 0 && (
+          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
+            <div>
+              Hiển thị <strong>{displayedItems.length}</strong> / tổng{' '}
+              <strong>{Number(meta.total).toLocaleString('vi-VN')}</strong> SKU
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={size}
+                aria-label="Số dòng mỗi trang"
+                onChange={(e) => {
+                  setSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700"
+              >
+                <option value={20}>20 / trang</option>
+                <option value={50}>50 / trang</option>
+                <option value={100}>100 / trang</option>
+              </select>
+
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Trang trước"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <span className="font-semibold px-2">
+                Trang {meta.page || page} / {Math.max(1, meta.total_pages || 1)}
+              </span>
+
+              <button
+                type="button"
+                disabled={page >= (meta.total_pages || 1)}
+                onClick={() => setPage((p) => p + 1)}
+                aria-label="Trang sau"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Stock Adjust Modal (MISS-004) */}
-      {selectedAdjustItem && (
+      {/* Adjust Stock Modal */}
+      {adjustModalItem && (
         <StockAdjustModal
-          key={selectedAdjustItem.sku_id}
-          item={selectedAdjustItem}
-          isOpen={Boolean(selectedAdjustItem)}
-          onClose={() => setSelectedAdjustItem(null)}
+          key={`${adjustModalItem.sku_id}-v${adjustModalItem.version}`}
+          isOpen
+          item={adjustModalItem}
+          onClose={() => setAdjustModalItem(null)}
           onSuccess={handleAdjustSuccess}
+          onReloadInventory={() => {
+            setAdjustModalItem(null);
+            setRefreshTick((t) => t + 1);
+          }}
         />
       )}
     </div>
