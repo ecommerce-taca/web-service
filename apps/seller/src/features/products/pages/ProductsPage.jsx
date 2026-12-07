@@ -22,6 +22,16 @@ import SellerLoginModal from '../../../components/common/SellerLoginModal';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { quickDemoLogin } from '../../../services/seller-auth.api';
 import sellerProductApi from '../services/seller-product.api';
+import { getSellerInventory } from '../../inventory/services/seller-inventory.api';
+import {
+  aggregateInventoryByProduct,
+  formatVndPrice,
+  resolveSellerProductMediaUrl,
+  resolveSellerProductPrice,
+  resolveSellerProductSoldCount,
+  resolveSellerProductStatus,
+  resolveSellerProductStock,
+} from '../utils/seller-product-mapper';
 import { sanitizeExcelCell } from '../../../../../../shared/utils/security';
 
 const PRODUCT_SORT_OPTIONS = [
@@ -35,6 +45,8 @@ const PRODUCT_SORT_OPTIONS = [
 
 export default function ProductsPage() {
   const [items, setItems] = useState([]);
+  const [inventoryByProduct, setInventoryByProduct] = useState(() => new Map());
+  const [brokenImageIds, setBrokenImageIds] = useState(() => new Set());
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 1 });
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
@@ -69,14 +81,23 @@ export default function ProductsPage() {
       setLoading(true);
       setError(null);
       setIsAuthError(false);
-      const res = await sellerProductApi.getProducts({
-        status: activeTab,
-        q: searchQuery.trim(),
-        sort,
-        page,
-        size,
-        signal
-      });
+      const [productsResult, inventoryResult] = await Promise.allSettled([
+        sellerProductApi.getProducts({
+          status: activeTab,
+          q: searchQuery.trim(),
+          sort,
+          page,
+          size,
+          signal
+        }),
+        getSellerInventory({ page: 1, size: 100 }, { signal }),
+      ]);
+
+      if (productsResult.status === 'rejected') {
+        throw productsResult.reason;
+      }
+
+      const res = productsResult.value;
       const dataItems = Array.isArray(res?.data)
         ? res.data
         : (res?.data?.items || res?.data?.data || []);
@@ -84,6 +105,11 @@ export default function ProductsPage() {
       const total = Number(resMeta.total ?? dataItems.length) || 0;
       const totalPages = Math.max(1, Number(resMeta.total_pages) || Math.ceil(total / size) || 1);
       setItems(dataItems);
+      setInventoryByProduct(
+        inventoryResult.status === 'fulfilled'
+          ? aggregateInventoryByProduct(inventoryResult.value?.data)
+          : new Map()
+      );
       setMeta({ page: Number(resMeta.page) || page, size: Number(resMeta.size) || size, total, total_pages: totalPages });
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
@@ -130,10 +156,16 @@ export default function ProductsPage() {
   }, [loadProducts]);
 
   const totalOnPage = items.length;
-  const totalSpu = Number(meta.total || totalOnPage);
-  const totalSku = items.reduce((acc, p) => acc + (p.sku_count || (p.skus ? p.skus.length : 1)), 0);
+  const totalSpu = Number(meta.total ?? totalOnPage);
+  const totalSku = items.reduce(
+    (acc, p) => acc + Number(p.sku_count ?? (Array.isArray(p.skus) ? p.skus.length : 0)),
+    0
+  );
   const activeCount = items.filter(p => p.status === 'ACTIVE').length;
-  const lowStockCount = items.filter(p => (Number(p.stock_display) || 0) <= 10).length;
+  const lowStockCount = items.filter((p) => {
+    const stock = resolveSellerProductStock(p, inventoryByProduct);
+    return stock !== null && stock <= 10;
+  }).length;
 
   const metrics = [
     { id: 'spu', label: 'Tổng sản phẩm', value: totalSpu.toLocaleString('vi-VN'), subtitle: 'Theo bộ lọc hiện tại' },
@@ -148,7 +180,10 @@ export default function ProductsPage() {
   };
 
   const displayedItems = activeTab === 'OUT_OF_STOCK'
-    ? items.filter((spu) => (Number(spu.stock_display) || 0) === 0)
+    ? items.filter((spu) => {
+        const stock = resolveSellerProductStock(spu, inventoryByProduct);
+        return stock !== null && stock === 0;
+      })
     : items;
 
   const handleOpenCreateModal = () => {
@@ -248,9 +283,9 @@ export default function ProductsPage() {
               p.title || p.name,
               p.brand || '',
               p.category_name || p.primary_category_id || '',
-              p.sku_count || (p.skus ? p.skus.length : 1),
-              p.stock_display ?? 0,
-              p.sold_count || 0,
+              p.sku_count ?? (p.skus ? p.skus.length : 0),
+              resolveSellerProductStock(p, inventoryByProduct) ?? '—',
+              resolveSellerProductSoldCount(p) ?? '—',
               p.status || 'DRAFT'
             ])
           ];
@@ -504,104 +539,105 @@ export default function ProductsPage() {
                 {displayedItems.map((spu) => {
                   const spuId = spu.product_id || spu.id || spu.productId;
                   const isExpanded = expandedSpuId === spuId;
-                  const isOutOfStock = (Number(spu.stock_display) || 0) === 0;
+                  const stockValue = resolveSellerProductStock(spu, inventoryByProduct);
+                  const soldValue = resolveSellerProductSoldCount(spu);
+                  const isOutOfStock = stockValue !== null && stockValue === 0;
+                  const priceInfo = resolveSellerProductPrice(spu);
+                  const statusInfo = resolveSellerProductStatus(spu.status, isOutOfStock);
+                  const mediaUrl = resolveSellerProductMediaUrl(spu);
+                  const showImage = Boolean(mediaUrl) && !brokenImageIds.has(spuId);
 
                   return (
                     <Fragment key={spuId}>
                       <tr className="group hover:bg-slate-50/40 transition-colors">
                         {/* SPU column */}
                         <td className="py-4 px-6">
-                          <div>
-                            <div className="font-bold text-slate-900 text-[14px]">
-                              {spu.title || spu.name}
-                            </div>
-                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                              {spu.spu_code || spu.code || spu.slug || '—'}
-                            </div>
-                            {spu.status === 'BLOCKED' && spu.block_reason && (
-                              <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded mt-1 font-medium inline-flex items-center gap-1">
-                                <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" aria-hidden="true" />
-                                <span>Vi phạm: {spu.block_reason}</span>
+                          <div className="flex items-center gap-3">
+                            {showImage ? (
+                              <img
+                                src={mediaUrl}
+                                alt={spu.title || spu.name || 'Ảnh sản phẩm'}
+                                onError={() => {
+                                  setBrokenImageIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.add(spuId);
+                                    return next;
+                                  });
+                                }}
+                                className="w-10 h-10 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-50"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                                <Package className="w-4 h-4" aria-hidden="true" />
                               </div>
                             )}
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 text-[14px]">
+                                {spu.title || spu.name}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                {spu.spu_code || spu.code || spu.slug || '—'}
+                              </div>
+                              {spu.status === 'BLOCKED' && spu.block_reason && (
+                                <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded mt-1 font-medium inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" aria-hidden="true" />
+                                  <span>Vi phạm: {spu.block_reason}</span>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </td>
 
                         {/* Variant summary */}
                         <td className="py-4 px-6 text-[#4F46E5] font-medium text-[12px] whitespace-nowrap">
-                          {spu.sku_summary || `${spu.sku_count || (spu.skus ? spu.skus.length : 1)} SKU`}
+                          {spu.sku_summary || `${spu.sku_count ?? (spu.skus ? spu.skus.length : 0)} SKU`}
                         </td>
 
                         {/* Price Range */}
                         <td className="py-4 px-6 font-extrabold text-slate-900 whitespace-nowrap">
-                          {(() => {
-                            if (spu.skus && spu.skus.length > 0) {
-                              const prices = spu.skus
-                                .map(s => Number(s.price?.sale_price || s.price?.base_price || String(s.price).replace(/\D/g, '') || 0))
-                                .filter(p => p > 0);
-                              if (prices.length > 0) {
-                                const minP = Math.min(...prices);
-                                const maxP = Math.max(...prices);
-                                return minP === maxP
-                                  ? `${minP.toLocaleString('vi-VN')} ₫`
-                                  : `${minP.toLocaleString('vi-VN')} – ${maxP.toLocaleString('vi-VN')} ₫`;
-                              }
-                            }
-                            if (spu.price_range && spu.price_range !== '0 ₫' && spu.price_range !== '0') {
-                              return spu.price_range;
-                            }
-                            if (spu.price_summary && Number(spu.price_summary.min_price) > 0) {
-                              const minP = Number(spu.price_summary.min_price);
-                              const maxP = Number(spu.price_summary.max_price) || minP;
-                              return minP === maxP
-                                ? `${minP.toLocaleString('vi-VN')} ₫`
-                                : `${minP.toLocaleString('vi-VN')} – ${maxP.toLocaleString('vi-VN')} ₫`;
-                            }
-                            return '0 ₫';
-                          })()}
+                          <div>{priceInfo.display}</div>
+                          {priceInfo.hasDiscount && (
+                            <div className="text-[11px] font-medium text-slate-400 line-through">
+                              {formatVndPrice(priceInfo.basePrice)}
+                            </div>
+                          )}
                         </td>
 
                         {/* Stock */}
                         <td className="py-4 px-6 whitespace-nowrap">
-                          <span className={`font-bold ${isOutOfStock ? 'text-rose-600' : 'text-slate-800'}`}>
-                            {spu.stock_display ?? spu.total_stock ?? 0}
-                          </span>
+                          {stockValue !== null ? (
+                            <span className={`font-bold ${isOutOfStock ? 'text-rose-600' : 'text-slate-800'}`}>
+                              {stockValue.toLocaleString('vi-VN')}
+                            </span>
+                          ) : (
+                            <span
+                              title="Chưa có dữ liệu tồn kho cho sản phẩm này"
+                              className="font-medium text-slate-400"
+                            >
+                              —
+                            </span>
+                          )}
                         </td>
 
                         {/* Sold */}
                         <td className="py-4 px-6 text-slate-600 font-medium whitespace-nowrap">
-                          {(spu.sold_count || spu.sold || 0).toLocaleString('vi-VN')}
+                          {soldValue !== null ? (
+                            soldValue.toLocaleString('vi-VN')
+                          ) : (
+                            <span
+                              title="Backend chưa cung cấp thống kê số lượng đã bán theo sản phẩm"
+                              className="text-slate-400"
+                            >
+                              —
+                            </span>
+                          )}
                         </td>
 
                         {/* Status */}
                         <td className="py-4 px-6 whitespace-nowrap">
                           <StatusBadge
-                            status={
-                              spu.status === 'ARCHIVED'
-                                ? 'Đã lưu trữ'
-                                : spu.status === 'BLOCKED'
-                                ? 'Bị khóa'
-                                : spu.status === 'DRAFT'
-                                ? 'Bản nháp'
-                                : spu.status === 'ACTIVE'
-                                ? 'Đang bán'
-                                : isOutOfStock
-                                ? 'Hết hàng'
-                                : 'Tạm ẩn'
-                            }
-                            type={
-                              spu.status === 'ARCHIVED'
-                                ? 'archived'
-                                : spu.status === 'BLOCKED'
-                                ? 'danger'
-                                : spu.status === 'DRAFT'
-                                ? 'pending'
-                                : spu.status === 'ACTIVE'
-                                ? 'active'
-                                : isOutOfStock
-                                ? 'out_of_stock'
-                                : 'hidden'
-                            }
+                            status={statusInfo.label}
+                            type={statusInfo.type}
                           />
                         </td>
 
