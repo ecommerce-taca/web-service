@@ -656,18 +656,50 @@ export const productApi = {
       size: params.size,
     };
     const res = await apiClient.get('/products/search', { params: query, signal: options.signal });
-    const items = (Array.isArray(res?.data) ? res.data : []).map((p) => ({
-      id: p.product_id,
-      name: p.title,
-      slug: p.slug,
-      price: p.price?.amount ?? 0,
-      // Search có thể lưu object_key tương đối (vd. dữ liệu seed) → ảnh public nằm dưới /media/ của gateway
-      image: !p.cover_url || /^(https?:)?\/\//.test(p.cover_url) || p.cover_url.startsWith('/')
-        ? (p.cover_url || '')
-        : `/media/${p.cover_url}`,
-      rating: p.rating_avg ?? 0,
-      shop: p.shop,
-    }));
+    const rawItems = Array.isArray(res?.data) ? res.data : [];
+
+    // Resolve private MinIO object keys via Product Catalog batch hydration (1 request, no N+1)
+    const mediaUrlByProductId = new Map();
+    const idsToResolve = rawItems
+      .filter((p) => p?.product_id && p?.cover_url && !/^(https?:)?\/\//.test(p.cover_url))
+      .map((p) => p.product_id);
+
+    if (idsToResolve.length > 0) {
+      try {
+        const catalogRes = await apiClient.get('/products', {
+          params: {
+            product_ids: idsToResolve.slice(0, 100).join(','),
+            size: Math.min(100, idsToResolve.length),
+          },
+          signal: options.signal,
+        });
+        const hydratedList = Array.isArray(catalogRes?.data) ? catalogRes.data : [];
+        for (const item of hydratedList) {
+          if (item?.product_id && item?.cover_media?.url) {
+            mediaUrlByProductId.set(item.product_id, item.cover_media.url);
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError' || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          throw err;
+        }
+        // Fallback silently if batch media resolution fails; ProductCard renders placeholder
+      }
+    }
+
+    const items = rawItems.map((p) => {
+      const resolvedUrl = mediaUrlByProductId.get(p.product_id);
+      const fallbackUrl = p.cover_url && /^(https?:)?\/\//.test(p.cover_url) ? p.cover_url : '';
+      return {
+        id: p.product_id,
+        name: p.title,
+        slug: p.slug,
+        price: p.price?.amount ?? 0,
+        image: resolvedUrl || fallbackUrl,
+        rating: p.rating_avg ?? 0,
+        shop: p.shop,
+      };
+    });
     return { data: { items, total: res?.meta?.total ?? items.length }, meta: res?.meta };
   },
 

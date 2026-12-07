@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import { Star } from 'lucide-react';
@@ -30,6 +31,12 @@ const ProductCard = ({
     || image
     || (Array.isArray(product?.images) && product.images[0])
     || '';
+
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [actualImage]);
   
   // Xử lý đối tượng giá tiền theo cấu trúc { base_price, sale_price, currency: "VND" }
   const actualPrice = product?.price?.sale_price !== undefined
@@ -57,10 +64,11 @@ const ProductCard = ({
     >
       {/* Image Area */}
       <div className="relative w-full aspect-square bg-[#f4f7ff] rounded-[8px] overflow-hidden flex-shrink-0">
-        {actualImage ? (
+        {actualImage && !imgError ? (
           <img 
             src={actualImage} 
             alt={actualName} 
+            onError={() => setImgError(true)}
             className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
               isOutOfStock ? 'grayscale opacity-75' : ''
             }`} 

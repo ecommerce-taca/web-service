@@ -24,6 +24,28 @@ const triggerClientSideCsvDownload = (filename, csvContent) => {
   return url;
 };
 
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export const toLedgerInstant = (value, { endExclusive = false } = {}) => {
+  if (value === null || value === undefined) return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+
+  const match = DATE_ONLY_RE.exec(trimmed);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]) + (endExclusive ? 1 : 0);
+    // Backend filters with created_at >= :fromAt AND created_at < :toAt,
+    // so endExclusive uses the start of the next local day in UTC ISO-8601.
+    const date = new Date(year, month, day, 0, 0, 0, 0);
+    if (Number.isNaN(date.getTime())) return undefined;
+    return date.toISOString();
+  }
+
+  return trimmed;
+};
+
 export const sellerFinanceApi = {
   /**
    * Lấy thông tin ví người bán: GET /seller/wallet
@@ -191,9 +213,19 @@ export const sellerFinanceApi = {
    * @param {Object} params - { page, size, from, to, type }
    */
   getLedger: async (params = { page: 1, size: 20 }) => {
+    const normalizedFrom = toLedgerInstant(params?.from, { endExclusive: false });
+    const normalizedTo = toLedgerInstant(params?.to, { endExclusive: true });
+    const queryParams = {
+      page: params?.page || 1,
+      size: params?.size || 20,
+      ...(normalizedFrom ? { from: normalizedFrom } : {}),
+      ...(normalizedTo ? { to: normalizedTo } : {}),
+      ...(params?.type ? { type: params.type } : {}),
+    };
+
     if (!isMockMode()) {
       try {
-        const response = await apiClient.get('/seller/wallet/ledger', { params });
+        const response = await apiClient.get('/seller/wallet/ledger', { params: queryParams });
         const data = unwrapApiResponse(response);
         return createResponseEnvelope(data || [], response?.meta);
       } catch (err) {
