@@ -8,6 +8,7 @@ import {
   INVENTORY_QTY_MAX,
   INVENTORY_REASON_MAX_LENGTH,
 } from '../services/seller-inventory.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const REASON_PRESETS = [
   'Nhập thêm hàng mới từ kho',
@@ -118,8 +119,9 @@ export default function StockAdjustModal({
       }
       onClose();
     } catch (err) {
+      if (isCancellation(err)) return;
       setIsConcurrencyError(Boolean(err?.isConcurrencyConflict));
-      setErrorMsg(err?.message || 'Điều chỉnh tồn kho thất bại.');
+      setErrorMsg(getSafeErrorMessage(err, 'Điều chỉnh tồn kho thất bại.'));
     } finally {
       setLoading(false);
     }

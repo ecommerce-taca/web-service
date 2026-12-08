@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { X, PartyPopper, AlertTriangle, ClipboardList, FileText, RefreshCw } from 'lucide-react';
-import { Button } from '@taca/ui-components';
+import { Button, useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import SellerPolicyModal from '../../../components/common/SellerPolicyModal';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import {
@@ -209,10 +210,9 @@ export default function OnboardingPage() {
         applyData(progress, shop, docs);
       })
       .catch((err) => {
+        if (isCancellation(err)) return;
         setLoadError(
-          err?.response?.data?.error?.message ||
-            err?.message ||
-            'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.'
+          getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.')
         );
       })
       .finally(() => {
@@ -231,11 +231,9 @@ export default function OnboardingPage() {
           if (!ignore) applyData(progress, shop, docs);
         })
         .catch((err) => {
-          if (!ignore) {
+          if (!ignore && !isCancellation(err)) {
             setLoadError(
-              err?.response?.data?.error?.message ||
-                err?.message ||
-                'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.'
+              getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.')
             );
           }
         })
@@ -308,7 +306,9 @@ export default function OnboardingPage() {
       notifySuccess('Đã lưu thông tin hồ sơ gian hàng.');
       setCurrentStep('KYC');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu hồ sơ gian hàng.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -370,14 +370,10 @@ export default function OnboardingPage() {
       setKycDocs(docs);
       notifySuccess('Tải lên tài liệu KYC thành công!');
     } catch (err) {
-      console.error('Lỗi upload KYC:', err);
-      const serverMsg =
-        err?.response?.data?.error?.message ||
-        err?.response?.data?.message ||
-        (typeof err?.response?.data?.error === 'string' ? err.response.data.error : null) ||
-        err?.message ||
-        'Lỗi khi tải tài liệu lên.';
-      setErrorMessage(serverMsg);
+      if (!isCancellation(err)) {
+        console.error('Lỗi upload KYC:', err);
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi tải tài liệu lên.'));
+      }
     } finally {
       setUploadingDoc(false);
       e.target.value = '';
@@ -385,8 +381,9 @@ export default function OnboardingPage() {
   };
 
   // Step 2: Xóa tài liệu đã tải lên (qua ConfirmDialog)
+  const { toast } = useToast();
   const handleConfirmDeleteKycDoc = async () => {
-    if (!pendingDeleteDocId) return;
+    if (!pendingDeleteDocId || saving) return;
     setSaving(true);
     setErrorMessage('');
     try {
@@ -396,7 +393,9 @@ export default function OnboardingPage() {
       setPendingDeleteDocId(null);
       notifySuccess('Đã xóa tài liệu pháp lý.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi xóa tài liệu.');
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Lỗi khi xóa tài liệu.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -464,7 +463,9 @@ export default function OnboardingPage() {
       notifySuccess('Đã cập nhật địa chỉ kho hàng thành công!');
       setCurrentStep('BANK');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || err?.message || 'Lỗi khi lưu kho hàng.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu kho hàng.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -507,7 +508,9 @@ export default function OnboardingPage() {
       });
       notifySuccess('Đã liên kết tài khoản ngân hàng nhận tiền!');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi liên kết ngân hàng.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi liên kết ngân hàng.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -545,7 +548,9 @@ export default function OnboardingPage() {
       setStepStatuses({ PROFILE: true, KYC: true, WAREHOUSE: true, BANK: true });
       notifySuccess('Toàn bộ hồ sơ gian hàng đã được gửi thành công để xét duyệt.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi nộp hồ sơ thẩm định.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi nộp hồ sơ thẩm định.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -756,7 +761,7 @@ export default function OnboardingPage() {
 
       <ConfirmDialog
         isOpen={Boolean(pendingDeleteDocId)}
-        onClose={() => setPendingDeleteDocId(null)}
+        onClose={() => !saving && setPendingDeleteDocId(null)}
         onConfirm={handleConfirmDeleteKycDoc}
         title="Xóa tài liệu pháp lý"
         description="Bạn có chắc chắn muốn xóa tệp tài liệu này để tải lên tệp mới không?"

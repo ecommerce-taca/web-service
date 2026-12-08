@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Star, Pencil, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import {
@@ -8,13 +8,15 @@ import {
 } from '../services/review.api';
 import { orderApi } from '../services/order.api';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { Button } from '@taca/ui-components';
+import { Button, ConfirmDialog, useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import ReviewFormModal from '../components/ReviewFormModal';
 
 const ReviewsPage = () => {
   const [searchParams] = useSearchParams();
   const targetOrderId = searchParams.get('orderId');
   const { isAuthenticated, openAuthModal } = useAuth();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('pending');
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -22,8 +24,17 @@ const ReviewsPage = () => {
   const [feedbackMessage, setFeedbackMessage] = useState('');
   const [selectedReview, setSelectedReview] = useState(null);
   const [modalMode, setModalMode] = useState('create');
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
+  const [deleteTargetReview, setDeleteTargetReview] = useState(null);
+  const [deletingReview, setDeletingReview] = useState(false);
+  const deletingRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const fetchReviews = useCallback(async (tab) => {
     if (!isAuthenticated) {
@@ -120,18 +131,27 @@ const ReviewsPage = () => {
     fetchReviews(activeTab);
   }, [activeTab, fetchReviews]);
 
-  const handleDelete = async (review) => {
-    setDeletingId(review.id);
-    setError('');
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetReview || deletingRef.current) return;
+    const targetReview = deleteTargetReview;
+    deletingRef.current = true;
+    setDeletingReview(true);
     try {
-      await reviewApi.deleteReview(review.id, { version: review.version });
-      setConfirmDeleteId(null);
-      setFeedbackMessage('Đã xóa đánh giá.');
+      await reviewApi.deleteReview(targetReview.id, { version: targetReview.version });
+      if (!isMountedRef.current) return;
+      setDeleteTargetReview(null);
+      toast.success('Đã xóa đánh giá.');
       await fetchReviews(activeTab);
     } catch (err) {
-      setError(extractReviewErrorMessage(err));
+      if (!isMountedRef.current) return;
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Không thể xóa đánh giá. Vui lòng thử lại.'));
+      }
     } finally {
-      setDeletingId(null);
+      deletingRef.current = false;
+      if (isMountedRef.current) {
+        setDeletingReview(false);
+      }
     }
   };
 
@@ -164,7 +184,9 @@ const ReviewsPage = () => {
               onClick={() => {
                 setActiveTab(tab.id);
                 setFeedbackMessage('');
-                setConfirmDeleteId(null);
+                if (!deletingReview) {
+                  setDeleteTargetReview(null);
+                }
               }}
               className={`pb-3 text-[14px] font-semibold cursor-pointer border-b-2 transition-colors bg-transparent ${
                 activeTab === tab.id
@@ -317,34 +339,15 @@ const ReviewsPage = () => {
                               <span>Sửa</span>
                             </button>
                           )}
-                          {confirmDeleteId === review.id ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={deletingId === review.id}
-                                onClick={() => handleDelete(review)}
-                                className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
-                              >
-                                {deletingId === review.id ? 'Đang xóa...' : 'Xác nhận'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-[12px] cursor-pointer bg-white"
-                              >
-                                Hủy
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(review.id)}
-                              className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[12px] font-medium flex items-center gap-1 cursor-pointer bg-white"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Xóa</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={deletingReview}
+                            onClick={() => setDeleteTargetReview(review)}
+                            className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[12px] font-medium flex items-center gap-1 cursor-pointer bg-white disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Xóa</span>
+                          </button>
                         </div>
                       </>
                     )}
@@ -373,6 +376,26 @@ const ReviewsPage = () => {
           }}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTargetReview)}
+        onClose={() => {
+          if (!deletingReview) setDeleteTargetReview(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        title="Xóa đánh giá"
+        description={
+          deleteTargetReview
+            ? `Bạn có chắc chắn muốn xóa đánh giá cho sản phẩm "${deleteTargetReview.name}"${
+                deleteTargetReview.variant ? ` (${deleteTargetReview.variant})` : ''
+              }? Thao tác này không thể hoàn tác.`
+            : ''
+        }
+        confirmText="Xóa đánh giá"
+        cancelText="Hủy"
+        tone="danger"
+        loading={deletingReview}
+      />
     </div>
   );
 };

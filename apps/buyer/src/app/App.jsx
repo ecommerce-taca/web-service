@@ -7,7 +7,7 @@ import { CartProvider } from '../features/cart/contexts/CartProvider';
 import { FavoritesProvider } from '../features/products/contexts/FavoritesProvider';
 import AuthModal from '../features/auth/components/AuthModal';
 import ScrollToTop from '../components/common/ScrollToTop';
-import { ErrorBoundary } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const HomePage = lazy(() => import('../features/home/pages/HomePage'));
@@ -127,21 +127,23 @@ function App() {
   const inRouter = useInRouterContext();
 
   return (
-    <AuthProvider>
-      <CartProvider>
-        <FavoritesProvider>
-          <ErrorBoundary message="Không thể tải trang mua sắm. Vui lòng thử lại hoặc tải lại trang.">
-            {inRouter ? (
-              <AppContent />
-            ) : (
-              <BrowserRouter>
+    <ToastProvider>
+      <AuthProvider>
+        <CartProvider>
+          <FavoritesProvider>
+            <ErrorBoundary message="Không thể tải trang mua sắm. Vui lòng thử lại hoặc tải lại trang.">
+              {inRouter ? (
                 <AppContent />
-              </BrowserRouter>
-            )}
-          </ErrorBoundary>
-        </FavoritesProvider>
-      </CartProvider>
-    </AuthProvider>
+              ) : (
+                <BrowserRouter>
+                  <AppContent />
+                </BrowserRouter>
+              )}
+            </ErrorBoundary>
+          </FavoritesProvider>
+        </CartProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
 

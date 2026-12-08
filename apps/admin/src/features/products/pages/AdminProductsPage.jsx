@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Package,
   Search,
@@ -104,8 +105,8 @@ export default function AdminProductsPage() {
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
-        setError(err?.message || 'Không thể tải danh sách sản phẩm kiểm duyệt.');
+        if (!isMounted || isCancellation(err)) return;
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm kiểm duyệt.'));
         setLoading(false);
       });
 

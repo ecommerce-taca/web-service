@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, ShieldAlert, Loader2, AlertTriangle } from 'lucide-react';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function BlockProductModal({ isOpen, onClose, product, onConfirm }) {
   const [reason, setReason] = useState('');
@@ -28,7 +29,8 @@ export default function BlockProductModal({ isOpen, onClose, product, onConfirm 
       setReason('');
       onClose();
     } catch (err) {
-      setError(err?.message || 'Có lỗi xảy ra khi khóa sản phẩm.');
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Có lỗi xảy ra khi khóa sản phẩm.'));
     } finally {
       setSubmitting(false);
     }

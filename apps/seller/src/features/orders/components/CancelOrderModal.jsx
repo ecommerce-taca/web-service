@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { cancelSellerOrder } from '../services/seller-order.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const CANCEL_REASONS = [
   { value: 'OUT_OF_STOCK', label: 'Hết hàng trong kho' },
@@ -37,9 +38,9 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
       }
       onClose();
     } catch (err) {
+      if (isCancellation(err)) return;
       console.warn('Lỗi khi hủy đơn hàng:', err);
-      const msg = err?.response?.data?.error?.message || err?.message || 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.';
-      setError(msg);
+      setError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
     } finally {
       setSubmitting(false);
     }

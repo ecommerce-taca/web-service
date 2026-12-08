@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Package,
   X,
@@ -41,6 +43,7 @@ const ORDER_SORT_OPTIONS = [
 ];
 
 export default function OrdersPage() {
+  const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = ORDER_TABS.some((t) => t.id === searchParams.get('tab'))
     ? searchParams.get('tab')
@@ -81,8 +84,9 @@ export default function OrdersPage() {
       setOrdersData(data);
       setSelectedIds([]);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.warn('Lỗi tải danh sách đơn hàng:', err);
-      setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.');
+      setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -116,56 +120,56 @@ export default function OrdersPage() {
 
   const handleOpenBulkAccept = () => {
     if (targetBulkIds.length === 0) {
-      setFeedback({ type: 'info', text: 'Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận trên trang này.' });
-      setTimeout(() => setFeedback(null), 3500);
+      toast.info('Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận trên trang này.');
       return;
     }
     setBulkConfirmOpen(true);
   };
 
   const handleConfirmBulkAccept = async () => {
-    if (targetBulkIds.length === 0) return;
+    if (targetBulkIds.length === 0 || bulkSubmitting) return;
     setBulkSubmitting(true);
     try {
       await bulkAcceptSellerOrders(targetBulkIds);
-      setFeedback({
-        type: 'success',
-        text: `Đã xác nhận hàng loạt ${targetBulkIds.length} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`,
-      });
+      toast.success(
+        `Đã xác nhận hàng loạt ${targetBulkIds.length} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`
+      );
       setBulkConfirmOpen(false);
       fetchOrders();
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err?.response?.data?.message || 'Lỗi khi thực hiện xác nhận hàng loạt!',
-      });
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Lỗi khi thực hiện xác nhận hàng loạt. Vui lòng thử lại.'));
+      }
     } finally {
       setBulkSubmitting(false);
-      setTimeout(() => setFeedback(null), 4000);
     }
   };
 
   const handleShipmentConfirm = async (ord) => {
+    setFeedback(null);
     try {
       await fulfillSellerOrder(ord.id, {
         action: 'SHIP',
         carrier: ord.carrier || 'GHN',
         version: ord.version || 1,
       });
-      setFeedback({
-        type: 'success',
-        text: `Đơn hàng ${ord.id} đã sẵn sàng bàn giao cho ${ord.carrierName || ord.carrier || 'đơn vị vận chuyển'}!`,
-      });
+      toast.success(
+        `Đơn hàng ${ord.id} đã sẵn sàng bàn giao cho ${ord.carrierName || ord.carrier || 'đơn vị vận chuyển'}!`
+      );
       fetchOrders();
-    } catch {
-      setFeedback({ type: 'error', text: `Lỗi khi cập nhật trạng thái đơn ${ord.id}!` });
-    } finally {
-      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setFeedback({
+          type: 'error',
+          text: getSafeErrorMessage(err, `Không thể cập nhật trạng thái đơn ${ord.id}. Vui lòng thử lại.`),
+        });
+      }
     }
   };
 
   const handleExportOrders = async (format = 'xlsx') => {
     setExporting(true);
+    setFeedback(null);
     try {
       const res = await exportSellerOrders({
         status: activeTab !== 'all' ? activeTab : undefined,
@@ -184,26 +188,27 @@ export default function OrdersPage() {
         document.body.removeChild(link);
       }
 
-      setFeedback({
-        type: 'success',
-        text: `Đã xuất ${res?.row_count ?? (ordersData.items || []).length} đơn hàng ra file ${format.toUpperCase()} thành công!`,
-      });
+      toast.success(
+        `Đã xuất ${res?.row_count ?? (ordersData.items || []).length} đơn hàng ra file ${format.toUpperCase()} thành công!`
+      );
     } catch (err) {
-      console.warn('Lỗi xuất đơn hàng:', err);
-      setFeedback({ type: 'error', text: 'Có lỗi xảy ra khi xuất danh sách đơn hàng!' });
+      if (!isCancellation(err)) {
+        console.warn('Lỗi xuất đơn hàng:', err);
+        setFeedback({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể xuất danh sách đơn hàng. Vui lòng thử lại.'),
+        });
+      }
     } finally {
       setExporting(false);
-      setTimeout(() => setFeedback(null), 4000);
     }
   };
 
   const handleCancelSuccess = (res) => {
-    setFeedback({
-      type: 'success',
-      text: `Đã hủy đơn hàng ${res.order_id || ''} thành công! Lý do: ${res.reason || 'Yêu cầu người bán'}.`,
-    });
+    toast.success(
+      `Đã hủy đơn hàng ${res.order_id || ''} thành công! Lý do: ${res.reason || 'Yêu cầu người bán'}.`
+    );
     fetchOrders();
-    setTimeout(() => setFeedback(null), 4000);
   };
 
   return (

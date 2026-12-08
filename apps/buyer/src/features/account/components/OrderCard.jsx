@@ -7,12 +7,15 @@ import {
   ChevronRight,
   RotateCcw
 } from 'lucide-react';
+import { useToast } from '@taca/ui-components';
 import { getOrderStatusInfo } from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const OrderCard = ({ order }) => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const { toast } = useToast();
   const statusInfo = getOrderStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
 
@@ -27,22 +30,32 @@ const OrderCard = ({ order }) => {
 
   const handleReorder = async () => {
     if (!order.items || order.items.length === 0) return;
-    // Tuần tự để tránh CAS version conflict trên MongoDB Cart document khi thêm nhiều SKU
-    for (const item of order.items) {
-      await addToCart(
-        {
-          id: item.product_id || item.productId || item.id,
-          product_id: item.product_id || item.productId || item.id,
-          sku_id: item.sku_id || item.skuId || item.sku || item.id,
-          name: item.name,
-          price: item.price,
-          image: item.image,
-          variant: item.variant,
-        },
-        item.quantity || 1
-      );
+    try {
+      // Tuần tự để tránh CAS version conflict trên MongoDB Cart document khi thêm nhiều SKU
+      for (const item of order.items) {
+        const ok = await addToCart(
+          {
+            id: item.product_id || item.productId || item.id,
+            product_id: item.product_id || item.productId || item.id,
+            sku_id: item.sku_id || item.skuId || item.sku || item.id,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+            variant: item.variant,
+          },
+          item.quantity || 1
+        );
+        if (!ok) {
+          toast.error('Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.');
+          return;
+        }
+      }
+      navigate('/cart');
+    } catch (err) {
+      if (isCancellation(err)) return;
+      console.error('Reorder error:', err);
+      toast.error(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     }
-    navigate('/cart');
   };
 
   return (

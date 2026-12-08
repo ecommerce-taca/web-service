@@ -3,6 +3,8 @@
  * (ShipmentStatus.java, Carrier.java, GlobalExceptionHandler.java).
  */
 
+import { getSafeErrorMessage, isCancellation } from './error-normalizer';
+
 export const SHIPMENT_STATUS_META = {
   PENDING_RECONCILIATION: {
     label: 'Đang đối soát vận đơn',
@@ -76,14 +78,12 @@ const SHIPMENT_ERROR_MESSAGES = {
 };
 
 export const extractShipmentErrorMessage = (error) => {
-  const errObj = error?.response?.data?.error;
-  if (errObj) {
-    if (errObj.code && SHIPMENT_ERROR_MESSAGES[errObj.code]) {
-      return SHIPMENT_ERROR_MESSAGES[errObj.code];
-    }
-    if (errObj.message) {
-      return errObj.message;
-    }
+  if (isCancellation(error)) {
+    return '';
   }
-  return error?.response?.data?.message || error?.message || 'Không thể tải thông tin vận chuyển.';
+  const errObj = error?.response?.data?.error;
+  if (errObj?.code && SHIPMENT_ERROR_MESSAGES[errObj.code]) {
+    return SHIPMENT_ERROR_MESSAGES[errObj.code];
+  }
+  return getSafeErrorMessage(error, 'Không thể tải thông tin vận chuyển.');
 };

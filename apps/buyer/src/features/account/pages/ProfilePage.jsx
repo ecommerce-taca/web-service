@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { Button, Input } from '@taca/ui-components';
+import { Button, ConfirmDialog, Input, useToast } from '@taca/ui-components';
 import AddressCard from '../components/AddressCard';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { authApi } from '../../auth/services/auth.api';
 import PhoneVerificationModal from '../../auth/components/PhoneVerificationModal';
 import { addressApi } from '../services/address.api';
 import { getAuthErrorMessage } from '../../auth/utils/authError';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 import PropTypes from 'prop-types';
 
@@ -213,6 +214,7 @@ DateInput.propTypes = {
 
 const ProfilePage = () => {
   const { user, updateUser } = useAuth();
+  const { toast } = useToast();
   
   const [formData, setFormData] = useState({
     full_name: '',
@@ -229,6 +231,8 @@ const ProfilePage = () => {
   const [isNewPhoneVerified, setIsNewPhoneVerified] = useState(false);
   
   const [addresses, setAddresses] = useState([]);
+  const [deleteTargetAddress, setDeleteTargetAddress] = useState(null);
+  const [deletingAddress, setDeletingAddress] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [selectedAddress, setSelectedAddress] = useState(null);
 
@@ -384,15 +388,26 @@ const ProfilePage = () => {
     setIsAddressModalOpen(true);
   };
 
-  const handleDeleteAddress = async (addressId) => {
-    if (window.confirm('Bạn có chắc chắn muốn xóa địa chỉ này?')) {
-      try {
-        await addressApi.deleteAddress(addressId);
-        fetchAddresses();
-      } catch (err) {
+  const handleDeleteAddress = (address) => {
+    setDeleteTargetAddress(address);
+  };
+
+  const handleConfirmDeleteAddress = async () => {
+    if (!deleteTargetAddress || deletingAddress) return;
+    setDeletingAddress(true);
+    try {
+      await addressApi.deleteAddress(deleteTargetAddress.id);
+      setAddresses((prev) => prev.filter((item) => item.id !== deleteTargetAddress.id));
+      setDeleteTargetAddress(null);
+      toast.success('Đã xóa địa chỉ giao hàng.');
+      fetchAddresses();
+    } catch (err) {
+      if (!isCancellation(err)) {
         console.error('Lỗi xóa địa chỉ:', err);
-        alert('Không thể xóa địa chỉ. Vui lòng thử lại.');
+        toast.error(getSafeErrorMessage(err, 'Không thể xóa địa chỉ. Vui lòng thử lại.'));
       }
+    } finally {
+      setDeletingAddress(false);
     }
   };
 
@@ -539,7 +554,7 @@ const ProfilePage = () => {
                   phone={address.phone || formData.phone}
                   address={formatAddressSummary(address)}
                   onEdit={() => handleEditAddress(address)}
-                  onDelete={() => handleDeleteAddress(address.id)}
+                  onDelete={() => handleDeleteAddress(address)}
                 />
               ))
             ) : (
@@ -579,6 +594,23 @@ const ProfilePage = () => {
           />
         </Suspense>
       )}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTargetAddress)}
+        onClose={() => !deletingAddress && setDeleteTargetAddress(null)}
+        onConfirm={handleConfirmDeleteAddress}
+        title="Xóa địa chỉ giao hàng"
+        description={
+          deleteTargetAddress
+            ? `Bạn có chắc chắn muốn xóa địa chỉ "${
+                deleteTargetAddress.recipient || deleteTargetAddress.name || formData.full_name
+              } — ${formatAddressSummary(deleteTargetAddress)}"? Thao tác này không thể hoàn tác.`
+            : ''
+        }
+        confirmText="Xóa địa chỉ"
+        cancelText="Hủy"
+        tone="danger"
+        loading={deletingAddress}
+      />
     </div>
   );
 };

@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, Ticket, CheckCircle2, AlertCircle } from 'lucide-react';
 import { adminVoucherApi } from '../../../services/admin-voucher.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, onSuccess }) {
   const isEditing = Boolean(voucher?.voucher_id);
@@ -103,11 +104,11 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
         onClose();
       }
     } catch (err) {
-      setErrorMsg(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Có lỗi xảy ra khi lưu voucher toàn sàn.'
-      );
+      if (!isCancellation(err)) {
+        setErrorMsg(
+          getSafeErrorMessage(err, 'Có lỗi xảy ra khi lưu voucher toàn sàn.')
+        );
+      }
     } finally {
       setLoading(false);
     }

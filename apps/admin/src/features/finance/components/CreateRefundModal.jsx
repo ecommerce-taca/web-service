@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, RotateCcw, ShieldCheck, AlertCircle } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
   const [paymentId, setPaymentId] = useState(initialPayment?.payment_id || 'payment-01912fa1');
@@ -54,12 +55,12 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
       }
       onClose();
     } catch (err) {
-      console.error('Lỗi khi thực hiện hoàn tiền:', err);
-      setError(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Không thể xử lý yêu cầu hoàn tiền. Vui lòng kiểm tra lại mã 2FA.'
-      );
+      if (!isCancellation(err)) {
+        console.error('Lỗi khi thực hiện hoàn tiền:', err);
+        setError(
+          getSafeErrorMessage(err, 'Không thể xử lý yêu cầu hoàn tiền. Vui lòng kiểm tra lại mã 2FA.')
+        );
+      }
     } finally {
       setIsSubmitting(false);
       setIsMfaOpen(false);

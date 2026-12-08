@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, Zap } from 'lucide-react';
 import { BrandLogo, Button } from '@taca/ui-components';
 import { isMockMode } from '../../../../../shared/utils/api-client';
+import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 import { signinSeller, quickDemoLogin } from '../../services/seller-auth.api';
 
 export default function SellerLoginModal({ isOpen, onClose, onSuccess }) {
@@ -33,10 +34,11 @@ export default function SellerLoginModal({ isOpen, onClose, onSuccess }) {
       if (onSuccess) onSuccess();
       if (onClose) onClose();
     } catch (err) {
+      if (isCancellation(err)) return;
       setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.'
+        getSafeErrorMessage(err, 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.', {
+          context: 'signin',
+        })
       );
     } finally {
       setLoading(false);

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { getInventoryReconciliation } from '../../../services/admin-inventory.api';
 import { getKycQueue } from '../../../services/admin-kyc.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
@@ -165,11 +166,11 @@ export default function AdminInventoryReconciliationPage() {
           }
         );
       } catch (err) {
-        if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+        if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
         if (err?.requiresMfa) {
           setStepUpToken('');
         }
-        setError(err?.message || 'Không thể tải báo cáo đối soát tồn kho.');
+        setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
       } finally {
         setLoading(false);
       }

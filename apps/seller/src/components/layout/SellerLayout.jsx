@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 import {
   Check,
   Clock,
@@ -37,11 +38,12 @@ export default function SellerLayout() {
       const data = await getShopProfile();
       setShop(data);
     } catch (err) {
+      if (isCancellation(err)) return;
       const status = err?.response?.status || err?.status;
       if (status === 404) {
         setShop(null);
       } else {
-        setShopError(err?.message || 'Không thể tải thông tin gian hàng. Vui lòng thử lại.');
+        setShopError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng. Vui lòng thử lại.'));
       }
     } finally {
       setLoading(false);
@@ -61,11 +63,12 @@ export default function SellerLayout() {
       })
       .catch((err) => {
         if (!ignore) {
+          if (isCancellation(err)) return;
           const status = err?.response?.status || err?.status;
           if (status === 404) {
             setShop(null);
           } else {
-            setShopError(err?.message || 'Không thể tải thông tin gian hàng. Vui lòng thử lại.');
+            setShopError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng. Vui lòng thử lại.'));
           }
           setLoading(false);
         }

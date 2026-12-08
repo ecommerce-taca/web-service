@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart } from 'lucide-react';
+import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import { useFavorites } from '../../products/hooks/useFavorites';
 
 const WishlistPage = () => {
-  const { favorites, removeFavorite } = useFavorites();
+  const { favorites, loading, error, retrySync, removeFavorite } = useFavorites();
   const [search, setSearch] = useState('');
 
   const handleRemoveFavorite = (productId) => {
@@ -45,7 +46,28 @@ const WishlistPage = () => {
           </button>
         </div>
 
-        {filteredFavorites.length > 0 ? (
+        {error && !loading && (
+          <div className="mb-6">
+            <AlertBanner
+              variant="error"
+              title="Không thể đồng bộ danh sách yêu thích"
+              message={error}
+              action={(
+                <Button type="button" variant="outline" size="sm" onClick={retrySync}>
+                  Thử lại
+                </Button>
+              )}
+            />
+          </div>
+        )}
+
+        {loading && favorites.length === 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-64 rounded-card bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : filteredFavorites.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {filteredFavorites.map(product => {
               const productId = product.id || product.product_id;
@@ -68,7 +90,7 @@ const WishlistPage = () => {
               );
             })}
           </div>
-        ) : (
+        ) : !error ? (
           <div className="text-center py-12 sm:py-16 bg-taca-surface rounded-card border border-dashed border-taca-border mt-4 px-4 flex flex-col items-center">
             <div className="w-16 h-16 bg-taca-primary-light text-taca-primary rounded-full flex items-center justify-center mb-3">
               <Heart className="w-7 h-7" />
@@ -86,7 +108,7 @@ const WishlistPage = () => {
               Khám phá sản phẩm ngay
             </Link>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

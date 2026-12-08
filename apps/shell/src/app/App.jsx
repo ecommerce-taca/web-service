@@ -4,6 +4,7 @@ import { ShoppingBag, Store, Settings, X, Check, Pin, ChevronUp, ChevronDown } f
 import ScrollToTop from '../components/common/ScrollToTop';
 import RemoteErrorBoundary from '../components/common/RemoteErrorBoundary';
 import BrandLogo from '../../../../shared/ui-components/src/components/BrandLogo';
+import ToastProvider from '../../../../shared/ui-components/src/components/ToastProvider';
 
 const BuyerApp = lazy(() => import('buyer/App'));
 const SellerApp = lazy(() => import('seller/App'));
@@ -263,9 +264,11 @@ function ShellContent() {
 
 function App() {
   return (
-    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <ShellContent />
-    </BrowserRouter>
+    <ToastProvider>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ShellContent />
+      </BrowserRouter>
+    </ToastProvider>
   );
 }
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Layers,
   Search,
@@ -85,9 +86,9 @@ export default function AdminCategoriesPage() {
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
+        if (!isMounted || isCancellation(err)) return;
         console.error('Lỗi tải cây danh mục:', err);
-        setError(err?.message || 'Không thể tải cây danh mục hệ thống. Vui lòng thử lại.');
+        setError(getSafeErrorMessage(err, 'Không thể tải cây danh mục hệ thống. Vui lòng thử lại.'));
         setLoading(false);
       });
 
@@ -186,7 +187,8 @@ export default function AdminCategoriesPage() {
         selectCategory(res.data);
       }
     } catch (err) {
-      showToast(err?.message || 'Có lỗi khi lưu danh mục.');
+      if (isCancellation(err)) return;
+      showToast(getSafeErrorMessage(err, 'Có lỗi khi lưu danh mục.'));
     } finally {
       setSaving(false);
     }
@@ -206,7 +208,8 @@ export default function AdminCategoriesPage() {
       setArchiveReason('');
       handleRefresh();
     } catch (err) {
-      showToast(err?.message || 'Không thể lưu trữ danh mục.');
+      if (isCancellation(err)) return;
+      showToast(getSafeErrorMessage(err, 'Không thể lưu trữ danh mục.'));
     } finally {
       setArchiving(false);
     }

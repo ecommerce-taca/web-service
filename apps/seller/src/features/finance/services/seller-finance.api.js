@@ -268,22 +268,19 @@ export const sellerFinanceApi = {
   /**
    * Xuất báo cáo doanh thu ra Excel/CSV: GET /seller/revenue/export
    * Hợp đồng payment-wallet-service §3.5 (endpoint 7a)
-   * Bổ sung cơ chế fallback CSV tự động khi Backend chưa có Controller (§BUG-MED-004)
    * @param {Object} params - { from, to, format: 'xlsx' | 'csv' }
    */
   exportRevenue: async (params = { format: 'xlsx' }) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/seller/revenue/export', { params });
-        if (response?.data?.export_url) {
-          return response.data;
-        }
-      } catch (err) {
-        console.warn('Backend GET /seller/revenue/export chưa triển khai (BUG-MED-004), kích hoạt tạo file CSV client-side:', err);
+      const response = await apiClient.get('/seller/revenue/export', { params });
+      const data = unwrapApiResponse(response);
+      if (!data?.export_url) {
+        throw new Error('EXPORT_URL_MISSING');
       }
+      return createResponseEnvelope(data, response?.meta);
     }
 
-    // Dự phòng tạo CSV client-side hoàn chỉnh cho người bán
+    // Mock mode CSV download
     const rows = [
       ['Kỳ', 'Doanh thu gộp (VND)', 'Phí sàn (VND)', 'Thuế GTGT (VND)', 'Doanh thu thực nhận (VND)', 'Số đơn'],
       ['01/08/2026', '42000000', '2100000', '420000', '39480000', '12'],

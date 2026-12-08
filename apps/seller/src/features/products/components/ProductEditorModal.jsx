@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, CheckCircle2, AlertCircle, ArrowLeft, ArrowRight } from 'lucide-react';
 import sellerProductApi from '../services/seller-product.api';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 // Subcomponents & Utilities
 import { generateCartesianCombinations, generateSkusFromCombos, generateSkuCode, hasCombinationsChanged } from './editor/utils/skuGenerator';
@@ -625,11 +626,12 @@ function ProductEditorForm({ product, onClose, onSave }) {
       setNotification('Tải ảnh sản phẩm thành công!');
       setTimeout(() => setNotification(null), 2500);
     } catch (err) {
+      if (isCancellation(err)) return;
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
         setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        setFormError(`Không thể tải ảnh: ${err?.response?.data?.message || err.message}`);
+        setFormError(getSafeErrorMessage(err, 'Không thể tải ảnh lên. Vui lòng thử lại.'));
       }
     } finally {
       setUploadingImage(false);
@@ -769,11 +771,12 @@ function ProductEditorForm({ product, onClose, onSave }) {
         onClose();
       }, 1000);
     } catch (err) {
+      if (isCancellation(err)) return;
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
         setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        setFormError(`Lỗi khi lưu bản nháp: ${err?.response?.data?.message || err.message}`);
+        setFormError(getSafeErrorMessage(err, 'Lỗi khi lưu bản nháp. Vui lòng thử lại.'));
       }
     } finally {
       setLoading(false);
@@ -916,11 +919,12 @@ function ProductEditorForm({ product, onClose, onSave }) {
         onClose();
       }, 1200);
     } catch (err) {
+      if (isCancellation(err)) return;
       if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
         setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
-        setFormError(`Không thể đăng bán: ${err?.response?.data?.message || err.message}`);
+        setFormError(getSafeErrorMessage(err, 'Không thể đăng bán sản phẩm. Vui lòng thử lại.'));
       }
     } finally {
       setLoading(false);

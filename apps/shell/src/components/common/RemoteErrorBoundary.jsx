@@ -47,12 +47,6 @@ class RemoteErrorBoundary extends Component {
               </p>
             </div>
 
-            {this.state.error?.message && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-left text-[11px] font-mono text-slate-600 break-all max-h-24 overflow-y-auto">
-                {this.state.error.message}
-              </div>
-            )}
-
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <button
                 type="button"

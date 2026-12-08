@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { ShieldCheck, X, AlertCircle } from 'lucide-react';
 import { verify2FA } from '../../services/admin-auth.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function StepUpMfaModal({
   isOpen,
@@ -50,11 +51,10 @@ export default function StepUpMfaModal({
       }
       handleClose();
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('[StepUpMfaModal] Verification failed:', err);
       setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Mã xác thực không đúng hoặc đã hết hạn. Vui lòng kiểm tra lại.'
+        getSafeErrorMessage(err, 'Mã xác thực không đúng hoặc đã hết hạn. Vui lòng kiểm tra lại.')
       );
     } finally {
       setLoading(false);

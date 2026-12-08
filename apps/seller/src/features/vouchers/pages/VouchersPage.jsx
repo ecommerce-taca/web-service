@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   X,
   Ticket,
@@ -28,6 +30,7 @@ const VOUCHER_SORT_OPTIONS = [
 ];
 
 export default function VouchersPage() {
+  const { toast } = useToast();
   const [vouchersData, setVouchersData] = useState({ metrics: [], items: [], total: 0, page: 1, size: 20, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -57,8 +60,9 @@ export default function VouchersPage() {
       });
       setVouchersData(data);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.warn('Lỗi tải danh sách vouchers:', err);
-      setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách voucher. Vui lòng thử lại.');
+      setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -79,48 +83,43 @@ export default function VouchersPage() {
   ];
 
   const handleCreateVoucher = async (formData) => {
+    setFeedback(null);
     try {
       await createSellerVoucher(formData);
-      setFeedback({
-        type: 'success',
-        text: `Đã tạo thành công voucher "${formData.code || 'Mới'}" cho gian hàng!`,
-      });
+      toast.success(`Đã tạo thành công voucher "${formData.code || 'Mới'}" cho gian hàng!`);
       fetchVouchers();
-    } catch {
-      setFeedback({ type: 'error', text: 'Có lỗi xảy ra khi tạo voucher mới!' });
-    } finally {
-      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setFeedback({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể tạo voucher mới. Vui lòng thử lại.'),
+        });
+      }
     }
   };
 
   const handleEditSuccess = (updated) => {
-    setFeedback({
-      type: 'success',
-      text: `Đã cập nhật cấu hình cho voucher "${updated.code || ''}" thành công!`,
-    });
+    toast.success(`Đã cập nhật cấu hình cho voucher "${updated.code || ''}" thành công!`);
     fetchVouchers();
-    setTimeout(() => setFeedback(null), 4000);
   };
 
   const handleConfirmDeactivate = async () => {
-    if (!deactivateTarget) return;
+    if (!deactivateTarget || deactivating) return;
     const code = deactivateTarget.code;
     setDeactivating(true);
     try {
       const voucherId = deactivateTarget.voucher_id || deactivateTarget.id || deactivateTarget.code;
       await deleteSellerVoucher(voucherId, { version: deactivateTarget.version || 1 });
-      setFeedback({
-        type: 'success',
-        text: `Đã dừng kích hoạt voucher "${code}" thành công!`,
-      });
+      toast.success(`Đã dừng kích hoạt voucher "${code}" thành công!`);
       setDeactivateTarget(null);
       fetchVouchers();
     } catch (err) {
-      console.warn('Lỗi dừng kích hoạt voucher:', err);
-      setFeedback({ type: 'error', text: err?.response?.data?.message || 'Không thể kết thúc voucher vào lúc này. Vui lòng thử lại.' });
+      if (!isCancellation(err)) {
+        console.warn('Lỗi dừng kích hoạt voucher:', err);
+        toast.error(getSafeErrorMessage(err, 'Không thể kết thúc voucher vào lúc này. Vui lòng thử lại.'));
+      }
     } finally {
       setDeactivating(false);
-      setTimeout(() => setFeedback(null), 4000);
     }
   };
 

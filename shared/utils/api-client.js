@@ -1,7 +1,29 @@
 import axios from 'axios';
+import { normalizeError } from './error-normalizer';
+
+const resolveConfiguredTimeout = () => {
+  const rawTimeout = import.meta.env?.VITE_API_TIMEOUT;
+  if (rawTimeout === undefined || rawTimeout === null || rawTimeout === '') return undefined;
+  const parsed = Number(rawTimeout);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+const attachNormalizedError = (error) => {
+  if (error && typeof error === 'object' && !error.normalizedError) {
+    try {
+      error.normalizedError = normalizeError(error);
+    } catch {
+      // Ignore if error object is frozen or non-extensible
+    }
+  }
+  return error;
+};
+
+const defaultTimeout = resolveConfiguredTimeout();
 
 const apiClient = axios.create({
   baseURL: import.meta.env?.VITE_API_URL || '/api/v1',
+  ...(defaultTimeout !== undefined ? { timeout: defaultTimeout } : {}),
   headers: {
     'Content-Type': 'application/json',
   },
@@ -56,7 +78,7 @@ apiClient.interceptors.response.use(
   (response) => response.data,
   async (error) => {
     if (axios.isCancel(error)) {
-      return Promise.reject(error);
+      return Promise.reject(attachNormalizedError(error));
     }
 
     const originalRequest = error.config;
@@ -74,7 +96,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthEndpoint && !originalRequest?._retry) {
       // If it's the refresh endpoint itself that failed, don't retry it to avoid infinite loop
       if (originalRequest?.url?.includes('/auth/refresh')) {
-        return Promise.reject(error);
+        return Promise.reject(attachNormalizedError(error));
       }
 
       if (isRefreshing) {
@@ -84,7 +106,7 @@ apiClient.interceptors.response.use(
           setAuthHeader(originalRequest, token);
           return apiClient(originalRequest);
         }).catch(err => {
-          return Promise.reject(err);
+          return Promise.reject(attachNormalizedError(err));
         });
       }
 
@@ -96,7 +118,7 @@ apiClient.interceptors.response.use(
         isRefreshing = false;
         // Broadcast logout event so Context and other tabs can pick it up
         broadcastAuthLogout();
-        return Promise.reject(error);
+        return Promise.reject(attachNormalizedError(error));
       }
 
       // Handle mock refresh when running in mock mode or with mock tokens
@@ -135,12 +157,13 @@ apiClient.interceptors.response.use(
           resolve(apiClient(originalRequest));
         })
         .catch((err) => {
-          processQueue(err, null);
+          const normalizedErr = attachNormalizedError(err);
+          processQueue(normalizedErr, null);
           localStorage.removeItem('taca_access_token');
           localStorage.removeItem('taca_refresh_token');
           localStorage.removeItem('taca_user');
           broadcastAuthLogout();
-          reject(err);
+          reject(normalizedErr);
         })
         .finally(() => {
           isRefreshing = false;
@@ -148,7 +171,7 @@ apiClient.interceptors.response.use(
       });
     }
 
-    return Promise.reject(error);
+    return Promise.reject(attachNormalizedError(error));
   }
 );
 

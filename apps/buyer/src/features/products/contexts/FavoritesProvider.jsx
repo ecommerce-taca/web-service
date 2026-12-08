@@ -1,9 +1,17 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
+import { useToast } from '@taca/ui-components';
 import { FavoritesContext } from './FavoritesContext';
 import { PRODUCTS_CATALOG, productApi } from '../services/product.api';
 import { useAuth } from '../../auth/hooks/useAuth';
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import {
+  applyOptimisticFavoriteToggle,
+  executeFavoritesServerSync,
+  getFavoriteItemId,
+  handleFavoriteMutationError,
+  reconcileMergedWithConcurrentMutations,
+} from '../utils/favoritesSync';
 
 const STORAGE_KEY = 'taca_user_favorites';
 // Backend: GET /users/me/favorites trả tối đa 100/trang (docs auth-user), đủ cho danh sách yêu thích của một người
@@ -28,9 +36,12 @@ const idOf = (item) => String(item?.id || item?.product_id || '');
 
 // Gọi thẳng API (favorites.api.js ghi kèm dữ liệu demo vào localStorage và nuốt lỗi → không dùng ở đây)
 const serverFavorites = {
-  list: () => apiClient.get('/users/me/favorites', { params: { page: 1, size: SERVER_PAGE_SIZE } }),
-  add: (productId) => apiClient.post('/users/me/favorites', { product_id: productId }),
-  remove: (productId) => apiClient.delete(`/users/me/favorites/${productId}`),
+  list: (config = {}) =>
+    apiClient.get('/users/me/favorites', { params: { page: 1, size: SERVER_PAGE_SIZE }, ...config }),
+  add: (productId, config = {}) =>
+    apiClient.post('/users/me/favorites', { product_id: productId }, config),
+  remove: (productId, config = {}) =>
+    apiClient.delete(`/users/me/favorites/${productId}`, config),
 };
 
 // Product Catalog item → shape mà ProductCard/WishlistPage đang dùng
@@ -57,9 +68,19 @@ const hydrate = async (productIds) => {
 
 export const FavoritesProvider = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
+  const { toast } = useToast();
   const useServer = isAuthenticated && !isMockMode();
+  const sessionKey = `${useServer}:${user?.id || ''}`;
   const [favorites, setFavorites] = useState(readLocalFavorites);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const favoritesRef = useRef(favorites);
+  const syncRequestIdRef = useRef(0);
+  const sessionGenerationRef = useRef(0);
+  const sessionKeyRef = useRef(sessionKey);
+  const mutationVersionRef = useRef(new Map());
+  const activeAbortRef = useRef(null);
+
   useEffect(() => {
     favoritesRef.current = favorites;
   }, [favorites]);
@@ -82,34 +103,94 @@ export const FavoritesProvider = ({ children }) => {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Đăng nhập: đẩy mục khách đã thích lên server rồi tải danh sách chuẩn từ server
-  useEffect(() => {
-    if (!useServer) return undefined;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await serverFavorites.list();
-        const serverIds = (res?.data || []).map((f) => String(f.product_id)).filter(Boolean);
-        // Chỉ đẩy id sản phẩm thật (UUID); dữ liệu demo cũ trong localStorage (id "1", "2"...) bị bỏ qua
-        const guestOnly = favoritesRef.current.map(idOf)
-          .filter((id) => UUID_RE.test(id) && !serverIds.includes(id));
-        const pushed = await Promise.allSettled(guestOnly.map((id) => serverFavorites.add(id)));
-        const accepted = guestOnly.filter((_, i) => pushed[i].status === 'fulfilled');
-        const items = await hydrate([...accepted, ...serverIds]);
-        if (!cancelled) setFavorites(items);
-      } catch (e) {
-        console.error('Failed to load favorites from server', e);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [useServer, user?.id]);
+  const syncFromServer = useCallback(async () => {
+    activeAbortRef.current?.abort();
 
-  // Đăng xuất: không giữ danh sách của tài khoản trên máy
+    if (!useServer) {
+      activeAbortRef.current = null;
+      syncRequestIdRef.current += 1;
+      setLoading(false);
+      setError('');
+      return;
+    }
+
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    const requestId = ++syncRequestIdRef.current;
+    const expectedSessionKey = sessionKeyRef.current;
+    const expectedSessionGen = sessionGenerationRef.current;
+    const mutationVersionsAtStart = new Map(mutationVersionRef.current);
+
+    const isStale = () =>
+      syncRequestIdRef.current !== requestId ||
+      sessionGenerationRef.current !== expectedSessionGen ||
+      sessionKeyRef.current !== expectedSessionKey;
+
+    setLoading(true);
+    setError('');
+
+    await executeFavoritesServerSync({
+      requestId,
+      isStale,
+      currentFavorites: favoritesRef.current,
+      uuidRegex: UUID_RE,
+      fetchServerList: () => serverFavorites.list({ signal: controller.signal }),
+      addServerFavorite: (id) => serverFavorites.add(id, { signal: controller.signal }),
+      hydrateItems: hydrate,
+      onMerged: (merged) => {
+        setFavorites((latestFavorites) => {
+          const reconciled = reconcileMergedWithConcurrentMutations({
+            mergedItems: merged,
+            latestFavorites,
+            mutationVersionsAtStart,
+            getCurrentMutationVersion: (id) => mutationVersionRef.current.get(id),
+          });
+          favoritesRef.current = reconciled;
+          return reconciled;
+        });
+      },
+      onGuestSyncWarning: (msg) => {
+        toast.warning(msg);
+      },
+      onError: (safeMessage, rawErr) => {
+        console.error('Failed to load favorites from server', rawErr);
+        setError(safeMessage);
+      },
+      onFinally: () => {
+        if (!isStale()) {
+          setLoading(false);
+        }
+      },
+    });
+  }, [useServer, toast]);
+
+  // Đăng nhập / đổi user / đăng xuất: cô lập session & đẩy mục khách lên server
   const wasServer = useRef(useServer);
   useEffect(() => {
-    if (wasServer.current && !useServer) setFavorites([]);
+    if (sessionKeyRef.current !== sessionKey) {
+      sessionKeyRef.current = sessionKey;
+      sessionGenerationRef.current += 1;
+      syncRequestIdRef.current += 1;
+      mutationVersionRef.current.clear();
+      activeAbortRef.current?.abort();
+    }
+
+    if (wasServer.current && !useServer) {
+      favoritesRef.current = [];
+      setFavorites([]);
+      setError('');
+      setLoading(false);
+      wasServer.current = useServer;
+      return undefined;
+    }
     wasServer.current = useServer;
-  }, [useServer]);
+
+    syncFromServer();
+    return () => {
+      syncRequestIdRef.current += 1;
+      activeAbortRef.current?.abort();
+    };
+  }, [sessionKey, useServer, syncFromServer]);
 
   // Check if an item is favorited
   const isFavorite = useCallback((productId) => {
@@ -127,7 +208,7 @@ export const FavoritesProvider = ({ children }) => {
     return { id: productId, product_id: productId, name: `Sản phẩm #${productId}`, price: 0, image: '', rating: 5.0, soldCount: 0 };
   };
 
-  // Toggle favorite: cập nhật ngay (optimistic), đồng bộ server khi đã đăng nhập, lỗi thì hoàn tác
+  // Toggle favorite: cập nhật ngay (optimistic), đồng bộ server khi đã đăng nhập, lỗi thì hoàn tác đúng item
   const toggleFavorite = useCallback((productOrId) => {
     if (!productOrId) return false;
 
@@ -135,35 +216,95 @@ export const FavoritesProvider = ({ children }) => {
       ? productOrId.id || productOrId.product_id
       : productOrId;
     const targetId = String(productId);
-    const exists = favoritesRef.current.some(item => idOf(item) === targetId);
-    const previous = favoritesRef.current;
+    const newItem = toLocalItem(productOrId, productId);
+    const optimistic = applyOptimisticFavoriteToggle(favoritesRef.current, targetId, newItem);
 
-    setFavorites(prev => (exists
-      ? prev.filter(item => idOf(item) !== targetId)
-      : [toLocalItem(productOrId, productId), ...prev]));
+    favoritesRef.current = optimistic.nextList;
+    setFavorites((prev) => applyOptimisticFavoriteToggle(prev, targetId, newItem).nextList);
 
     if (useServer) {
-      const call = exists ? serverFavorites.remove(productId) : serverFavorites.add(productId);
+      const nextVersion = (mutationVersionRef.current.get(targetId) || 0) + 1;
+      mutationVersionRef.current.set(targetId, nextVersion);
+      const capturedSessionGen = sessionGenerationRef.current;
+
+      const call = optimistic.wasExisting
+        ? serverFavorites.remove(productId)
+        : serverFavorites.add(productId);
       call.catch((e) => {
         console.error('Failed to sync favorite', e);
-        setFavorites(previous);
+        handleFavoriteMutationError({
+          err: e,
+          targetId,
+          mutationVersion: nextVersion,
+          getCurrentMutationVersion: (id) => mutationVersionRef.current.get(id),
+          sessionGeneration: capturedSessionGen,
+          getCurrentSessionGeneration: () => sessionGenerationRef.current,
+          rollbackInfo: {
+            targetId,
+            wasExisting: optimistic.wasExisting,
+            removedItem: optimistic.removedItem,
+            removedIndex: optimistic.removedIndex,
+          },
+          setFavorites: (updater) => {
+            setFavorites((prev) => {
+              const next = typeof updater === 'function' ? updater(prev) : updater;
+              favoritesRef.current = next;
+              return next;
+            });
+          },
+          notifyError: toast.error,
+          fallbackMessage: optimistic.wasExisting
+            ? 'Không thể bỏ sản phẩm khỏi danh sách yêu thích.'
+            : 'Không thể thêm sản phẩm vào danh sách yêu thích.',
+        });
       });
     }
-    return !exists;
-  }, [useServer]);
+    return !optimistic.wasExisting;
+  }, [useServer, toast]);
 
   // Remove specific item from favorites
   const removeFavorite = useCallback((productId) => {
     const targetId = String(productId);
-    const previous = favoritesRef.current;
-    setFavorites(prev => prev.filter(item => idOf(item) !== targetId));
+    const removedIndex = favoritesRef.current.findIndex((item) => getFavoriteItemId(item) === targetId);
+    const removedItem = removedIndex >= 0 ? favoritesRef.current[removedIndex] : null;
+    const nextList = favoritesRef.current.filter((item) => getFavoriteItemId(item) !== targetId);
+
+    favoritesRef.current = nextList;
+    setFavorites((prev) => prev.filter((item) => getFavoriteItemId(item) !== targetId));
+
     if (useServer) {
+      const nextVersion = (mutationVersionRef.current.get(targetId) || 0) + 1;
+      mutationVersionRef.current.set(targetId, nextVersion);
+      const capturedSessionGen = sessionGenerationRef.current;
+
       serverFavorites.remove(productId).catch((e) => {
         console.error('Failed to remove favorite', e);
-        setFavorites(previous);
+        handleFavoriteMutationError({
+          err: e,
+          targetId,
+          mutationVersion: nextVersion,
+          getCurrentMutationVersion: (id) => mutationVersionRef.current.get(id),
+          sessionGeneration: capturedSessionGen,
+          getCurrentSessionGeneration: () => sessionGenerationRef.current,
+          rollbackInfo: {
+            targetId,
+            wasExisting: Boolean(removedItem),
+            removedItem,
+            removedIndex,
+          },
+          setFavorites: (updater) => {
+            setFavorites((prev) => {
+              const next = typeof updater === 'function' ? updater(prev) : updater;
+              favoritesRef.current = next;
+              return next;
+            });
+          },
+          notifyError: toast.error,
+          fallbackMessage: 'Không thể bỏ sản phẩm khỏi danh sách yêu thích.',
+        });
       });
     }
-  }, [useServer]);
+  }, [useServer, toast]);
 
   // Map representation for fast lookup
   const favoritesMap = useMemo(() => {
@@ -181,10 +322,13 @@ export const FavoritesProvider = ({ children }) => {
   const value = useMemo(() => ({
     favorites,
     favoritesMap,
+    loading,
+    error,
+    retrySync: syncFromServer,
     isFavorite,
     toggleFavorite,
     removeFavorite,
-  }), [favorites, favoritesMap, isFavorite, toggleFavorite, removeFavorite]);
+  }), [favorites, favoritesMap, loading, error, syncFromServer, isFavorite, toggleFavorite, removeFavorite]);
 
   return (
     <FavoritesContext.Provider value={value}>

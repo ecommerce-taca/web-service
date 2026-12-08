@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { ShieldCheck, X, Check } from 'lucide-react';
 import { setup2FA, verify2FA } from '../../services/admin-auth.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess }) {
   const [loading, setLoading] = useState(true);
@@ -35,9 +36,9 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
+        if (!isMounted || isCancellation(err)) return;
         setErrorMessage(
-          err?.response?.data?.message || err?.message || 'Không thể khởi tạo phiên thiết lập 2FA.'
+          getSafeErrorMessage(err, 'Không thể khởi tạo phiên thiết lập 2FA.')
         );
         setLoading(false);
       });
@@ -95,8 +96,9 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
         setErrorMessage('Mã xác thực không hợp lệ. Vui lòng kiểm tra lại đồng hồ thiết bị.');
       }
     } catch (err) {
+      if (isCancellation(err)) return;
       setErrorMessage(
-        err?.response?.data?.message || err?.message || 'Kích hoạt 2FA thất bại. Vui lòng thử lại.'
+        getSafeErrorMessage(err, 'Kích hoạt 2FA thất bại. Vui lòng thử lại.')
       );
     } finally {
       setVerifying(false);

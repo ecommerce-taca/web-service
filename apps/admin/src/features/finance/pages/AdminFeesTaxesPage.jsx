@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
-  Check,
   Edit2,
   ShieldCheck,
   Percent,
@@ -10,6 +9,8 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
+import { useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import CreateFeeRuleModal from '../components/CreateFeeRuleModal';
 import EditTaxRuleModal from '../components/EditTaxRuleModal';
@@ -17,6 +18,7 @@ import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 
 export default function AdminFeesTaxesPage() {
+  const { toast } = useToast();
   const [fees, setFees] = useState([]);
   const [taxes, setTaxes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +30,6 @@ export default function AdminFeesTaxesPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isTaxModalOpen, setIsTaxModalOpen] = useState(false);
   const [selectedTax, setSelectedTax] = useState(null);
-  const [notice, setNotice] = useState('');
   const [ruleToApprove, setRuleToApprove] = useState(null);
   const [isMfaOpen, setIsMfaOpen] = useState(false);
 
@@ -105,10 +106,11 @@ export default function AdminFeesTaxesPage() {
             : r
         )
       );
-      setNotice(`Đã xác thực 2FA và kích hoạt quy tắc biểu phí #${ruleToApprove.version_id}.`);
-      setTimeout(() => setNotice(''), 4000);
-    } catch {
-      setNotice('Không thể phê duyệt biểu phí. Vui lòng thử lại.');
+      toast.success(`Đã xác thực 2FA và kích hoạt quy tắc biểu phí #${ruleToApprove.version_id}.`);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Không thể phê duyệt biểu phí. Vui lòng thử lại.'));
+      }
     } finally {
       setRuleToApprove(null);
       setIsMfaOpen(false);
@@ -164,13 +166,6 @@ export default function AdminFeesTaxesPage() {
           <span>Tạo biểu phí</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* Real Computed Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -467,8 +462,7 @@ export default function AdminFeesTaxesPage() {
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={() => {
           loadData();
-          setNotice('Đã tạo thành công quy tắc biểu phí mới.');
-          setTimeout(() => setNotice(''), 4000);
+          toast.success('Đã tạo thành công quy tắc biểu phí mới.');
         }}
       />
 
@@ -477,8 +471,7 @@ export default function AdminFeesTaxesPage() {
         onClose={() => setIsTaxModalOpen(false)}
         onSuccess={() => {
           loadData();
-          setNotice('Đã cập nhật cấu hình thuế suất thành công.');
-          setTimeout(() => setNotice(''), 4000);
+          toast.success('Đã cập nhật cấu hình thuế suất thành công.');
         }}
         currentTax={selectedTax}
       />

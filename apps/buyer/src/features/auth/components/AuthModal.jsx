@@ -395,7 +395,6 @@ const AuthModal = () => {
     } catch (err) {
       const errorMsg =
         getAuthErrorMessage(err, 'google') ||
-        err.message ||
         'Đăng nhập Google không thành công. Vui lòng thử lại.';
 
       setError(errorMsg);

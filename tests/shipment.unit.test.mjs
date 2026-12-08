@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { AxiosError } from 'axios';
 import { setupBrowserMocks, makeAxiosHttpError } from './test-env.mjs';
 
 const storage = setupBrowserMocks();
@@ -78,6 +79,46 @@ describe('Shipment Utils & Backend Contract', () => {
       extractShipmentErrorMessage(err),
       'Bạn không có quyền xem thông tin vận đơn này.'
     );
+  });
+
+  it('FINAL-01: never leaks raw backend, response.data.message, network, or plain Error messages', () => {
+    const unknownEnvelopeErr = Object.freeze(
+      makeAxiosHttpError({}, 500, {
+        error: {
+          code: 'SHIPMENT_UNKNOWN_DB_ERR',
+          message: 'SQLSTATE[42P01]: relation "shipments" does not exist at ShipmentRepo.java:42',
+        },
+      })
+    );
+    const msg1 = extractShipmentErrorMessage(unknownEnvelopeErr);
+    assert.equal(msg1, 'Không thể tải thông tin vận chuyển.');
+    assert.doesNotMatch(msg1, /SQLSTATE|shipments|ShipmentRepo/i);
+
+    const rawResponseMessageErr = makeAxiosHttpError({}, 502, {
+      message: 'Bad Gateway from http://10.0.0.12:8085/internal/shipment',
+    });
+    const msg2 = extractShipmentErrorMessage(rawResponseMessageErr);
+    assert.equal(msg2, 'Không thể tải thông tin vận chuyển.');
+    assert.doesNotMatch(msg2, /Bad Gateway|10\.0\.0\.12|internal/i);
+
+    const networkErr = new AxiosError('Network Error', 'ERR_NETWORK', {}, {});
+    const msg3 = extractShipmentErrorMessage(networkErr);
+    assert.equal(msg3, 'Không thể tải thông tin vận chuyển.');
+    assert.doesNotMatch(msg3, /Network Error/i);
+
+    const plainTechErr = new Error('Request failed with status code 500; NullPointerException');
+    const msg4 = extractShipmentErrorMessage(plainTechErr);
+    assert.equal(msg4, 'Không thể tải thông tin vận chuyển.');
+    assert.doesNotMatch(msg4, /Request failed|NullPointerException/i);
+  });
+
+  it('FINAL-01: returns empty string for cancellations without emitting error message', () => {
+    const axiosCancel = new AxiosError('canceled', 'ERR_CANCELED');
+    assert.equal(extractShipmentErrorMessage(axiosCancel), '');
+
+    const abortErr = new Error('The operation was aborted');
+    abortErr.name = 'AbortError';
+    assert.equal(extractShipmentErrorMessage(abortErr), '');
   });
 });
 

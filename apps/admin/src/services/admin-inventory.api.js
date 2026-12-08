@@ -1,4 +1,10 @@
 import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
+import {
+  ERROR_CATEGORIES,
+  getSafeErrorMessage,
+  isCancellation,
+  resolveNormalizedError,
+} from '../../../../shared/utils/error-normalizer';
 
 export const ADMIN_INVENTORY_RECON_PERMISSION = 'inventory.reconciliation.read';
 export const RECONCILIATION_STATUSES = ['MATCHED', 'MISMATCH'];
@@ -18,9 +24,25 @@ export const ADMIN_INVENTORY_ERROR_MESSAGES = {
 };
 
 export const normalizeAdminInventoryError = (err) => {
-  const status = err?.response?.status || err?.status || 0;
+  const baseNormalized = resolveNormalizedError(err);
+
+  if (isCancellation(err) || baseNormalized.category === ERROR_CATEGORIES.CANCELLATION) {
+    if (err instanceof Error) {
+      return err;
+    }
+    const canceled = new Error('Request canceled', err !== undefined ? { cause: err } : undefined);
+    canceled.name = err?.name || 'CanceledError';
+    canceled.code = err?.code || 'ERR_CANCELED';
+    canceled.normalizedError = baseNormalized;
+    if (err?.response !== undefined) {
+      canceled.response = err.response;
+    }
+    return canceled;
+  }
+
+  const status = err?.response?.status ?? err?.status ?? baseNormalized.status ?? 0;
   const apiError = err?.response?.data?.error;
-  let code = apiError?.code || err?.code;
+  let code = apiError?.code || err?.code || baseNormalized.code;
 
   if (!code) {
     if (status === 401) code = 'INVENTORY_UNAUTHENTICATED';
@@ -32,15 +54,38 @@ export const normalizeAdminInventoryError = (err) => {
 
   const message =
     ADMIN_INVENTORY_ERROR_MESSAGES[code] ||
-    apiError?.message ||
-    err?.message ||
-    'Không thể tải dữ liệu đối soát tồn kho.';
+    getSafeErrorMessage(
+      err,
+      baseNormalized.category === ERROR_CATEGORIES.UNKNOWN
+        ? 'Không thể tải dữ liệu đối soát tồn kho.'
+        : ''
+    );
 
-  const normalized = new Error(message);
+  const requiresMfa =
+    status === 403 ||
+    status === 428 ||
+    Boolean(baseNormalized.requiresMfa) ||
+    Boolean(err?.requiresMfa);
+
+  const normalized = new Error(message, err !== undefined ? { cause: err } : undefined);
   normalized.code = code;
   normalized.status = status;
-  normalized.traceId = apiError?.trace_id ?? null;
-  normalized.requiresMfa = status === 403 || status === 428;
+  normalized.traceId =
+    apiError?.trace_id ?? apiError?.traceId ?? baseNormalized.traceId ?? err?.traceId ?? null;
+  normalized.requiresMfa = requiresMfa;
+  if (err?.response !== undefined) {
+    normalized.response = err.response;
+  }
+  if (err?.isConcurrencyConflict !== undefined) {
+    normalized.isConcurrencyConflict = Boolean(err.isConcurrencyConflict);
+  }
+  normalized.normalizedError = {
+    ...baseNormalized,
+    code,
+    status: status || baseNormalized.status,
+    traceId: normalized.traceId ?? baseNormalized.traceId,
+    requiresMfa,
+  };
   return normalized;
 };
 

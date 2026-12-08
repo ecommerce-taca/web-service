@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { reviewKyc, getKycDetail } from '../../../services/admin-kyc.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const QUICK_REASONS = [
   'Ảnh CMND/CCCD hoặc ĐKKD bị mờ, không rõ nét.',
@@ -85,11 +86,11 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
       if (onDecisionSuccess) onDecisionSuccess(item.shop_id, decision);
       if (onClose) onClose();
     } catch (err) {
-      setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Có lỗi xảy ra khi thực hiện quyết định KYC.'
-      );
+      if (!isCancellation(err)) {
+        setErrorMessage(
+          getSafeErrorMessage(err, 'Có lỗi xảy ra khi thực hiện quyết định KYC.')
+        );
+      }
     } finally {
       setLoading(false);
     }
