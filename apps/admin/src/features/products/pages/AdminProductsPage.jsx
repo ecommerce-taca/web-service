@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { AlertBanner } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Package,
@@ -34,6 +35,9 @@ const STATUS_TABS = [
 export default function AdminProductsPage() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesError, setCategoriesError] = useState(null);
+  const [categoryReloadTrigger, setCategoryReloadTrigger] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -70,15 +74,28 @@ export default function AdminProductsPage() {
     adminCatalogApi
       .getAdminCategories({ size: 100 })
       .then((res) => {
-        if (isMounted && Array.isArray(res?.data)) {
-          setCategories(res.data);
-        }
+        if (!isMounted) return;
+        setCategories(Array.isArray(res?.data) ? res.data : []);
+        setCategoriesError(null);
+        setCategoriesLoading(false);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!isMounted || isCancellation(err)) return;
+        setCategoriesError(
+          getSafeErrorMessage(err, 'Không thể tải danh mục cho bộ lọc sản phẩm.')
+        );
+        setCategoriesLoading(false);
+      });
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [categoryReloadTrigger]);
+
+  const handleRetryCategories = () => {
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    setCategoryReloadTrigger((v) => v + 1);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -370,7 +387,9 @@ export default function AdminProductsPage() {
               }}
               className="px-3 py-2 text-[12px] font-semibold text-slate-700 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#0A68FF]"
             >
-              <option value="">Tất cả danh mục</option>
+              <option value="">
+                {categoriesError ? 'Không tải được danh mục' : 'Tất cả danh mục'}
+              </option>
               {categories.map((c) => (
                 <option key={c.category_id} value={c.category_id}>
                   {c.name}
@@ -411,6 +430,24 @@ export default function AdminProductsPage() {
               </button>
             </div>
           </div>
+
+          {categoriesError && (
+            <AlertBanner
+              variant="warning"
+              message={categoriesError}
+              action={
+                <button
+                  type="button"
+                  onClick={handleRetryCategories}
+                  disabled={categoriesLoading}
+                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {categoriesLoading ? 'Đang tải...' : 'Thử lại'}
+                </button>
+              }
+              onDismiss={() => setCategoriesError(null)}
+            />
+          )}
         </div>
 
         {/* Table Content */}
