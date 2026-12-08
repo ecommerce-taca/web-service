@@ -14,6 +14,7 @@ const CONTEXT_FALLBACKS = Object.freeze({
   profile: 'Cập nhật thông tin hồ sơ thất bại. Vui lòng thử lại.',
   forgot: 'Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại.',
   reset: 'Đặt lại mật khẩu thất bại, đường dẫn có thể đã hết hạn.',
+  google: 'Đăng nhập Google không thành công. Vui lòng thử lại.',
 });
 
 const DEFAULT_AUTH_FALLBACK = 'Đã có lỗi xảy ra. Vui lòng thử lại sau.';

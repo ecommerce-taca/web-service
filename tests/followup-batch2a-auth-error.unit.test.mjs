@@ -1,9 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { AxiosError } from 'axios';
 
 const { getAuthErrorMessage } = await import(
   '../apps/buyer/src/features/auth/utils/authError.js'
+);
+const { executeGoogleLogin, INVALID_GOOGLE_PAYLOAD_MESSAGE } = await import(
+  '../apps/buyer/src/features/auth/utils/googleLogin.js'
 );
 const { lookupBusinessError } = await import('../shared/utils/error-registry.js');
 const { normalizeError } = await import('../shared/utils/error-normalizer.js');
@@ -156,5 +160,129 @@ describe('Follow-up Batch 2A – B2-01 Auth Error Normalization', () => {
         lookupBusinessError(code, { context: 'verify' }).message
       );
     }
+  });
+
+  it('11. executes real executeGoogleLogin for success, missing user/tokens, ERR_CANCELED, AbortError, backend errors, and unmount safety', async () => {
+    // 1. Success -> calls onSuccess, no error, loading released
+    {
+      let errorMsg = '';
+      let loggedIn = null;
+      let loading = true;
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => ({ data: { user: { id: 'u1' }, tokens: { access_token: 't1' } } }),
+        onSuccess: (u, t) => { loggedIn = { u, t }; },
+        onError: (m) => { errorMsg = m; },
+        onLoadingChange: (v) => { loading = v; },
+      });
+      assert.equal(errorMsg, '');
+      assert.deepEqual(loggedIn, { u: { id: 'u1' }, t: { access_token: 't1' } });
+      assert.equal(loading, false);
+    }
+
+    // 2. Invalid payload missing user or tokens -> safe Vietnamese message, loading released
+    for (const badRes of [
+      { data: { tokens: { access_token: 't1' } } }, // missing user
+      { data: { user: { id: 'u1' } } },             // missing tokens
+      {},
+    ]) {
+      let errorMsg = '';
+      let loggedIn = false;
+      let loading = true;
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => badRes,
+        onSuccess: () => { loggedIn = true; },
+        onError: (m) => { errorMsg = m; },
+        onLoadingChange: (v) => { loading = v; },
+      });
+      assert.equal(loggedIn, false);
+      assert.equal(loading, false);
+      assert.equal(errorMsg, INVALID_GOOGLE_PAYLOAD_MESSAGE);
+    }
+
+    // 3. ERR_CANCELED -> no error shown, loading released
+    {
+      let errorMsg = null;
+      let loading = true;
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => { throw new AxiosError('canceled', 'ERR_CANCELED'); },
+        onSuccess: () => {},
+        onError: (m) => { errorMsg = m; },
+        onLoadingChange: (v) => { loading = v; },
+      });
+      assert.equal(errorMsg, null);
+      assert.equal(loading, false);
+    }
+
+    // 4. AbortError -> no error shown, loading released
+    {
+      let errorMsg = null;
+      let loading = true;
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => {
+          const abortErr = new Error('The user aborted a request.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        },
+        onSuccess: () => {},
+        onError: (m) => { errorMsg = m; },
+        onLoadingChange: (v) => { loading = v; },
+      });
+      assert.equal(errorMsg, null);
+      assert.equal(loading, false);
+    }
+
+    // 5. Normal backend error -> google context fallback & no raw leak, loading released
+    {
+      let errorMsg = '';
+      let loading = true;
+      const rawGoogleErr = makeAxiosErr(400, {
+        error: { code: 'GOOGLE_RAW_ERR', message: 'SQLSTATE 42000 OAuth token verify failed' },
+      });
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => { throw rawGoogleErr; },
+        onSuccess: () => {},
+        onError: (m) => { errorMsg = m; },
+        onLoadingChange: (v) => { loading = v; },
+      });
+      assert.equal(errorMsg, 'Đăng nhập Google không thành công. Vui lòng thử lại.');
+      assert.doesNotMatch(errorMsg, /SQLSTATE|OAuth/i);
+      assert.equal(loading, false);
+    }
+
+    // 6. Unmounted during in-flight request -> no post-unmount state updates
+    {
+      let active = true;
+      let called = false;
+      await executeGoogleLogin({
+        idToken: 'google-id-token',
+        loginWithGoogle: async () => {
+          active = false;
+          return { data: { user: { id: 'u1' }, tokens: { access_token: 't1' } } };
+        },
+        onSuccess: () => { called = true; },
+        onError: () => { called = true; },
+        onLoadingChange: () => { called = true; },
+        isActive: () => active,
+      });
+      assert.equal(called, false);
+    }
+
+    // 7. Existing contexts remain intact
+    assert.equal(getAuthErrorMessage(makeAxiosErr(400, {}), 'resend'), 'Không thể gửi lại email xác thực. Vui lòng thử lại sau.');
+    assert.equal(getAuthErrorMessage(makeAxiosErr(400, {}), 'unknown_ctx'), 'Đã có lỗi xảy ra. Vui lòng thử lại sau.');
+
+    // 8. AuthModal.jsx wires both GIS callback and completeGoogleLogin to executeGoogleLogin without `||` fallback
+    const authModalSrc = fs.readFileSync(
+      new URL('../apps/buyer/src/features/auth/components/AuthModal.jsx', import.meta.url),
+      'utf8'
+    );
+    const matches = authModalSrc.match(/executeGoogleLogin\(/g) || [];
+    assert.equal(matches.length, 2, 'Both Google login callbacks must invoke executeGoogleLogin');
+    assert.doesNotMatch(authModalSrc, /getAuthErrorMessage\(err,\s*'google'\)\s*\|\|/);
   });
 });

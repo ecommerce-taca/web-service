@@ -4,6 +4,7 @@ import { Modal, Input, Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
 import { getAuthErrorMessage } from '../utils/authError';
+import { executeGoogleLogin } from '../utils/googleLogin';
 
 const GoogleIcon = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -49,6 +50,14 @@ const AuthModal = () => {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const googleInitializedRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const isSignIn = mode === 'signin';
   const isForgot = mode === 'forgot';
@@ -79,6 +88,7 @@ const AuthModal = () => {
     setResendInfo('');
     setError('');
     setSuccessMessage('');
+    setGoogleLoading(false);
   }, []);
 
   const handleClose = useCallback(() => {
@@ -135,20 +145,21 @@ const AuthModal = () => {
       try {
         window.google.accounts.id.initialize({
           client_id: clientId,
-          callback: async (credentialResponse) => {
+          callback: (credentialResponse) => {
             if (!credentialResponse?.credential) return;
             setGoogleLoading(true);
-            try {
-              const res = await authApi.loginWithGoogle(credentialResponse.credential);
-              const payload = res?.data?.data || res?.data || res;
-              login(payload.user, payload.tokens);
-              handleClose();
-            } catch (err) {
-              const errorMsg = getAuthErrorMessage(err, 'google') || 'Đăng nhập Google không thành công. Vui lòng thử lại.';
-              setError(errorMsg);
-            } finally {
-              setGoogleLoading(false);
-            }
+            setError('');
+            executeGoogleLogin({
+              idToken: credentialResponse.credential,
+              loginWithGoogle: authApi.loginWithGoogle,
+              onSuccess: (user, tokens) => {
+                login(user, tokens);
+                handleClose();
+              },
+              onError: setError,
+              onLoadingChange: setGoogleLoading,
+              isActive: () => isMountedRef.current,
+            });
           },
           auto_select: false,
           cancel_on_tap_outside: true,
@@ -381,26 +392,18 @@ const AuthModal = () => {
   };
 
   // Hoàn tất đăng nhập sau khi nhận được ID Token
-  const completeGoogleLogin = async (idToken) => {
-    try {
-      const res = await authApi.loginWithGoogle(idToken);
-      const payload = res?.data?.data || res?.data || res;
-
-      if (!payload?.user || !payload?.tokens) {
-        throw new Error('Dữ liệu đăng nhập Google trả về không hợp lệ.');
-      }
-
-      login(payload.user, payload.tokens);
-      handleClose();
-    } catch (err) {
-      const errorMsg =
-        getAuthErrorMessage(err, 'google') ||
-        'Đăng nhập Google không thành công. Vui lòng thử lại.';
-
-      setError(errorMsg);
-      setGoogleLoading(false);
-    }
-  };
+  const completeGoogleLogin = (idToken) =>
+    executeGoogleLogin({
+      idToken,
+      loginWithGoogle: authApi.loginWithGoogle,
+      onSuccess: (user, tokens) => {
+        login(user, tokens);
+        handleClose();
+      },
+      onError: setError,
+      onLoadingChange: setGoogleLoading,
+      isActive: () => isMountedRef.current,
+    });
 
   // Callback nhận Google ID Token
   const handleGoogleCredential = (response) => {
