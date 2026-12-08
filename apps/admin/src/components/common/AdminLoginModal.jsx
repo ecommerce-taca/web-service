@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, Zap, Lock } from 'lucide-react';
 import { signinAdmin, quickDemoAdminLogin, verify2FA } from '../../services/admin-auth.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
   // Step: 'CREDENTIALS' | 'MFA_CHALLENGE'
@@ -33,10 +34,11 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
         if (onClose) onClose();
       }
     } catch (err) {
+      if (isCancellation(err)) return;
       setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Đăng nhập quản trị thất bại. Vui lòng kiểm tra lại thông tin.'
+        getSafeErrorMessage(err, 'Đăng nhập quản trị thất bại. Vui lòng kiểm tra lại thông tin.', {
+          context: 'signin',
+        })
       );
     } finally {
       setLoading(false);
@@ -67,10 +69,9 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
         setErrorMessage('Mã xác thực 2FA không chính xác hoặc đã hết hạn.');
       }
     } catch (err) {
+      if (isCancellation(err)) return;
       setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Xác thực mã 2FA thất bại. Vui lòng thử lại.'
+        getSafeErrorMessage(err, 'Xác thực mã 2FA thất bại. Vui lòng thử lại.')
       );
     } finally {
       setLoading(false);

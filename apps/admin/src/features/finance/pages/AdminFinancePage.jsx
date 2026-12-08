@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Download,
   Check,
@@ -17,6 +17,9 @@ import SettlementBatchDetailModal from '../components/SettlementBatchDetailModal
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import CreateRefundModal from '../components/CreateRefundModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { evaluateAdminFinanceSettledResults } from '../utils/adminFinanceState';
 
 export default function AdminFinancePage() {
   const [summary, setSummary] = useState(null);
@@ -26,7 +29,32 @@ export default function AdminFinancePage() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportFormat, setExportFormat] = useState('xlsx');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(null);
+  const noticeTimerRef = useRef(null);
+
+  const showNotice = useCallback((nextNotice, durationMs = 4000) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setNotice(nextNotice);
+    if (nextNotice && durationMs > 0) {
+      noticeTimerRef.current = setTimeout(() => {
+        setNotice(null);
+        noticeTimerRef.current = null;
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+  const [loadError, setLoadError] = useState('');
+  const [loadStatus, setLoadStatus] = useState('idle');
   const [retryBatchId, setRetryBatchId] = useState(null);
   const [isRetryMfaOpen, setIsRetryMfaOpen] = useState(false);
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
@@ -79,6 +107,7 @@ export default function AdminFinancePage() {
     async (customParams = null) => {
       try {
         setLoadingSummary(true);
+        setLoadError('');
         const summaryParams = customParams || { from: fromDate, to: toDate };
         const [sumRes, reconRes, setRes] = await Promise.allSettled([
           adminFinanceApi.getFinanceSummary(summaryParams),
@@ -86,14 +115,23 @@ export default function AdminFinancePage() {
           adminFinanceApi.getSettlements(),
         ]);
 
-        if (sumRes.status === 'fulfilled' && sumRes.value?.data) {
-          setSummary(sumRes.value.data);
+        const evaluated = evaluateAdminFinanceSettledResults({ sumRes, reconRes, setRes });
+        if (evaluated.summary !== undefined) {
+          setSummary(evaluated.summary);
         }
-        if (reconRes.status === 'fulfilled' && reconRes.value?.data) {
-          setReconciliation(Array.isArray(reconRes.value.data) ? reconRes.value.data : []);
+        if (evaluated.reconciliation !== undefined) {
+          setReconciliation(evaluated.reconciliation);
         }
-        if (setRes.status === 'fulfilled' && setRes.value?.data) {
-          setSettlements(Array.isArray(setRes.value.data) ? setRes.value.data : []);
+        if (evaluated.settlements !== undefined) {
+          setSettlements(evaluated.settlements);
+        }
+
+        setLoadStatus(evaluated.status);
+        setLoadError(evaluated.errorMessage);
+      } catch (err) {
+        if (!isCancellation(err)) {
+          setLoadStatus('error');
+          setLoadError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tài chính. Vui lòng thử lại.'));
         }
       } finally {
         setLoadingSummary(false);
@@ -181,17 +219,27 @@ export default function AdminFinancePage() {
   const handleExport = async () => {
     try {
       setIsExporting(true);
+      setNotice(null);
       const res = await adminFinanceApi.exportFinanceSummary({
         from: fromDate,
         to: toDate,
         format: exportFormat,
       });
-      const url = res?.data?.export_url;
-      if (url) {
-        window.open(url, '_blank');
+      const payload = unwrapApiResponse(res);
+      const url = payload?.export_url;
+      if (!url) {
+        throw new Error('EXPORT_URL_MISSING');
       }
-      setNotice(`Đã xuất báo cáo tài chính (.${exportFormat}).`);
-      setTimeout(() => setNotice(''), 4000);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      showNotice({ type: 'success', text: `Đã xuất báo cáo tài chính (.${exportFormat}).` }, 4000);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        console.error('Export admin finance failed:', err);
+        setNotice({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể xuất báo cáo tài chính lúc này. Vui lòng thử lại.'),
+        });
+      }
     } finally {
       setIsExporting(false);
     }
@@ -200,12 +248,21 @@ export default function AdminFinancePage() {
   const handleViewBatchDetail = async (batchId) => {
     try {
       const res = await adminFinanceApi.getSettlementDetail(batchId);
-      if (res?.data) {
-        setSelectedBatchDetail(res.data);
+      const detail = unwrapApiResponse(res);
+      if (detail) {
+        setSelectedBatchDetail(detail);
         setIsDetailModalOpen(true);
+      } else {
+        setNotice({ type: 'error', text: 'Không tìm thấy chi tiết đợt quyết toán.' });
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      if (!isCancellation(err)) {
+        console.error('Load settlement detail failed:', err);
+        setNotice({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể tải chi tiết đợt quyết toán. Vui lòng thử lại.'),
+        });
+      }
     }
   };
 
@@ -218,12 +275,19 @@ export default function AdminFinancePage() {
     if (!retryBatchId) return;
     try {
       await adminFinanceApi.retrySettlement(retryBatchId, stepUpToken);
-      setNotice(`Đã gửi yêu cầu xử lý lại lô quyết toán #${retryBatchId}.`);
-      setTimeout(() => setNotice(''), 4000);
+      showNotice(
+        { type: 'success', text: `Đã gửi yêu cầu xử lý lại lô quyết toán #${retryBatchId}.` },
+        4000
+      );
       loadData();
       if (isDetailModalOpen) setIsDetailModalOpen(false);
-    } catch {
-      setNotice('Không thể thử lại lô quyết toán. Vui lòng kiểm tra mã 2FA.');
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setNotice({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể thử lại lô quyết toán. Vui lòng kiểm tra mã 2FA.'),
+        });
+      }
     } finally {
       setRetryBatchId(null);
       setIsRetryMfaOpen(false);
@@ -348,10 +412,55 @@ export default function AdminFinancePage() {
         </div>
       </div>
 
+      {loadError && (
+        <div
+          role="alert"
+          className={`p-3.5 rounded-xl border text-[12px] font-semibold flex items-center justify-between gap-3 ${
+            loadStatus === 'partial'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadData()}
+            disabled={loadingSummary}
+            className="px-3 py-1 bg-white border border-current/20 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 hover:bg-slate-50"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {notice && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>{notice}</span>
+        <div
+          role={notice.type === 'error' ? 'alert' : 'status'}
+          className={`p-3.5 border rounded-xl text-[12px] font-semibold flex items-center justify-between gap-2 ${
+            notice.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {notice.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+            ) : (
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            )}
+            <span>{typeof notice === 'string' ? notice : notice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Đóng thông báo"
+            className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -721,10 +830,13 @@ export default function AdminFinancePage() {
         paymentId={selectedPaymentForRefund?.payment_id}
         defaultAmount={selectedPaymentForRefund?.amount}
         onSuccess={(refundData) => {
-          setNotice(
-            `Đã tạo lệnh hoàn tiền #${refundData?.refund_id || 'REF'} thành công.`
+          showNotice(
+            {
+              type: 'success',
+              text: `Đã tạo lệnh hoàn tiền #${refundData?.refund_id || 'REF'} thành công.`,
+            },
+            5000
           );
-          setTimeout(() => setNotice(''), 5000);
           loadData();
         }}
       />

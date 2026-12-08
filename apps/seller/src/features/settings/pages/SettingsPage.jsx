@@ -12,6 +12,7 @@ import {
   VIETNAM_BANK_CATALOG,
 } from '../../../services/seller-shop.api';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 import SettingsSidebarNav from '../components/SettingsSidebarNav';
 import ShopInfoTab from '../components/tabs/ShopInfoTab';
@@ -143,7 +144,8 @@ export default function SettingsPage() {
         }
       })
       .catch((err) => {
-        setLoadError(err?.response?.data?.error?.message || 'Không thể tải cấu hình gian hàng.');
+        if (isCancellation(err)) return;
+        setLoadError(getSafeErrorMessage(err, 'Không thể tải cấu hình gian hàng.'));
       })
       .finally(() => {
         setLoading(false);
@@ -194,7 +196,9 @@ export default function SettingsPage() {
       setIsDirty(false);
       notifySuccess('Đã lưu hồ sơ gian hàng.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu thông tin cửa hàng.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu thông tin cửa hàng.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -241,7 +245,9 @@ export default function SettingsPage() {
       setIsDirty(false);
       notifySuccess('Đã lưu cấu hình kho lấy hàng và vận chuyển.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu cấu hình kho.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu cấu hình kho.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -285,7 +291,9 @@ export default function SettingsPage() {
       setIsDirty(false);
       notifySuccess('Đã cập nhật tài khoản ngân hàng nhận tiền.');
     } catch (err) {
-      setErrorMessage(err?.response?.data?.error?.message || 'Lỗi khi lưu tài khoản ngân hàng.');
+      if (!isCancellation(err)) {
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu tài khoản ngân hàng.'));
+      }
     } finally {
       setSaving(false);
     }

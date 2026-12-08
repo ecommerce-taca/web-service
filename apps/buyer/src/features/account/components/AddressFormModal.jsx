@@ -4,6 +4,7 @@ import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
 import { addressApi } from '../services/address.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { locationApi } from '../services/location.api';
 import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 
@@ -204,8 +205,8 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
       onSuccess?.();
       onClose();
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
-      setError(msg || 'Có lỗi xảy ra khi lưu địa chỉ. Vui lòng thử lại.');
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Có lỗi xảy ra khi lưu địa chỉ. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }

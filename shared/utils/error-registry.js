@@ -1,0 +1,400 @@
+/**
+ * Centralized Business Error Registry for Taca Ecommerce frontend.
+ *
+ * Only maps error codes verified from API contracts and existing domain modules.
+ * Unknown or unverified codes must fall back safely in `error-normalizer.js`.
+ */
+
+const createEntry = (message, meta = {}) =>
+  Object.freeze({
+    message,
+    ...meta,
+  });
+
+export const BUSINESS_ERROR_REGISTRY = Object.freeze({
+  // GATEWAY (docs/api/error-handling.md)
+  GATEWAY_INVALID_REQUEST: createEntry('Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại thông tin.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  GATEWAY_AUTH_REQUIRED: createEntry('Vui lòng đăng nhập để tiếp tục.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  GATEWAY_TOKEN_INVALID: createEntry('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  GATEWAY_TOKEN_EXPIRED: createEntry('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  GATEWAY_PERMISSION_DENIED: createEntry('Bạn không có quyền thực hiện thao tác này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  GATEWAY_RATE_LIMITED: createEntry('Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  GATEWAY_UPSTREAM_TIMEOUT: createEntry('Hệ thống phản hồi chậm. Vui lòng thử lại.', {
+    category: 'timeout',
+    retryable: true,
+  }),
+  GATEWAY_UPSTREAM_UNAVAILABLE: createEntry('Hệ thống đang bảo trì hoặc tạm gián đoạn. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // AUTH (docs/api/error-handling.md & apps/buyer/src/features/auth/utils/authError.js)
+  AUTH_INVALID_CREDENTIALS: createEntry('Email/Số điện thoại hoặc mật khẩu không chính xác.', {
+    category: 'authentication',
+    retryable: false,
+  }),
+  AUTH_EMAIL_ALREADY_EXISTS: createEntry('Địa chỉ email này đã được sử dụng.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_EMAIL_EXISTS: createEntry('Tài khoản hoặc email này đã tồn tại trong hệ thống. Vui lòng đăng nhập.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_PHONE_ALREADY_EXISTS: createEntry('Số điện thoại đã được liên kết với tài khoản khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_PHONE_EXISTS: createEntry('Số điện thoại này đã được sử dụng cho một tài khoản khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_OTP_INVALID: createEntry('Mã OTP không chính xác.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_OTP_EXPIRED: createEntry('Mã OTP đã hết hạn hiệu lực. Vui lòng yêu cầu mã mới.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_ACCOUNT_LOCKED: createEntry('Tài khoản đã bị tạm khóa. Vui lòng thử lại sau hoặc liên hệ bộ phận hỗ trợ.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  AUTH_ACCOUNT_SUSPENDED: createEntry('Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ bộ phận hỗ trợ.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  AUTH_EMAIL_NOT_VERIFIED: createEntry('Email chưa được xác thực. Vui lòng kiểm tra hộp thư để xác nhận tài khoản.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  AUTH_PHONE_NOT_VERIFIED: createEntry('Số điện thoại chưa được xác thực.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  AUTH_VERIFICATION_INVALID: createEntry('Đường dẫn xác thực không hợp lệ, đã hết hạn hoặc đã được sử dụng.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_VERIFICATION_ALREADY_COMPLETE: createEntry(
+    'Tài khoản này đã được xác thực trước đó. Bạn có thể đăng nhập ngay.',
+    {
+      category: 'conflict',
+      retryable: false,
+      contexts: {
+        resend: 'Email của tài khoản này đã được xác thực trước đó.',
+        profile: 'Email của tài khoản này đã được xác thực trước đó.',
+      },
+    }
+  ),
+  AUTH_RESEND_LIMIT_EXCEEDED: createEntry(
+    'Bạn đã yêu cầu gửi lại email xác thực quá số lần cho phép. Vui lòng thử lại sau.',
+    {
+      category: 'rate_limit',
+      retryable: true,
+    }
+  ),
+  AUTH_INVALID_INPUT: createEntry('Thông tin nhập vào không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+    contexts: {
+      signup: 'Thông tin đăng ký không hợp lệ. Vui lòng kiểm tra lại họ tên, email hoặc mật khẩu.',
+    },
+  }),
+  AUTH_USER_NOT_FOUND: createEntry('Không tìm thấy tài khoản trên hệ thống.', {
+    category: 'business',
+    retryable: false,
+    contexts: {
+      signin: 'Tài khoản không tồn tại trên hệ thống. Vui lòng kiểm tra lại hoặc đăng ký mới.',
+      verify: 'Đường dẫn xác thực không hợp lệ hoặc không tìm thấy tài khoản.',
+    },
+  }),
+  AUTH_REFRESH_TOKEN_INVALID: createEntry('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  AUTH_UNAUTHORIZED: createEntry('Phiên làm việc đã hết hạn hoặc bạn không có quyền truy cập.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+
+  // CART (apps/buyer/src/features/cart/services/cart.api.js)
+  CART_INVALID_INPUT: createEntry('Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  CART_UNAUTHENTICATED: createEntry('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  CART_FORBIDDEN: createEntry('Bạn không có quyền thực hiện thao tác này trên giỏ hàng.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  CART_ITEM_NOT_FOUND: createEntry('Sản phẩm không còn tồn tại trong giỏ hàng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CART_PRODUCT_UNAVAILABLE: createEntry('Sản phẩm hoặc phân loại này hiện không khả dụng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CART_TOO_MANY_ITEMS: createEntry('Giỏ hàng đã đạt giới hạn tối đa 100 sản phẩm.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CART_VERSION_CONFLICT: createEntry('Giỏ hàng vừa được cập nhật ở nơi khác. Vui lòng tải lại dữ liệu mới nhất.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  CART_IDEMPOTENCY_CONFLICT: createEntry('Thao tác bị xung đột yêu cầu. Vui lòng thử lại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  CART_DEPENDENCY_UNAVAILABLE: createEntry('Hệ thống kiểm tra sản phẩm/tồn kho tạm thời gián đoạn. Vui lòng thử lại.', {
+    category: 'server',
+    retryable: true,
+  }),
+  CART_STORAGE_UNAVAILABLE: createEntry('Dịch vụ giỏ hàng tạm thời quá tải. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  CART_INTERNAL_ERROR: createEntry('Lỗi hệ thống giỏ hàng. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // ORDER & CHECKOUT (docs/api/error-handling.md, CheckoutPage.jsx, admin-voucher.api.js)
+  ORDER_STOCK_UNAVAILABLE: createEntry('Sản phẩm hoặc biến thể SKU hiện không đủ số lượng tồn kho.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CHECKOUT_STOCK_UNAVAILABLE: createEntry(
+    'Một hoặc nhiều sản phẩm trong đơn không còn đủ tồn kho khả dụng. Vui lòng kiểm tra lại giỏ hàng.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  ORDER_PRICE_CHANGED: createEntry('Đơn giá sản phẩm đã thay đổi trong lúc đặt hàng. Vui lòng kiểm tra và xác nhận lại.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  ORDER_VOUCHER_EXPIRED: createEntry('Mã giảm giá đã hết hạn sử dụng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_VOUCHER_MIN_SPEND_NOT_MET: createEntry('Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giảm giá.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_VOUCHER_INVALID: createEntry('Mã giảm giá không hợp lệ hoặc đã hết hạn sử dụng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_VOUCHER_SLOT_CONFLICT: createEntry(
+    'Xung đột loại mã giảm giá: mỗi đơn hàng chỉ áp dụng tối đa 1 voucher sàn, 1 voucher shop và 1 mã freeship.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  ORDER_VOUCHER_CODE_EXISTS: createEntry('Mã voucher này đã tồn tại trong hệ thống.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  ORDER_VOUCHER_NOT_FOUND: createEntry('Không tìm thấy mã voucher yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_CANNOT_CANCEL: createEntry('Đơn hàng đã bàn giao cho đơn vị vận chuyển, không thể hủy trực tiếp.', {
+    category: 'business',
+    retryable: false,
+  }),
+
+  // PAYMENT & WALLET (docs/api/error-handling.md)
+  PAYMENT_EXPIRED: createEntry('Phiên thanh toán VNPAY QR đã hết hạn. Vui lòng tạo lại mã QR.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PAYMENT_ALREADY_COMPLETED: createEntry('Giao dịch này đã được thanh toán thành công trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  WALLET_INSUFFICIENT_BALANCE: createEntry('Số dư khả dụng trong ví không đủ để thực hiện yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  WALLET_BANK_ACCOUNT_UNVERIFIED: createEntry('Tài khoản ngân hàng chưa được phê duyệt, không thể rút tiền.', {
+    category: 'business',
+    retryable: false,
+  }),
+
+  // KYC (docs/api/error-handling.md)
+  KYC_ALREADY_SUBMITTED: createEntry('Hồ sơ KYC đang chờ duyệt, không thể gửi trùng lặp.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_BLURRY: createEntry('Ảnh chụp giấy tờ chưa rõ nét. Vui lòng chụp lại rõ thông tin.', {
+    category: 'validation',
+    retryable: false,
+  }),
+
+  // PRODUCT (docs/api/error-handling.md, docs/audit/product-catalog, admin-catalog.api.js)
+  PRODUCT_NOT_FOUND: createEntry('Sản phẩm không tồn tại hoặc đã bị xóa.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PRODUCT_UNAVAILABLE: createEntry('Sản phẩm hiện không khả dụng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PRODUCT_INVALID_STATUS: createEntry('Trạng thái sản phẩm không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+
+  // INVENTORY (apps/seller/src/features/inventory/services/seller-inventory.api.js)
+  INVENTORY_INVALID_INPUT: createEntry('Tham số truy vấn hoặc định dạng mã không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  INVENTORY_ADJUSTMENT_INVALID: createEntry(
+    'Dữ liệu điều chỉnh tồn kho không hợp lệ. Vui lòng kiểm tra lại số lượng và lý do.',
+    {
+      category: 'validation',
+      retryable: false,
+    }
+  ),
+  INVENTORY_UNAUTHENTICATED: createEntry('Phiên đăng nhập đã hết hạn hoặc thiếu xác thực.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  INVENTORY_FORBIDDEN: createEntry('Bạn không có quyền hoặc sai phạm vi gian hàng cho SKU này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  INVENTORY_SKU_NOT_FOUND: createEntry('Không tìm thấy SKU trong hệ thống tồn kho.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_SKU_DISABLED: createEntry('SKU đang tạm khóa hoặc lưu trữ, không thể điều chỉnh tồn kho.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_STOCK_INSUFFICIENT: createEntry('Số lượng tồn kho khả dụng không đủ cho thao tác này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_RESERVATION_NOT_FOUND: createEntry('Không tìm thấy bản ghi giữ hàng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_RESERVATION_STATE_INVALID: createEntry('Trạng thái giữ hàng không hợp lệ cho thao tác hiện tại.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_RESERVATION_EXPIRED: createEntry('Lệnh giữ hàng đã hết hạn.', {
+    category: 'business',
+    retryable: false,
+  }),
+  INVENTORY_IDEMPOTENCY_CONFLICT: createEntry('Yêu cầu điều chỉnh bị xung đột khóa giao dịch. Vui lòng thử lại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  INVENTORY_CONCURRENCY_CONFLICT: createEntry(
+    'Tồn kho SKU vừa thay đổi ở phiên khác. Vui lòng tải lại dữ liệu mới nhất trước khi điều chỉnh.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
+  INVENTORY_DEPENDENCY_UNAVAILABLE: createEntry('Dịch vụ tồn kho tạm thời bận. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  INVENTORY_INTERNAL_ERROR: createEntry('Lỗi hệ thống dịch vụ tồn kho. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // SHIPMENT (shared/utils/shipment.js)
+  SHIPMENT_INVALID_INPUT: createEntry('Thông tin vận chuyển không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SHIPMENT_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để xem thông tin vận chuyển.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  SHIPMENT_FORBIDDEN: createEntry('Bạn không có quyền xem thông tin vận đơn này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  SHIPMENT_NOT_FOUND: createEntry('Đơn hàng chưa có thông tin vận đơn.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SHIPMENT_STATE_INVALID: createEntry('Trạng thái vận đơn không hợp lệ cho thao tác này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SHIPMENT_INTERNAL_ERROR: createEntry('Hệ thống vận chuyển đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+});
+
+/**
+ * Look up a verified business error entry by code and optional context.
+ * @param {string|null|undefined} code
+ * @param {{ context?: string }} [options]
+ * @returns {{ code: string, message: string, category?: string, retryable?: boolean, requiresAuth?: boolean, requiresMfa?: boolean } | null}
+ */
+export const lookupBusinessError = (code, options = {}) => {
+  if (!code || typeof code !== 'string') return null;
+  const normalizedCode = code.trim().toUpperCase();
+  if (!normalizedCode) return null;
+
+  const entry = BUSINESS_ERROR_REGISTRY[normalizedCode];
+  if (!entry) return null;
+
+  const contextKey = typeof options?.context === 'string' ? options.context.trim().toLowerCase() : '';
+  const contextMessage = contextKey && entry.contexts ? entry.contexts[contextKey] : null;
+
+  return {
+    code: normalizedCode,
+    message: contextMessage || entry.message,
+    category: entry.category,
+    retryable: entry.retryable,
+    requiresAuth: entry.requiresAuth,
+    requiresMfa: entry.requiresMfa,
+  };
+};

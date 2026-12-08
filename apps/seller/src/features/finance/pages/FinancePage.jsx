@@ -10,11 +10,16 @@ import {
   BarChart3,
 } from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import StatusBadge from '../../../components/common/StatusBadge';
 import WithdrawModal from '../components/WithdrawModal';
 import { sellerFinanceApi } from '../services/seller-finance.api';
 import { getShopProfile } from '../../../services/seller-shop.api';
 import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import {
+  evaluateSellerFinanceSettledResults,
+  formatOrderCountText,
+} from '../utils/sellerFinanceState';
 
 function formatVnd(value) {
   if (value === null || value === undefined || value === '') return '—';
@@ -47,6 +52,7 @@ export default function FinancePage() {
   const [activeTab, setActiveTab] = useState('PAYOUTS');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [loadStatus, setLoadStatus] = useState('idle');
   const [isExporting, setIsExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState(null);
 
@@ -72,61 +78,29 @@ export default function FinancePage() {
         getShopProfile(),
       ]);
 
-      let failedCount = 0;
-      if (walletRes.status === 'fulfilled') {
-        const walletData = unwrapApiResponse(walletRes.value);
-        if (walletData) setWallet(walletData);
-      } else {
-        failedCount += 1;
-      }
+      const evaluated = evaluateSellerFinanceSettledResults({
+        walletRes,
+        revenueRes,
+        ledgerRes,
+        payoutsRes,
+        bankRes,
+        ledgerPage,
+      });
 
-      if (revenueRes.status === 'fulfilled') {
-        const revenueData = unwrapApiResponse(revenueRes.value);
-        if (revenueData) setRevenue(revenueData);
-      } else {
-        failedCount += 1;
-      }
+      if (evaluated.wallet !== undefined) setWallet(evaluated.wallet);
+      if (evaluated.revenue !== undefined) setRevenue(evaluated.revenue);
+      if (evaluated.ledger !== undefined) setLedger(evaluated.ledger);
+      if (evaluated.ledgerMeta !== undefined) setLedgerMeta(evaluated.ledgerMeta);
+      if (evaluated.payouts !== undefined) setPayouts(evaluated.payouts);
+      if (evaluated.bankAccount !== undefined) setBankAccount(evaluated.bankAccount);
 
-      if (ledgerRes.status === 'fulfilled') {
-        const ledgerVal = ledgerRes.value;
-        const ledgerList = unwrapApiResponse(ledgerVal);
-        setLedger(Array.isArray(ledgerList) ? ledgerList : Array.isArray(ledgerList?.items) ? ledgerList.items : []);
-        const metaObj = ledgerVal?.meta || {};
-        const total = Number(metaObj.total ?? (Array.isArray(ledgerList) ? ledgerList.length : 0)) || 0;
-        setLedgerMeta({
-          page: Number(metaObj.page) || ledgerPage,
-          size: Number(metaObj.size) || 20,
-          total,
-          total_pages: Math.max(1, Number(metaObj.total_pages) || Math.ceil(total / 20) || 1),
-        });
-      }
-
-      if (payoutsRes.status === 'fulfilled') {
-        const payoutList = unwrapApiResponse(payoutsRes.value);
-        setPayouts(Array.isArray(payoutList) ? payoutList : Array.isArray(payoutList?.items) ? payoutList.items : []);
-      }
-
-      if (bankRes.status === 'fulfilled') {
-        const shopData = bankRes.value;
-        const bankSummary = shopData?.bank_summary || shopData;
-        if (bankSummary && (bankSummary.bank_name || bankSummary.account_number || bankSummary.account_number_masked || bankSummary.masked_account_number)) {
-          setBankAccount({
-            ...bankSummary,
-            account_number:
-              bankSummary.account_number ||
-              bankSummary.account_number_masked ||
-              bankSummary.masked_account_number ||
-              '',
-          });
-        }
-      }
-
-      if (failedCount >= 2) {
-        setError('Không thể tải dữ liệu tài chính từ máy chủ. Vui lòng thử lại.');
-      }
+      setLoadStatus(evaluated.status);
+      setError(evaluated.errorMessage || null);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.warn('Lỗi khi tải thông tin tài chính người bán:', err);
-      setError(err?.message || 'Không thể tải dữ liệu tài chính.');
+      setLoadStatus('error');
+      setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tài chính.'));
     } finally {
       setLoading(false);
     }
@@ -162,15 +136,19 @@ export default function FinancePage() {
   const handleExport = async () => {
     try {
       setIsExporting(true);
+      setExportNotice(null);
       const res = await sellerFinanceApi.exportRevenue({
         from: fromDate,
         to: toDate,
         granularity,
         format: 'xlsx',
       });
-      const payload = res?.data || res;
+      const payload = unwrapApiResponse(res);
       const url = payload?.export_url;
-      if (url && !url.startsWith('blob:')) {
+      if (!url) {
+        throw new Error('EXPORT_URL_MISSING');
+      }
+      if (!url.startsWith('blob:')) {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
       setExportNotice({
@@ -179,9 +157,14 @@ export default function FinancePage() {
       });
       setTimeout(() => setExportNotice(null), 4000);
     } catch (err) {
-      console.warn('Export revenue failed', err);
-      setExportNotice({ type: 'error', text: 'Không thể xuất báo cáo lúc này. Vui lòng thử lại.' });
-      setTimeout(() => setExportNotice(null), 4000);
+      if (!isCancellation(err)) {
+        console.warn('Export revenue failed', err);
+        setExportNotice({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể xuất báo cáo lúc này. Vui lòng thử lại.'),
+        });
+        setTimeout(() => setExportNotice(null), 4000);
+      }
     } finally {
       setIsExporting(false);
     }
@@ -203,7 +186,11 @@ export default function FinancePage() {
   const taxVal = summary.tax;
   const refundedVal = summary.refunded;
   const netVal = summary.net ?? revenue?.net_revenue;
-  const orderCount = summary.orderCount ?? summary.order_count ?? 0;
+  const rawOrderCount = revenue ? (summary.orderCount ?? summary.order_count) : null;
+  const orderCount =
+    rawOrderCount !== null && rawOrderCount !== undefined && Number.isFinite(Number(rawOrderCount))
+      ? Number(rawOrderCount)
+      : null;
 
   const chartBuckets = useMemo(() => {
     const raw = Array.isArray(revenue?.buckets) ? revenue.buckets : [];
@@ -276,15 +263,25 @@ export default function FinancePage() {
       )}
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-rose-800 text-[13px]">
+        <div
+          role="alert"
+          className={`p-4 border rounded-xl flex items-center justify-between gap-3 text-[13px] ${
+            loadStatus === 'partial'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
           <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${loadStatus === 'partial' ? 'text-amber-600' : 'text-rose-600'}`}
+              aria-hidden="true"
+            />
             <span>{error}</span>
           </div>
           <button
             type="button"
             onClick={fetchFinanceData}
-            className="px-3 py-1.5 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-[12px] font-bold cursor-pointer shrink-0"
+            className="px-3 py-1.5 bg-white border border-current/25 hover:bg-slate-50 rounded-lg text-[12px] font-bold cursor-pointer shrink-0"
           >
             Thử lại
           </button>
@@ -325,7 +322,7 @@ export default function FinancePage() {
           <MetricCard
             label="Tổng doanh thu kỳ"
             value={loading && !revenue ? '...' : formatVnd(grossVal)}
-            subtitle={`${orderCount.toLocaleString('vi-VN')} đơn hàng`}
+            subtitle={formatOrderCountText(orderCount, 'đơn hàng')}
             isPositive={true}
           />
         </div>
@@ -356,7 +353,7 @@ export default function FinancePage() {
           <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-between text-[12px] text-indigo-200">
             <span>Chu kỳ giải ngân: {wallet?.settlement_cycle || 'T+2 định kỳ'}</span>
             <span className="font-semibold text-white">
-              {orderCount.toLocaleString('vi-VN')} đơn hoàn tất
+              {formatOrderCountText(orderCount, 'đơn hoàn tất')}
             </span>
           </div>
         </div>

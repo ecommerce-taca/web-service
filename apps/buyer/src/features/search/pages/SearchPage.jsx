@@ -5,6 +5,7 @@ import FilterSidebar from '../components/FilterSidebar';
 import SortBar from '../components/SortBar';
 import ProductCard from '../../products/components/ProductCard';
 import { productApi } from '../../products/services/product.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { useFavorites } from '../../products/hooks/useFavorites';
 
 const PRICE_MAP = {
@@ -64,13 +65,13 @@ const SearchPage = () => {
         setLoading(false);
       })
       .catch(err => {
-        if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
+        if (isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
           return; // Request was aborted on purpose, do not clear products or show error
         }
         console.error('Failed to search products', err);
         setProducts([]);
         setTotalCount(0);
-        setError(err?.message || 'Không thể tìm kiếm sản phẩm. Vui lòng thử lại.');
+        setError(getSafeErrorMessage(err, 'Không thể tìm kiếm sản phẩm. Vui lòng thử lại.'));
         setLoading(false);
       });
 

@@ -1,4 +1,5 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
 
 const STORAGE_KEY = 'taca_buyer_submitted_reviews';
 export const REVIEW_EDIT_WINDOW_DAYS = 30;
@@ -21,15 +22,10 @@ const ERROR_MESSAGES = {
 
 export const extractReviewErrorMessage = (error) => {
   const errObj = error?.response?.data?.error;
-  if (errObj) {
-    if (errObj.code && ERROR_MESSAGES[errObj.code]) {
-      return ERROR_MESSAGES[errObj.code];
-    }
-    if (errObj.message) {
-      return errObj.message;
-    }
+  if (errObj?.code && ERROR_MESSAGES[errObj.code]) {
+    return ERROR_MESSAGES[errObj.code];
   }
-  return error?.response?.data?.message || error?.message || 'Có lỗi xảy ra. Vui lòng thử lại.';
+  return getSafeErrorMessage(error, 'Có lỗi xảy ra. Vui lòng thử lại.');
 };
 
 const getCurrentUserId = () => {

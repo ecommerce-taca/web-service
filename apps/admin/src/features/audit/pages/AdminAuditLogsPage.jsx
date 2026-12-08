@@ -4,6 +4,7 @@ import { getAuditLogs } from '../../../services/admin-kyc.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const DEFAULT_CATALOG_LOGS = [
   {
@@ -150,14 +151,14 @@ export default function AdminAuditLogsPage() {
           setLoading(false);
         })
         .catch((err) => {
-          if (!isMounted) return;
+          if (!isMounted || isCancellation(err)) return;
           if (isMockMode()) {
             setLogs(DEFAULT_CATALOG_LOGS);
             setTotal(DEFAULT_CATALOG_LOGS.length);
           } else {
             setLogs([]);
             setTotal(0);
-            setError(err?.message || 'Không thể tải nhật ký kiểm toán Catalog.');
+            setError(getSafeErrorMessage(err, 'Không thể tải nhật ký kiểm toán Catalog.'));
           }
           setLoading(false);
         });
@@ -195,14 +196,14 @@ export default function AdminAuditLogsPage() {
           setLoading(false);
         })
         .catch((err) => {
-          if (!isMounted) return;
+          if (!isMounted || isCancellation(err)) return;
           if (isMockMode()) {
             setLogs(DEFAULT_DEMO_LOGS);
             setTotal(DEFAULT_DEMO_LOGS.length);
           } else {
             setLogs([]);
             setTotal(0);
-            setError(err?.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
+            setError(getSafeErrorMessage(err, 'Không thể tải nhật ký kiểm toán hệ thống.'));
           }
           setLoading(false);
         });

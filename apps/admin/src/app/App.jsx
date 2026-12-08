@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, useInRouterContext, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AdminLayout from '../layouts/AdminLayout';
-import { ErrorBoundary } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const AdminKycPage = lazy(() => import('../features/kyc/pages/AdminKycPage'));
@@ -57,14 +57,16 @@ export default function App() {
   const inRouter = useInRouterContext();
 
   return (
-    <ErrorBoundary message="Đã xảy ra sự cố trong Cổng Quản Trị. Vui lòng thử lại hoặc tải lại trang.">
-      {inRouter ? (
-        <AppRoutes />
-      ) : (
-        <BrowserRouter>
+    <ToastProvider>
+      <ErrorBoundary message="Đã xảy ra sự cố trong Cổng Quản Trị. Vui lòng thử lại hoặc tải lại trang.">
+        {inRouter ? (
           <AppRoutes />
-        </BrowserRouter>
-      )}
-    </ErrorBoundary>
+        ) : (
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        )}
+      </ErrorBoundary>
+    </ToastProvider>
   );
 }

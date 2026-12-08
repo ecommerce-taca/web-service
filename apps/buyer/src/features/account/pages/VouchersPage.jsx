@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { Tag, CheckCircle2, AlertCircle, Sparkles, Clock, ShoppingBag } from 'lucide-react';
 import VoucherCard from '../components/VoucherCard';
 import { voucherApi } from '../services/voucher.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
+import AlertBanner from '../../../../../../shared/ui-components/src/components/AlertBanner';
 
 const TABS = [
   { label: 'Tất cả', value: '' },
@@ -18,12 +20,14 @@ const VouchersPage = () => {
   const [redemptions, setRedemptions] = useState([]);
   const [totalSaved, setTotalSaved] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [checkCode, setCheckCode] = useState('');
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkResult, setCheckResult] = useState(null);
 
   const fetchVouchers = useCallback(async (provider) => {
     setLoading(true);
+    setError('');
     try {
       if (provider === 'REDEMPTIONS') {
         const res = await voucherApi.getVoucherRedemptions();
@@ -35,8 +39,10 @@ const VouchersPage = () => {
         const items = response?.data?.data || [];
         setVouchers(items);
       }
-    } catch (error) {
-      console.error('Failed to fetch vouchers:', error);
+    } catch (err) {
+      if (isCancellation(err)) return;
+      console.error('Failed to fetch vouchers:', err);
+      setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -56,9 +62,10 @@ const VouchersPage = () => {
       const data = res?.data || res;
       setCheckResult(data);
     } catch (error) {
+      if (isCancellation(error)) return;
       setCheckResult({
         valid: false,
-        message: error.message || 'Không thể kiểm tra mã vào lúc này'
+        message: getSafeErrorMessage(error, 'Không thể kiểm tra mã vào lúc này')
       });
     } finally {
       setCheckLoading(false);
@@ -158,7 +165,23 @@ const VouchersPage = () => {
         </div>
 
         {/* Nội dung danh sách */}
-        {activeTab === 'REDEMPTIONS' ? (
+        {!loading && error ? (
+          <AlertBanner
+            variant="error"
+            title="Không thể tải dữ liệu voucher"
+            message={error}
+            action={(
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fetchVouchers(activeTab)}
+              >
+                Thử lại
+              </Button>
+            )}
+          />
+        ) : activeTab === 'REDEMPTIONS' ? (
           <div className="space-y-6">
             {/* Banner tổng số tiền đã tiết kiệm */}
             <div className="bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">

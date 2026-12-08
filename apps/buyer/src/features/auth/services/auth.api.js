@@ -660,25 +660,11 @@ export const authApi = {
       return response;
     } catch (err) {
       if (err.response?.status === 404) {
-        try {
-          const response = await apiClient.post('/auth/password/change', {
-            current_password: cleanOld,
-            new_password: cleanNew
-          });
-          return response;
-        } catch (fallbackErr) {
-          // Fallback an toàn nếu BE endpoint chưa hoàn thành
-          if (fallbackErr.response?.status === 404) {
-            const savedUserStr = localStorage.getItem('taca_user');
-            if (savedUserStr) {
-              const currentUser = JSON.parse(savedUserStr);
-              currentUser.password = cleanNew;
-              localStorage.setItem('taca_user', JSON.stringify(currentUser));
-            }
-            return { data: { success: true, message: 'Đổi mật khẩu thành công.' } };
-          }
-          throw fallbackErr;
-        }
+        const response = await apiClient.post('/auth/password/change', {
+          current_password: cleanOld,
+          new_password: cleanNew
+        });
+        return response;
       }
       throw err;
     }

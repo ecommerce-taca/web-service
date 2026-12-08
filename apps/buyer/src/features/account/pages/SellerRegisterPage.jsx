@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Store, Mail, FileText, AlertTriangle, XCircle, CheckCircle2, Rocket, Clock } from 'lucide-react';
 import { useAuth } from '../../auth/hooks/useAuth';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { registerSeller, getSellerRegistrationStatus, fetchSellerRegistrationStatus } from '../services/seller-register.api';
 import SellerPolicyModal from '../components/SellerPolicyModal';
 
@@ -116,11 +117,11 @@ export default function SellerRegisterPage() {
         window.location.href = getSellerUrl('/seller/onboarding');
       }, 1000);
     } catch (err) {
-      setErrorMessage(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Đăng ký không thành công. Vui lòng kiểm tra lại thông tin.'
-      );
+      if (!isCancellation(err)) {
+        setErrorMessage(
+          getSafeErrorMessage(err, 'Đăng ký không thành công. Vui lòng kiểm tra lại thông tin.')
+        );
+      }
       setLoading(false);
     }
   };

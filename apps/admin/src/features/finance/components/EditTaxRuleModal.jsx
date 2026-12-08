@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, ShieldCheck, Percent, Calendar, FileText } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
   const initialPercent = currentTax?.tax_rate_bps != null ? (currentTax.tax_rate_bps / 100).toFixed(1) : '1.0';
@@ -52,12 +53,12 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
       }
       onClose();
     } catch (err) {
-      console.error('Lỗi cập nhật thuế:', err);
-      setError(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Không thể cập nhật cấu hình thuế. Vui lòng kiểm tra lại mã 2FA.'
-      );
+      if (!isCancellation(err)) {
+        console.error('Lỗi cập nhật thuế:', err);
+        setError(
+          getSafeErrorMessage(err, 'Không thể cập nhật cấu hình thuế. Vui lòng kiểm tra lại mã 2FA.')
+        );
+      }
     } finally {
       setIsSubmitting(false);
       setIsMfaOpen(false);

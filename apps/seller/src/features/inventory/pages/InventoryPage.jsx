@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Package,
   AlertTriangle,
@@ -39,6 +41,7 @@ const STATUS_DISPLAY_MAP = {
 };
 
 export default function InventoryPage() {
+  const { toast } = useToast();
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(true);
@@ -55,7 +58,6 @@ export default function InventoryPage() {
   );
 
   const [adjustModalItem, setAdjustModalItem] = useState(null);
-  const [feedback, setFeedback] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -120,8 +122,8 @@ export default function InventoryPage() {
           }
         );
       } catch (err) {
-        if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
-        setError(err?.message || 'Không thể tải dữ liệu tồn kho.');
+        if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+        setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tồn kho.'));
       } finally {
         setLoading(false);
       }
@@ -215,11 +217,9 @@ export default function InventoryPage() {
         return item;
       })
     );
-    setFeedback({
-      type: 'success',
-      message: `Đã cập nhật tồn kho ${matchedSkuCode ? `SKU ${matchedSkuCode}` : 'phân loại'} → Khả dụng: ${Number(updatedData.available_qty ?? 0).toLocaleString('vi-VN')}.`,
-    });
-    setTimeout(() => setFeedback(null), 4000);
+    toast.success(
+      `Đã cập nhật tồn kho ${matchedSkuCode ? `SKU ${matchedSkuCode}` : 'phân loại'} → Khả dụng: ${Number(updatedData.available_qty ?? 0).toLocaleString('vi-VN')}.`
+    );
     setRefreshTick((t) => t + 1);
   };
 
@@ -255,26 +255,6 @@ export default function InventoryPage() {
           <span>Làm mới</span>
         </button>
       </div>
-
-      {/* Feedback Banner */}
-      {feedback && (
-        <div
-          className={`p-3.5 rounded-xl border text-[13px] font-semibold flex items-center justify-between gap-3 ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs underline cursor-pointer shrink-0"
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* KPI Cards computed strictly from real BE response */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

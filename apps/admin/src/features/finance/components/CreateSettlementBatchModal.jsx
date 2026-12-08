@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { X, Calendar, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function CreateSettlementBatchModal({ isOpen, onClose, onSuccess }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -98,11 +99,11 @@ export default function CreateSettlementBatchModal({ isOpen, onClose, onSuccess 
         onClose();
       }
     } catch (err) {
-      setErrorMsg(
-        err?.response?.data?.error?.message ||
-        err?.message ||
-        'Có lỗi xảy ra khi tạo đợt quyết toán.'
-      );
+      if (!isCancellation(err)) {
+        setErrorMsg(
+          getSafeErrorMessage(err, 'Có lỗi xảy ra khi tạo đợt quyết toán.')
+        );
+      }
     } finally {
       setLoading(false);
     }

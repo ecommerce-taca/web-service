@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { updateSellerVoucher } from '../services/seller-voucher.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }) {
   const [name, setName] = useState(voucher?.name || '');
@@ -60,9 +61,9 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
         onClose();
       }, 1000);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.warn('Lỗi cập nhật voucher:', err);
-      const msg = err?.response?.data?.error?.message || err?.message || 'Có lỗi xảy ra khi cập nhật voucher. Vui lòng thử lại.';
-      setError(msg);
+      setError(getSafeErrorMessage(err, 'Có lỗi xảy ra khi cập nhật voucher. Vui lòng thử lại.'));
     } finally {
       setSubmitting(false);
     }

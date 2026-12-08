@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import PropTypes from 'prop-types';
-import { Modal, Button } from '@taca/ui-components';
+import { AlertBanner, Modal, Button } from '@taca/ui-components';
 import { Check, Ticket, AlertCircle, Truck } from 'lucide-react';
 import { voucherApi } from '../../account/services/voucher.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function ApplyVoucherModal({ 
   isOpen, 
@@ -16,6 +17,7 @@ export default function ApplyVoucherModal({
 }) {
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [inputCode, setInputCode] = useState('');
   const [codeMessage, setCodeMessage] = useState(null);
 
@@ -23,6 +25,22 @@ export default function ApplyVoucherModal({
   const [tempShopVoucher, setTempShopVoucher] = useState(selectedShopVoucher);
   const [tempTacaVoucher, setTempTacaVoucher] = useState(selectedTacaVoucher);
   const [tempFreeshipVoucher, setTempFreeshipVoucher] = useState(selectedFreeshipVoucher);
+
+  const loadActiveVouchers = useCallback(async () => {
+    setLoading(true);
+    setFetchError('');
+    try {
+      const res = await voucherApi.getVouchers({ status: 'ACTIVE' });
+      const list = res.data?.data || res.data || [];
+      setVouchers(Array.isArray(list) ? list : []);
+    } catch (err) {
+      if (isCancellation(err)) return;
+      console.error('Lỗi tải voucher:', err);
+      setFetchError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   // Đồng bộ lại lựa chọn khi mở modal
   useEffect(() => {
@@ -34,20 +52,9 @@ export default function ApplyVoucherModal({
       setCodeMessage(null);
 
       // Tải danh sách voucher khả dụng từ API
-      setLoading(true);
-      voucherApi.getVouchers({ status: 'ACTIVE' })
-        .then(res => {
-          const list = res.data?.data || res.data || [];
-          setVouchers(list);
-        })
-        .catch(err => {
-          console.error('Lỗi tải voucher:', err);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
+      loadActiveVouchers();
     }
-  }, [isOpen, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher]);
+  }, [isOpen, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher, loadActiveVouchers]);
 
   // Phân loại voucher theo 3 slots chuẩn Backend: SHOP, PLATFORM, FREESHIP
   const shopVouchers = useMemo(() => {
@@ -202,6 +209,20 @@ export default function ApplyVoucherModal({
         </div>
 
         {/* Danh sách Voucher - Duy nhất 1 thanh cuộn sạch sẽ */}
+        {!loading && fetchError ? (
+          <div className="mb-4">
+            <AlertBanner
+              variant="error"
+              title="Không thể tải danh sách voucher"
+              message={fetchError}
+              action={(
+                <Button type="button" variant="outline" size="sm" onClick={loadActiveVouchers}>
+                  Thử lại
+                </Button>
+              )}
+            />
+          </div>
+        ) : (
         <div className="space-y-6 max-h-[420px] overflow-y-auto pr-1">
           {/* 1. Voucher Cửa hàng (Slot SHOP) */}
           <div>
@@ -452,6 +473,7 @@ export default function ApplyVoucherModal({
             )}
           </div>
         </div>
+        )}
 
         {/* Thanh tóm tắt và nút Xác nhận áp dụng */}
         <div className="mt-6 pt-4 border-t border-taca-border flex items-center justify-between gap-4">

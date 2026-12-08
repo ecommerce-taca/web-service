@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, useInRouterContext, Routes, Route, Navigate } from 'react-router-dom';
 import SellerLayout from '../components/layout/SellerLayout';
-import { ErrorBoundary } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardPage'));
@@ -47,14 +47,16 @@ export default function App() {
   const inRouter = useInRouterContext();
 
   return (
-    <ErrorBoundary message="Đã xảy ra sự cố trong Kênh Người Bán. Vui lòng tải lại trang.">
-      {inRouter ? (
-        <AppRoutes />
-      ) : (
-        <BrowserRouter>
+    <ToastProvider>
+      <ErrorBoundary message="Đã xảy ra sự cố trong Kênh Người Bán. Vui lòng tải lại trang.">
+        {inRouter ? (
           <AppRoutes />
-        </BrowserRouter>
-      )}
-    </ErrorBoundary>
+        ) : (
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        )}
+      </ErrorBoundary>
+    </ToastProvider>
   );
 }

@@ -18,12 +18,13 @@ import {
 import { orderApi } from '../services/order.api';
 import { shipmentApi } from '../services/shipment.api';
 import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   getShipmentStatusInfo,
   getCarrierDisplayName,
   extractShipmentErrorMessage,
 } from '../../../../../../shared/utils/shipment';
-import { Button } from '@taca/ui-components';
+import { Button, useToast } from '@taca/ui-components';
 import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
 import { getOrderStatusInfo } from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
@@ -33,6 +34,7 @@ const OrderDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const { toast } = useToast();
   const [order, setOrder] = useState(null);
   const [shipment, setShipment] = useState(null);
   const [shipmentError, setShipmentError] = useState('');
@@ -58,7 +60,7 @@ const OrderDetailPage = () => {
           throw new Error('Không thể tải chi tiết đơn hàng');
         }
       } else {
-        throw new Error(orderRes.reason?.message || 'Không thể tải chi tiết đơn hàng');
+        throw orderRes.reason || new Error('ORDER_FETCH_FAILED');
       }
 
       if (shipmentRes.status === 'fulfilled') {
@@ -69,7 +71,8 @@ const OrderDetailPage = () => {
         setShipmentError(extractShipmentErrorMessage(shipmentRes.reason));
       }
     } catch (err) {
-      setError(err.message || 'Không thể tải chi tiết đơn hàng');
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Không thể tải chi tiết đơn hàng'));
     } finally {
       if (!signal?.aborted) {
         setLoading(false);
@@ -88,7 +91,7 @@ const OrderDetailPage = () => {
     setReordering(true);
     try {
       for (const item of order.order_items) {
-        await addToCart(
+        const ok = await addToCart(
           {
             id: item.product_id || item.productId,
             product_id: item.product_id || item.productId,
@@ -100,10 +103,16 @@ const OrderDetailPage = () => {
           },
           item.quantity || 1
         );
+        if (!ok) {
+          toast.error('Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.');
+          return;
+        }
       }
       navigate('/cart');
     } catch (e) {
+      if (isCancellation(e)) return;
       console.error('Reorder error:', e);
+      toast.error(getSafeErrorMessage(e, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     } finally {
       setReordering(false);
     }
@@ -514,9 +523,16 @@ const OrderDetailPage = () => {
         amount={finalTotal}
         expiresAt={order.expires_at || order.reservation_expires_at}
         onPaymentSuccess={async () => {
-          await orderApi.markOrderPaid(order.id, order.payment_id || `pay-${order.id}`);
-          setIsVnpayModalOpen(false);
-          fetchOrderDetail();
+          try {
+            await orderApi.markOrderPaid(order.id, order.payment_id || `pay-${order.id}`);
+            setIsVnpayModalOpen(false);
+            fetchOrderDetail();
+          } catch (err) {
+            if (!isCancellation(err)) {
+              setError(getSafeErrorMessage(err, 'Không thể xác nhận trạng thái thanh toán. Vui lòng thử lại.'));
+            }
+            setIsVnpayModalOpen(false);
+          }
         }}
       />
     </div>

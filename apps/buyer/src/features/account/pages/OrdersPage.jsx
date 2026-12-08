@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {  Search, X, ShoppingBag } from 'lucide-react';
+import { AlertBanner, Button } from '@taca/ui-components';
 import OrderCard from '../components/OrderCard';
 import { orderApi } from '../services/order.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const TABS = [
   { label: 'Tất cả', value: '' },
@@ -16,10 +18,12 @@ const OrdersPage = () => {
   const [activeTab, setActiveTab] = useState('');
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
 
   const fetchOrders = useCallback(async (status) => {
     setLoading(true);
+    setError('');
     try {
       const response = await orderApi.getOrders({ page: 1, size: 50, status: status || undefined });
       const items = response?.data?.data || response?.data || [];
@@ -39,8 +43,10 @@ const OrdersPage = () => {
         }))
       }));
       setOrders(formattedOrders);
-    } catch (error) {
-      console.error('Failed to fetch orders:', error);
+    } catch (err) {
+      if (isCancellation(err)) return;
+      console.error('Failed to fetch orders:', err);
+      setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -137,6 +143,22 @@ const OrdersPage = () => {
                 </div>
               ))}
             </div>
+          ) : error ? (
+            <AlertBanner
+              variant="error"
+              title="Không thể tải danh sách đơn hàng"
+              message={error}
+              action={(
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fetchOrders(activeTab)}
+                >
+                  Thử lại
+                </Button>
+              )}
+            />
           ) : filteredOrders.length > 0 ? (
             filteredOrders.map(order => (
               <OrderCard key={order.id} order={order} />

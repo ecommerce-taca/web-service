@@ -8,11 +8,14 @@ import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
 import DeliveryAddressModal from '../components/DeliveryAddressModal';
 import ApplyVoucherModal from '../components/ApplyVoucherModal';
 import VnpayQrModal from '../components/VnpayQrModal';
-import { Button } from '@taca/ui-components';
+import { Button, useToast } from '@taca/ui-components';
 import { Check, AlertTriangle } from 'lucide-react';
+import { getSafeErrorMessage, isCancellation, normalizeError } from '../../../../../../shared/utils/error-normalizer';
+import { formatCheckoutWarnings } from '../utils/checkoutWarning';
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { user } = useAuth();
   const { cartId, selectedItems } = useCart();
 
@@ -146,8 +149,10 @@ export default function CheckoutPage() {
           setPreviewSummary(previewData);
         }
         if (previewData?.warnings && previewData.warnings.length > 0) {
-          const warningMsgs = previewData.warnings.map(w => typeof w === 'string' ? w : (w.message || w.code));
-          setCheckoutError(warningMsgs.join('. '));
+          const warningMsgs = formatCheckoutWarnings(previewData.warnings);
+          if (warningMsgs.length > 0) {
+            setCheckoutError(warningMsgs.join(' '));
+          }
         }
       } catch (err) {
         console.warn('Checkout preview error', err);
@@ -163,7 +168,7 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async () => {
     if (items.length === 0) {
-      alert('Không có sản phẩm nào để thanh toán!');
+      toast.warning('Không có sản phẩm nào để thanh toán!');
       navigate('/cart');
       return;
     }
@@ -218,8 +223,10 @@ export default function CheckoutPage() {
       }
     } catch (e) {
       console.error('Failed to create order', e);
-      const errCode = e?.response?.data?.error?.code || e?.response?.data?.code;
-      const errMsg = e?.response?.data?.error?.message || e?.response?.data?.message;
+      const normalized = e?.normalizedError || normalizeError(e);
+      if (normalized.category === 'cancellation') return;
+
+      const errCode = normalized.code || e?.response?.data?.error?.code || e?.response?.data?.code;
 
       if (errCode === 'ORDER_VOUCHER_SLOT_CONFLICT') {
         setCheckoutError('Xung đột loại voucher: Mỗi đơn hàng chỉ được dùng tối đa 1 voucher sàn, 1 voucher shop và 1 mã freeship.');
@@ -239,7 +246,7 @@ export default function CheckoutPage() {
       } else if (e?.response?.status === 409) {
         setCheckoutError('Giá sản phẩm hoặc tồn kho đã thay đổi trong giỏ hàng. Vui lòng kiểm tra lại đơn hàng.');
       } else {
-        setCheckoutError(errMsg || 'Không thể tạo đơn hàng, vui lòng thử lại sau giây lát.');
+        setCheckoutError(normalized.userMessage || 'Không thể tạo đơn hàng, vui lòng thử lại sau giây lát.');
       }
     } finally {
       setIsSubmitting(false);
@@ -251,9 +258,12 @@ export default function CheckoutPage() {
       if (orderId && paymentId) {
         await orderApi.markOrderPaid(orderId, paymentId);
       }
+      setIsVnpayModalOpen(false);
+      navigate('/account/orders');
     } catch (err) {
-      console.warn('Error marking order as paid', err);
-    } finally {
+      if (!isCancellation(err)) {
+        toast.warning(getSafeErrorMessage(err, 'Không thể đồng bộ trạng thái thanh toán lúc này. Vui lòng kiểm tra trong Đơn mua.'));
+      }
       setIsVnpayModalOpen(false);
       navigate('/account/orders');
     }

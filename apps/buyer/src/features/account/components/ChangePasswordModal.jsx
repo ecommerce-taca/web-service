@@ -4,6 +4,7 @@ import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
 import { authApi } from '../../auth/services/auth.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -77,8 +78,8 @@ const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
         handleClose();
       }, 1200);
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
-      setError(msg || 'Đổi mật khẩu không thành công. Vui lòng kiểm tra lại mật khẩu hiện tại.');
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Đổi mật khẩu không thành công. Vui lòng kiểm tra lại mật khẩu hiện tại.'));
     } finally {
       setLoading(false);
     }

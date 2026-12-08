@@ -1,4 +1,10 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import {
+  ERROR_CATEGORIES,
+  getSafeErrorMessage,
+  isCancellation,
+  resolveNormalizedError,
+} from '../../../../../../shared/utils/error-normalizer';
 
 const STORAGE_KEY = 'taca_cart_items';
 const CART_ID_KEY = 'taca_cart_id';
@@ -142,15 +148,57 @@ const createIdempotencyKey = () => {
  * { error: { code, message, details, trace_id } }
  */
 export const normalizeCartError = (err) => {
-  const status = err?.response?.status || 0;
+  const baseNormalized = resolveNormalizedError(err);
+
+  if (isCancellation(err) || baseNormalized.category === ERROR_CATEGORIES.CANCELLATION) {
+    if (err instanceof Error) {
+      return err;
+    }
+    const canceled = new Error('Request canceled', err !== undefined ? { cause: err } : undefined);
+    canceled.name = err?.name || 'CanceledError';
+    canceled.code = err?.code || 'ERR_CANCELED';
+    canceled.normalizedError = baseNormalized;
+    if (err?.response !== undefined) {
+      canceled.response = err.response;
+    }
+    return canceled;
+  }
+
+  const status = err?.response?.status ?? err?.status ?? baseNormalized.status ?? 0;
   const apiError = err?.response?.data?.error;
-  const code = apiError?.code || (status === 401 ? 'CART_UNAUTHENTICATED' : 'CART_INTERNAL_ERROR');
-  const message = ERROR_MESSAGES[code] || apiError?.message || err?.message || 'Không thể kết nối dịch vụ giỏ hàng.';
-  const normalized = new Error(message);
+  const code =
+    apiError?.code ||
+    baseNormalized.code ||
+    (status === 401 ? 'CART_UNAUTHENTICATED' : 'CART_INTERNAL_ERROR');
+  const message =
+    ERROR_MESSAGES[code] ||
+    getSafeErrorMessage(
+      err,
+      baseNormalized.category === ERROR_CATEGORIES.UNKNOWN
+        ? 'Không thể kết nối dịch vụ giỏ hàng.'
+        : ''
+    );
+  const normalized = new Error(message, err !== undefined ? { cause: err } : undefined);
   normalized.code = code;
   normalized.status = status;
-  normalized.details = apiError?.details || {};
-  normalized.traceId = apiError?.trace_id || null;
+  normalized.details = apiError?.details ?? err?.details ?? {};
+  normalized.traceId =
+    apiError?.trace_id ?? apiError?.traceId ?? baseNormalized.traceId ?? err?.traceId ?? null;
+  if (err?.response !== undefined) {
+    normalized.response = err.response;
+  }
+  if (err?.isConcurrencyConflict !== undefined) {
+    normalized.isConcurrencyConflict = Boolean(err.isConcurrencyConflict);
+  }
+  if (err?.requiresMfa !== undefined || baseNormalized.requiresMfa) {
+    normalized.requiresMfa = Boolean(err?.requiresMfa ?? baseNormalized.requiresMfa);
+  }
+  normalized.normalizedError = {
+    ...baseNormalized,
+    code,
+    status: status || baseNormalized.status,
+    traceId: normalized.traceId ?? baseNormalized.traceId,
+  };
   return normalized;
 };
 

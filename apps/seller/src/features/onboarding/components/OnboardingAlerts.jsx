@@ -1,6 +1,20 @@
 import PropTypes from 'prop-types';
 import { AlertTriangle, XCircle } from 'lucide-react';
 
+const ONBOARDING_BLOCKER_MESSAGES = Object.freeze({
+  SHOP_NOT_REGISTERED: 'Gian hàng chưa được đăng ký. Vui lòng hoàn tất thông tin cửa hàng.',
+  KYC_DOCUMENT_REQUIRED: 'Vui lòng tải lên đầy đủ giấy tờ định danh KYC theo yêu cầu.',
+  PROFILE_INCOMPLETE: 'Hồ sơ cửa hàng chưa hoàn tất. Vui lòng điền đầy đủ thông tin bắt buộc.',
+});
+
+const DEFAULT_BLOCKER_MESSAGE = 'Vui lòng kiểm tra và hoàn tất các thông tin còn thiếu.';
+
+const formatBlockerMessage = (code) => {
+  if (typeof code !== 'string') return DEFAULT_BLOCKER_MESSAGE;
+  const normalized = code.trim().toUpperCase();
+  return ONBOARDING_BLOCKER_MESSAGES[normalized] || DEFAULT_BLOCKER_MESSAGE;
+};
+
 /**
  * Hiển thị các khối cảnh báo trạng thái KYC (Từ chối, Cần bổ sung, Blockers)
  */
@@ -37,7 +51,7 @@ export default function OnboardingAlerts({ kycStatus, rejectReason, blockers }) 
             {(rejectReason || blockers[0]) && (
               <div className="mt-2 p-3 bg-white/90 rounded-xl border border-rose-200/80 text-[12px] font-medium text-slate-800">
                 <span className="font-bold text-rose-700 block mb-0.5">Lý do từ Ban Quản Trị:</span>
-                <span className="italic">"{rejectReason || blockers[0]}"</span>
+                <span className="italic">"{rejectReason || formatBlockerMessage(blockers[0])}"</span>
               </div>
             )}
           </div>
@@ -52,7 +66,7 @@ export default function OnboardingAlerts({ kycStatus, rejectReason, blockers }) 
             <p className="font-bold">Các mục cần bổ sung để hoàn tất xét duyệt:</p>
             <ul className="list-disc list-inside text-[12px] mt-1 space-y-0.5">
               {blockers.map((b) => (
-                <li key={b}>{b}</li>
+                <li key={b}>{formatBlockerMessage(b)}</li>
               ))}
             </ul>
           </div>

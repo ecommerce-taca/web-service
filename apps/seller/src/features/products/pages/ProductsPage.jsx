@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
+import { useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Plus,
   Search,
@@ -44,6 +46,7 @@ const PRODUCT_SORT_OPTIONS = [
 ];
 
 export default function ProductsPage() {
+  const { toast } = useToast();
   const [items, setItems] = useState([]);
   const [inventoryByProduct, setInventoryByProduct] = useState(() => new Map());
   const [brokenImageIds, setBrokenImageIds] = useState(() => new Set());
@@ -112,13 +115,13 @@ export default function ProductsPage() {
       );
       setMeta({ page: Number(resMeta.page) || page, size: Number(resMeta.size) || size, total, total_pages: totalPages });
     } catch (err) {
-      if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+      if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
       console.error('Lỗi khi tải danh sách sản phẩm người bán:', err);
       if (err?.response?.status === 401) {
         setIsAuthError(true);
         setError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập tài khoản Người bán để tiếp tục.');
       } else {
-        setError(err?.response?.data?.error?.message || err?.message || 'Không thể tải danh sách sản phẩm. Vui lòng thử lại!');
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm. Vui lòng thử lại!'));
       }
     } finally {
       setLoading(false);
@@ -174,11 +177,6 @@ export default function ProductsPage() {
     { id: 'warning', label: 'Cảnh báo sắp hết', value: lowStockCount.toLocaleString('vi-VN'), trend: lowStockCount > 0 ? 'Cần kiểm tra kho' : 'Ổn định', isWarning: lowStockCount > 0 },
   ];
 
-  const showToastFeedback = (type, message) => {
-    setFeedback({ type, message });
-    setTimeout(() => setFeedback(null), 4000);
-  };
-
   const displayedItems = activeTab === 'OUT_OF_STOCK'
     ? items.filter((spu) => {
         const stock = resolveSellerProductStock(spu, inventoryByProduct);
@@ -220,14 +218,19 @@ export default function ProductsPage() {
       }
       if (spu.status === 'ACTIVE') {
         await sellerProductApi.unpublishProduct(productId, currentVersion);
-        showToastFeedback('success', `Đã tạm ẩn sản phẩm "${spu.title || spu.name}".`);
+        toast.success(`Đã tạm ẩn sản phẩm "${spu.title || spu.name}".`);
       } else {
         await sellerProductApi.publishProduct(productId, currentVersion);
-        showToastFeedback('success', `Đã đăng bán sản phẩm "${spu.title || spu.name}".`);
+        toast.success(`Đã đăng bán sản phẩm "${spu.title || spu.name}".`);
       }
+      setFeedback(null);
       loadProducts();
     } catch (err) {
-      showToastFeedback('error', `Thao tác thất bại: ${err?.response?.data?.message || err.message}`);
+      if (isCancellation(err)) return;
+      setFeedback({
+        type: 'error',
+        message: getSafeErrorMessage(err, 'Thao tác thất bại. Vui lòng thử lại.'),
+      });
     }
   };
 
@@ -247,11 +250,16 @@ export default function ProductsPage() {
         }
       }
       await sellerProductApi.archiveProduct(productId, currentVersion);
-      showToastFeedback('success', `Đã chuyển sản phẩm "${archiveTarget.title || archiveTarget.name}" vào lưu trữ.`);
+      toast.success(`Đã chuyển sản phẩm "${archiveTarget.title || archiveTarget.name}" vào lưu trữ.`);
+      setFeedback(null);
       setArchiveTarget(null);
       loadProducts();
     } catch (err) {
-      showToastFeedback('error', `Lỗi lưu trữ sản phẩm: ${err?.response?.data?.message || err.message}`);
+      if (isCancellation(err)) return;
+      setFeedback({
+        type: 'error',
+        message: getSafeErrorMessage(err, 'Lỗi lưu trữ sản phẩm. Vui lòng thử lại.'),
+      });
     } finally {
       setArchiving(false);
     }
@@ -273,7 +281,8 @@ export default function ProductsPage() {
           document.body.appendChild(link);
           link.click();
           link.remove();
-          showToastFeedback('success', 'Đang tải xuống tệp danh sách sản phẩm.');
+          setFeedback(null);
+          toast.success('Đang tải xuống tệp danh sách sản phẩm.');
         } else {
           // Tạo tệp CSV/Excel xuất dữ liệu thực tế cho Seller
           const csvRows = [
@@ -299,13 +308,21 @@ export default function ProductsPage() {
           link.click();
           link.remove();
           URL.revokeObjectURL(url);
-          showToastFeedback('success', 'Đã xuất tệp CSV danh sách sản phẩm.');
+          setFeedback(null);
+          toast.success('Đã xuất tệp CSV danh sách sản phẩm.');
         }
       } else {
-        showToastFeedback('error', 'Không nhận được đường dẫn tải xuống từ hệ thống.');
+        setFeedback({
+          type: 'error',
+          message: 'Không nhận được đường dẫn tải xuống từ hệ thống.',
+        });
       }
     } catch (err) {
-      showToastFeedback('error', `Lỗi xuất dữ liệu: ${err?.message || err}`);
+      if (isCancellation(err)) return;
+      setFeedback({
+        type: 'error',
+        message: getSafeErrorMessage(err, 'Lỗi xuất dữ liệu. Vui lòng thử lại.'),
+      });
     }
   };
 

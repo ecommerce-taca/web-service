@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, CheckCircle2, Calendar, Info, Building2, AlertCircle, Check } from 'lucide-react';
 import { sellerFinanceApi } from '../services/seller-finance.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function WithdrawModal({
   isOpen,
@@ -65,8 +66,9 @@ export default function WithdrawModal({
         onClose();
       }, 1500);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('Lỗi khi gửi yêu cầu rút tiền:', err);
-      setErrorMsg(err?.response?.data?.message || 'Không thể gửi yêu cầu rút tiền, vui lòng thử lại.');
+      setErrorMsg(getSafeErrorMessage(err, 'Không thể gửi yêu cầu rút tiền, vui lòng thử lại.'));
     } finally {
       setIsSubmitting(false);
     }

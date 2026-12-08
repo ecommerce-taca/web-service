@@ -6,6 +6,7 @@ import {
 } from '../../../services/admin-kyc.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const INITIAL_USERS = [
   {
@@ -107,7 +108,9 @@ export default function AdminUsersRolesPage() {
           );
           showToast(`Đã cập nhật trạng thái user thành ${newStatus}`);
         } catch (err) {
-          setErrorMessage(err?.message || 'Cập nhật trạng thái thất bại');
+          if (!isCancellation(err)) {
+            setErrorMessage(getSafeErrorMessage(err, 'Cập nhật trạng thái thất bại'));
+          }
         } finally {
           setLoading(false);
         }
@@ -146,7 +149,9 @@ export default function AdminUsersRolesPage() {
           );
           showToast(`Đã ${action === 'GRANT' ? 'cấp' : 'thu hồi'} role ${roleToToggle}`);
         } catch (err) {
-          setErrorMessage(err?.message || 'Cập nhật role thất bại');
+          if (!isCancellation(err)) {
+            setErrorMessage(getSafeErrorMessage(err, 'Cập nhật role thất bại'));
+          }
         } finally {
           setLoading(false);
         }

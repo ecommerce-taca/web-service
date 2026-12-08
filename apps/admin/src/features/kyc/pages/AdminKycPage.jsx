@@ -11,6 +11,7 @@ import {
 import { getKycQueue } from '../../../services/admin-kyc.api';
 import KycReviewModal from '../components/KycReviewModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const STATUS_TABS = [
   { key: 'PENDING', label: 'Chờ duyệt' },
@@ -65,8 +66,8 @@ export default function AdminKycPage() {
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
-        setError(err?.message || 'Không thể tải danh sách hàng đợi KYC.');
+        if (!isMounted || isCancellation(err)) return;
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách hàng đợi KYC.'));
         setLoading(false);
       });
 

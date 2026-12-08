@@ -9,6 +9,7 @@ import {
   saveItemMeta,
 } from '../services/cart.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const DEMO_MOCK_ITEMS = [
   {
@@ -104,8 +105,8 @@ export const CartProvider = ({ children }) => {
       });
     } catch (err) {
       if (!isMountedRef.current) return;
-      if (err?.status !== 401) {
-        setError(err?.message || 'Không thể tải giỏ hàng từ hệ thống.');
+      if (err?.status !== 401 && !isCancellation(err)) {
+        setError(getSafeErrorMessage(err, 'Không thể tải giỏ hàng từ hệ thống.'));
       }
     } finally {
       if (isMountedRef.current) {
@@ -247,7 +248,9 @@ export const CartProvider = ({ children }) => {
         setSelectedIds((prev) => (prev.includes(realItemId) ? prev : [...prev, realItemId]));
         return true;
       } catch (err) {
-        setError(err?.message || 'Không thể thêm sản phẩm vào giỏ hàng.');
+        if (!isCancellation(err)) {
+          setError(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng.'));
+        }
         if (err?.code === 'CART_VERSION_CONFLICT') {
           refreshCart();
         }
@@ -314,8 +317,8 @@ export const CartProvider = ({ children }) => {
       try {
         await cartApi.removeItem(itemId);
       } catch (err) {
-        if (err?.code !== 'CART_ITEM_NOT_FOUND') {
-          setError(err?.message || 'Không thể xóa sản phẩm khỏi giỏ hàng.');
+        if (err?.code !== 'CART_ITEM_NOT_FOUND' && !isCancellation(err)) {
+          setError(getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'));
           refreshCart();
         }
       }
@@ -373,8 +376,10 @@ export const CartProvider = ({ children }) => {
           }
         } catch (err) {
           if (!isMountedRef.current) return;
-          setError(err?.message || 'Không thể cập nhật số lượng sản phẩm.');
-          refreshCart();
+          if (!isCancellation(err)) {
+            setError(getSafeErrorMessage(err, 'Không thể cập nhật số lượng sản phẩm.'));
+            refreshCart();
+          }
         }
       }, 350);
     }

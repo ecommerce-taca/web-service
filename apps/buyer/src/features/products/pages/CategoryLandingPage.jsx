@@ -20,6 +20,7 @@ import {
 import ProductCard from '../components/ProductCard';
 import FilterSidebar from '../../search/components/FilterSidebar';
 import { productApi } from '../services/product.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { useFavorites } from '../hooks/useFavorites';
 
 const PRICE_MAP = {
@@ -168,9 +169,10 @@ const CategoryLandingPage = () => {
       })
       .catch(err => {
         if (isMounted) {
+          if (isCancellation(err)) return;
           console.error('Failed to load category products', err);
           setProducts([]);
-          setError(err?.message || 'Không thể tải danh sách sản phẩm trong danh mục.');
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
           setLoading(false);
         }
       });

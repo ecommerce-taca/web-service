@@ -599,12 +599,7 @@ export const deleteKycDocument = async (documentId) => {
     return { success: true, document_id: documentId };
   }
 
-  let res = null;
-  try {
-    res = await apiClient.delete(`/seller/onboarding/kyc/documents/${documentId}`);
-  } catch (err) {
-    console.warn('API xóa tài liệu KYC trả về lỗi (có thể backend chưa hỗ trợ DELETE):', err);
-  }
+  const res = await apiClient.delete(`/seller/onboarding/kyc/documents/${documentId}`);
 
   const currentDocs = getStoredKycDocs();
   const filtered = currentDocs.filter((d) => d.id !== documentId);

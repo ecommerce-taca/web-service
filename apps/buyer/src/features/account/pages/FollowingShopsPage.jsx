@@ -1,23 +1,29 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, Store, Search, X,  Users } from 'lucide-react';
-import { Badge } from '@taca/ui-components';
+import { AlertBanner, Badge, Button, useToast } from '@taca/ui-components';
 import { shopApi } from '../../shops/services/shop.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const FollowingShopsPage = () => {
+  const { toast } = useToast();
   const [shops, setShops] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
   const fetchFollowing = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await shopApi.getFollowingShops();
       const list = res?.data || [];
       setShops(Array.isArray(list) ? list : []);
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('[FollowingShopsPage] fetchFollowing error:', err);
+      setError(getSafeErrorMessage(err, 'Không thể tải danh sách cửa hàng đang theo dõi. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -42,8 +48,9 @@ const FollowingShopsPage = () => {
       await shopApi.unfollowShop(shopId);
       setShops((prev) => prev.filter((s) => s.shop_id !== shopId && s.id !== shopId));
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('[FollowingShopsPage] unfollow error:', err);
-      alert('Không thể bỏ theo dõi gian hàng lúc này');
+      toast.error(getSafeErrorMessage(err, 'Không thể bỏ theo dõi gian hàng lúc này.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -111,6 +118,17 @@ const FollowingShopsPage = () => {
               </div>
             ))}
           </div>
+        ) : error ? (
+          <AlertBanner
+            variant="error"
+            title="Không thể tải danh sách cửa hàng đang theo dõi"
+            message={error}
+            action={(
+              <Button type="button" variant="outline" size="sm" onClick={fetchFollowing}>
+                Thử lại
+              </Button>
+            )}
+          />
         ) : filteredShops.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredShops.map((item) => {

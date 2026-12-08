@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, Download, FileSpreadsheet, UploadCloud, AlertTriangle } from 'lucide-react';
 import sellerProductApi from '../services/seller-product.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024; // 2MB (khớp SellerImportController)
 const POLL_INTERVAL_MS = 1200;
@@ -17,15 +18,29 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
   const pollTimerRef = useRef(null);
+  const pollSessionRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const isOpenRef = useRef(isOpen);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    isOpenRef.current = isOpen;
+    if (!isOpen) {
+      pollSessionRef.current += 1;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    }
     return () => {
+      isMountedRef.current = false;
+      pollSessionRef.current += 1;
       if (pollTimerRef.current) {
         clearTimeout(pollTimerRef.current);
         pollTimerRef.current = null;
       }
     };
-  }, []);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -44,7 +59,8 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
         window.URL.revokeObjectURL(url);
       }
     } catch (err) {
-      setError(`Không thể tải file mẫu: ${err?.message || err}`);
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Không thể tải file mẫu. Vui lòng thử lại.'));
     } finally {
       setDownloadingTemplate(false);
     }
@@ -85,7 +101,10 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
     validateAndSetFile(dropped);
   };
 
-  const pollJobStatus = async (jobId, attempt = 0) => {
+  const pollJobStatus = async (jobId, attempt = 0, sessionId = pollSessionRef.current) => {
+    if (!isMountedRef.current || !isOpenRef.current || pollSessionRef.current !== sessionId) {
+      return;
+    }
     if (attempt >= MAX_POLL_ATTEMPTS) {
       setLoading(false);
       setError('Quá thời gian chờ xử lý tác vụ import. Vui lòng thử kiểm tra lại sau.');
@@ -93,6 +112,9 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
     }
     try {
       const statusRes = await sellerProductApi.getImportJobStatus(jobId);
+      if (!isMountedRef.current || !isOpenRef.current || pollSessionRef.current !== sessionId) {
+        return;
+      }
       const data = statusRes?.data || {};
       const status = data.status || 'PROCESSING';
       const totalRows = Number(data.total_rows ?? 0);
@@ -126,11 +148,24 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
       }
 
       pollTimerRef.current = setTimeout(() => {
-        pollJobStatus(jobId, attempt + 1);
+        pollJobStatus(jobId, attempt + 1, sessionId);
       }, POLL_INTERVAL_MS);
     } catch (pollErr) {
+      if (
+        !isMountedRef.current ||
+        !isOpenRef.current ||
+        pollSessionRef.current !== sessionId ||
+        isCancellation(pollErr)
+      ) {
+        return;
+      }
       setLoading(false);
-      setError(`Lỗi kiểm tra tiến độ: ${pollErr?.response?.data?.message || pollErr.message}`);
+      setError(
+        getSafeErrorMessage(
+          pollErr,
+          'Không thể kiểm tra trạng thái nhập sản phẩm. Vui lòng thử lại.'
+        )
+      );
     }
   };
 
@@ -162,7 +197,8 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
       }, 600);
     } catch (err) {
       setLoading(false);
-      setError(`Không thể gửi tệp nhập dữ liệu: ${err?.response?.data?.message || err.message}`);
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Không thể gửi tệp nhập dữ liệu. Vui lòng thử lại.'));
     }
   };
 
@@ -186,7 +222,8 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
         window.URL.revokeObjectURL(url);
       }
     } catch (err) {
-      setError(`Lỗi tải báo cáo: ${err?.message || err}`);
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Lỗi tải báo cáo. Vui lòng thử lại.'));
     }
   };
 

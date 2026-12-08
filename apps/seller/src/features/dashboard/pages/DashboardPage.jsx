@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ClipboardList,
   X,
-  Check,
   Download,
   ShieldCheck,
   ClipboardCheck,
@@ -15,7 +14,8 @@ import {
   ShoppingBag,
   BarChart3,
 } from 'lucide-react';
-import { Button, EmptyState } from '@taca/ui-components';
+import { Button, EmptyState, useToast } from '@taca/ui-components';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
 import OrderDetailModal from '../../orders/components/OrderDetailModal';
@@ -93,16 +93,17 @@ export default function DashboardPage() {
     isMockMode() ? SELLER_MOCK_DATA.dashboard.recentOrders : []
   );
 
+  const { toast } = useToast();
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [exporting, setExporting] = useState(false);
-  const [reportMessage, setReportMessage] = useState('');
   const [onboardingProgress, setOnboardingProgress] = useState(null);
-  const reportTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const { notification, dismissNotification } = useSellerRealtimeStatus();
 
   useEffect(() => {
     let ignore = false;
+    isMountedRef.current = true;
     const loadProgress = () => {
       getOnboardingProgress()
         .then((data) => {
@@ -117,9 +118,9 @@ export default function DashboardPage() {
 
     return () => {
       ignore = true;
+      isMountedRef.current = false;
       window.removeEventListener('taca:kyc_updated', loadProgress);
       window.removeEventListener('storage', loadProgress);
-      if (reportTimerRef.current) clearTimeout(reportTimerRef.current);
     };
   }, []);
 
@@ -293,7 +294,6 @@ export default function DashboardPage() {
 
   const handleDownloadReport = async () => {
     setExporting(true);
-    setReportMessage('');
     try {
       const { from, to } = getRecent7DaysRange();
       const res = await sellerFinanceApi.exportRevenue({ from, to, format: 'csv' });
@@ -301,13 +301,15 @@ export default function DashboardPage() {
       if (exportUrl && exportUrl !== '#') {
         window.open(exportUrl, '_blank', 'noopener,noreferrer');
       }
-      setReportMessage('Đã tải báo cáo doanh thu (.csv)');
-      if (reportTimerRef.current) clearTimeout(reportTimerRef.current);
-      reportTimerRef.current = setTimeout(() => setReportMessage(''), 4000);
-    } catch {
-      setReportMessage('Không thể xuất báo cáo lúc này.');
+      toast.success('Đã tải báo cáo doanh thu (.csv)');
+    } catch (err) {
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Không thể xuất báo cáo lúc này. Vui lòng thử lại.'));
+      }
     } finally {
-      setExporting(false);
+      if (isMountedRef.current) {
+        setExporting(false);
+      }
     }
   };
 
@@ -366,12 +368,6 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">
-          {reportMessage && (
-            <span className="text-[12px] text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{reportMessage}</span>
-            </span>
-          )}
           <Button
             variant="secondary"
             size="sm"

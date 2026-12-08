@@ -4,15 +4,16 @@ import {
   Search,
   Edit2,
   Ban,
-  CheckCircle2,
   AlertCircle,
   RefreshCw,
   ChevronLeft,
   ChevronRight,
   X,
 } from 'lucide-react';
+import { useToast } from '@taca/ui-components';
 import { adminVoucherApi } from '../../../services/admin-voucher.api';
 import PlatformVoucherModal from '../components/PlatformVoucherModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 
@@ -24,6 +25,7 @@ const STATUS_TABS = [
 ];
 
 export default function AdminVouchersPage() {
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('ALL');
   const [scopeFilter, setScopeFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -40,13 +42,13 @@ export default function AdminVouchersPage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState('');
   const [reloadTrigger, setReloadTrigger] = useState(0);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState(null);
 
   const [deactivatingVoucher, setDeactivatingVoucher] = useState(null);
+  const [deactivating, setDeactivating] = useState(false);
   const [isMfaDeactivateOpen, setIsMfaDeactivateOpen] = useState(false);
 
   useEffect(() => {
@@ -78,8 +80,8 @@ export default function AdminVouchersPage() {
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
-        setError(err?.message || 'Không thể tải danh sách voucher.');
+        if (!isMounted || isCancellation(err)) return;
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher.'));
         setLoading(false);
       });
 
@@ -99,12 +101,11 @@ export default function AdminVouchersPage() {
   };
 
   const handleModalSuccess = (savedVoucher, isEditing) => {
-    setNotice(
+    toast.success(
       isEditing
         ? `Đã cập nhật voucher ${savedVoucher.code}.`
         : `Đã phát hành voucher ${savedVoucher.code}.`
     );
-    setTimeout(() => setNotice(''), 4000);
     setReloadTrigger((v) => v + 1);
   };
 
@@ -114,19 +115,22 @@ export default function AdminVouchersPage() {
   };
 
   const executeDeactivate = async (stepUpToken) => {
-    if (!deactivatingVoucher) return;
+    if (!deactivatingVoucher || deactivating) return;
+    setDeactivating(true);
     try {
       await adminVoucherApi.deleteAdminVoucher(
         deactivatingVoucher.voucher_id,
         { version: deactivatingVoucher.version || 1 },
         stepUpToken
       );
-      setNotice(`Đã ngừng voucher ${deactivatingVoucher.code}.`);
-      setTimeout(() => setNotice(''), 4000);
+      toast.success(`Đã ngừng voucher ${deactivatingVoucher.code}.`);
       setReloadTrigger((v) => v + 1);
-    } catch {
-      setNotice('Không thể ngừng voucher. Vui lòng thử lại.');
+    } catch (err) {
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Không thể kết thúc voucher. Vui lòng thử lại.'));
+      }
     } finally {
+      setDeactivating(false);
       setDeactivatingVoucher(null);
     }
   };
@@ -180,13 +184,6 @@ export default function AdminVouchersPage() {
           <span>Tạo voucher toàn sàn</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* 4 Real Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

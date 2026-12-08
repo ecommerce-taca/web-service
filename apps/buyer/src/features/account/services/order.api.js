@@ -318,18 +318,16 @@ export const orderApi = {
    */
   cancelOrder: async (orderId, version = 1, reason = 'BUYER_CANCEL') => {
     if (!isMockMode()) {
-      try {
-        await apiClient.patch(`/orders/${orderId}/cancel`, {
-          reason,
-          version,
-        }, {
-          headers: {
-            'Idempotency-Key': generateIdempotencyKey(),
-          }
-        });
-      } catch (err) {
-        console.warn(`API Gateway PATCH /orders/${orderId}/cancel failed`, err);
-      }
+      const res = await apiClient.patch(`/orders/${orderId}/cancel`, {
+        reason,
+        version,
+      }, {
+        headers: {
+          'Idempotency-Key': generateIdempotencyKey(),
+        }
+      });
+      const data = unwrapApiResponse(res);
+      return createResponseEnvelope(data ?? res);
     }
 
     const stored = getStoredOrders();
@@ -344,30 +342,29 @@ export const orderApi = {
    * @param {string} paymentId
    */
   markOrderPaid: async (orderId, paymentId) => {
-    if (!isMockMode() && paymentId) {
-      try {
-        const res = await apiClient.get(`/payments/${paymentId}/status`);
-        const statusData = res?.data?.data || res?.data || {};
-        if (statusData.status === 'SUCCESS') {
-          const stored = getStoredOrders();
-          const updated = stored.map(o => {
-            if (o.id === orderId || o.order_number === orderId) {
-              return {
-                ...o,
-                status: 'CONFIRMED',
-                payment_status: 'SUCCESS',
-                payment_id: paymentId,
-                paid_at: new Date().toISOString()
-              };
-            }
-            return o;
-          });
-          saveStoredOrders(updated);
-        }
-        return res?.data;
-      } catch (err) {
-        console.warn(`Payment status check failed for ${paymentId}:`, err);
+    if (!isMockMode()) {
+      if (!paymentId) {
+        throw new Error('PAYMENT_ID_REQUIRED');
       }
+      const res = await apiClient.get(`/payments/${paymentId}/status`);
+      const statusData = unwrapApiResponse(res) || {};
+      if (statusData.status === 'SUCCESS') {
+        const stored = getStoredOrders();
+        const updated = stored.map(o => {
+          if (o.id === orderId || o.order_number === orderId) {
+            return {
+              ...o,
+              status: 'CONFIRMED',
+              payment_status: 'SUCCESS',
+              payment_id: paymentId,
+              paid_at: new Date().toISOString()
+            };
+          }
+          return o;
+        });
+        saveStoredOrders(updated);
+      }
+      return createResponseEnvelope(statusData);
     }
 
     const stored = getStoredOrders();

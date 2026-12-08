@@ -2,36 +2,41 @@ import { useState, useEffect, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import { useParams } from 'react-router-dom';
 import { Star, Check, Plus } from 'lucide-react';
-import { Button, Badge } from '@taca/ui-components';
+import { AlertBanner, Button, Badge, useToast } from '@taca/ui-components';
 import { shopApi } from '../services/shop.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const DEFAULT_SHOP_ID = '01912f31-7a1b-7c12-9c55-8b1c34a6d921';
 
 const formatFollowersCount = (count) => {
-  if (!count && count !== 0) return '0';
-  if (count >= 1000000) {
-    return `${(count / 1000000).toFixed(1)}M`.replace('.0M', 'M');
+  if (count === null || count === undefined || !Number.isFinite(Number(count))) return '—';
+  const numeric = Number(count);
+  if (numeric >= 1000000) {
+    return `${(numeric / 1000000).toFixed(1)}M`.replace('.0M', 'M');
   }
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}k`.replace('.0k', 'k');
+  if (numeric >= 1000) {
+    return `${(numeric / 1000).toFixed(1)}k`.replace('.0k', 'k');
   }
-  return count.toLocaleString('vi-VN');
+  return numeric.toLocaleString('vi-VN');
 };
 
 const ShopHero = ({ shopId, onShopLoaded }) => {
+  const { toast } = useToast();
   const routeParams = useParams();
   const effectiveShopId = shopId || routeParams?.shopId || routeParams?.id || DEFAULT_SHOP_ID;
 
   const [shop, setShop] = useState(null);
-  const [followersCount, setFollowersCount] = useState(12500);
+  const [followersCount, setFollowersCount] = useState(null);
   const [isFollowing, setIsFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
   const [followActionLoading, setFollowActionLoading] = useState(false);
 
   // Fetch dữ liệu Shop Profile (#45) & Followers Count (#44)
   const fetchShopData = useCallback(async () => {
     if (!effectiveShopId) return;
     setLoading(true);
+    setProfileError('');
     try {
       const [profileRes, countRes] = await Promise.allSettled([
         shopApi.getShopProfile(effectiveShopId),
@@ -41,27 +46,42 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
       let loadedProfile = null;
       if (profileRes.status === 'fulfilled') {
         const payload = profileRes.value?.data || profileRes.value;
-        loadedProfile = payload;
-        setShop(payload);
-        if (typeof payload.is_following === 'boolean') {
-          setIsFollowing(payload.is_following);
-        }
-        if (onShopLoaded) {
-          onShopLoaded(payload);
+        if (payload && typeof payload === 'object') {
+          loadedProfile = payload;
+          setShop(payload);
+          if (typeof payload.is_following === 'boolean') {
+            setIsFollowing(payload.is_following);
+          }
+          if (onShopLoaded) {
+            onShopLoaded(payload);
+          }
+        } else {
+          setShop(null);
+          setProfileError('Không thể tải thông tin gian hàng lúc này.');
         }
       } else {
-        console.error('[ShopHero] getShopProfile error:', profileRes.reason);
+        if (!isCancellation(profileRes.reason)) {
+          console.error('[ShopHero] getShopProfile error:', profileRes.reason);
+          setShop(null);
+          setProfileError(
+            getSafeErrorMessage(profileRes.reason, 'Không thể tải thông tin gian hàng lúc này.')
+          );
+        }
       }
 
       if (countRes.status === 'fulfilled') {
         const countPayload = countRes.value?.data || countRes.value;
-        const count = countPayload?.followers_count ?? loadedProfile?.followers_count ?? 12500;
+        const count = countPayload?.followers_count ?? loadedProfile?.followers_count ?? null;
         setFollowersCount(count);
-      } else if (loadedProfile?.followers_count) {
+      } else if (loadedProfile?.followers_count != null) {
         setFollowersCount(loadedProfile.followers_count);
+      } else {
+        setFollowersCount(null);
       }
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('[ShopHero] fetch error:', err);
+      setProfileError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng lúc này.'));
     } finally {
       setLoading(false);
     }
@@ -88,8 +108,9 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
         setFollowersCount((prev) => prev + 1);
       }
     } catch (err) {
+      if (isCancellation(err)) return;
       console.error('[ShopHero] handleToggleFollow error:', err);
-      alert(err?.response?.data?.message || err?.message || 'Thao tác theo dõi thất bại');
+      toast.error(getSafeErrorMessage(err, 'Thao tác theo dõi thất bại'));
     } finally {
       setFollowActionLoading(false);
     }
@@ -114,11 +135,28 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
     );
   }
 
-  const shopName = shop?.name || 'Gian hàng Taca';
-  const isOfficial = shop?.is_official ?? true;
-  const rating = shop?.rating || 4.9;
-  const responseRate = shop?.response_rate || '98%';
-  const responseTime = shop?.response_time || 'Hoạt động gần đây';
+  if (profileError && !shop) {
+    return (
+      <div className="mb-6">
+        <AlertBanner
+          variant="error"
+          title="Không thể tải thông tin gian hàng"
+          message={profileError}
+          action={(
+            <Button type="button" variant="outline" size="sm" onClick={fetchShopData}>
+              Thử lại
+            </Button>
+          )}
+        />
+      </div>
+    );
+  }
+
+  const shopName = shop?.name || 'Gian hàng';
+  const isOfficial = shop?.is_official ?? false;
+  const rating = shop?.rating ?? '—';
+  const responseRate = shop?.response_rate || null;
+  const responseTime = shop?.response_time || '';
   const logoUrl = shop?.logo_url;
 
   return (
@@ -154,10 +192,12 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
             )}
           </div>
 
-          <div className="text-[13px] text-taca-text-muted flex items-center gap-2">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{responseTime}</span>
-          </div>
+          {responseTime && (
+            <div className="text-[13px] text-taca-text-muted flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{responseTime}</span>
+            </div>
+          )}
 
           <div className="text-[13px] text-taca-text-main font-medium flex flex-wrap items-center gap-3 sm:gap-4 mt-0.5">
             <span className="flex items-center gap-1">
@@ -168,7 +208,7 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
               <span>Đánh giá</span>
             </span>
             <span className="text-taca-border">|</span>
-            <span>{responseRate} phản hồi</span>
+            <span>{responseRate ? `${responseRate} phản hồi` : '— phản hồi'}</span>
             <span className="text-taca-border">|</span>
             <span className="font-semibold text-taca-text-main">
               {formatFollowersCount(followersCount)} người theo dõi

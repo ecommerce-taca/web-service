@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, Layers, Plus, Loader2, AlertTriangle, Percent } from 'lucide-react';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function CreateCategoryModal({ isOpen, onClose, categories, onSuccess }) {
   const [name, setName] = useState('');
@@ -71,7 +72,8 @@ export default function CreateCategoryModal({ isOpen, onClose, categories, onSuc
       setInheritTax(false);
       onClose();
     } catch (err) {
-      setError(err?.message || 'Có lỗi xảy ra khi tạo danh mục.');
+      if (isCancellation(err)) return;
+      setError(getSafeErrorMessage(err, 'Có lỗi xảy ra khi tạo danh mục.'));
     } finally {
       setSubmitting(false);
     }
