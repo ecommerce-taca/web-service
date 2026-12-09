@@ -102,7 +102,12 @@ export const normalizeProduct = (raw = {}) => {
     }),
     attribute_definitions: raw.attribute_definitions || [],
     shop: raw.shop || raw.shop_projection || null,
-    shop_id: raw.shop_id || raw.shop?.id || raw.shop_projection?.shop_id || ''
+    shop_id:
+      raw.shop_id ||
+      raw.shop?.shop_id ||
+      raw.shop?.id ||
+      raw.shop_projection?.shop_id ||
+      ''
   };
 };
 

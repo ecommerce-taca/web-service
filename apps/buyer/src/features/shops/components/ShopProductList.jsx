@@ -3,13 +3,32 @@ import PropTypes from 'prop-types';
 import ProductCard from '../../products/components/ProductCard';
 import { productApi } from '../../products/services/product.api';
 
-const ShopProductList = ({ shopId }) => {
+const ShopProductList = ({ shopId, profileLoading = false, profileError = false }) => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
+
+    if (profileError) {
+      setProducts([]);
+      setLoading(false);
+      setError('Không thể tải danh sách sản phẩm gian hàng.');
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    if (profileLoading || !shopId) {
+      setProducts([]);
+      setLoading(true);
+      setError(null);
+      return () => {
+        isMounted = false;
+      };
+    }
+
     setLoading(true);
     setError(null);
 
@@ -31,7 +50,7 @@ const ShopProductList = ({ shopId }) => {
     return () => {
       isMounted = false;
     };
-  }, [shopId]);
+  }, [shopId, profileLoading, profileError]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -74,6 +93,8 @@ const ShopProductList = ({ shopId }) => {
 
 ShopProductList.propTypes = {
   shopId: PropTypes.string,
+  profileLoading: PropTypes.bool,
+  profileError: PropTypes.bool,
 };
 
 export default ShopProductList;
