@@ -8,6 +8,49 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024; // 2MB (khớp SellerImportController)
 const POLL_INTERVAL_MS = 1200;
 const MAX_POLL_ATTEMPTS = 60;
+const EXCEL_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * Triggers a browser file download from a Blob (or Axios-unwrapped response),
+ * falling back to JSON download_url handling if the server returned JSON instead of binary.
+ */
+const triggerExcelBlobDownload = async (res, fallbackFilename, fallbackErrorMessage) => {
+  const raw = res instanceof Blob ? res : res?.data;
+  if (!raw) {
+    throw new Error(fallbackErrorMessage);
+  }
+
+  if (raw instanceof Blob && raw.type && raw.type.includes('application/json')) {
+    const text = await raw.text();
+    const parsed = JSON.parse(text);
+    const downloadUrl = parsed?.data?.download_url || parsed?.data?.result_file_url || parsed?.download_url;
+    if (downloadUrl) {
+      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    throw new Error(parsed?.error?.message || parsed?.message || fallbackErrorMessage);
+  }
+
+  const blob =
+    raw instanceof Blob
+      ? raw.type
+        ? raw
+        : new Blob([raw], { type: EXCEL_MIME_TYPE })
+      : new Blob([raw], { type: EXCEL_MIME_TYPE });
+
+  if (blob.size === 0) {
+    throw new Error('Tệp Excel tải xuống bị rỗng.');
+  }
+
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', fallbackFilename);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
 
 export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
   const [file, setFile] = useState(null);
@@ -47,17 +90,13 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
   const handleDownloadTemplate = async () => {
     try {
       setDownloadingTemplate(true);
+      setError(null);
       const res = await sellerProductApi.downloadImportTemplate({ layout_mode: 'MULTI_SHEET' });
-      if (res?.data) {
-        const url = window.URL.createObjectURL(new Blob([res.data]));
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', 'Taca_Product_Import_Template.xlsx');
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-      }
+      await triggerExcelBlobDownload(
+        res,
+        'Taca_Product_Import_Template.xlsx',
+        'Không thể tải file mẫu. Vui lòng thử lại.'
+      );
     } catch (err) {
       if (isCancellation(err)) return;
       setError(getSafeErrorMessage(err, 'Không thể tải file mẫu. Vui lòng thử lại.'));
@@ -68,6 +107,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
 
   const handleFileSelect = (e) => {
     const selected = e.target.files?.[0];
+    e.target.value = '';
     validateAndSetFile(selected);
   };
 
@@ -75,10 +115,17 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
     if (!selected) return;
     setError(null);
     if (!selected.name.toLowerCase().endsWith('.xlsx')) {
+      setFile(null);
       setError('Vui lòng chỉ chọn tệp Excel có đuôi .xlsx');
       return;
     }
+    if (selected.size === 0) {
+      setFile(null);
+      setError('Tệp Excel đang rỗng (0 byte). Vui lòng chọn tệp hợp lệ.');
+      return;
+    }
     if (selected.size > MAX_IMPORT_FILE_BYTES) {
+      setFile(null);
       setError('Dung lượng tệp không được vượt quá 2MB');
       return;
     }
@@ -208,18 +255,12 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
       const res = await sellerProductApi.getImportJobResultUrl(jobStatus.job_id);
       if (res?.data?.result_file_url) {
         window.open(res.data.result_file_url, '_blank', 'noopener,noreferrer');
-      } else if (res?.data) {
-        const blob = res.data instanceof Blob ? res.data : new Blob([res.data], {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `import_errors_${jobStatus.job_id}.xlsx`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
+      } else {
+        await triggerExcelBlobDownload(
+          res,
+          `import_errors_${jobStatus.job_id}.xlsx`,
+          'Lỗi tải báo cáo. Vui lòng thử lại.'
+        );
       }
     } catch (err) {
       if (isCancellation(err)) return;
@@ -231,6 +272,9 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
     setFile(null);
     setJobStatus(null);
@@ -300,7 +344,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx"
+                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   onChange={handleFileSelect}
                   className="hidden"
                 />
