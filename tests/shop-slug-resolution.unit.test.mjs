@@ -1,0 +1,376 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setupBrowserMocks } from './test-env.mjs';
+
+const storage = setupBrowserMocks();
+
+const { default: apiClient } = await import('../shared/utils/api-client.js');
+const { shopApi } = await import('../apps/buyer/src/features/shops/services/shop.api.js');
+const { productApi } = await import('../apps/buyer/src/features/products/services/product.api.js');
+const { createShopHeroCoordinator } = await import(
+  '../apps/buyer/src/features/shops/utils/shopProfileLoader.js'
+);
+const { getSafeErrorMessage, isCancellation } = await import(
+  '../shared/utils/error-normalizer.js'
+);
+
+const SHOP_A_UUID = '01912f31-7a1b-7c12-9c55-8b1c34a6d921';
+const SHOP_B_UUID = '01912f31-7a1b-7c12-9c55-8b1c34a6d999';
+const SHOP_A_SLUG = 'tgdd-vip-mvp-1';
+const SHOP_B_SLUG = 'fpt-shop-official';
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0));
+
+describe('Buyer Shop Slug-to-UUID Resolution', () => {
+  const originalAdapter = apiClient.defaults.adapter;
+
+  beforeEach(() => {
+    storage.clear();
+    storage.setItem('taca_mock_mode', 'false');
+  });
+
+  afterEach(() => {
+    apiClient.defaults.adapter = originalAdapter;
+  });
+
+  it('resolves shop slug via getShopProfile and uses UUID for follower count, products, and follow/unfollow', async () => {
+    const requests = [];
+    apiClient.defaults.adapter = async (config) => {
+      requests.push({ method: config.method?.toUpperCase(), url: config.url });
+      if (config.url === `/shops/${SHOP_A_SLUG}`) {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: {
+            data: {
+              id: SHOP_A_UUID,
+              name: 'TGDD VIP',
+              slug: SHOP_A_SLUG,
+              is_verified: true,
+              status: 'ACTIVE',
+              follower_count: 120,
+            },
+            meta: { request_id: 'req-1' },
+          },
+        };
+      }
+      if (config.url === `/shops/${SHOP_A_UUID}/followers/count`) {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { data: { shop_id: SHOP_A_UUID, follower_count: 120 } },
+        };
+      }
+      if (config.url === `/shops/${SHOP_A_UUID}/products`) {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { data: { items: [] } },
+        };
+      }
+      if (config.url === `/shops/${SHOP_A_UUID}/follow`) {
+        return {
+          status: config.method?.toUpperCase() === 'DELETE' ? 204 : 201,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { data: { shop_id: SHOP_A_UUID } },
+        };
+      }
+      throw new Error(`Unexpected request: ${config.method} ${config.url}`);
+    };
+
+    const profileRes = await shopApi.getShopProfile(SHOP_A_SLUG);
+    const profile = profileRes?.data || profileRes;
+    assert.equal(profile.id, SHOP_A_UUID);
+
+    await shopApi.getShopFollowerCount(profile.id);
+    await productApi.getShopProducts(profile.id);
+    await shopApi.followShop(profile.id);
+    await shopApi.unfollowShop(profile.id);
+
+    assert.deepEqual(requests, [
+      { method: 'GET', url: `/shops/${SHOP_A_SLUG}` },
+      { method: 'GET', url: `/shops/${SHOP_A_UUID}/followers/count` },
+      { method: 'GET', url: `/shops/${SHOP_A_UUID}/products` },
+      { method: 'POST', url: `/shops/${SHOP_A_UUID}/follow` },
+      { method: 'DELETE', url: `/shops/${SHOP_A_UUID}/follow` },
+    ]);
+  });
+
+  it('1) switching shop A -> shop B resets isFollowing and blocks follow until B resolves UUID', async () => {
+    const profileB = deferred();
+    const followCalls = [];
+    let latestState = null;
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: async (idOrSlug) => {
+        if (idOrSlug === SHOP_A_SLUG) {
+          return { data: { id: SHOP_A_UUID, name: 'Shop A', slug: SHOP_A_SLUG, is_following: true } };
+        }
+        return profileB.promise;
+      },
+      getShopFollowerCount: async (uuid) => ({ data: { shop_id: uuid, follower_count: 50 } }),
+      followShop: async (uuid) => {
+        followCalls.push(['follow', uuid]);
+      },
+      unfollowShop: async (uuid) => {
+        followCalls.push(['unfollow', uuid]);
+      },
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => {
+        latestState = s;
+      },
+    });
+
+    const cleanupA = coordinator.loadShop(SHOP_A_SLUG);
+    await flushMicrotasks();
+    assert.equal(latestState.shop.id, SHOP_A_UUID);
+    assert.equal(latestState.isFollowing, true);
+
+    cleanupA();
+    coordinator.loadShop(SHOP_B_SLUG);
+    assert.equal(latestState.isFollowing, false);
+    assert.equal(latestState.shop, null);
+    assert.equal(latestState.loading, true);
+
+    // Follow attempt while B is still resolving must be ignored
+    await coordinator.toggleFollow();
+    assert.deepEqual(followCalls, []);
+
+    profileB.resolve({ data: { id: SHOP_B_UUID, name: 'Shop B', slug: SHOP_B_SLUG } });
+    await flushMicrotasks();
+    assert.equal(latestState.shop.id, SHOP_B_UUID);
+    assert.equal(latestState.isFollowing, false);
+  });
+
+  it('2) request A completes before B: B data is displayed last', async () => {
+    const profileA = deferred();
+    const profileB = deferred();
+    const loadedShops = [];
+    let latestState = null;
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: (idOrSlug) => (idOrSlug === SHOP_A_SLUG ? profileA.promise : profileB.promise),
+      getShopFollowerCount: async (uuid) => ({
+        data: { shop_id: uuid, follower_count: uuid === SHOP_A_UUID ? 10 : 20 },
+      }),
+      followShop: async () => {},
+      unfollowShop: async () => {},
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => {
+        latestState = s;
+      },
+      onShopLoaded: (p) => loadedShops.push(p.id),
+    });
+
+    const cleanupA = coordinator.loadShop(SHOP_A_SLUG);
+    profileA.resolve({ data: { id: SHOP_A_UUID, name: 'Shop A', slug: SHOP_A_SLUG } });
+    await flushMicrotasks();
+
+    cleanupA();
+    coordinator.loadShop(SHOP_B_SLUG);
+    profileB.resolve({ data: { id: SHOP_B_UUID, name: 'Shop B', slug: SHOP_B_SLUG } });
+    await flushMicrotasks();
+
+    assert.equal(latestState.shop.id, SHOP_B_UUID);
+    assert.equal(latestState.shop.name, 'Shop B');
+    assert.equal(latestState.followersCount, 20);
+    assert.deepEqual(loadedShops, [SHOP_A_UUID, SHOP_B_UUID]);
+  });
+
+  it('3) request B completes before A (out-of-order): stale response A does not overwrite B', async () => {
+    const profileA = deferred();
+    const profileB = deferred();
+    const loadedShops = [];
+    const followerCountCalls = [];
+    let latestState = null;
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: (idOrSlug) => (idOrSlug === SHOP_A_SLUG ? profileA.promise : profileB.promise),
+      getShopFollowerCount: async (uuid) => {
+        followerCountCalls.push(uuid);
+        return { data: { shop_id: uuid, follower_count: uuid === SHOP_B_UUID ? 99 : 1 } };
+      },
+      followShop: async () => {},
+      unfollowShop: async () => {},
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => {
+        latestState = s;
+      },
+      onShopLoaded: (p) => loadedShops.push(p.id),
+    });
+
+    const cleanupA = coordinator.loadShop(SHOP_A_SLUG);
+    cleanupA();
+    coordinator.loadShop(SHOP_B_SLUG);
+
+    // B resolves first
+    profileB.resolve({ data: { id: SHOP_B_UUID, name: 'Shop B', slug: SHOP_B_SLUG, is_following: false } });
+    await flushMicrotasks();
+
+    // A resolves late
+    profileA.resolve({ data: { id: SHOP_A_UUID, name: 'Shop A', slug: SHOP_A_SLUG, is_following: true } });
+    await flushMicrotasks();
+
+    assert.equal(latestState.shop.id, SHOP_B_UUID);
+    assert.equal(latestState.shop.name, 'Shop B');
+    assert.equal(latestState.isFollowing, false);
+    assert.equal(latestState.followersCount, 99);
+    assert.deepEqual(loadedShops, [SHOP_B_UUID]);
+    assert.deepEqual(followerCountCalls, [SHOP_B_UUID]);
+  });
+
+  it('4) request A fails after switching to B: does not show error of A or break B', async () => {
+    const profileA = deferred();
+    const profileB = deferred();
+    const errorCallbacks = [];
+    let latestState = null;
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: (idOrSlug) => (idOrSlug === SHOP_A_SLUG ? profileA.promise : profileB.promise),
+      getShopFollowerCount: async (uuid) => ({ data: { shop_id: uuid, follower_count: 77 } }),
+      followShop: async () => {},
+      unfollowShop: async () => {},
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => {
+        latestState = s;
+      },
+      onShopError: (err) => errorCallbacks.push(err),
+    });
+
+    const cleanupA = coordinator.loadShop(SHOP_A_SLUG);
+    cleanupA();
+    coordinator.loadShop(SHOP_B_SLUG);
+
+    profileB.resolve({ data: { id: SHOP_B_UUID, name: 'Shop B', slug: SHOP_B_SLUG } });
+    await flushMicrotasks();
+
+    // Stale A rejects after B succeeded
+    profileA.reject(new Error('Shop A failed'));
+    await flushMicrotasks();
+
+    assert.equal(latestState.shop.id, SHOP_B_UUID);
+    assert.equal(latestState.profileError, '');
+    assert.equal(latestState.loading, false);
+    assert.deepEqual(errorCallbacks, []);
+  });
+
+  it('5) unmount while request is in-flight: does not update state or invoke callbacks', async () => {
+    const profileA = deferred();
+    const stateUpdates = [];
+    const loaded = [];
+    const errors = [];
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: () => profileA.promise,
+      getShopFollowerCount: async () => ({ data: { follower_count: 10 } }),
+      followShop: async () => {},
+      unfollowShop: async () => {},
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => stateUpdates.push(s),
+      onShopLoaded: (p) => loaded.push(p),
+      onShopError: (e) => errors.push(e),
+    });
+
+    const cleanup = coordinator.loadShop(SHOP_A_SLUG);
+    const updatesBeforeUnmount = stateUpdates.length;
+
+    cleanup();
+    coordinator.unmount();
+
+    profileA.resolve({ data: { id: SHOP_A_UUID, name: 'Shop A', slug: SHOP_A_SLUG } });
+    await flushMicrotasks();
+
+    assert.equal(stateUpdates.length, updatesBeforeUnmount);
+    assert.deepEqual(loaded, []);
+    assert.deepEqual(errors, []);
+  });
+
+  it('6) follow/unfollow only uses current resolved shop UUID', async () => {
+    const followRequests = [];
+    let latestState = null;
+
+    const coordinator = createShopHeroCoordinator({
+      getShopProfile: async (idOrSlug) => ({
+        data: {
+          id: idOrSlug === SHOP_A_SLUG ? SHOP_A_UUID : SHOP_B_UUID,
+          name: idOrSlug,
+          slug: idOrSlug,
+          is_following: false,
+        },
+      }),
+      getShopFollowerCount: async (uuid) => ({ data: { shop_id: uuid, follower_count: 10 } }),
+      followShop: async (uuid) => {
+        followRequests.push(['POST', uuid]);
+      },
+      unfollowShop: async (uuid) => {
+        followRequests.push(['DELETE', uuid]);
+      },
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (s) => {
+        latestState = s;
+      },
+    });
+
+    const cleanupA = coordinator.loadShop(SHOP_A_SLUG);
+    await flushMicrotasks();
+    await coordinator.toggleFollow();
+    assert.equal(latestState.isFollowing, true);
+
+    // Switch to B -> isFollowing resets, follow/unfollow uses SHOP_B_UUID
+    cleanupA();
+    coordinator.loadShop(SHOP_B_SLUG);
+    await flushMicrotasks();
+    assert.equal(latestState.isFollowing, false);
+
+    await coordinator.toggleFollow();
+    await coordinator.toggleFollow();
+
+    assert.deepEqual(followRequests, [
+      ['POST', SHOP_A_UUID],
+      ['POST', SHOP_B_UUID],
+      ['DELETE', SHOP_B_UUID],
+    ]);
+  });
+
+  it('ShopPage synchronously resets resolvedShopId when shopIdentifier changes', () => {
+    const shopPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/shops/pages/ShopPage.jsx'),
+      'utf8'
+    );
+    const shopProductListSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/shops/components/ShopProductList.jsx'),
+      'utf8'
+    );
+
+    assert.match(shopPageSrc, /const isCurrentShop = shopState\.identifier === shopIdentifier;/);
+    assert.match(shopPageSrc, /const resolvedShopId = isCurrentShop \? shopState\.resolvedShopId : null;/);
+    assert.match(shopPageSrc, /const profileLoading = isCurrentShop \? shopState\.profileLoading : true;/);
+    assert.match(shopProductListSrc, /if \(profileLoading \|\| !shopId\)/);
+  });
+});

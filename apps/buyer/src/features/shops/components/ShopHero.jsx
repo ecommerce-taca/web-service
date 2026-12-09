@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useParams } from 'react-router-dom';
 import { Star, Check, Plus } from 'lucide-react';
 import { AlertBanner, Button, Badge, useToast } from '@taca/ui-components';
 import { shopApi } from '../services/shop.api';
+import { createShopHeroCoordinator } from '../utils/shopProfileLoader';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const DEFAULT_SHOP_ID = '01912f31-7a1b-7c12-9c55-8b1c34a6d921';
@@ -20,100 +21,75 @@ const formatFollowersCount = (count) => {
   return numeric.toLocaleString('vi-VN');
 };
 
-const ShopHero = ({ shopId, onShopLoaded }) => {
+const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
   const { toast } = useToast();
   const routeParams = useParams();
   const effectiveShopId = shopId || routeParams?.shopId || routeParams?.id || DEFAULT_SHOP_ID;
 
-  const [shop, setShop] = useState(null);
-  const [followersCount, setFollowersCount] = useState(null);
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [profileError, setProfileError] = useState('');
-  const [followActionLoading, setFollowActionLoading] = useState(false);
+  const [heroState, setHeroState] = useState({
+    shop: null,
+    followersCount: null,
+    isFollowing: false,
+    loading: true,
+    profileError: '',
+    followActionLoading: false,
+  });
+  const {
+    shop,
+    followersCount,
+    isFollowing,
+    loading,
+    profileError,
+    followActionLoading,
+  } = heroState;
+  const resolvedShopId = shop?.id || null;
 
-  // Fetch dữ liệu Shop Profile (#45) & Followers Count (#44)
-  const fetchShopData = useCallback(async () => {
-    if (!effectiveShopId) return;
-    setLoading(true);
-    setProfileError('');
-    try {
-      const [profileRes, countRes] = await Promise.allSettled([
-        shopApi.getShopProfile(effectiveShopId),
-        shopApi.getShopFollowerCount(effectiveShopId),
-      ]);
+  const onShopLoadedRef = useRef(onShopLoaded);
+  const onShopErrorRef = useRef(onShopError);
+  const toastRef = useRef(toast);
+  onShopLoadedRef.current = onShopLoaded;
+  onShopErrorRef.current = onShopError;
+  toastRef.current = toast;
 
-      let loadedProfile = null;
-      if (profileRes.status === 'fulfilled') {
-        const payload = profileRes.value?.data || profileRes.value;
-        if (payload && typeof payload === 'object') {
-          loadedProfile = payload;
-          setShop(payload);
-          if (typeof payload.is_following === 'boolean') {
-            setIsFollowing(payload.is_following);
-          }
-          if (onShopLoaded) {
-            onShopLoaded(payload);
-          }
-        } else {
-          setShop(null);
-          setProfileError('Không thể tải thông tin gian hàng lúc này.');
-        }
-      } else {
-        if (!isCancellation(profileRes.reason)) {
-          console.error('[ShopHero] getShopProfile error:', profileRes.reason);
-          setShop(null);
-          setProfileError(
-            getSafeErrorMessage(profileRes.reason, 'Không thể tải thông tin gian hàng lúc này.')
-          );
-        }
-      }
-
-      if (countRes.status === 'fulfilled') {
-        const countPayload = countRes.value?.data || countRes.value;
-        const count = countPayload?.followers_count ?? loadedProfile?.followers_count ?? null;
-        setFollowersCount(count);
-      } else if (loadedProfile?.followers_count != null) {
-        setFollowersCount(loadedProfile.followers_count);
-      } else {
-        setFollowersCount(null);
-      }
-    } catch (err) {
-      if (isCancellation(err)) return;
-      console.error('[ShopHero] fetch error:', err);
-      setProfileError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng lúc này.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [effectiveShopId, onShopLoaded]);
+  const coordinatorRef = useRef(null);
+  if (!coordinatorRef.current) {
+    coordinatorRef.current = createShopHeroCoordinator({
+      getShopProfile: shopApi.getShopProfile,
+      getShopFollowerCount: shopApi.getShopFollowerCount,
+      followShop: shopApi.followShop,
+      unfollowShop: shopApi.unfollowShop,
+      getSafeErrorMessage,
+      isCancellation,
+      onStateChange: (nextState) => setHeroState(nextState),
+      onShopLoaded: (payload) => onShopLoadedRef.current?.(payload),
+      onShopError: (err) => onShopErrorRef.current?.(err),
+      onFollowError: (message, err) => {
+        console.error('[ShopHero] handleToggleFollow error:', err);
+        toastRef.current?.error(message);
+      },
+    });
+  }
 
   useEffect(() => {
-    fetchShopData();
+    const coordinator = coordinatorRef.current;
+    return () => {
+      coordinator.unmount();
+    };
+  }, []);
+
+  const fetchShopData = useCallback(() => {
+    if (!effectiveShopId) return () => {};
+    return coordinatorRef.current.loadShop(effectiveShopId);
+  }, [effectiveShopId]);
+
+  useEffect(() => {
+    const cleanup = fetchShopData();
+    return cleanup;
   }, [fetchShopData]);
 
-  // Xử lý Follow / Unfollow (#41 & #42)
-  const handleToggleFollow = async () => {
-    if (!effectiveShopId || followActionLoading) return;
-    setFollowActionLoading(true);
-    try {
-      if (isFollowing) {
-        // #42 DELETE /shops/{shopId}/follow
-        await shopApi.unfollowShop(effectiveShopId);
-        setIsFollowing(false);
-        setFollowersCount((prev) => Math.max(0, prev - 1));
-      } else {
-        // #41 POST /shops/{shopId}/follow
-        await shopApi.followShop(effectiveShopId);
-        setIsFollowing(true);
-        setFollowersCount((prev) => prev + 1);
-      }
-    } catch (err) {
-      if (isCancellation(err)) return;
-      console.error('[ShopHero] handleToggleFollow error:', err);
-      toast.error(getSafeErrorMessage(err, 'Thao tác theo dõi thất bại'));
-    } finally {
-      setFollowActionLoading(false);
-    }
+  // Xử lý Follow / Unfollow (#41 & #42) - luôn dùng UUID đã resolve
+  const handleToggleFollow = () => {
+    coordinatorRef.current.toggleFollow();
   };
 
   if (loading && !shop) {
@@ -222,7 +198,7 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
         <Button
           variant={isFollowing ? 'secondary' : 'outline'}
           onClick={handleToggleFollow}
-          disabled={followActionLoading}
+          disabled={!resolvedShopId || followActionLoading}
           className={`flex-1 sm:flex-none px-4 sm:px-5 h-[40px] rounded-control text-[13px] font-bold cursor-pointer transition-colors ${
             isFollowing
               ? '!bg-white !text-taca-text-main !border-taca-border hover:!bg-taca-primary-light hover:!text-taca-primary hover:!border-taca-primary/30'
@@ -259,6 +235,7 @@ const ShopHero = ({ shopId, onShopLoaded }) => {
 ShopHero.propTypes = {
   shopId: PropTypes.string,
   onShopLoaded: PropTypes.func,
+  onShopError: PropTypes.func,
 };
 
 export default ShopHero;
