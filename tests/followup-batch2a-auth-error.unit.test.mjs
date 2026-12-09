@@ -285,4 +285,37 @@ describe('Follow-up Batch 2A – B2-01 Auth Error Normalization', () => {
     assert.equal(matches.length, 2, 'Both Google login callbacks must invoke executeGoogleLogin');
     assert.doesNotMatch(authModalSrc, /getAuthErrorMessage\(err,\s*'google'\)\s*\|\|/);
   });
+
+  it('apiClient does not trigger refresh or clear session on 401 CART_UNAUTHENTICATED', async () => {
+    const { setupBrowserMocks } = await import('./test-env.mjs');
+    const storage = setupBrowserMocks();
+    storage.setItem('taca_access_token', 'valid-jwt-placeholder');
+    storage.setItem('taca_refresh_token', 'valid-refresh-placeholder');
+    storage.setItem('taca_user', JSON.stringify({ id: 'u1' }));
+
+    const { default: apiClient } = await import('../shared/utils/api-client.js');
+    const originalAdapter = apiClient.defaults.adapter;
+    const calledUrls = [];
+
+    apiClient.defaults.adapter = async (config) => {
+      calledUrls.push(config.url);
+      const err = new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config);
+      err.response = {
+        status: 401,
+        data: { error: { code: 'CART_UNAUTHENTICATED', message: 'Authentication required' } },
+        config,
+      };
+      throw err;
+    };
+
+    try {
+      await assert.rejects(() => apiClient.get('/cart'), (err) => err?.response?.status === 401);
+      assert.deepEqual(calledUrls, ['/cart']);
+      assert.equal(storage.getItem('taca_access_token'), 'valid-jwt-placeholder');
+      assert.equal(storage.getItem('taca_refresh_token'), 'valid-refresh-placeholder');
+    } finally {
+      apiClient.defaults.adapter = originalAdapter;
+      storage.clear();
+    }
+  });
 });

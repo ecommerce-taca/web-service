@@ -29,19 +29,14 @@ const apiClient = axios.create({
   },
 });
 
-let isRefreshing = false;
-let failedQueue = [];
+const REFRESH_LOCK_NAME = 'taca_auth_refresh_lock';
+const REFRESH_LOCK_STORAGE_KEY = 'taca_auth_refresh_lock';
+const REFRESH_LOCK_TTL_MS = 15000;
+const REFRESH_LOCK_WAIT_MS = 15000;
+const REFRESH_REQUEST_TIMEOUT_MS = 15000;
+const TAB_INSTANCE_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-const processQueue = (error, token = null) => {
-  failedQueue.forEach(prom => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
-    }
-  });
-  failedQueue = [];
-};
+let activeRefreshPromise = null;
 
 const setAuthHeader = (requestConfig, token) => {
   if (!requestConfig) return;
@@ -53,6 +48,179 @@ const setAuthHeader = (requestConfig, token) => {
   } else {
     requestConfig.headers['Authorization'] = `Bearer ${token}`;
   }
+};
+
+const extractBearerToken = (headers) => {
+  if (!headers) return null;
+  const raw = typeof headers.get === 'function'
+    ? headers.get('Authorization')
+    : (headers.Authorization || headers.authorization);
+  if (typeof raw !== 'string') return null;
+  const match = /^Bearer\s+(.+)$/i.exec(raw.trim());
+  return match ? match[1] : null;
+};
+
+const clearStoredSessionAndBroadcastLogout = () => {
+  localStorage.removeItem('taca_access_token');
+  localStorage.removeItem('taca_refresh_token');
+  localStorage.removeItem('taca_user');
+  broadcastAuthLogout();
+};
+
+const performRefreshRequest = async (failedAccessToken, originalError) => {
+  const currentAccessToken = localStorage.getItem('taca_access_token');
+  if (currentAccessToken && failedAccessToken && currentAccessToken !== failedAccessToken) {
+    return currentAccessToken;
+  }
+
+  const refreshToken = localStorage.getItem('taca_refresh_token');
+  if (!refreshToken) {
+    clearStoredSessionAndBroadcastLogout();
+    throw attachNormalizedError(originalError);
+  }
+
+  if (isMockMode() || refreshToken.startsWith('mock-')) {
+    const newAccessToken = 'mock-access-token-' + Date.now();
+    localStorage.setItem('taca_access_token', newAccessToken);
+    return newAccessToken;
+  }
+
+  try {
+    const { data } = await axios.post(
+      `${import.meta.env?.VITE_API_URL || '/api/v1'}/auth/refresh`,
+      { refresh_token: refreshToken },
+      { timeout: REFRESH_REQUEST_TIMEOUT_MS }
+    );
+
+    // Hỗ trợ cả 2 chuẩn response envelope: { data: { tokens: { access_token } } } và { tokens: { ... } }
+    const payload = data?.data || data;
+    const tokens = payload?.tokens || payload;
+    const newAccessToken = tokens?.access_token || data?.access_token;
+    const newRefreshToken = tokens?.refresh_token || data?.refresh_token || refreshToken;
+
+    if (!newAccessToken) {
+      throw new Error('AUTH_REFRESH_TOKEN_INVALID: Không tìm thấy access_token trong response.');
+    }
+
+    localStorage.setItem('taca_access_token', newAccessToken);
+    if (newRefreshToken) {
+      localStorage.setItem('taca_refresh_token', newRefreshToken);
+    }
+
+    return newAccessToken;
+  } catch (err) {
+    const normalizedErr = attachNormalizedError(err);
+    clearStoredSessionAndBroadcastLogout();
+    throw normalizedErr;
+  }
+};
+
+const readStorageLock = () => {
+  try {
+    const raw = localStorage.getItem(REFRESH_LOCK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const releaseStorageLock = (ownerId) => {
+  try {
+    const current = readStorageLock();
+    if (current?.owner === ownerId) {
+      localStorage.removeItem(REFRESH_LOCK_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors on cleanup
+  }
+};
+
+const waitForStorageChangeOrDelay = (delayMs) => new Promise((resolve) => {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+    setTimeout(resolve, delayMs);
+    return;
+  }
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    window.removeEventListener('storage', onStorage);
+    resolve();
+  };
+  const onStorage = (e) => {
+    if (e.key === 'taca_access_token' || e.key === REFRESH_LOCK_STORAGE_KEY || e.key === null) {
+      finish();
+    }
+  };
+  const timer = setTimeout(finish, delayMs);
+  window.addEventListener('storage', onStorage);
+});
+
+const runWithStorageFallbackLock = async (failedAccessToken, originalError) => {
+  const ownerId = `${TAB_INSTANCE_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
+  let acquired = false;
+
+  while (Date.now() < deadline) {
+    const latestToken = localStorage.getItem('taca_access_token');
+    if (latestToken && failedAccessToken && latestToken !== failedAccessToken) {
+      return latestToken;
+    }
+
+    const existingLock = readStorageLock();
+    if (!existingLock || typeof existingLock.expiresAt !== 'number' || existingLock.expiresAt <= Date.now()) {
+      try {
+        localStorage.setItem(
+          REFRESH_LOCK_STORAGE_KEY,
+          JSON.stringify({ owner: ownerId, expiresAt: Date.now() + REFRESH_LOCK_TTL_MS })
+        );
+        const confirmed = readStorageLock();
+        if (confirmed?.owner === ownerId) {
+          acquired = true;
+          break;
+        }
+      } catch {
+        // Storage unavailable; fall back to direct execution
+        acquired = true;
+        break;
+      }
+    }
+
+    await waitForStorageChangeOrDelay(50);
+  }
+
+  if (!acquired) {
+    const latestToken = localStorage.getItem('taca_access_token');
+    if (latestToken && failedAccessToken && latestToken !== failedAccessToken) {
+      return latestToken;
+    }
+    throw attachNormalizedError(originalError);
+  }
+
+  try {
+    return await performRefreshRequest(failedAccessToken, originalError);
+  } finally {
+    releaseStorageLock(ownerId);
+  }
+};
+
+const runCrossTabRefresh = (failedAccessToken, originalError) => {
+  if (typeof navigator !== 'undefined' && navigator?.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request(REFRESH_LOCK_NAME, () =>
+      performRefreshRequest(failedAccessToken, originalError)
+    );
+  }
+  return runWithStorageFallbackLock(failedAccessToken, originalError);
+};
+
+const resolveRefreshedAccessToken = (failedAccessToken, originalError) => {
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = runCrossTabRefresh(failedAccessToken, originalError).finally(() => {
+      activeRefreshPromise = null;
+    });
+  }
+  return activeRefreshPromise;
 };
 
 // Request interceptor
@@ -92,83 +260,27 @@ apiClient.interceptors.response.use(
       originalRequest.url.includes('/auth/signout')
     );
 
+    // Do not treat downstream service-auth rejections (e.g. Cart gateway token mismatch) as expired user JWT
+    const backendErrorCode = error.response?.data?.error?.code;
+    const isNonJwtUpstream401 = backendErrorCode === 'CART_UNAUTHENTICATED';
+
     // Handle 401 Unauthorized for protected endpoints
-    if (error.response?.status === 401 && !isAuthEndpoint && !originalRequest?._retry) {
+    if (error.response?.status === 401 && !isAuthEndpoint && !isNonJwtUpstream401 && !originalRequest?._retry) {
       // If it's the refresh endpoint itself that failed, don't retry it to avoid infinite loop
       if (originalRequest?.url?.includes('/auth/refresh')) {
         return Promise.reject(attachNormalizedError(error));
       }
 
-      if (isRefreshing) {
-        return new Promise(function(resolve, reject) {
-          failedQueue.push({ resolve, reject });
-        }).then(token => {
-          setAuthHeader(originalRequest, token);
-          return apiClient(originalRequest);
-        }).catch(err => {
-          return Promise.reject(attachNormalizedError(err));
-        });
-      }
-
+      const failedAccessToken = extractBearerToken(originalRequest?.headers);
       originalRequest._retry = true;
-      isRefreshing = true;
 
-      const refreshToken = localStorage.getItem('taca_refresh_token');
-      if (!refreshToken) {
-        isRefreshing = false;
-        // Broadcast logout event so Context and other tabs can pick it up
-        broadcastAuthLogout();
-        return Promise.reject(attachNormalizedError(error));
-      }
-
-      // Handle mock refresh when running in mock mode or with mock tokens
-      if (isMockMode() || refreshToken.startsWith('mock-')) {
-        const newAccessToken = 'mock-access-token-' + Date.now();
-        localStorage.setItem('taca_access_token', newAccessToken);
+      try {
+        const newAccessToken = await resolveRefreshedAccessToken(failedAccessToken, error);
         setAuthHeader(originalRequest, newAccessToken);
-        processQueue(null, newAccessToken);
-        isRefreshing = false;
         return apiClient(originalRequest);
+      } catch (refreshErr) {
+        return Promise.reject(attachNormalizedError(refreshErr));
       }
-
-      return new Promise((resolve, reject) => {
-        axios.post(`${import.meta.env?.VITE_API_URL || '/api/v1'}/auth/refresh`, {
-          refresh_token: refreshToken
-        })
-        .then(({ data }) => {
-          // Hỗ trợ cả 2 chuẩn response envelope: { data: { tokens: { access_token } } } và { tokens: { ... } }
-          const payload = data?.data || data;
-          const tokens = payload?.tokens || payload;
-          const newAccessToken = tokens?.access_token || data?.access_token;
-          const newRefreshToken = tokens?.refresh_token || data?.refresh_token || refreshToken;
-
-          if (!newAccessToken) {
-            throw new Error('AUTH_REFRESH_TOKEN_INVALID: Không tìm thấy access_token trong response.');
-          }
-
-          localStorage.setItem('taca_access_token', newAccessToken);
-          if (newRefreshToken) {
-            localStorage.setItem('taca_refresh_token', newRefreshToken);
-          }
-
-          setAuthHeader(originalRequest, newAccessToken);
-          
-          processQueue(null, newAccessToken);
-          resolve(apiClient(originalRequest));
-        })
-        .catch((err) => {
-          const normalizedErr = attachNormalizedError(err);
-          processQueue(normalizedErr, null);
-          localStorage.removeItem('taca_access_token');
-          localStorage.removeItem('taca_refresh_token');
-          localStorage.removeItem('taca_user');
-          broadcastAuthLogout();
-          reject(normalizedErr);
-        })
-        .finally(() => {
-          isRefreshing = false;
-        });
-      });
     }
 
     return Promise.reject(attachNormalizedError(error));
