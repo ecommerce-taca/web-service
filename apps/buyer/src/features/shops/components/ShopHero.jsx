@@ -47,49 +47,57 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
   const onShopLoadedRef = useRef(onShopLoaded);
   const onShopErrorRef = useRef(onShopError);
   const toastRef = useRef(toast);
-  onShopLoadedRef.current = onShopLoaded;
-  onShopErrorRef.current = onShopError;
-  toastRef.current = toast;
-
-  const coordinatorRef = useRef(null);
-  if (!coordinatorRef.current) {
-    coordinatorRef.current = createShopHeroCoordinator({
-      getShopProfile: shopApi.getShopProfile,
-      getShopFollowerCount: shopApi.getShopFollowerCount,
-      followShop: shopApi.followShop,
-      unfollowShop: shopApi.unfollowShop,
-      getSafeErrorMessage,
-      isCancellation,
-      onStateChange: (nextState) => setHeroState(nextState),
-      onShopLoaded: (payload) => onShopLoadedRef.current?.(payload),
-      onShopError: (err) => onShopErrorRef.current?.(err),
-      onFollowError: (message, err) => {
-        console.error('[ShopHero] handleToggleFollow error:', err);
-        toastRef.current?.error(message);
-      },
-    });
-  }
 
   useEffect(() => {
-    const coordinator = coordinatorRef.current;
+    onShopLoadedRef.current = onShopLoaded;
+    onShopErrorRef.current = onShopError;
+    toastRef.current = toast;
+  }, [onShopLoaded, onShopError, toast]);
+
+  const coordinatorRef = useRef(null);
+
+  const createCoordinator = useCallback(
+    () =>
+      createShopHeroCoordinator({
+        getShopProfile: shopApi.getShopProfile,
+        getShopFollowerCount: shopApi.getShopFollowerCount,
+        followShop: shopApi.followShop,
+        unfollowShop: shopApi.unfollowShop,
+        getSafeErrorMessage,
+        isCancellation,
+        onStateChange: (nextState) => setHeroState(nextState),
+        onShopLoaded: (payload) => onShopLoadedRef.current?.(payload),
+        onShopError: (err) => onShopErrorRef.current?.(err),
+        onFollowError: (message, err) => {
+          console.error('[ShopHero] handleToggleFollow error:', err);
+          toastRef.current?.error(message);
+        },
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (!effectiveShopId) return undefined;
+    const coordinator = createCoordinator();
+    coordinatorRef.current = coordinator;
+    const cleanupLoad = coordinator.loadShop(effectiveShopId);
     return () => {
+      cleanupLoad();
       coordinator.unmount();
+      if (coordinatorRef.current === coordinator) {
+        coordinatorRef.current = null;
+      }
     };
-  }, []);
+  }, [createCoordinator, effectiveShopId]);
 
   const fetchShopData = useCallback(() => {
-    if (!effectiveShopId) return () => {};
+    if (!effectiveShopId || !coordinatorRef.current) return () => {};
     return coordinatorRef.current.loadShop(effectiveShopId);
   }, [effectiveShopId]);
 
-  useEffect(() => {
-    const cleanup = fetchShopData();
-    return cleanup;
-  }, [fetchShopData]);
-
   // Xử lý Follow / Unfollow (#41 & #42) - luôn dùng UUID đã resolve
   const handleToggleFollow = () => {
-    coordinatorRef.current.toggleFollow();
+    coordinatorRef.current?.toggleFollow();
   };
 
   if (loading && !shop) {

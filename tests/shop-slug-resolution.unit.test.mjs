@@ -373,4 +373,114 @@ describe('Buyer Shop Slug-to-UUID Resolution', () => {
     assert.match(shopPageSrc, /const profileLoading = isCurrentShop \? shopState\.profileLoading : true;/);
     assert.match(shopProductListSrc, /if \(profileLoading \|\| !shopId\)/);
   });
+
+  it('7) StrictMode simulated lifecycle (dispose old coordinator, create fresh on remount) resolves 200 and ignores disposed instance', async () => {
+    const firstReq = deferred();
+    const secondReq = deferred();
+    let callCount = 0;
+    const loaded = [];
+    const errors = [];
+    let latestState = null;
+
+    const makeCoordinator = () =>
+      createShopHeroCoordinator({
+        getShopProfile: () => {
+          callCount += 1;
+          return callCount === 1 ? firstReq.promise : secondReq.promise;
+        },
+        getShopFollowerCount: async (uuid) => ({ data: { shop_id: uuid, follower_count: 42 } }),
+        followShop: async () => {},
+        unfollowShop: async () => {},
+        getSafeErrorMessage,
+        isCancellation,
+        onStateChange: (s) => {
+          latestState = s;
+        },
+        onShopLoaded: (p) => loaded.push(p),
+        onShopError: (e) => errors.push(e),
+      });
+
+    // StrictMode mount 1
+    const coordinator1 = makeCoordinator();
+    const cleanup1 = coordinator1.loadShop(SHOP_A_SLUG);
+    assert.equal(latestState.loading, true);
+
+    // StrictMode simulated unmount disposes coordinator1 permanently
+    cleanup1();
+    coordinator1.unmount();
+
+    // StrictMode simulated remount creates fresh coordinator2
+    const coordinator2 = makeCoordinator();
+    coordinator2.loadShop(SHOP_A_SLUG);
+    assert.equal(latestState.loading, true);
+
+    // Disposed coordinator1 request resolves late -> must be ignored
+    firstReq.resolve({ data: { id: SHOP_B_UUID, name: 'Stale Shop', slug: SHOP_B_SLUG } });
+    await flushMicrotasks();
+    assert.equal(latestState.shop, null);
+    assert.equal(latestState.loading, true);
+
+    // Active coordinator2 request resolves 200 -> populates shop and sets loading=false
+    secondReq.resolve({ data: { id: SHOP_A_UUID, name: 'Điện Máy Xanh XXM', slug: SHOP_A_SLUG } });
+    await flushMicrotasks();
+
+    assert.equal(latestState.loading, false);
+    assert.equal(latestState.profileError, '');
+    assert.equal(latestState.shop.id, SHOP_A_UUID);
+    assert.equal(latestState.followersCount, 42);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].id, SHOP_A_UUID);
+    assert.deepEqual(errors, []);
+  });
+
+  it('8) API error on fresh coordinator after unmount sets loading=false and populates profileError', async () => {
+    const loaded = [];
+    const errors = [];
+    let latestState = null;
+
+    const makeCoordinator = () =>
+      createShopHeroCoordinator({
+        getShopProfile: async () => {
+          const err = new Error('Not found');
+          err.response = { status: 404, data: { error: { message: 'Không tìm thấy gian hàng.' } } };
+          throw err;
+        },
+        getShopFollowerCount: async () => ({ data: { follower_count: 0 } }),
+        followShop: async () => {},
+        unfollowShop: async () => {},
+        getSafeErrorMessage,
+        isCancellation,
+        onStateChange: (s) => {
+          latestState = s;
+        },
+        onShopLoaded: (p) => loaded.push(p),
+        onShopError: (e) => errors.push(e),
+      });
+
+    const coordinator1 = makeCoordinator();
+    const cleanup1 = coordinator1.loadShop(SHOP_A_SLUG);
+    cleanup1();
+    coordinator1.unmount();
+
+    const coordinator2 = makeCoordinator();
+    coordinator2.loadShop(SHOP_A_SLUG);
+    await flushMicrotasks();
+
+    assert.equal(latestState.loading, false);
+    assert.equal(latestState.shop, null);
+    assert.ok(latestState.profileError.length > 0);
+    assert.deepEqual(loaded, []);
+    assert.equal(errors.length, 1);
+  });
+
+  it('9) ShopHero scopes coordinator creation and unmount disposal inside useEffect', () => {
+    const shopHeroSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/shops/components/ShopHero.jsx'),
+      'utf8'
+    );
+
+    assert.match(shopHeroSrc, /const coordinator = createCoordinator\(\);/);
+    assert.match(shopHeroSrc, /coordinator\.unmount\(\);/);
+    assert.match(shopHeroSrc, /coordinatorRef\.current = null;/);
+  });
 });
