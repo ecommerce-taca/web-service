@@ -31,3 +31,6 @@ dist-ssr
 .gemini/
 .cursor/
 .aider/
+
+# API test runner local state
+scripts/.state.json

@@ -17,13 +17,14 @@ Mọi mã nguồn nghiệp vụ của Buyer phải nằm trong `src/features/<fe
 
 ```text
 apps/buyer/src/features/
-├── account/       # Thông tin cá nhân, sổ địa chỉ, đăng ký trở thành người bán
-├── auth/          # Đăng nhập, đăng ký tài khoản khách hàng, OTP
+├── account/       # Hồ sơ cá nhân, sổ địa chỉ, đơn hàng, đánh giá, vận đơn, voucher, đăng ký Seller
+├── auth/          # Đăng nhập, đăng ký tài khoản khách hàng, Google OAuth, OTP
 ├── cart/          # Quản lý giỏ hàng (CartProvider context, mini-cart, giỏ hàng chi tiết)
-├── checkout/      # Đặt hàng, chọn địa chỉ giao nhận, tính phí ship, thanh toán (COD, VNPAY QR)
 ├── home/          # Trang chủ, Hero banner carousel, danh mục nổi bật, flash deal
-├── orders/        # Lịch sử đơn hàng, chi tiết trạng thái đơn, nút thanh toán lại (Retry Payment)
-└── products/      # Danh mục sản phẩm, bộ lọc linh hoạt, trang tìm kiếm, chi tiết sản phẩm
+├── payment/       # Cổng thanh toán VNPAY QR & polling trạng thái giao dịch
+├── products/      # Danh mục sản phẩm, bộ lọc linh hoạt, chi tiết sản phẩm, yêu thích
+├── search/        # Tìm kiếm toàn văn & gợi ý từ khóa tức thì (Typeahead)
+└── shops/         # Trang cửa hàng (Shop storefront) & theo dõi Shop
 ```
 
 ---

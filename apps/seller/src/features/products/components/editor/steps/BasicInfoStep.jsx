@@ -1,23 +1,68 @@
+import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
-import { X, Camera, Sparkles, Smartphone, Laptop, Headphones, Home, Cpu } from 'lucide-react';
+import {
+  X,
+  Camera,
+  Sparkles,
+  Search,
+  Tag,
+  CheckCircle2,
+  Package,
+  Layers,
+} from 'lucide-react';
 
-const CATEGORY_PRESETS = [
-  { id: 'dien-thoai', label: 'Điện thoại', icon: Smartphone },
-  { id: 'laptop', label: 'Laptop & PC', icon: Laptop },
-  { id: 'am-thanh', label: 'Âm thanh', icon: Headphones },
-  { id: 'gia-dung', label: 'Gia dụng', icon: Home },
-  { id: 'phu-kien', label: 'Phụ kiện', icon: Cpu },
+const BRAND_PRESETS_BY_CATEGORY = {
+  fashion: ['Taca Wear', 'Lumina Studio', 'Uniqlo', 'Coolmate', 'No Brand / OEM'],
+  beauty: ['DermaPure', 'La Roche-Posay', 'L’Oréal', 'Cocoon', 'No Brand / OEM'],
+  home: ['KitchPro', 'Lock&Lock', 'Philips', 'Sunhouse', 'No Brand / OEM'],
+  books: ['NXB Tri Thức', 'Nhã Nam', 'NXB Trẻ', 'PaperCraft', 'Deli'],
+  sports: ['ZenFit', 'HydroPeak', 'Decathlon', 'Nike', 'No Brand / OEM'],
+  food: ['Highland Roast', 'Kyoto Leaf', 'Vinamilk', 'Trung Nguyên', 'Đặc sản địa phương'],
+  electronics: ['Apple', 'Samsung', 'Sony', 'Logitech', 'Keychron'],
+  default: ['No Brand / OEM', 'Taca Wear', 'KitchPro', 'DermaPure', 'Sony', 'Samsung'],
+};
+
+const SINGLE_PRICE_PRESETS = [
+  '99.000 ₫',
+  '199.000 ₫',
+  '350.000 ₫',
+  '499.000 ₫',
+  '990.000 ₫',
+  '1.990.000 ₫',
 ];
 
-const BRAND_PRESETS = ['Apple', 'Samsung', 'Sony', 'Xiaomi', 'Dell', 'Asus', 'Logitech'];
-
-const SINGLE_PRICE_PRESETS = ['99.000 ₫', '199.000 ₫', '499.000 ₫', '990.000 ₫', '2.490.000 ₫', '29.490.000 ₫'];
+function detectCategoryGroup(categoryLabel = '') {
+  const lower = categoryLabel.toLowerCase();
+  if (lower.includes('thời trang') || lower.includes('quần') || lower.includes('áo') || lower.includes('giày')) {
+    return 'fashion';
+  }
+  if (lower.includes('mỹ phẩm') || lower.includes('làm đẹp') || lower.includes('chăm sóc')) {
+    return 'beauty';
+  }
+  if (lower.includes('nhà cửa') || lower.includes('gia dụng') || lower.includes('đời sống')) {
+    return 'home';
+  }
+  if (lower.includes('sách') || lower.includes('văn phòng')) {
+    return 'books';
+  }
+  if (lower.includes('thể thao') || lower.includes('dã ngoại')) {
+    return 'sports';
+  }
+  if (lower.includes('thực phẩm') || lower.includes('đồ uống') || lower.includes('cà phê')) {
+    return 'food';
+  }
+  if (lower.includes('điện tử') || lower.includes('điện thoại') || lower.includes('laptop') || lower.includes('công nghệ')) {
+    return 'electronics';
+  }
+  return 'default';
+}
 
 function generateCodeFromName(name) {
   if (!name) return 'SPU-PRODUCT';
   const clean = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
     .replace(/[^a-zA-Z0-9\s]/g, '')
     .trim()
     .split(/\s+/)
@@ -27,7 +72,7 @@ function generateCodeFromName(name) {
 }
 
 /**
- * Step 1: Thông tin cơ bản SPU & Hình ảnh sản phẩm (S3 Presigned URL)
+ * Step 1: Thông tin cơ bản SPU & Hình ảnh sản phẩm (Đa ngành hàng, UX tối ưu)
  */
 export default function BasicInfoStep({
   spuName,
@@ -56,13 +101,54 @@ export default function BasicInfoStep({
   singleSkuCode,
   setSingleSkuCode,
   singleSkuPrice,
-  setSingleSkuPrice
+  setSingleSkuPrice,
 }) {
+  const [categorySearch, setCategorySearch] = useState('');
+
+  const selectedCategoryObj = useMemo(
+    () => categories.find((c) => c.category_id === category) || null,
+    [categories, category]
+  );
+
+  const filteredCategories = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (c) =>
+        c.name?.toLowerCase().includes(q) ||
+        c.label?.toLowerCase().includes(q) ||
+        c.slug?.toLowerCase().includes(q)
+    );
+  }, [categories, categorySearch]);
+
+  // Chọn nhanh tối đa 6 danh mục nổi bật trực tiếp từ cây danh mục hệ thống
+  const quickPickCategories = useMemo(() => {
+    const roots = categories.filter((c) => !c.label?.includes('›'));
+    const source = roots.length > 0 ? roots : categories;
+    return source.slice(0, 6);
+  }, [categories]);
+
+  const brandPresets = useMemo(() => {
+    const group = detectCategoryGroup(selectedCategoryObj?.label || selectedCategoryObj?.name || '');
+    return BRAND_PRESETS_BY_CATEGORY[group] || BRAND_PRESETS_BY_CATEGORY.default;
+  }, [selectedCategoryObj]);
+
+  const descLength = (description || '').length;
+
   return (
     <div className="space-y-6">
-      <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500 block">
-        THÔNG TIN SPU
-      </span>
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500 block">
+          THÔNG TIN CƠ BẢN (SPU)
+        </span>
+        {selectedCategoryObj && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+            <span>{selectedCategoryObj.label || selectedCategoryObj.name}</span>
+          </span>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Tên sản phẩm */}
         <div>
@@ -72,10 +158,13 @@ export default function BasicInfoStep({
           <input
             type="text"
             value={spuName}
-            placeholder="Ví dụ: Áo thun cotton, Tai nghe Bluetooth..."
+            placeholder="Ví dụ: Áo sơ mi Linen, Serum Vitamin C, Nồi chiên..."
             onChange={(e) => setSpuName(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] text-xs font-medium"
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20 focus:border-[#4F46E5] text-xs font-medium"
           />
+          <p className="text-[10px] text-slate-400 mt-1">
+            Nên gồm Tên loại + Đặc điểm nổi bật + Thương hiệu để dễ tìm kiếm.
+          </p>
         </div>
 
         {/* Danh mục sản phẩm */}
@@ -84,51 +173,52 @@ export default function BasicInfoStep({
             <label className="block text-[11px] font-bold text-slate-700 uppercase">
               Danh mục chính *
             </label>
-            <span className="text-[10px] text-slate-400">Chọn nhanh hoặc từ danh sách</span>
+            <span className="text-[10px] text-slate-400">Chọn nhanh hoặc tìm kiếm</span>
           </div>
-          <div className="flex flex-wrap gap-1.5 mb-1.5">
-            {CATEGORY_PRESETS.map((preset) => {
-              const Icon = preset.icon;
-              const matchedCat = categories.find(
-                (c) =>
-                  c.slug === preset.id ||
-                  c.slug?.includes(preset.id) ||
-                  c.name?.toLowerCase().includes(preset.label.toLowerCase())
-              );
-              const isSelected = matchedCat && category === matchedCat.category_id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    if (matchedCat) {
-                      setCategory(matchedCat.category_id);
-                    }
-                  }}
-                  disabled={!matchedCat}
-                  title={matchedCat ? matchedCat.label : 'Chưa có danh mục này trong cây danh mục hệ thống'}
-                  className={`px-2 py-1 rounded-md border text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5] ring-1 ring-[#4F46E5]'
-                      : matchedCat
-                      ? 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
-                      : 'border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed opacity-50'
-                  }`}
-                >
-                  <Icon className="w-3 h-3" aria-hidden="true" />
-                  <span>{preset.label}</span>
-                </button>
-              );
-            })}
-          </div>
+
+          {quickPickCategories.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {quickPickCategories.map((cat) => {
+                const isSelected = category === cat.category_id;
+                return (
+                  <button
+                    key={cat.category_id}
+                    type="button"
+                    onClick={() => setCategory(cat.category_id)}
+                    className={`px-2 py-1 rounded-md border text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5] ring-1 ring-[#4F46E5]'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
+                    }`}
+                  >
+                    <Tag className="w-3 h-3" aria-hidden="true" />
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {categories.length > 8 && (
+            <div className="relative mb-1.5">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="text"
+                value={categorySearch}
+                onChange={(e) => setCategorySearch(e.target.value)}
+                placeholder="Tìm nhanh danh mục (VD: Thời trang, Mỹ phẩm, Sách...)"
+                className="w-full pl-8 pr-3 py-1.5 border border-slate-200 bg-slate-50 focus:bg-white rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#4F46E5]"
+              />
+            </div>
+          )}
 
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] text-xs font-medium bg-white"
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20 focus:border-[#4F46E5] text-xs font-medium bg-white"
           >
             <option value="">-- Chọn danh mục sản phẩm (bắt buộc) --</option>
-            {categories.map((c) => (
+            {filteredCategories.map((c) => (
               <option key={c.category_id} value={c.category_id}>
                 {c.label || c.name}
               </option>
@@ -138,7 +228,9 @@ export default function BasicInfoStep({
             <p className="text-[10px] text-slate-400 mt-1">Đang tải danh mục từ máy chủ...</p>
           )}
           {!category && !loadingCategories && (
-            <p className="text-[10px] text-red-500 mt-1">Vui lòng chọn một danh mục chính để có thể xuất bản sản phẩm.</p>
+            <p className="text-[10px] text-red-500 mt-1">
+              Vui lòng chọn một danh mục chính để có thể xuất bản sản phẩm.
+            </p>
           )}
         </div>
 
@@ -148,21 +240,21 @@ export default function BasicInfoStep({
             <label className="block text-[11px] font-bold text-slate-700 uppercase">
               Thương hiệu
             </label>
-            <span className="text-[10px] text-slate-400">Gợi ý nhanh</span>
+            <span className="text-[10px] text-slate-400">Gợi ý theo ngành hàng</span>
           </div>
           <input
             type="text"
             value={brand}
-            placeholder="Apple, Samsung, Sony..."
+            placeholder="Nhập tên thương hiệu hoặc chọn gợi ý..."
             onChange={(e) => setBrand(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] text-xs mb-1.5"
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20 focus:border-[#4F46E5] text-xs mb-1.5"
           />
           <div className="flex flex-wrap gap-1">
-            {BRAND_PRESETS.map((b) => (
+            {brandPresets.map((b) => (
               <button
                 key={b}
                 type="button"
-                onClick={() => setBrand(b === 'Khác' ? '' : b)}
+                onClick={() => setBrand(b)}
                 className={`px-2 py-0.5 rounded border text-[11px] font-medium transition-all cursor-pointer ${
                   brand === b
                     ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5] font-bold'
@@ -179,14 +271,18 @@ export default function BasicInfoStep({
         <div>
           <div className="flex items-center justify-between mb-1">
             <label className="block text-[11px] font-bold text-slate-700 uppercase">
-              Mã sản phẩm tham chiếu
+              Mã sản phẩm tham chiếu (SPU)
             </label>
             <button
               type="button"
               onClick={() => {
                 const generated = generateCodeFromName(spuName);
                 setSpuCode(generated);
-                if (setSkuPrefix) setSkuPrefix(generated.replace(/^SPU-/, ''));
+                const cleanPrefix = generated.replace(/^SPU-/, '');
+                if (setSkuPrefix) setSkuPrefix(cleanPrefix);
+                if (!isMultiVariant && !singleSkuCode) {
+                  setSingleSkuCode(`${cleanPrefix}-STD`);
+                }
               }}
               className="text-[10px] font-bold text-[#4F46E5] hover:underline flex items-center gap-1 cursor-pointer"
             >
@@ -202,8 +298,8 @@ export default function BasicInfoStep({
               setSpuCode(val);
               if (setSkuPrefix) setSkuPrefix(val.replace(/^SPU-/, '') || 'SPU');
             }}
-            placeholder="Ví dụ: SP-AT01"
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] font-mono text-xs uppercase"
+            placeholder="Ví dụ: SPU-AO-LINEN"
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20 focus:border-[#4F46E5] font-mono text-xs uppercase"
           />
         </div>
       </div>
@@ -216,31 +312,33 @@ export default function BasicInfoStep({
               CẤU HÌNH PHÂN LOẠI BÁN HÀNG
             </span>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Chọn hình thức bán hàng: Sản phẩm đơn (1 SKU) hoặc Sản phẩm nhiều phân loại.
+              Chọn <strong>Sản phẩm đơn</strong> nếu chỉ có 1 mẫu, hoặc <strong>Nhiều phân loại</strong> nếu có màu/size/dung tích...
             </p>
           </div>
           <div className="flex items-center gap-1 bg-white p-1 rounded-lg border border-slate-200 shadow-sm self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setIsMultiVariant(false)}
-              className={`px-3 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 !isMultiVariant
                   ? 'bg-[#4F46E5] text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              Sản phẩm đơn (1 SKU)
+              <Package className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sản phẩm đơn (1 SKU)</span>
             </button>
             <button
               type="button"
               onClick={() => setIsMultiVariant(true)}
-              className={`px-3 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 isMultiVariant
                   ? 'bg-[#4F46E5] text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              Nhiều phân loại
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Nhiều phân loại</span>
             </button>
           </div>
         </div>
@@ -253,7 +351,7 @@ export default function BasicInfoStep({
             <input
               type="text"
               value={skuPrefix}
-              placeholder="Ví dụ: AT-COTTON hoặc TAI-NGHE"
+              placeholder="Ví dụ: AO-LINEN hoặc SERUM-VC"
               onChange={(e) => setSkuPrefix(e.target.value.toUpperCase())}
               className="w-full sm:w-1/2 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] font-mono text-xs uppercase"
             />
@@ -264,14 +362,27 @@ export default function BasicInfoStep({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                Mã SKU sản phẩm *
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold text-slate-700 uppercase">
+                  Mã SKU sản phẩm *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = (spuCode || generateCodeFromName(spuName)).replace(/^SPU-/, '');
+                    setSingleSkuCode(`${base}-STD`);
+                  }}
+                  className="text-[10px] font-bold text-[#4F46E5] hover:underline flex items-center gap-0.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" aria-hidden="true" />
+                  <span>Tạo mã</span>
+                </button>
+              </div>
               <input
                 type="text"
                 required
                 value={singleSkuCode}
-                placeholder="Ví dụ: SP-TIEUCHUAN"
+                placeholder="Ví dụ: AO-LINEN-STD"
                 onChange={(e) => setSingleSkuCode(e.target.value.toUpperCase())}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5] font-mono text-xs uppercase font-semibold"
               />
@@ -318,22 +429,29 @@ export default function BasicInfoStep({
         )}
       </div>
 
+      {/* Mô tả chi tiết */}
       <div>
-        <label htmlFor="product-description" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-          Mô tả chi tiết sản phẩm *
-        </label>
+        <div className="flex items-center justify-between mb-1">
+          <label htmlFor="product-description" className="block text-[11px] font-bold text-slate-700 uppercase">
+            Mô tả chi tiết sản phẩm *
+          </label>
+          <span className={`text-[10px] font-medium ${descLength < 20 ? 'text-slate-400' : 'text-emerald-600'}`}>
+            {descLength} / 2000 ký tự
+          </span>
+        </div>
         <textarea
           id="product-description"
           rows={3}
+          maxLength={2000}
           value={description}
-          placeholder="Mô tả công năng, thông số kỹ thuật, chế độ bảo hành..."
+          placeholder="Mô tả chất liệu, công dụng, kích thước, hướng dẫn sử dụng hoặc bảo hành..."
           onChange={(e) => {
             setDescription(e.target.value);
             if (descriptionError && e.target.value.trim()) {
               setDescriptionError('');
             }
           }}
-          className={`w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none transition-colors ${
+          className={`w-full px-3 py-2 text-xs border rounded-lg text-slate-900 focus:outline-none transition-colors ${
             descriptionError
               ? 'border-red-500 focus:border-red-500 ring-1 ring-red-500 bg-red-50/10'
               : 'border-slate-300 focus:border-[#4F46E5]'
@@ -351,7 +469,7 @@ export default function BasicInfoStep({
             Hình ảnh sản phẩm
           </label>
           <span className="text-[11px] text-slate-400">
-            Ảnh đầu tiên làm ảnh bìa · Tối đa 8 ảnh
+            Ảnh đầu tiên làm ảnh bìa · Tối đa 8 ảnh ({images.length}/8)
           </span>
         </div>
 
@@ -445,4 +563,3 @@ BasicInfoStep.propTypes = {
   singleSkuStock: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
   setSingleSkuStock: PropTypes.func.isRequired,
 };
-

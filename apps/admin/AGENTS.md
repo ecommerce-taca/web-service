@@ -18,9 +18,13 @@ Mọi mã nguồn quản trị được phân chia rõ ràng theo các domain ng
 ```text
 apps/admin/src/features/
 ├── audit/        # Nhật ký kiểm toán (Audit Logs) ghi nhận mọi thao tác nhạy cảm trong hệ thống
-├── finance/      # Quản lý cấu hình phí sàn, biểu thuế và giám sát các đợt đối soát thanh toán
+├── categories/   # Quản lý cây danh mục đa cấp (tối đa 5 cấp), slug và cấu hình thuế suất VAT (bps)
+├── finance/      # Quản lý cấu hình phí sàn, biểu thuế, hoàn tiền và giám sát các đợt đối soát thanh toán
+├── inventory/    # Đối soát tồn kho toàn sàn (Read-only) phát hiện lệch số liệu giữa kho và đơn hàng
 ├── kyc/          # Xét duyệt hồ sơ định danh người bán (Xem CCCD/ĐKKD, phê duyệt hoặc từ chối)
-└── users/        # Quản lý tài khoản người dùng, phân quyền vai trò (RBAC), khóa/mở tài khoản
+├── products/     # Kiểm duyệt danh mục sản phẩm toàn sàn, khóa/mở khóa (block/unblock) sản phẩm vi phạm
+├── users/        # Quản lý tài khoản người dùng, phân quyền vai trò (RBAC), khóa/mở tài khoản
+└── vouchers/     # Quản lý voucher toàn sàn (PLATFORM/FREESHIP), tạo/cập nhật/ngừng phát hành kèm Step-Up MFA
 ```
 
 ---
@@ -42,6 +46,15 @@ apps/admin/src/features/
 
 4. **Nhật ký Kiểm toán (Audit Logging)**:
    - Tất cả các thao tác thay đổi dữ liệu phải được lưu vết trong `AdminAuditLogsPage.jsx` với đầy đủ: `Thời gian`, `Tác nhân (Admin Email)`, `Hành động`, `Đối tượng bị tác động`, `Địa chỉ IP / User Agent`.
+
+5. **Quản lý Danh mục & Thuế VAT (`categories/` & `admin-catalog.api.js`)**:
+   - Cây danh mục tối đa 5 cấp (`depth <= 5`). Danh mục gốc (`parent_id: null`) bắt buộc cấu hình thuế suất VAT (`tax_rate_bps` từ `0` đến `10000`, ví dụ `10% = 1000 bps`).
+   - Danh mục con có thể kế thừa thuế suất từ cha (`tax_rate_bps = null`) hoặc ghi đè riêng.
+
+6. **Kiểm duyệt Sản phẩm, Đối soát Tồn kho & Voucher Toàn sàn**:
+   - `products/`: Cho phép Admin xem chi tiết SPU/SKU và thực hiện `block`/`unblock` kèm lý do rõ ràng.
+   - `inventory/`: `AdminInventoryReconciliationPage.jsx` chỉ đọc (read-only), dùng để đối soát chênh lệch tồn kho toàn sàn.
+   - `vouchers/`: Tạo/sửa/xóa voucher toàn sàn hỗ trợ Step-Up MFA (`X-MFA-Step-Up` qua `StepUpMfaModal.jsx`).
 
 ---
 

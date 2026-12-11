@@ -19,9 +19,10 @@ Toàn bộ mã nguồn theo domain của Seller đặt tại `src/features/<feat
 apps/seller/src/features/
 ├── dashboard/     # Bảng điều khiển kinh doanh, số liệu thống kê, biểu đồ, cảnh báo realtime
 ├── finance/       # Ví người bán, số dư khả dụng, đóng băng, lịch sử dòng tiền, rút tiền
+├── inventory/     # Quản lý tồn kho theo SKU, điều chỉnh nhập/xuất kho (optimistic lock + Idempotency-Key)
 ├── onboarding/    # Luồng kích hoạt shop 4 bước (Hồ sơ, Định danh KYC, Ngân hàng, Kho hàng)
-├── orders/        # Quản lý đơn hàng, xác nhận đơn, in vận đơn, giao hàng cho đơn vị vận chuyển
-├── products/      # Quản lý danh mục hàng hóa, bộ tạo ma trận SKU biến thể, import sản phẩm
+├── orders/        # Quản lý đơn hàng, xác nhận đơn, khởi tạo vận đơn, in phiếu gửi
+├── products/      # Quản lý danh mục hàng hóa đa ngành, bộ tạo ma trận SKU biến thể, import sản phẩm
 ├── settings/      # Cấu hình cửa hàng, thông tin pháp lý, kết nối ngân hàng, thiết lập vận chuyển
 └── vouchers/      # Khuyến mãi của shop, tạo mã voucher theo phần trăm / tiền mặt
 ```
@@ -45,6 +46,9 @@ apps/seller/src/features/
 
 4. **Quản lý Tài chính & Rút tiền**:
    - `WithdrawModal.jsx` phải kiểm tra số dư khả dụng so với số tiền yêu cầu rút và tài khoản ngân hàng thụ hưởng đã xác thực. Tuyệt đối không cho phép gửi request rút tiền vượt quá số dư khả dụng.
+
+5. **Quản lý Tồn kho (`inventory/` & `seller-inventory.api.js`)**:
+   - Mọi thao tác điều chỉnh tồn kho (`PATCH /seller/inventory/{skuId}/adjust`) bắt buộc gửi kèm `Idempotency-Key` và `version` (optimistic locking) để tránh ghi đè đồng thời.
 
 ---
 

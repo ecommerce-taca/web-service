@@ -23,9 +23,12 @@ Dự án áp dụng mô hình phân tầng tài liệu ngữ cảnh (Hierarchica
 | **Global Rules** | [AGENTS.md](file:///d:/di_hoc/taca_ecommerce/AGENTS.md) (File này) | Quy tắc toàn cục, kiến trúc Monorepo, Penpot, API Gateway, Git & DoD |
 | **Shell (Host)** | [apps/shell/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/shell/AGENTS.md) | Module Federation Container, Global Routing, Remote Crash Protection, QA Nav |
 | **Buyer (Remote)** | [apps/buyer/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/buyer/AGENTS.md) | Storefront, Cart Provider, VNPAY QR Checkout, Dynamic Filter, Mobile-first |
-| **Seller (Remote)** | [apps/seller/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/seller/AGENTS.md) | Merchant Dashboard, Onboarding 4 bước, SKU Matrix tổ hợp, Realtime SSE |
-| **Admin (Remote)** | [apps/admin/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/admin/AGENTS.md) | System Portal, RBAC, 2FA, Thẩm định KYC người bán, Đối soát tài chính |
+| **Seller (Remote)** | [apps/seller/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/seller/AGENTS.md) | Merchant Dashboard, Onboarding 4 bước, SKU Matrix tổ hợp, Inventory, Realtime SSE |
+| **Admin (Remote)** | [apps/admin/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/admin/AGENTS.md) | System Portal, RBAC, 2FA/Step-Up MFA, KYC, Catalog/VAT, Inventory, Vouchers, Finance |
+| **Landing** | [apps/landing/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/landing/AGENTS.md) | Trang giới thiệu & điều hướng nền tảng Taca Ecommerce |
 | **Shared Primitives** | [shared/ui-components/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/shared/ui-components/AGENTS.md) | Thư viện Design System chung (`@taca/ui-components`), Zero-logic, PropTypes |
+| **Project Skills** | [.agent/skills/](file:///d:/di_hoc/taca_ecommerce/.agent/skills/) | Bộ skill chuyên biệt cho tích hợp API, Micro-Frontend & API Functional Testing |
+| **Scripts & Tests** | [scripts/README.md](file:///d:/di_hoc/taca_ecommerce/scripts/README.md) | Bộ script seed đa ngành hàng & test chức năng 11 services qua API Gateway |
 | **Báo cáo & Specs** | [docs/](file:///d:/di_hoc/taca_ecommerce/docs/) | Tài liệu API contracts, báo cáo kiểm toán UI, tối ưu hiệu năng |
 
 ---
@@ -163,7 +166,9 @@ Một nhiệm vụ kỹ thuật chỉ được xem là hoàn thành khi đáp �
 - [ ] Không sử dụng text icon / emoji giả lập UI; 100% icon dùng từ `lucide-react`.
 - [ ] Không có dead code, không có file/folder rác hoặc console log thừa.
 - [ ] Kiểm tra Lint đạt 100%: `npm run lint` thoát với mã 0.
+- [ ] Kiểm tra Unit Test: `npm test` đạt 100%.
 - [ ] Kiểm tra Build đạt 100%: `npm run build:remotes` và `npm run build -w @taca/shell` đều thành công.
+- [ ] Khi có thay đổi API contract hoặc dữ liệu seed: kiểm tra `npm run test:api:dry` (hoặc `npm run test:api` khi có Gateway).
 - [ ] Xử lý đầy đủ 4 trạng thái: Loading, Success, Empty, Error.
 - [ ] Giao diện hoạt động tốt trên các kích thước màn hình responsive.
 - [ ] Không làm lộ thông tin bảo mật hay hardcode URL môi trường.

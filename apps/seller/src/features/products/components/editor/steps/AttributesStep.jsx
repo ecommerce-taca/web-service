@@ -2,18 +2,21 @@ import PropTypes from 'prop-types';
 import { X, Plus, Trash2, Sparkles, Layers } from 'lucide-react';
 
 const COMMON_ATTRIBUTE_PRESETS = [
-  { name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Đen', 'Trắng', 'Titan', 'Xanh'] },
-  { name: 'Dung lượng', display_as: 'PLAIN', values: ['128GB', '256GB', '512GB'] },
+  { name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Đen', 'Trắng', 'Xanh navy', 'Kem'] },
   { name: 'Kích thước', display_as: 'PLAIN', values: ['S', 'M', 'L', 'XL'] },
-  { name: 'Kết nối', display_as: 'PLAIN', values: ['Wi-Fi', '5G'] },
-  { name: 'Chất liệu', display_as: 'PLAIN', values: ['Cotton', 'Titanium', 'Nhôm'] },
+  { name: 'Dung tích', display_as: 'PLAIN', values: ['30ml', '50ml', '100ml'] },
+  { name: 'Trọng lượng', display_as: 'PLAIN', values: ['100g', '250g', '500g'] },
+  { name: 'Chất liệu', display_as: 'PLAIN', values: ['Cotton', 'Linen', 'Inox 304'] },
+  { name: 'Dung lượng', display_as: 'PLAIN', values: ['128GB', '256GB', '512GB'] },
 ];
 
 const VALUE_SUGGESTIONS = {
-  color: ['Đen', 'Trắng', 'Xám', 'Xanh dương', 'Xanh lá', 'Đỏ', 'Vàng', 'Titan', 'Tím', 'Hồng'],
-  storage: ['64GB', '128GB', '256GB', '512GB', '1TB', '2TB'],
-  size: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'],
-  connectivity: ['Wi-Fi', '5G', '4G LTE', 'Bluetooth', 'GPS'],
+  color: ['Đen', 'Trắng', 'Xám', 'Kem', 'Xanh navy', 'Xanh lá', 'Đỏ', 'Vàng', 'Hồng'],
+  storage: ['64GB', '128GB', '256GB', '512GB', '1TB'],
+  volume: ['15ml', '30ml', '50ml', '100ml', '200ml', '500ml'],
+  weight: ['100g', '200g', '250g', '500g', '1kg'],
+  size: ['XS', 'S', 'M', 'L', 'XL', '2XL', '39', '40', '41', '42'],
+  connectivity: ['Wi-Fi', '5G', 'Bluetooth', 'Type-C'],
 };
 
 function getSuggestionsForAttr(name) {
@@ -22,6 +25,8 @@ function getSuggestionsForAttr(name) {
   if (lower.includes('dung lượng') || lower.includes('bộ nhớ') || lower.includes('storage') || lower.includes('ssd') || lower.includes('ram')) {
     return VALUE_SUGGESTIONS.storage;
   }
+  if (lower.includes('dung tích') || lower.includes('thể tích')) return VALUE_SUGGESTIONS.volume;
+  if (lower.includes('trọng lượng') || lower.includes('khối lượng')) return VALUE_SUGGESTIONS.weight;
   if (lower.includes('kích') || lower.includes('size') || lower.includes('cỡ')) return VALUE_SUGGESTIONS.size;
   if (lower.includes('kết nối') || lower.includes('connectivity') || lower.includes('mạng')) return VALUE_SUGGESTIONS.connectivity;
   return [];
