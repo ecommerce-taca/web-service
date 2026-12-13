@@ -34,3 +34,10 @@ dist-ssr
 
 # API test runner local state
 scripts/.state.json
+
+# Mobile app local environment & Expo build artifacts
+mobile/.env
+mobile/.env.*.local
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
