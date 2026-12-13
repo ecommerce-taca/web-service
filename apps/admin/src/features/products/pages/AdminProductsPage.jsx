@@ -164,8 +164,17 @@ export default function AdminProductsPage() {
     setIsDetailModalOpen(true);
   };
 
-  const handleOpenBlockModal = (prod) => {
-    setProductToBlock(prod);
+  const handleOpenBlockModal = async (prod) => {
+    let targetProd = prod;
+    if (!prod?.version && prod?.product_id) {
+      try {
+        const res = await adminCatalogApi.getAdminProductById(prod.product_id);
+        targetProd = { ...prod, ...(res?.data || {}) };
+      } catch {
+        // Giữ nguyên prod nếu không lấy được chi tiết
+      }
+    }
+    setProductToBlock(targetProd);
     setIsBlockModalOpen(true);
   };
 
@@ -176,7 +185,16 @@ export default function AdminProductsPage() {
   };
 
   const handleUnblockConfirm = async ({ productId, version, reason }) => {
-    await adminCatalogApi.unblockProduct(productId, { version, reason });
+    let resolvedVersion = version;
+    if (!resolvedVersion && productId) {
+      try {
+        const res = await adminCatalogApi.getAdminProductById(productId);
+        resolvedVersion = res?.data?.version || 1;
+      } catch {
+        resolvedVersion = 1;
+      }
+    }
+    await adminCatalogApi.unblockProduct(productId, { version: resolvedVersion, reason });
     showToast(`Đã gỡ khóa sản phẩm ${productId} về trạng thái INACTIVE.`);
     handleRefresh();
   };

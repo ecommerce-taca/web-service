@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { Modal, Button } from '@taca/ui-components';
 import { paymentApi } from '../../payment/services/payment.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { CheckCircle2, AlertCircle, Clock, Loader2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Clock, Loader2, ExternalLink, QrCode } from 'lucide-react';
 
 export default function VnpayQrModal({
   isOpen,
@@ -12,6 +12,8 @@ export default function VnpayQrModal({
   orderId,
   amount = 0,
   expiresAt,
+  qrPayload = '',
+  paymentUrl = '',
   onPaymentSuccess
 }) {
   const [timeLeft, setTimeLeft] = useState(15 * 60); // 15 phút mặc định (giây)
@@ -78,7 +80,7 @@ export default function VnpayQrModal({
       if (currentStatus === 'SUCCESS') {
         setPaymentStatus('SUCCESS');
         setVerifyMessage('Xác nhận thanh toán thành công!');
-        if (pollingRef.current) clearInterval(pollingRef.current);
+        if (pollingRef.current) clearTimeout(pollingRef.current);
 
         setTimeout(() => {
           if (onPaymentSuccess) {
@@ -180,48 +182,41 @@ export default function VnpayQrModal({
               <span className="text-amber-600 text-[11px] mt-1">Vui lòng đóng modal và tạo lại đơn hàng</span>
             </div>
           ) : (
-            <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative">
-              {/* Dynamic QR SVG Pattern */}
-              <svg viewBox="0 0 100 100" className="w-full h-full text-slate-900" fill="currentColor">
-                {/* 3 Định vị góc chuẩn QR */}
-                <rect x="6" y="6" width="24" height="24" rx="3" />
-                <rect x="10" y="10" width="16" height="16" fill="white" />
-                <rect x="13" y="13" width="10" height="10" rx="2" />
-
-                <rect x="70" y="6" width="24" height="24" rx="3" />
-                <rect x="74" y="10" width="16" height="16" fill="white" />
-                <rect x="77" y="13" width="10" height="10" rx="2" />
-
-                <rect x="6" y="70" width="24" height="24" rx="3" />
-                <rect x="10" y="74" width="16" height="16" fill="white" />
-                <rect x="13" y="77" width="10" height="10" rx="2" />
-
-                {/* Các khối dữ liệu QR động mô phỏng chuẩn VNPAY VietQR */}
-                <rect x="36" y="8" width="8" height="14" />
-                <rect x="48" y="6" width="14" height="6" />
-                <rect x="52" y="16" width="12" height="6" />
-                <rect x="34" y="34" width="32" height="32" rx="4" />
-                <rect x="39" y="39" width="22" height="22" fill="white" />
-                <rect x="44" y="44" width="12" height="12" rx="2" fill="#0A68FF" />
-
-                <rect x="8" y="36" width="16" height="6" />
-                <rect x="18" y="46" width="12" height="12" />
-                <rect x="70" y="36" width="24" height="6" />
-                <rect x="76" y="46" width="16" height="12" />
-                <rect x="36" y="74" width="16" height="20" />
-                <rect x="56" y="70" width="10" height="16" />
-                <rect x="72" y="70" width="22" height="22" />
-              </svg>
-
-              {/* Logo VNPAY overlay giữa mã QR */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <span className="bg-white px-2 py-0.5 rounded shadow-xs text-[10px] font-black text-[#0A68FF] border border-blue-100">
-                  VNPAY
-                </span>
-              </div>
+            <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative text-center">
+              {qrPayload && /^data:image\/|^https?:\/\/.+\.(png|jpg|jpeg|svg|webp)(\?|$)/i.test(qrPayload) ? (
+                <img
+                  src={qrPayload}
+                  alt="Mã QR thanh toán VNPAY"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-2 p-2">
+                  <QrCode className="w-16 h-16 text-[#0A68FF]" aria-hidden="true" />
+                  <span className="text-[11px] font-bold text-slate-800">
+                    {isMockMode() ? 'VNPAY QR (Chế độ Mock)' : 'Cổng thanh toán VNPAY'}
+                  </span>
+                  {paymentId && (
+                    <span className="text-[10px] font-mono text-slate-500 break-all">
+                      Mã GD: {paymentId}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
+
+        {(paymentUrl || (qrPayload && /^https?:\/\//i.test(qrPayload))) && paymentStatus === 'PENDING' && (
+          <a
+            href={paymentUrl || qrPayload}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full mb-3 py-2.5 px-4 rounded-lg bg-[#0A68FF] hover:bg-[#0855D2] text-white font-bold text-[12px] flex items-center justify-center gap-1.5 no-underline transition-colors"
+          >
+            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+            <span>Mở cổng thanh toán VNPAY</span>
+          </a>
+        )}
 
         {/* Số tiền thanh toán chuẩn Penpot 18px #e11d48 */}
         <div className="flex justify-between items-center w-full mb-3 px-3 py-2.5 bg-slate-50 rounded-lg text-sm border border-taca-border">
@@ -291,5 +286,6 @@ VnpayQrModal.propTypes = {
   amount: PropTypes.number,
   expiresAt: PropTypes.string,
   qrPayload: PropTypes.string,
+  paymentUrl: PropTypes.string,
   onPaymentSuccess: PropTypes.func
 };

@@ -45,8 +45,8 @@ const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
       return;
     }
 
-    if (cleanNew.length < 6 || cleanNew.length > 72) {
-      setError('Mật khẩu mới phải có độ dài từ 6 đến 72 ký tự.');
+    if (cleanNew.length < 12 || cleanNew.length > 72) {
+      setError('Mật khẩu mới phải có độ dài từ 12 đến 72 ký tự.');
       return;
     }
 
@@ -122,7 +122,7 @@ const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           placeholder="Nhập mật khẩu mới"
-          helperText="Độ dài từ 6 đến 72 ký tự"
+          helperText="Độ dài từ 12 đến 72 ký tự"
           required
         />
 

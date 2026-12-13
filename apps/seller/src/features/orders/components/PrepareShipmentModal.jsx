@@ -47,7 +47,7 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
 
   if (!isOpen || !order) return null;
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     setErrorMessage(null);
     if (!isPacked) {
       setErrorMessage('Vui lòng đánh dấu xác nhận đã đóng gói đúng quy cách.');
@@ -60,17 +60,21 @@ export default function PrepareShipmentModal({ order, isOpen, onClose, onConfirm
     }
 
     setIsConfirmed(true);
-    setTimeout(() => {
+    try {
       if (onConfirm) {
-        onConfirm({
+        await onConfirm({
           ...order,
           carrier: selectedCarrier,
           carrierName: chosen?.name || selectedCarrier,
+          pickupSlot,
         });
       }
-      setIsConfirmed(false);
       onClose();
-    }, 1000);
+    } catch (err) {
+      setErrorMessage(err?.normalizedError?.userMessage || 'Không thể bàn giao vận chuyển. Vui lòng thử lại.');
+    } finally {
+      setIsConfirmed(false);
+    }
   };
 
   const formatPrice = (val) => {

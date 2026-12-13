@@ -4,12 +4,14 @@ const ADMIN_STORAGE_KEY = 'taca_user';
 const ACCESS_TOKEN_KEY = 'taca_access_token';
 const REFRESH_TOKEN_KEY = 'taca_refresh_token';
 
+const ADMIN_ROLES = ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'];
+
 const DEMO_ADMIN = {
   id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
   full_name: 'Trần Hoàng',
   email: 'admin@taca.vn',
   email_verified: true,
-  roles: ['ADMIN', 'SUPER_ADMIN', 'RISK_MANAGER'],
+  roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS'],
   status: 'ACTIVE',
   two_factor_enabled: true,
 };
@@ -35,7 +37,7 @@ export const parseJwt = (token) => {
 
 export const hasAdminPrivilege = (user) => {
   if (!user?.roles || !Array.isArray(user.roles)) return false;
-  return user.roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'RISK_MANAGER'].includes(r));
+  return user.roles.some((r) => ADMIN_ROLES.includes(r));
 };
 
 export const getAdminUser = () => {
@@ -43,8 +45,9 @@ export const getAdminUser = () => {
     const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) return null;
 
-    // Check mock tokens in mock mode
-    if (isMockMode() || token.startsWith('mock-admin-')) {
+    // Chỉ chấp nhận mock token khi ở chế độ mock hoặc môi trường dev
+    const allowMockToken = isMockMode() || (!import.meta.env?.PROD && token.startsWith('mock-admin-'));
+    if (allowMockToken) {
       const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
       if (!raw) return DEMO_ADMIN;
       const user = JSON.parse(raw);
@@ -72,9 +75,7 @@ export const getAdminUser = () => {
       ? payload.authorities
       : [];
 
-    const hasJwtAdminRole = jwtRoles.some((r) =>
-      ['ADMIN', 'SUPER_ADMIN', 'RISK_MANAGER'].includes(r)
-    );
+    const hasJwtAdminRole = jwtRoles.some((r) => ADMIN_ROLES.includes(r));
 
     if (!hasJwtAdminRole) {
       return null;
@@ -159,12 +160,31 @@ export const signinAdmin = async ({ identifier, password, force2fa = false }) =>
 
     return { user, tokens };
   } catch (error) {
+    // BE user-auth-service ném AdminMfaRequiredException (403/428) kèm details.challenge_id & methods
+    const errBody = error?.response?.data?.error || error?.response?.data;
+    const details = errBody?.details || {};
+    const challengeId = details.challenge_id || errBody?.challenge_id;
+    const errCode = String(errBody?.code || '').toUpperCase();
+    if (
+      challengeId &&
+      (errCode.includes('MFA') || errCode.includes('2FA') || error?.response?.status === 428)
+    ) {
+      return {
+        mfa_required: true,
+        challenge_id: challengeId,
+        supported_methods: details.methods || details.supported_methods || ['TOTP', 'RECOVERY_CODE'],
+        expires_at: details.expires_at,
+      };
+    }
     console.error('[AdminAuth] Signin failed:', error);
     throw error;
   }
 };
 
 export const quickDemoAdminLogin = () => {
+  if (import.meta.env?.PROD && !isMockMode()) {
+    throw new Error('Demo admin login is disabled in production.');
+  }
   const token = 'mock-admin-jwt-token-' + Date.now();
   const refreshToken = 'mock-admin-refresh-token-' + Date.now();
   localStorage.setItem(ACCESS_TOKEN_KEY, token);
@@ -216,6 +236,44 @@ export const setup2FA = async () => {
 };
 
 /**
+ * Khởi tạo Step-Up MFA challenge_id từ BE (POST /auth/2fa/step-up/check -> 428 RBAC_MFA_REQUIRED)
+ */
+export const requestStepUpChallenge = async () => {
+  if (isMockMode()) {
+    return {
+      challenge_id: `stepup-challenge-${Date.now()}`,
+      methods: ['TOTP', 'RECOVERY_CODE'],
+      already_verified: false,
+    };
+  }
+  try {
+    const res = await apiClient.post('/auth/2fa/step-up/check');
+    const payload = res?.data || res;
+    if (payload?.verified) {
+      return { already_verified: true, challenge_id: null, methods: [] };
+    }
+    return {
+      already_verified: false,
+      challenge_id: payload?.challenge_id || null,
+      methods: payload?.methods || ['TOTP', 'RECOVERY_CODE'],
+    };
+  } catch (err) {
+    const errBody = err?.response?.data?.error || err?.response?.data;
+    const details = errBody?.details || {};
+    const challengeId = details.challenge_id || errBody?.challenge_id;
+    if (challengeId) {
+      return {
+        already_verified: false,
+        challenge_id: challengeId,
+        methods: details.methods || ['TOTP', 'RECOVERY_CODE'],
+        expires_at: details.expires_at,
+      };
+    }
+    throw err;
+  }
+};
+
+/**
  * 12. POST /auth/2fa/verify (§2.12 auth-user.md)
  * Xác thực TOTP 2FA cho LOGIN, ENROLL hoặc STEP_UP
  */
@@ -236,6 +294,10 @@ export const verify2FA = async ({ purpose, challenge_id, setup_id, method = 'TOT
       data: {
         status: 'ENABLED',
         verified: true,
+        step_up_token: purpose === 'STEP_UP' ? `mock-stepup-${Date.now()}` : undefined,
+        recovery_codes: purpose === 'ENROLL'
+          ? ['TACA-1042-991A', 'TACA-2287-44BC', 'TACA-5531-78DE', 'TACA-8890-12FA']
+          : undefined,
         user: DEMO_ADMIN,
         tokens: {
           token_type: 'Bearer',
@@ -248,25 +310,34 @@ export const verify2FA = async ({ purpose, challenge_id, setup_id, method = 'TOT
     };
   }
 
-  const res = await apiClient.post('/auth/2fa/verify', {
-    purpose,
-    challenge_id,
-    setup_id,
-    method,
-    code,
-  });
+  const body = { purpose, method, code };
+  if (challenge_id) body.challenge_id = challenge_id;
+  if (setup_id) body.setup_id = setup_id;
 
+  const res = await apiClient.post('/auth/2fa/verify', body);
   const payload = res?.data || res;
-  if (purpose === 'LOGIN' && payload?.verified) {
+
+  // BE verifyMfaLogin trả { data: { tokens } } (không có verified/user) -> lưu token rồi gọi GET /users/me
+  if (purpose === 'LOGIN' && (payload?.tokens?.access_token || payload?.verified)) {
     const tokens = payload.tokens;
-    const user = payload.user || DEMO_ADMIN;
     if (tokens?.access_token) {
       localStorage.setItem(ACCESS_TOKEN_KEY, tokens.access_token);
     }
     if (tokens?.refresh_token) {
       localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refresh_token);
     }
-    localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(user));
+    let user = payload.user || null;
+    if (!user && tokens?.access_token) {
+      try {
+        const meRes = await apiClient.get('/users/me');
+        user = meRes?.data || meRes || null;
+      } catch {
+        // Fallback sang parseJwt trong getAdminUser()
+      }
+    }
+    if (user) {
+      localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(user));
+    }
     window.dispatchEvent(new Event('auth:login'));
   }
 

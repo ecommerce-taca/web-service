@@ -211,7 +211,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                   >
                     <div className="flex items-center gap-2.5 truncate">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-                      <span className="font-semibold text-slate-800 truncate">{doc.title || doc.file_name}</span>
+                      <span className="font-semibold text-slate-800 truncate">{doc.original_file_name || doc.title || doc.file_name || doc.document_type}</span>
                     </div>
                     <a
                       href={doc.download_url}
@@ -270,7 +270,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             />
             {reasonError && (
               <p className="mt-1 text-[11px] font-semibold text-rose-600 flex items-center gap-1">
-                <span>⚠</span>
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{reasonError}</span>
               </p>
             )}

@@ -127,11 +127,19 @@ export const getSellerOrderById = async (orderId) => {
 export const fulfillSellerOrder = async (orderId, { action = 'ACCEPT', carrier, version = 1 } = {}) => {
   if (!isMockMode()) {
     try {
-      const res = await apiClient.patch(`/seller/orders/${orderId}/fulfill`, {
-        action,
-        carrier,
-        version,
-      });
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `fulfill-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const res = await apiClient.patch(
+        `/seller/orders/${orderId}/fulfill`,
+        {
+          action,
+          carrier,
+          version,
+        },
+        { headers: { 'Idempotency-Key': idempotencyKey } }
+      );
       return res?.data || res;
     } catch (err) {
       console.warn(`Lỗi gọi PATCH /seller/orders/${orderId}/fulfill:`, err);

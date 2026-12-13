@@ -49,8 +49,8 @@ export default function AdminInventoryReconciliationPage() {
   const [error, setError] = useState(null);
 
   // Human-readable directory for Shop Name & SKU lookup
-  const [shopDirectory, setShopDirectory] = useState(FALLBACK_MOCK_SHOP_NAMES);
-  const [skuDirectory, setSkuDirectory] = useState(FALLBACK_MOCK_SKU_NAMES);
+  const [shopDirectory, setShopDirectory] = useState(() => (isMockMode() ? FALLBACK_MOCK_SHOP_NAMES : {}));
+  const [skuDirectory, setSkuDirectory] = useState(() => (isMockMode() ? FALLBACK_MOCK_SKU_NAMES : {}));
 
   // Practical Filters (by Shop Name / SKU Name, Shop dropdown, Status, Date range)
   const [keyword, setKeyword] = useState('');
@@ -70,8 +70,8 @@ export default function AdminInventoryReconciliationPage() {
       adminCatalogApi.getAdminProducts({ page: 1, size: 100 }),
     ]).then(([kycRes, prodRes]) => {
       if (!isMounted) return;
-      const nextShops = { ...FALLBACK_MOCK_SHOP_NAMES };
-      const nextSkus = { ...FALLBACK_MOCK_SKU_NAMES };
+      const nextShops = isMockMode() ? { ...FALLBACK_MOCK_SHOP_NAMES } : {};
+      const nextSkus = isMockMode() ? { ...FALLBACK_MOCK_SKU_NAMES } : {};
 
       if (kycRes.status === 'fulfilled' && Array.isArray(kycRes.value?.data)) {
         kycRes.value.data.forEach((s) => {

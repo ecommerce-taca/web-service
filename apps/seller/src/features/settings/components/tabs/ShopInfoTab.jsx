@@ -77,7 +77,7 @@ export default function ShopInfoTab({
             )}
           </div>
           <p className="text-[11px] text-slate-500">
-            Khuyên dùng ảnh vuông tỉ lệ 1:1 (PNG, JPG hoặc WEBP).
+            Khuyên dùng ảnh vuông tỉ lệ 1:1 (PNG, JPG hoặc WEBP). Tính năng tải ảnh logo trực tiếp lên máy chủ đang được nâng cấp.
           </p>
         </div>
       </div>

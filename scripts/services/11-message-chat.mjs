@@ -40,14 +40,19 @@ export async function run(ctx = {}) {
     const sendRes = await client.post(
       `/conversations/${convId}/messages`,
       {
-        content: 'Shop cho mình hỏi sản phẩm này còn sẵn hàng giao ngay không ạ?',
-        attachmentIds: [],
+        body: 'Shop cho mình hỏi sản phẩm này còn sẵn hàng giao ngay không ạ?',
+        attachment_ids: [],
       },
-      { role: 'buyer' }
+      { role: 'buyer', idempotent: true }
     );
     assertOk(sendRes, 'POST /conversations/{id}/messages');
 
-    await client.patch(`/conversations/${convId}/read`, {}, { role: 'buyer' });
+    const sentSeq = sendRes?.data?.sequence || 1;
+    await client.patch(
+      `/conversations/${convId}/read`,
+      { last_read_sequence: sentSeq, delivered_sequence: sentSeq },
+      { role: 'buyer' }
+    );
   });
 
   if (!ctx.shared) saveState(state);

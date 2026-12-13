@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart } from 'lucide-react';
+import { Heart, Search } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import { useFavorites } from '../../products/hooks/useFavorites';
@@ -34,7 +34,7 @@ const WishlistPage = () => {
               className="w-full sm:w-[240px] pl-9 pr-4 py-2.5 border border-taca-border rounded-control text-[13px] outline-none focus:border-taca-primary focus:ring-2 focus:ring-taca-primary/10 bg-white transition-colors"
             />
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-taca-text-muted">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
           </div>
         </div>

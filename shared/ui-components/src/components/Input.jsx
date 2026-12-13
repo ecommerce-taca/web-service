@@ -41,9 +41,8 @@ const Input = forwardRef(({
         {isPassword && (
           <button
             type="button"
-            className="absolute right-3 text-gray-400 hover:text-gray-600 focus:outline-none cursor-pointer"
+            className="absolute right-3 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary rounded cursor-pointer"
             onClick={() => setShowPassword(!showPassword)}
-            tabIndex="-1"
             aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
           >
             {showPassword ? (
@@ -73,6 +72,7 @@ Input.propTypes = {
   wrapperClassName: PropTypes.string,
   id: PropTypes.string,
   type: PropTypes.string,
+  required: PropTypes.bool,
 };
 
 export default Input;

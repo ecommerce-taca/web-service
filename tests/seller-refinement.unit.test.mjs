@@ -1,44 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { registerHooks } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { setupBrowserMocks } from './test-env.mjs';
 
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (
-      context.parentURL &&
-      !context.parentURL.includes('node_modules') &&
-      (specifier.startsWith('./') || specifier.startsWith('../')) &&
-      !/\.(js|mjs|json|cjs)$/.test(specifier)
-    ) {
-      return nextResolve(`${specifier}.js`, context);
-    }
-    return nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    if (url.endsWith('/shared/utils/api-client.js')) {
-      const filePath = fileURLToPath(url);
-      let source = fs.readFileSync(filePath, 'utf8');
-      source = source
-        .replace('import.meta.env.VITE_API_URL', '(globalThis.__VITE_ENV__?.VITE_API_URL)')
-        .replace('import.meta.env.VITE_USE_MOCK', '(globalThis.__VITE_ENV__?.VITE_USE_MOCK)');
-      return { format: 'module', shortCircuit: true, source };
-    }
-    return nextLoad(url, context);
-  },
-});
-
-const storageMap = new Map();
-globalThis.localStorage = {
-  getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-  setItem: (k, v) => storageMap.set(k, String(v)),
-  removeItem: (k) => storageMap.delete(k),
-  clear: () => storageMap.clear(),
-};
-globalThis.window = globalThis;
-globalThis.addEventListener = () => {};
-globalThis.dispatchEvent = () => {};
+setupBrowserMocks();
 globalThis.__VITE_ENV__ = { VITE_API_URL: '/api/v1', VITE_USE_MOCK: 'false' };
 
 const { default: apiClient } = await import('../shared/utils/api-client.js');

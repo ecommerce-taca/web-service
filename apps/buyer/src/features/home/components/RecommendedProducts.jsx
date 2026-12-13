@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Sparkles, Zap, Flame, ShieldCheck } from 'lucide-react';
+import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import productApi from '../../products/services/product.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const TABS = [
   { id: 'all', label: 'Tất cả', icon: null },
@@ -14,6 +16,8 @@ const TABS = [
 const RecommendedProducts = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   const [activeTab, setActiveTab] = useState('all');
 
   useEffect(() => {
@@ -22,10 +26,13 @@ const RecommendedProducts = () => {
       .then((res) => {
         const items = res?.data?.items || res?.data || [];
         setProducts(items);
+        setError('');
       })
       .catch((err) => {
-        if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
+        if (isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
         console.error('Error loading home products:', err);
+        setProducts([]);
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm gợi ý.'));
       })
       .finally(() => {
         setLoading(false);
@@ -33,7 +40,7 @@ const RecommendedProducts = () => {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [retryCount]);
 
   const filteredProducts = useMemo(() => {
     if (activeTab === 'bestseller') {
@@ -98,6 +105,28 @@ const RecommendedProducts = () => {
           {[...Array(10)].map((_, i) => (
             <div key={i} className="h-64 animate-pulse rounded-panel border border-taca-border bg-taca-surface" />
           ))}
+        </div>
+      ) : error ? (
+        <div className="mt-5">
+          <AlertBanner
+            variant="error"
+            title="Không thể tải sản phẩm gợi ý"
+            message={error}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  setRetryCount((v) => v + 1);
+                }}
+              >
+                Thử lại
+              </Button>
+            }
+          />
         </div>
       ) : filteredProducts.length > 0 ? (
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">

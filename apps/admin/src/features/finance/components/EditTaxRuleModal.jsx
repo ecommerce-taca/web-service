@@ -7,7 +7,8 @@ import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
-  const initialPercent = currentTax?.tax_rate_bps != null ? (currentTax.tax_rate_bps / 100).toFixed(1) : '1.0';
+  const existingRateBps = currentTax?.rate_bps ?? currentTax?.tax_rate_bps;
+  const initialPercent = existingRateBps != null ? (existingRateBps / 100).toFixed(1) : '1.0';
   const initialEffective = currentTax?.effective_from ? currentTax.effective_from.slice(0, 10) : '2026-01-01';
   const initialNote = currentTax?.note || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC';
 
@@ -41,7 +42,9 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
 
       await adminFinanceApi.updateTaxes(
         {
-          tax_rate_bps: rateBps,
+          scope: currentTax?.scope || 'GLOBAL',
+          category_id: currentTax?.category_id || null,
+          rate_bps: rateBps,
           effective_from: new Date(effectiveFrom).toISOString(),
           note: note.trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC'
         },
@@ -79,7 +82,7 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
                 Cấu hình Thuế Khấu trừ (Thông tư 40)
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">
-                Quy chuẩn thuế suất GTGT giữ lại tại nguồn theo phiên bản (ADR-004)
+                Quy chuẩn thuế suất GTGT khấu trừ tại nguồn theo từng giai đoạn áp dụng
               </p>
             </div>
           </div>

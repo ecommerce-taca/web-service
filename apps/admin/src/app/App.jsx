@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, useInRouterContext, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, useInRouterContext, Routes, Route, useLocation } from 'react-router-dom';
 import AdminLayout from '../layouts/AdminLayout';
-import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const AdminKycPage = lazy(() => import('../features/kyc/pages/AdminKycPage'));
@@ -15,6 +15,10 @@ const AdminInventoryReconciliationPage = lazy(() =>
 );
 const AdminCategoriesPage = lazy(() => import('../features/categories/pages/AdminCategoriesPage'));
 const AdminVouchersPage = lazy(() => import('../features/vouchers/pages/AdminVouchersPage'));
+const AdminSearchIndexPage = lazy(() => import('../features/search/pages/AdminSearchIndexPage'));
+const AdminNotificationDeliveriesPage = lazy(() =>
+  import('../features/notifications/pages/AdminNotificationDeliveriesPage')
+);
 
 function PageLoadingFallback() {
   return (
@@ -28,7 +32,14 @@ function PageLoadingFallback() {
 function SafeAdminFallback() {
   const location = useLocation();
   const target = location.pathname.startsWith('/admin') ? '/admin/shops/kyc' : '/shops/kyc';
-  return <Navigate to={target} replace />;
+  return (
+    <NotFoundPage
+      title="Không tìm thấy trang Quản trị"
+      description="Đường dẫn Admin Portal không tồn tại."
+      homeLabel="Về Thẩm định KYC"
+      homeHref={target}
+    />
+  );
 }
 
 function AppRoutes() {
@@ -46,6 +57,8 @@ function AppRoutes() {
           <Route path="finance" element={<AdminFinancePage />} />
           <Route path="fees" element={<AdminFeesTaxesPage />} />
           <Route path="vouchers" element={<AdminVouchersPage />} />
+          <Route path="search-index" element={<AdminSearchIndexPage />} />
+          <Route path="notifications" element={<AdminNotificationDeliveriesPage />} />
           <Route path="*" element={<SafeAdminFallback />} />
         </Route>
       </Routes>

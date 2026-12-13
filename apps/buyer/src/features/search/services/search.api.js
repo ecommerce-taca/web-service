@@ -24,11 +24,40 @@ export const searchApi = {
 
     if (!isMockMode()) {
       try {
+        // BE search-service SuggestQueryDto yêu cầu param `prefix` (forbidNonWhitelisted: true)
         const response = await apiClient.get('/search/suggest', {
-          params: { q: trimmed },
+          params: { prefix: trimmed, limit: 8 },
           signal: options.signal
         });
         const unwrapped = unwrapApiResponse(response);
+
+        // BE trả mảng Suggestion[]: [{ text, type: 'QUERY'|'PRODUCT'|'BRAND', product_id? }]
+        if (Array.isArray(unwrapped)) {
+          const keywords = [];
+          const categories = [];
+          const topProducts = [];
+          for (const item of unwrapped) {
+            if (!item) continue;
+            const type = String(item.type || 'QUERY').toUpperCase();
+            if (type === 'PRODUCT' && item.product_id) {
+              topProducts.push({
+                id: item.product_id,
+                title: item.text || '',
+                price: item.price || 0,
+                thumbnail: item.cover_url || item.thumbnail || '',
+              });
+            } else if (type === 'CATEGORY') {
+              categories.push({
+                id: item.category_id || item.slug || item.text,
+                name: item.text || '',
+              });
+            } else if (item.text) {
+              keywords.push(item.text);
+            }
+          }
+          return createResponseEnvelope({ keywords, categories, topProducts });
+        }
+
         return createResponseEnvelope({
           keywords: unwrapped?.keywords || [],
           categories: unwrapped?.categories || [],

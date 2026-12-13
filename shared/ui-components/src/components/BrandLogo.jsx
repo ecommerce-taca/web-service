@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 import tacaLogo from '../assets/taca-logo.js';
 
 const BrandLogo = ({
@@ -21,6 +22,15 @@ const BrandLogo = ({
       {...props}
     />
   );
+};
+
+BrandLogo.propTypes = {
+  alt: PropTypes.string,
+  className: PropTypes.string,
+  width: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  height: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  decorative: PropTypes.bool,
+  src: PropTypes.string,
 };
 
 export default BrandLogo;

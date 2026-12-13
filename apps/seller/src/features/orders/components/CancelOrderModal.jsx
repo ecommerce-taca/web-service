@@ -27,9 +27,9 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
 
     try {
       const orderVersion = order.version || 1;
-      const finalReason = customNote.trim() ? `${reason}: ${customNote.trim()}` : reason;
       const result = await cancelSellerOrder(order.id, {
-        reason: finalReason,
+        reason,
+        note: customNote.trim() || undefined,
         version: orderVersion,
       });
 

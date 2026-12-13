@@ -183,15 +183,12 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
   });
 
   describe('authApi.changePassword', () => {
-    it('live mode: falls back to POST /auth/password/change when PUT /users/me/password returns 404', async () => {
+    it('live mode: calls POST /auth/password/change directly without legacy 404 PUT probe', async () => {
       storage.setItem('taca_user', JSON.stringify({ id: 'u-1', email: 'buyer@taca.vn' }));
       const calls = [];
 
       apiClient.defaults.adapter = async (config) => {
         calls.push(`${config.method.toUpperCase()} ${config.url}`);
-        if (config.url === '/users/me/password') {
-          throw makeAxiosRejection(config, 404, { error: { message: 'Not Found' } });
-        }
         return makeAxiosResponse(config, 200, { data: { updated: true } });
       };
 
@@ -200,7 +197,7 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
         newPassword: 'NewPassword#456',
       });
 
-      assert.deepEqual(calls, ['PUT /users/me/password', 'POST /auth/password/change']);
+      assert.deepEqual(calls, ['POST /auth/password/change']);
       assert.equal(res.data.updated, true);
       const savedUser = JSON.parse(storage.getItem('taca_user'));
       assert.equal(savedUser.password, undefined);

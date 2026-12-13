@@ -81,7 +81,7 @@ const ShopPage = () => {
         />
 
         {/* Vouchers */}
-        <ShopVouchers />
+        <ShopVouchers shopId={resolvedShopId} />
 
         {/* Content Area */}
         <div className="bg-white p-4 sm:p-6 border border-taca-border rounded-card shadow-brand">

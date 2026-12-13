@@ -24,8 +24,13 @@ export default defineConfig(({ mode }) => {
       cors: true,
       proxy: {
         '/api': {
-          target: env.VITE_GATEWAY_TARGET || 'http://localhost:8090',
+          target: env.VITE_GATEWAY_TARGET || 'http://localhost:8081',
           changeOrigin: true,
+        },
+        '/ws': {
+          target: env.VITE_GATEWAY_TARGET || 'http://localhost:8081',
+          changeOrigin: true,
+          ws: true,
         }
       }
     },

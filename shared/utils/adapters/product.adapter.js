@@ -36,9 +36,17 @@ export const normalizeProduct = (raw = {}) => {
     || raw.image
     || (Array.isArray(raw.images) ? raw.images[0] : null);
 
-  const rawPriceSummary = raw.price_summary || {};
-  const basePrice = Number(rawPriceSummary.base_price || raw.price || raw.originalPrice || 0);
-  const salePrice = Number(rawPriceSummary.sale_price || raw.sale_price || raw.price || basePrice);
+  const rawPriceObj = (raw.price && typeof raw.price === 'object') ? raw.price : {};
+  const rawPriceSummary = raw.price_summary || rawPriceObj;
+  const scalarPrice = (typeof raw.price === 'number' || typeof raw.price === 'string') ? Number(raw.price) : 0;
+  const parsedBase = Number(
+    rawPriceSummary.base_price ?? rawPriceObj.amount ?? (scalarPrice || raw.originalPrice || 0)
+  );
+  const basePrice = Number.isFinite(parsedBase) ? parsedBase : 0;
+  const parsedSale = Number(
+    rawPriceSummary.sale_price ?? rawPriceObj.amount ?? raw.sale_price ?? (scalarPrice || basePrice)
+  );
+  const salePrice = Number.isFinite(parsedSale) ? parsedSale : basePrice;
 
   return {
     id: String(raw.product_id || raw.id || raw._id || ''),
@@ -73,9 +81,15 @@ export const normalizeProduct = (raw = {}) => {
     status: raw.status || 'DRAFT',
     version: Number(raw.version || 1),
     block_reason: raw.block_reason || '',
+    stock_display: raw.stock_display ?? null,
+    tax_rate_bps: raw.tax_rate_bps ?? null,
     skus: (raw.skus || []).map((sku, index) => {
       const skuId = String(sku.sku_id || sku._id || sku.id || `sku-${index}`);
-      const skuPrice = Number(sku.price_override || sku.price?.sale_price || sku.price?.base_price || sku.price || salePrice);
+      const skuPriceObj = (sku.price && typeof sku.price === 'object') ? sku.price : {};
+      const skuScalarPrice = (typeof sku.price === 'number' || typeof sku.price === 'string') ? Number(sku.price) : 0;
+      const skuPrice = Number(
+        sku.price_override ?? skuPriceObj.sale_price ?? skuPriceObj.base_price ?? (skuScalarPrice || salePrice)
+      ) || salePrice;
       const rawStock = sku.stock_display;
       const parsedStock =
         typeof rawStock === 'object' && rawStock !== null
@@ -92,14 +106,15 @@ export const normalizeProduct = (raw = {}) => {
         attributes: sku.attributes || {},
         price: skuPrice,
         price_override: Number(sku.price_override || skuPrice),
-        originalPrice: Number(sku.price?.base_price || basePrice),
+        originalPrice: Number(skuPriceObj.base_price || basePrice),
         stock: safeStock,
-        stock_display: safeStock,
+        stock_display: (typeof rawStock === 'object' && rawStock !== null) ? rawStock : safeStock,
         stock_display_status: typeof rawStock === 'object' && rawStock !== null ? (rawStock.status || '') : '',
         barcode: sku.barcode || '',
         status: sku.status || 'ACTIVE'
       };
     }),
+    attributes: raw.attributes || [],
     attribute_definitions: raw.attribute_definitions || [],
     shop: raw.shop || raw.shop_projection || null,
     shop_id:

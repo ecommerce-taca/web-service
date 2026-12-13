@@ -23,7 +23,7 @@ const INITIAL_USERS = [
     full_name: 'Trần Hoàng',
     email: 'admin@taca.vn',
     phone: '+84909888999',
-    roles: ['ADMIN', 'SUPER_ADMIN', 'RISK_MANAGER'],
+    roles: ['SUPER_ADMIN', 'RISK_MANAGER'],
     status: 'ACTIVE',
     created_at: '2026-08-01T08:00:00Z',
   },
@@ -42,13 +42,23 @@ const ROLE_OPTIONS = [
   'BUYER',
   'SELLER',
   'SELLER_STAFF',
-  'ADMIN',
   'SUPER_ADMIN',
   'RISK_MANAGER',
   'CATALOG_ADMIN',
   'FINANCE_OPS',
   'SUPPORT_VIEWER',
 ];
+
+const ROLE_LABELS_VI = {
+  BUYER: 'Người mua',
+  SELLER: 'Chủ gian hàng',
+  SELLER_STAFF: 'Nhân viên gian hàng',
+  SUPER_ADMIN: 'Siêu quản trị',
+  RISK_MANAGER: 'Quản trị rủi ro',
+  CATALOG_ADMIN: 'Quản trị danh mục',
+  FINANCE_OPS: 'Vận hành tài chính',
+  SUPPORT_VIEWER: 'Hỗ trợ khách hàng',
+};
 
 export default function AdminUsersRolesPage() {
   const [users, setUsers] = useState(INITIAL_USERS);
@@ -280,7 +290,6 @@ export default function AdminUsersRolesPage() {
                   <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-4 px-6">
                       <div className="font-bold text-slate-900">{user.full_name}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">{user.id}</div>
                     </td>
                     <td className="py-4 px-4 text-slate-700">
                       <div>{user.email}</div>
@@ -291,27 +300,27 @@ export default function AdminUsersRolesPage() {
                         {user.roles.map((r) => (
                           <span
                             key={r}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              r.includes('ADMIN')
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              r.includes('ADMIN') || r === 'RISK_MANAGER' || r === 'FINANCE_OPS'
                                 ? 'bg-blue-100 text-blue-800'
-                                : r === 'SELLER'
+                                : r === 'SELLER' || r === 'SELLER_STAFF'
                                 ? 'bg-indigo-100 text-indigo-800'
                                 : 'bg-slate-100 text-slate-700'
                             }`}
                           >
-                            {r}
+                            {ROLE_LABELS_VI[r] || r}
                           </span>
                         ))}
                       </div>
                     </td>
                     <td className="py-4 px-4">
                       {user.status === 'ACTIVE' ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
-                          ACTIVE
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                          Đang hoạt động
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-800">
-                          SUSPENDED
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">
+                          Đang bị khóa
                         </span>
                       )}
                     </td>
@@ -322,7 +331,7 @@ export default function AdminUsersRolesPage() {
                         onClick={() => handleToggleRole(user, 'SELLER_STAFF')}
                         className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
                       >
-                        {user.roles.includes('SELLER_STAFF') ? '- Staff' : '+ Staff'}
+                        {user.roles.includes('SELLER_STAFF') ? '- Nhân viên' : '+ Nhân viên'}
                       </button>
                       <button
                         type="button"
@@ -334,7 +343,7 @@ export default function AdminUsersRolesPage() {
                             : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
                         }`}
                       >
-                        {user.status === 'ACTIVE' ? 'Khóa user' : 'Mở khóa'}
+                        {user.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa'}
                       </button>
                     </td>
                   </tr>

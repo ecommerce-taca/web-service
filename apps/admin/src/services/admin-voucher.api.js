@@ -166,7 +166,14 @@ export const adminVoucherApi = {
    */
   createAdminVoucher: async (payload, stepUpToken = '') => {
     if (!isMockMode()) {
-      const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const headers = {
+        'Idempotency-Key': idempotencyKey,
+        ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
+      };
       const response = await apiClient.post('/admin/vouchers', payload, { headers });
       return normalizeEnvelope(response);
     }
@@ -212,7 +219,14 @@ export const adminVoucherApi = {
    */
   updateAdminVoucher: async (voucherId, payload, stepUpToken = '') => {
     if (!isMockMode()) {
-      const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const headers = {
+        'Idempotency-Key': idempotencyKey,
+        ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
+      };
       const response = await apiClient.put(`/admin/vouchers/${voucherId}`, payload, { headers });
       return normalizeEnvelope(response);
     }
@@ -247,7 +261,14 @@ export const adminVoucherApi = {
    */
   deleteAdminVoucher: async (voucherId, { version = 1 } = {}, stepUpToken = '') => {
     if (!isMockMode()) {
-      const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const headers = {
+        'Idempotency-Key': idempotencyKey,
+        ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
+      };
       const response = await apiClient.delete(`/admin/vouchers/${voucherId}`, {
         data: { version },
         headers,

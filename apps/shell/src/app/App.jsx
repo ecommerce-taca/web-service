@@ -17,11 +17,15 @@ const Loading = () => (
   </div>
 );
 
+const SHOW_DEV_TOOLS = Boolean(
+  import.meta.env?.DEV || import.meta.env?.VITE_ENABLE_DEV_NAV === 'true'
+);
+
 function ShellContent() {
   const location = useLocation();
-  // Mặc định ẩn trong chế độ người dùng thực tế; có thể bật bằng toggle hoặc cờ localStorage
+  // Mặc định ẩn trong chế độ người dùng thực tế; chỉ kích hoạt ở môi trường Dev hoặc khi bật VITE_ENABLE_DEV_NAV=true
   const [isDevNavVisible, setIsDevNavVisible] = useState(() => {
-    if (typeof window === 'undefined') return false;
+    if (!SHOW_DEV_TOOLS || typeof window === 'undefined') return false;
     return localStorage.getItem('taca_dev_nav_visible') === 'true';
   });
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
@@ -47,8 +51,8 @@ function ShellContent() {
     <>
       <ScrollToTop />
 
-      {/* Top Host Nav: Chỉ hiển thị khi bật cờ Host Nav (Dev / QA Tester mode) */}
-      {isDevNavVisible ? (
+      {/* Top Host Nav & Floating Switcher: Chỉ hiển thị ở môi trường Dev hoặc khi bật VITE_ENABLE_DEV_NAV=true */}
+      {SHOW_DEV_TOOLS && (isDevNavVisible ? (
         <nav className="bg-slate-950 text-white px-3 sm:px-6 py-2 flex items-center justify-between sticky top-0 z-[100] border-b border-slate-800 text-[12px] shadow-sm animate-in slide-in-from-top-2 duration-150 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <BrandLogo
@@ -226,7 +230,7 @@ function ShellContent() {
             </span>
           </button>
         </aside>
-      )}
+      ))}
 
       <main className="w-full">
         <Suspense fallback={<Loading />}>

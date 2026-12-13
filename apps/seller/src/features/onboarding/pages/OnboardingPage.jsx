@@ -503,8 +503,8 @@ export default function OnboardingPage() {
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
         account_name: bankForm.account_name.trim().toUpperCase(),
-        account_number_masked: res.account_number_masked,
-        verified: true,
+        account_number_masked: res.masked_account || res.account_number_masked,
+        verified: res.verified ?? true,
       });
       notifySuccess('Đã liên kết tài khoản ngân hàng nhận tiền!');
     } catch (err) {

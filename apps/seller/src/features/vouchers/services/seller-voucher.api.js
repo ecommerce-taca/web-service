@@ -109,6 +109,49 @@ export const getSellerVouchers = async (params = {}) => {
   };
 };
 
+const generateVoucherIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const toNumericAmount = (raw) => {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.round(raw);
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  return digits ? Number(digits) : 0;
+};
+
+const toIsoTimestamp = (raw, endOfDay = false) => {
+  if (!raw) return undefined;
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return `${str}T${endOfDay ? '23:59:59Z' : '00:00:00Z'}`;
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+};
+
+const normalizeSellerVoucherPayload = (voucherData = {}, includeVersion = false) => {
+  const rawType = String(voucherData.discount_type || voucherData.discountType || 'FIXED').toUpperCase();
+  const discountType = rawType === 'PERCENT' ? 'PERCENT' : 'FIXED';
+  const payload = {
+    code: String(voucherData.code || '').trim().toUpperCase(),
+    discount_type: discountType,
+    value: toNumericAmount(voucherData.value ?? voucherData.discountValue),
+    min_order: toNumericAmount(voucherData.min_order ?? voucherData.minOrder),
+    usage_limit: Number(voucherData.usage_limit ?? voucherData.usageLimit ?? 100) || 100,
+    starts_at: toIsoTimestamp(voucherData.starts_at ?? voucherData.start_date, false),
+    expires_at: toIsoTimestamp(voucherData.expires_at ?? voucherData.end_date, true),
+  };
+  const maxDiscount = toNumericAmount(voucherData.max_discount_amount ?? voucherData.maxDiscountAmount);
+  if (discountType === 'PERCENT' && maxDiscount > 0) {
+    payload.max_discount_amount = maxDiscount;
+  }
+  if (includeVersion) {
+    payload.version = Number(voucherData.version) || 1;
+  }
+  return payload;
+};
+
 /**
  * Tạo mới voucher cho cửa hàng
  * @param {Object} voucherData
@@ -116,7 +159,10 @@ export const getSellerVouchers = async (params = {}) => {
 export const createSellerVoucher = async (voucherData) => {
   if (!isMockMode()) {
     try {
-      const res = await apiClient.post('/seller/vouchers', voucherData);
+      const payload = normalizeSellerVoucherPayload(voucherData, false);
+      const res = await apiClient.post('/seller/vouchers', payload, {
+        headers: { 'Idempotency-Key': generateVoucherIdempotencyKey() },
+      });
       return res?.data || res;
     } catch (err) {
       console.warn('Lỗi khi gọi POST /seller/vouchers:', err);
@@ -163,7 +209,10 @@ export const createSellerVoucher = async (voucherData) => {
 export const updateSellerVoucher = async (voucherId, voucherData = {}) => {
   if (!isMockMode()) {
     try {
-      const res = await apiClient.put(`/seller/vouchers/${voucherId}`, voucherData);
+      const payload = normalizeSellerVoucherPayload(voucherData, true);
+      const res = await apiClient.put(`/seller/vouchers/${voucherId}`, payload, {
+        headers: { 'Idempotency-Key': generateVoucherIdempotencyKey() },
+      });
       return res?.data || res;
     } catch (err) {
       console.warn(`Lỗi khi gọi PUT /seller/vouchers/${voucherId}:`, err);
@@ -207,6 +256,7 @@ export const deleteSellerVoucher = async (voucherId, { version = 1 } = {}) => {
     try {
       const res = await apiClient.delete(`/seller/vouchers/${voucherId}`, {
         data: { version },
+        headers: { 'Idempotency-Key': generateVoucherIdempotencyKey() },
       });
       return res?.data || res;
     } catch (err) {

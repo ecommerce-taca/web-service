@@ -4,3 +4,9 @@
 .env
 .env.*
 !.env.example
+mobile/
+docs/
+reports/
+implementation-reports/
+tests/
+scripts/

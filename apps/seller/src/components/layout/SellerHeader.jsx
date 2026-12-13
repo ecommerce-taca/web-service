@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import { ExternalLink, ChevronDown, ArrowLeft, Store } from 'lucide-react';
-import { BrandLogo } from '@taca/ui-components';
+import { BrandLogo, NotificationBell } from '@taca/ui-components';
+import { useNotifications } from '../../../../../shared/utils/useNotifications';
 import { getSellerUser, signoutSeller } from '../../services/seller-auth.api';
 import SellerLoginModal from '../common/SellerLoginModal';
 
@@ -13,8 +14,30 @@ export default function SellerHeader({ shop = null, shopName, userName: initialU
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const userMenuRef = useRef(null);
 
   const [user, setUser] = useState(() => getSellerUser());
+  const notificationProps = useNotifications(Boolean(user));
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+    const handleMouseDown = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isUserMenuOpen]);
 
   useEffect(() => {
     const handleAuthChange = () => {
@@ -89,8 +112,9 @@ export default function SellerHeader({ shop = null, shopName, userName: initialU
           </a>
 
           {/* User Auth Info or Login Button */}
+          {isLoggedIn && <NotificationBell {...notificationProps} />}
           {isLoggedIn ? (
-            <div className="relative">
+            <div ref={userMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}

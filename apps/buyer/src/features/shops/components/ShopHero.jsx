@@ -137,7 +137,7 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
   }
 
   const shopName = shop?.name || 'Gian hàng';
-  const isOfficial = shop?.is_official ?? false;
+  const isOfficial = shop?.is_verified ?? shop?.is_official ?? false;
   const rating = shop?.rating ?? '—';
   const responseRate = shop?.response_rate || null;
   const responseTime = shop?.response_time || '';
@@ -231,9 +231,11 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
 
         <Button
           variant="primary"
-          className="flex-1 sm:flex-none px-4 sm:px-5 h-[40px] rounded-control text-[13px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors"
+          disabled
+          title="Tính năng chat với shop đang được phát triển"
+          className="flex-1 sm:flex-none px-4 sm:px-5 h-[40px] rounded-control text-[13px] font-bold opacity-60 cursor-not-allowed"
         >
-          Chat ngay
+          Chat ngay (Sắp ra mắt)
         </Button>
       </div>
     </div>

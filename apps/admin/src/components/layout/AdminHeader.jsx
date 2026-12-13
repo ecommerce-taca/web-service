@@ -1,5 +1,7 @@
 import PropTypes from 'prop-types';
 import { Menu, ShieldCheck } from 'lucide-react';
+import { NotificationBell } from '@taca/ui-components';
+import { useNotifications } from '../../../../../shared/utils/useNotifications';
 
 export default function AdminHeader({
   title = 'Thẩm định KYC',
@@ -7,6 +9,7 @@ export default function AdminHeader({
   user = null,
   onToggleSidebar,
 }) {
+  const notificationProps = useNotifications(Boolean(user));
   const displayName = user?.full_name || user?.email || 'Admin';
   const primaryRole =
     Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : 'ADMIN';
@@ -35,12 +38,15 @@ export default function AdminHeader({
       </div>
 
       {user && (
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[12px] font-semibold text-slate-700 shrink-0">
-          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span className="truncate max-w-[160px]">{displayName}</span>
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
-            {primaryRole}
-          </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <NotificationBell {...notificationProps} />
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[12px] font-semibold text-slate-700 shrink-0">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            <span className="truncate max-w-[160px]">{displayName}</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
+              {primaryRole}
+            </span>
+          </div>
         </div>
       )}
     </header>

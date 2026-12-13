@@ -159,7 +159,7 @@ export default function LandingFooter({ onOpenIosDialog }) {
               </span>
             </span>
             <span className="max-w-[220px] text-xs leading-normal text-slate-500">
-              Logo mẫu. Thay bằng logo chính thức từ online.gov.vn.
+              Sàn thương mại điện tử tuân thủ quy định đăng ký với Bộ Công Thương.
             </span>
           </div>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px] leading-[1.55] text-slate-600">

@@ -24,7 +24,7 @@ import {
   getCarrierDisplayName,
   extractShipmentErrorMessage,
 } from '../../../../../../shared/utils/shipment';
-import { Button, useToast } from '@taca/ui-components';
+import { Button, Modal, useToast } from '@taca/ui-components';
 import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
 import { getOrderStatusInfo } from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
@@ -42,6 +42,33 @@ const OrderDetailPage = () => {
   const [error, setError] = useState('');
   const [reordering, setReordering] = useState(false);
   const [isVnpayModalOpen, setIsVnpayModalOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('Thay đổi nhu cầu mua hàng');
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
+
+  const handleConfirmCancelOrder = async (e) => {
+    e.preventDefault();
+    if (!order) return;
+    if (!cancelReason.trim()) {
+      setCancelError('Vui lòng nhập lý do hủy đơn hàng.');
+      return;
+    }
+    setCancelling(true);
+    setCancelError('');
+    try {
+      await orderApi.cancelOrder(order.order_id || order.id, order.version || 1, cancelReason.trim());
+      toast.success('Đã hủy đơn hàng thành công.');
+      setIsCancelModalOpen(false);
+      fetchOrderDetail();
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setCancelError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
+      }
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const fetchOrderDetail = useCallback(async (signal) => {
     setLoading(true);
@@ -159,11 +186,12 @@ const OrderDetailPage = () => {
     { title: isCancelled ? 'Đã hủy đơn' : 'Giao thành công', time: order.completed_at ? new Date(order.completed_at).toLocaleString('vi-VN') : '', isPassed: order.status === 'COMPLETED' || order.status === 'DELIVERED' || isCancelled, icon: isCancelled ? AlertCircle : CheckCircle2 },
   ];
 
-  const totalItemCount = (order.order_items || []).reduce((sum, item) => sum + (item.quantity || 1), 0);
-  const subtotal = order.total_amount || 0;
-  const shippingFee = order.shipping_fee ?? 0;
-  const discountAmount = order.discount_amount ?? 0;
-  const finalTotal = Math.max(0, subtotal + shippingFee - discountAmount);
+  const orderItems = order.items || order.order_items || [];
+  const totalItemCount = orderItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
+  const subtotal = order.amounts?.subtotal ?? order.subtotal ?? order.total_amount ?? 0;
+  const shippingFee = order.amounts?.shipping_fee ?? order.shipping_fee ?? 0;
+  const discountAmount = order.amounts?.discount ?? order.discount_amount ?? 0;
+  const finalTotal = order.amounts?.grand_total ?? order.grand_total ?? order.total_amount ?? Math.max(0, subtotal + shippingFee - discountAmount);
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -245,10 +273,12 @@ const OrderDetailPage = () => {
                 </div>
                 <button 
                   type="button"
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-taca-primary hover:border-taca-primary text-[12px] font-medium transition-colors flex items-center gap-1.5"
+                  disabled
+                  title="Tính năng chat với shop đang được phát triển"
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-400 bg-slate-50 text-[12px] font-medium flex items-center gap-1.5 cursor-not-allowed"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Chat với shop</span>
+                  <span>Chat với shop (Sắp ra mắt)</span>
                 </button>
               </div>
 
@@ -403,12 +433,12 @@ const OrderDetailPage = () => {
                 <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                 <span>Bảo vệ toàn diện bởi Taca Guarantee · Hỗ trợ đổi trả miễn phí trong 7 ngày</span>
               </div>
-              <button 
-                type="button"
-                className="text-[12px] font-bold text-taca-primary hover:underline whitespace-nowrap cursor-pointer"
+              <a
+                href={`mailto:hotro@taca.vn?subject=${encodeURIComponent(`Hỗ trợ đơn hàng #${order.id}`)}`}
+                className="text-[12px] font-bold text-taca-primary hover:underline whitespace-nowrap no-underline"
               >
                 Gửi yêu cầu hỗ trợ
-              </button>
+              </a>
             </div>
 
           </div>
@@ -497,6 +527,20 @@ const OrderDetailPage = () => {
                   </Button>
                 )}
                 
+                {['PENDING', 'PENDING_PAYMENT', 'CONFIRMED'].includes(order.status) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancelError('');
+                      setIsCancelModalOpen(true);
+                    }}
+                    className="w-full py-2.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold text-[13px] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <AlertCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Hủy đơn hàng</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={reordering}
@@ -513,6 +557,52 @@ const OrderDetailPage = () => {
         </div>
 
       </div>
+
+      {/* Modal xác nhận hủy đơn hàng */}
+      <Modal
+        isOpen={isCancelModalOpen}
+        onClose={() => !cancelling && setIsCancelModalOpen(false)}
+        title="Hủy đơn hàng"
+        width="max-w-md"
+      >
+        <form onSubmit={handleConfirmCancelOrder} className="space-y-4">
+          <p className="text-[13px] text-slate-600 m-0">
+            Bạn có chắc chắn muốn hủy đơn hàng <strong>#{order.id}</strong>? Thao tác này không thể hoàn tác.
+          </p>
+          {cancelError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[12px] font-semibold text-rose-700">
+              {cancelError}
+            </div>
+          )}
+          <div>
+            <label htmlFor="buyer-cancel-reason" className="block text-[12px] font-bold text-slate-700 mb-1.5">
+              Lý do hủy đơn *
+            </label>
+            <textarea
+              id="buyer-cancel-reason"
+              rows={3}
+              required
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Nhập lý do hủy đơn..."
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl text-[13px] text-slate-900 focus:outline-none focus:border-taca-primary"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={cancelling}
+              onClick={() => setIsCancelModalOpen(false)}
+            >
+              Đóng
+            </Button>
+            <Button type="submit" variant="danger" disabled={cancelling}>
+              {cancelling ? 'Đang hủy...' : 'Xác nhận hủy đơn'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Modal thanh toán lại VNPAY QR */}
       <VnpayQrModal

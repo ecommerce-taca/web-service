@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, useInRouterContext, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, useInRouterContext, useLocation, Routes, Route } from 'react-router-dom';
 import SellerLayout from '../components/layout/SellerLayout';
-import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardPage'));
@@ -22,6 +22,19 @@ function PageLoadingFallback() {
   );
 }
 
+function SafeSellerFallback() {
+  const location = useLocation();
+  const target = location.pathname.startsWith('/seller') ? '/seller' : '/';
+  return (
+    <NotFoundPage
+      title="Không tìm thấy trang Kênh Người Bán"
+      description="Đường dẫn quản lý gian hàng không tồn tại."
+      homeLabel="Về Tổng quan Seller"
+      homeHref={target}
+    />
+  );
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<PageLoadingFallback />}>
@@ -35,7 +48,7 @@ function AppRoutes() {
           <Route path="finance" element={<FinancePage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="onboarding" element={<OnboardingPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<SafeSellerFallback />} />
         </Route>
       </Routes>
     </Suspense>

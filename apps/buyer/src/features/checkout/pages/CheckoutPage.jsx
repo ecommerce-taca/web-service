@@ -11,13 +11,14 @@ import VnpayQrModal from '../components/VnpayQrModal';
 import { Button, useToast } from '@taca/ui-components';
 import { Check, AlertTriangle } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation, normalizeError } from '../../../../../../shared/utils/error-normalizer';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
-  const { cartId, selectedItems } = useCart();
+  const { cartId, selectedItems, refreshCart } = useCart();
 
   // Danh sách sản phẩm thanh toán: chỉ lấy các sản phẩm được chọn và còn khả dụng
   const items = selectedItems.filter((item) => item.available !== false);
@@ -38,8 +39,9 @@ export default function CheckoutPage() {
   const shippingFee = subtotal >= 5000000 || subtotal === 0 ? 0 : 30000;
 
   // Quản lý voucher linh hoạt theo chuẩn 3-slot: SHOP, PLATFORM, FREESHIP
+  // Chỉ tự chọn voucher mẫu khi đang ở chế độ Mock (tránh gửi voucher giả lên BE gây 400 CHECKOUT_VOUCHER_INVALID)
   const [selectedShopVoucher, setSelectedShopVoucher] = useState(() => {
-    if (subtotal >= 10000000) {
+    if (isMockMode() && subtotal >= 10000000) {
       return {
         id: 'SHOP_DISCOUNT_APPLE300K',
         code: 'APPLE300K',
@@ -52,7 +54,7 @@ export default function CheckoutPage() {
   });
 
   const [selectedTacaVoucher, setSelectedTacaVoucher] = useState(() => {
-    if (subtotal >= 5000000) {
+    if (isMockMode() && subtotal >= 5000000) {
       return {
         id: 'TACA_DISCOUNT_TACA200K',
         code: 'TACA200K',
@@ -65,7 +67,7 @@ export default function CheckoutPage() {
   });
 
   const [selectedFreeshipVoucher, setSelectedFreeshipVoucher] = useState(() => {
-    if (subtotal >= 150000 && shippingFee > 0) {
+    if (isMockMode() && subtotal >= 150000 && shippingFee > 0) {
       return {
         id: 'TACA_FREESHIP_1',
         code: 'FREESHIP50K',
@@ -133,26 +135,28 @@ export default function CheckoutPage() {
         return;
       }
       try {
-        const voucherCodes = [selectedShopVoucher?.code, selectedTacaVoucher?.code, selectedFreeshipVoucher?.code].filter(Boolean);
+        const voucherIds = [
+          selectedShopVoucher?.voucher_id || selectedShopVoucher?.id,
+          selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id,
+          selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id,
+        ].filter(Boolean);
+        const activeCartId = cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null);
         const res = await orderApi.previewCheckout({
-          selected_item_ids: items.map(i => i.id || i.product_id),
+          ...(activeCartId ? { cart_id: activeCartId } : {}),
+          selected_item_ids: items.map(i => i.item_id || i.id || i.product_id),
           address_id: selectedAddress?.id,
-          voucher_codes: voucherCodes,
-          subtotal,
-          shipping_fee: shippingFee,
-          discount: shopDiscount + tacaDiscount + freeshipDiscount,
-          total
+          voucher_ids: voucherIds,
         });
         if (!isMounted) return;
         const previewData = res?.data?.data || res?.data;
         if (previewData && typeof previewData === 'object') {
-          setPreviewSummary(previewData);
+          setPreviewSummary(previewData.summary || previewData);
         }
         if (previewData?.warnings && previewData.warnings.length > 0) {
           const warningMsgs = formatCheckoutWarnings(previewData.warnings);
-          if (warningMsgs.length > 0) {
-            setCheckoutError(warningMsgs.join(' '));
-          }
+          setCheckoutError(warningMsgs.length > 0 ? warningMsgs.join(' ') : '');
+        } else {
+          setCheckoutError('');
         }
       } catch (err) {
         console.warn('Checkout preview error', err);
@@ -164,12 +168,18 @@ export default function CheckoutPage() {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [items, selectedAddress, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher, subtotal, shippingFee, shopDiscount, tacaDiscount, freeshipDiscount, total]);
+  }, [cartId, items, selectedAddress, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher, subtotal, shippingFee, shopDiscount, tacaDiscount, freeshipDiscount, total]);
 
   const handlePlaceOrder = async () => {
     if (items.length === 0) {
       toast.warning('Không có sản phẩm nào để thanh toán!');
       navigate('/cart');
+      return;
+    }
+
+    if (!selectedAddress?.id && !isMockMode()) {
+      setCheckoutError('Vui lòng chọn hoặc thêm địa chỉ giao hàng trước khi đặt hàng.');
+      setIsAddressModalOpen(true);
       return;
     }
 
@@ -218,7 +228,10 @@ export default function CheckoutPage() {
         });
         setIsVnpayModalOpen(true);
       } else {
-        // COD - Thanh toán khi nhận hàng
+        // COD - Thanh toán khi nhận hàng: đồng bộ lại giỏ hàng từ BE
+        if (typeof refreshCart === 'function') {
+          refreshCart();
+        }
         navigate('/account/orders');
       }
     } catch (e) {
@@ -228,9 +241,9 @@ export default function CheckoutPage() {
 
       const errCode = normalized.code || e?.response?.data?.error?.code || e?.response?.data?.code;
 
-      if (errCode === 'ORDER_VOUCHER_SLOT_CONFLICT') {
+      if (errCode === 'CHECKOUT_VOUCHER_SLOT_CONFLICT' || errCode === 'ORDER_VOUCHER_SLOT_CONFLICT') {
         setCheckoutError('Xung đột loại voucher: Mỗi đơn hàng chỉ được dùng tối đa 1 voucher sàn, 1 voucher shop và 1 mã freeship.');
-      } else if (errCode === 'ORDER_VOUCHER_INVALID') {
+      } else if (errCode === 'CHECKOUT_VOUCHER_INVALID' || errCode === 'ORDER_VOUCHER_INVALID') {
         setCheckoutError('Mã voucher áp dụng không hợp lệ hoặc đã hết hạn sử dụng.');
       } else if (
         errCode === 'CHECKOUT_STOCK_UNAVAILABLE' ||
