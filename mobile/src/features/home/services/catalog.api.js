@@ -2,32 +2,73 @@ import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import {
   MOCK_CATEGORIES,
   MOCK_FLASH_DEALS,
+  MOCK_FLASH_SLOTS,
   MOCK_PRODUCTS,
+  MOCK_REVIEWS,
+  MOCK_SHOPS,
   mockDelay,
 } from '../../../lib/mock-data';
+import { followingShopStorage } from '../../../lib/storage';
 import {
   normalizeCategory,
   normalizeProductList,
 } from '../../../../../shared/utils/adapters/product.adapter';
+import {
+  buildSearchQueryParams,
+  normalizeRemoteProductDetail,
+  normalizeSearchItem,
+  sanitizeCatalogQueryParams,
+} from './catalog-mapper';
+
+const mapMockProductCard = (item) => ({
+  ...normalizeProductList([item])[0],
+  id: item.id,
+  name: item.name,
+  slug: item.slug,
+  brand: item.brand,
+  price: item.price,
+  originalPrice: item.original_price,
+  discountPercent: item.discount_percent,
+  rating: item.rating,
+  reviewCount: item.review_count,
+  soldCount: item.sold_count,
+  stock: item.stock,
+  tag: item.tag,
+  isOfficial: Boolean(item.is_official),
+  shopId: item.shop_id,
+  shopName: item.shop_name,
+  categoryId: item.category_id,
+  image: item.image_url,
+  images:
+    Array.isArray(item.images) && item.images.length > 0
+      ? item.images
+      : [item.image_url],
+});
+
+const mapMockProductDetail = (item) => {
+  const base = mapMockProductCard(item);
+  const shop = MOCK_SHOPS[item.shop_id] || Object.values(MOCK_SHOPS)[0];
+  return {
+    ...base,
+    description: item.description || '',
+    highlights: Array.isArray(item.highlights) ? item.highlights : [],
+    attributeDefinitions: Array.isArray(item.attribute_definitions)
+      ? item.attribute_definitions
+      : [],
+    skus: Array.isArray(item.skus) ? item.skus : [],
+    shop,
+  };
+};
 
 export const catalogApi = {
-  getFeaturedProducts: async ({ limit = 10, page = 1 } = {}) => {
+  getFeaturedProducts: async ({ limit = 12, page = 1 } = {}) => {
     if (isMockMode()) {
-      await mockDelay(300);
-      return MOCK_PRODUCTS.slice(0, limit).map((item) => ({
-        ...normalizeProductList([item])[0],
-        originalPrice: item.original_price,
-        discountPercent: item.discount_percent,
-        rating: item.rating,
-        soldCount: item.sold_count,
-        tag: item.tag,
-        shopName: item.shop_name,
-        image: item.image_url,
-      }));
+      await mockDelay(250);
+      return MOCK_PRODUCTS.slice(0, limit).map(mapMockProductCard);
     }
 
     const response = await apiClient.get('/products', {
-      params: { limit, page },
+      params: sanitizeCatalogQueryParams({ size: limit, page }),
     });
     const payload = unwrapApiResponse(response);
     const items = Array.isArray(payload)
@@ -37,12 +78,15 @@ export const catalogApi = {
         : Array.isArray(payload?.products)
           ? payload.products
           : [];
-    return normalizeProductList(items);
+    return normalizeProductList(items).map((p) => ({
+      ...p,
+      image: p.image === 'https://placehold.co/400' ? '' : p.image,
+    }));
   },
 
   getCategories: async () => {
     if (isMockMode()) {
-      await mockDelay(200);
+      await mockDelay(180);
       return MOCK_CATEGORIES.map((item) => normalizeCategory(item));
     }
 
@@ -60,23 +104,495 @@ export const catalogApi = {
 
   getFlashDeals: async () => {
     if (isMockMode()) {
-      await mockDelay(250);
-      return MOCK_FLASH_DEALS;
+      await mockDelay(220);
+      return {
+        slots: MOCK_FLASH_SLOTS,
+        activeSlotId: '12:00',
+        countdownSeconds: 2 * 3600 + 14 * 60 + 36,
+        deals: MOCK_FLASH_DEALS,
+      };
     }
 
-    const products = await catalogApi.getFeaturedProducts({ limit: 8 });
-    return products.map((p) => ({
-      id: p.id,
-      productId: p.id,
-      name: p.name,
-      price: p.price,
-      originalPrice: p.originalPrice || Math.round(p.price * 1.2),
-      discountLabel: '-20%',
-      soldPercent: 55,
-      statusText: 'Đang mở bán',
-      soldOut: false,
-      slot: '12:00',
-      image: p.image,
+    // Real Mode: chỉ hiển thị sản phẩm có giá giảm thật từ BE, không tự chế fixture
+    const products = await catalogApi.getFeaturedProducts({ limit: 12 });
+    const discounted = products
+      .filter(
+        (p) => Number(p.originalPrice) > Number(p.price) && Number(p.price) > 0
+      )
+      .map((p) => {
+        const discountPct = Math.round(
+          ((Number(p.originalPrice) - Number(p.price)) /
+            Number(p.originalPrice)) *
+            100
+        );
+        return {
+          id: p.id,
+          productId: p.id,
+          name: p.name,
+          price: p.price,
+          originalPrice: p.originalPrice,
+          discountLabel: discountPct > 0 ? `-${discountPct}%` : null,
+          soldPercent: null,
+          statusText:
+            Number(p.stock) === 0
+              ? 'Tạm hết hàng'
+              : Number(p.stock) > 0
+                ? `Còn ${p.stock} sản phẩm`
+                : 'Đang mở bán',
+          soldOut: Number(p.stock) === 0,
+          slot: null,
+          image: p.image,
+        };
+      });
+
+    return {
+      slots: [],
+      activeSlotId: null,
+      countdownSeconds: 0,
+      deals: discounted,
+    };
+  },
+
+  getSearchSuggestions: async (query, { signal } = {}) => {
+    const trimmed = String(query || '').trim();
+    if (trimmed.length < 2) {
+      return { keywords: [], categories: [], topProducts: [] };
+    }
+
+    if (isMockMode()) {
+      await mockDelay(120);
+      const qLower = trimmed.toLowerCase();
+
+      const categories = MOCK_CATEGORIES.filter((cat) =>
+        cat.name.toLowerCase().includes(qLower)
+      ).slice(0, 3);
+
+      const matched = MOCK_PRODUCTS.filter(
+        (p) =>
+          p.name.toLowerCase().includes(qLower) ||
+          (p.brand && p.brand.toLowerCase().includes(qLower)) ||
+          (p.shop_name && p.shop_name.toLowerCase().includes(qLower))
+      );
+
+      const keywordSet = new Set([trimmed]);
+      matched.slice(0, 4).forEach((p) => {
+        const shortPhrase = p.name.split(/\s+/).slice(0, 5).join(' ');
+        keywordSet.add(shortPhrase);
+      });
+
+      const topProducts = matched.slice(0, 4).map((p) => ({
+        id: p.id,
+        title: p.name,
+        price: p.price,
+        thumbnail: p.image_url,
+        rating: p.rating,
+      }));
+
+      return {
+        keywords: Array.from(keywordSet).slice(0, 5),
+        categories,
+        topProducts,
+      };
+    }
+
+    const response = await apiClient.get('/search/suggest', {
+      params: { q: trimmed },
+      signal,
+    });
+    const unwrapped = unwrapApiResponse(response);
+    return {
+      keywords: Array.isArray(unwrapped?.keywords) ? unwrapped.keywords : [],
+      categories: Array.isArray(unwrapped?.categories)
+        ? unwrapped.categories
+        : [],
+      topProducts: Array.isArray(unwrapped?.topProducts)
+        ? unwrapped.topProducts
+        : [],
+    };
+  },
+
+  searchProducts: async (params = {}, { signal } = {}) => {
+    const {
+      q = '',
+      category = '',
+      brand = '',
+      minPrice,
+      maxPrice,
+      sort = 'relevance',
+      page = 1,
+      size = 20,
+    } = params;
+
+    if (isMockMode()) {
+      await mockDelay(220);
+      let list = [...MOCK_PRODUCTS];
+
+      const trimmedQ = String(q || '').trim().toLowerCase();
+      if (trimmedQ) {
+        list = list.filter(
+          (p) =>
+            p.name.toLowerCase().includes(trimmedQ) ||
+            (p.brand && p.brand.toLowerCase().includes(trimmedQ)) ||
+            (p.shop_name && p.shop_name.toLowerCase().includes(trimmedQ)) ||
+            (p.description && p.description.toLowerCase().includes(trimmedQ))
+        );
+      }
+
+      if (category && category !== 'all') {
+        list = list.filter(
+          (p) => p.category_id === category || p.slug.includes(category)
+        );
+      }
+
+      const brandValue = Array.isArray(brand) ? brand[0] : brand;
+      if (brandValue) {
+        list = list.filter(
+          (p) =>
+            String(p.brand || '').toLowerCase() ===
+            String(brandValue).toLowerCase()
+        );
+      }
+
+      if (minPrice !== undefined && minPrice !== null && minPrice !== '') {
+        list = list.filter((p) => p.price >= Number(minPrice));
+      }
+      if (maxPrice !== undefined && maxPrice !== null && maxPrice !== '') {
+        list = list.filter((p) => p.price <= Number(maxPrice));
+      }
+
+      if (sort === 'rating_desc') {
+        list.sort((a, b) => b.rating - a.rating || b.review_count - a.review_count);
+      } else if (sort === 'newest') {
+        list.reverse();
+      } else if (sort === 'price_asc') {
+        list.sort((a, b) => a.price - b.price);
+      } else if (sort === 'price_desc') {
+        list.sort((a, b) => b.price - a.price);
+      } else {
+        list.sort((a, b) => b.review_count - a.review_count);
+      }
+
+      const safePage = Math.max(1, Number(page) || 1);
+      const safeSize = Math.max(1, Number(size) || 20);
+      const sliced = list.slice(0, safePage * safeSize);
+
+      return {
+        items: sliced.map(mapMockProductCard),
+        total: list.length,
+        page: safePage,
+        size: safeSize,
+      };
+    }
+
+    // Real Mode: dùng Search Service khi có q, brand hoặc sort đặc thù của Search
+    const trimmedQ = String(q || '').trim();
+    const hasBrand = Boolean(Array.isArray(brand) ? brand[0] : brand);
+    const useSearchService = Boolean(
+      trimmedQ || hasBrand || sort === 'rating_desc'
+    );
+
+    if (useSearchService) {
+      const searchQuery = buildSearchQueryParams({
+        q: trimmedQ,
+        category,
+        brand,
+        minPrice,
+        maxPrice,
+        sort,
+        page,
+        size,
+      });
+      const response = await apiClient.get('/products/search', {
+        params: searchQuery,
+        signal,
+      });
+      const payload = unwrapApiResponse(response);
+      const rawItems = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.items)
+          ? payload.items
+          : [];
+
+      // Batch hydrate private MinIO object keys trong 1 request duy nhất (không N+1)
+      const hydratedUrlById = new Map();
+      const idsToResolve = rawItems
+        .filter(
+          (item) =>
+            item?.product_id &&
+            item?.cover_url &&
+            !/^(https?:)?\/\//.test(item.cover_url)
+        )
+        .map((item) => item.product_id);
+
+      if (idsToResolve.length > 0) {
+        try {
+          const catalogRes = await apiClient.get('/products', {
+            params: sanitizeCatalogQueryParams({
+              product_ids: idsToResolve.slice(0, 100),
+              size: Math.min(100, idsToResolve.length),
+            }),
+            signal,
+          });
+          const hydratedList = unwrapApiResponse(catalogRes);
+          if (Array.isArray(hydratedList)) {
+            for (const item of hydratedList) {
+              if (item?.product_id && item?.cover_media?.url) {
+                hydratedUrlById.set(
+                  String(item.product_id),
+                  item.cover_media.url
+                );
+              }
+            }
+          }
+        } catch (err) {
+          if (
+            err?.name === 'AbortError' ||
+            err?.name === 'CanceledError' ||
+            err?.code === 'ERR_CANCELED'
+          ) {
+            throw err;
+          }
+        }
+      }
+
+      const items = rawItems.map((raw) =>
+        normalizeSearchItem(raw, hydratedUrlById)
+      );
+      return {
+        items,
+        total: response?.meta?.total ?? items.length,
+        page,
+        size,
+      };
+    }
+
+    // Duyệt catalog không từ khóa: dùng whitelist QueryProductsDto trên GET /products
+    const catalogQuery = sanitizeCatalogQueryParams({
+      category,
+      minPrice,
+      maxPrice,
+      sort,
+      page,
+      size,
+    });
+    const response = await apiClient.get('/products', {
+      params: catalogQuery,
+      signal,
+    });
+    const payload = unwrapApiResponse(response);
+    const rawItems = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+    const items = normalizeProductList(rawItems).map((p) => ({
+      ...p,
+      image: p.image === 'https://placehold.co/400' ? '' : p.image,
     }));
+    return {
+      items,
+      total: response?.meta?.total ?? items.length,
+      page,
+      size,
+    };
+  },
+
+  getProductDetail: async (productId) => {
+    if (isMockMode()) {
+      await mockDelay(220);
+      const found =
+        MOCK_PRODUCTS.find(
+          (p) =>
+            String(p.id) === String(productId) || p.slug === String(productId)
+        ) || MOCK_PRODUCTS[0];
+      return mapMockProductDetail(found);
+    }
+
+    const response = await apiClient.get(`/products/${productId}`);
+    const payload = unwrapApiResponse(response);
+    return normalizeRemoteProductDetail(payload);
+  },
+
+  getProductReviews: async (productId, { rating, withMedia = false } = {}) => {
+    if (isMockMode()) {
+      await mockDelay(180);
+      const exactMatches = MOCK_REVIEWS.filter(
+        (r) => String(r.product_id) === String(productId)
+      );
+      const basePool = exactMatches.length > 0 ? exactMatches : MOCK_REVIEWS;
+
+      let filtered = [...basePool];
+      if (rating) {
+        filtered = filtered.filter((r) => Number(r.rating) === Number(rating));
+      }
+      if (withMedia) {
+        filtered = filtered.filter(
+          (r) => Array.isArray(r.media) && r.media.length > 0
+        );
+      }
+
+      const count = basePool.length;
+      const avg =
+        count > 0
+          ? Number(
+              (basePool.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1)
+            )
+          : 0;
+
+      return {
+        aggregate: { avg, count },
+        reviews: filtered,
+      };
+    }
+
+    const response = await apiClient.get(`/products/${productId}/reviews`, {
+      params: {
+        ...(rating ? { rating: Number(rating) } : {}),
+        ...(withMedia ? { with_media: true } : {}),
+        size: 10,
+      },
+    });
+    const payload = unwrapApiResponse(response);
+    const rawReviews = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.reviews)
+        ? payload.reviews
+        : [];
+
+    const reviews = rawReviews.map((r) => ({
+      id: String(r.review_id || r.reviewId || r.id || ''),
+      author_name:
+        r.author?.display_name || r.user?.fullName || 'Khách hàng Taca',
+      rating: Number(r.rating || 0),
+      variant_label: r.variant_label || r.variantPurchased || '',
+      comment: r.comment || '',
+      media: Array.isArray(r.media)
+        ? r.media.map((m) => (typeof m === 'string' ? m : m?.url)).filter(Boolean)
+        : Array.isArray(r.images)
+          ? r.images.filter(Boolean)
+          : [],
+      is_verified_purchase: Boolean(r.is_verified_purchase ?? true),
+      seller_reply:
+        r.seller_reply?.content ||
+        r.sellerReply?.reply ||
+        (typeof r.seller_reply === 'string' ? r.seller_reply : null),
+      created_at: r.created_at || r.createdAt || '',
+    }));
+
+    const aggregateSource =
+      payload?.aggregate || response?.meta?.ratingSummary || {};
+
+    return {
+      aggregate: {
+        avg: Number(aggregateSource.avg ?? 0),
+        count: Number(
+          aggregateSource.count ?? aggregateSource.totalReviews ?? reviews.length
+        ),
+      },
+      reviews,
+    };
+  },
+
+  getShopProfile: async (shopId) => {
+    if (isMockMode()) {
+      await mockDelay(200);
+      const found =
+        MOCK_SHOPS[shopId] ||
+        Object.values(MOCK_SHOPS).find((s) => s.slug === shopId) ||
+        Object.values(MOCK_SHOPS)[0];
+      const followingIds = await followingShopStorage.getIds();
+      const isFollowing = followingIds.includes(found.id);
+      return {
+        ...found,
+        is_following: isFollowing,
+        followers_count: found.followers_count + (isFollowing ? 1 : 0),
+      };
+    }
+
+    const response = await apiClient.get(`/shops/${shopId}`);
+    const payload = unwrapApiResponse(response) || {};
+    let followersCount = Number(
+      payload.followers_count ?? payload.follower_count ?? -1
+    );
+    if (followersCount < 0) {
+      try {
+        const countRes = await apiClient.get(`/shops/${shopId}/followers/count`);
+        const countPayload = unwrapApiResponse(countRes);
+        followersCount = Number(countPayload?.followers_count ?? 0);
+      } catch {
+        followersCount = 0;
+      }
+    }
+
+    const name = payload.name || 'Gian hàng Taca';
+    return {
+      id: String(payload.id || payload.shop_id || shopId),
+      name,
+      initials: name.trim().slice(0, 2).toUpperCase() || 'TC',
+      business_name: payload.business_name || '',
+      description: payload.description || '',
+      rating: Number(payload.rating ?? 0),
+      rating_count: Number(payload.rating_count ?? 0),
+      followers_count: followersCount,
+      response_rate: payload.response_rate || '',
+      response_time: payload.response_time || '',
+      products_count: Number(payload.products_count ?? 0),
+      is_official: Boolean(payload.is_official),
+      is_following: Boolean(payload.is_following),
+      location: payload.location || '',
+      vouchers: Array.isArray(payload.vouchers) ? payload.vouchers : [],
+    };
+  },
+
+  getShopProducts: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
+    if (isMockMode()) {
+      await mockDelay(220);
+      let list = MOCK_PRODUCTS.filter((p) => p.shop_id === shopId);
+      if (list.length === 0) {
+        list = MOCK_PRODUCTS.slice(0, 4);
+      }
+      if (sort === 'newest') {
+        list = [...list].reverse();
+      } else if (sort === 'price_asc') {
+        list = [...list].sort((a, b) => a.price - b.price);
+      } else if (sort === 'price_desc') {
+        list = [...list].sort((a, b) => b.price - a.price);
+      }
+      return list.map(mapMockProductCard);
+    }
+
+    const response = await apiClient.get(`/shops/${shopId}/products`, {
+      params: sanitizeCatalogQueryParams({ page, size, sort }),
+    });
+    const payload = unwrapApiResponse(response);
+    const items = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+    return normalizeProductList(items).map((p) => ({
+      ...p,
+      image: p.image === 'https://placehold.co/400' ? '' : p.image,
+    }));
+  },
+
+  followShop: async (shopId) => {
+    if (isMockMode()) {
+      await mockDelay(150);
+      await followingShopStorage.follow(shopId);
+      return { shop_id: shopId, is_following: true };
+    }
+    const response = await apiClient.post(`/shops/${shopId}/follow`);
+    return unwrapApiResponse(response);
+  },
+
+  unfollowShop: async (shopId) => {
+    if (isMockMode()) {
+      await mockDelay(150);
+      await followingShopStorage.unfollow(shopId);
+      return { shop_id: shopId, is_following: false };
+    }
+    const response = await apiClient.delete(`/shops/${shopId}/follow`);
+    return unwrapApiResponse(response);
   },
 };

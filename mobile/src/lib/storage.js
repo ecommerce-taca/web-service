@@ -9,6 +9,8 @@ export const STORAGE_KEYS = Object.freeze({
   LAST_ACCOUNT: 'taca_last_account',
   GUEST_CART: 'taca_guest_cart',
   SEARCH_HISTORY: 'taca_search_history',
+  FOLLOWING_SHOPS: 'taca_following_shops',
+  FAVORITES: 'taca_favorite_products',
 });
 
 const isWebPlatform = Platform.OS === 'web';
@@ -91,4 +93,56 @@ export const appStorage = {
     await AsyncStorage.setItem(key, JSON.stringify(value));
   },
   remove: (key) => AsyncStorage.removeItem(key),
+};
+
+const MAX_RECENT_SEARCHES = 10;
+
+export const recentSearchStorage = {
+  getAll: async () => {
+    const items = await appStorage.getJSON(STORAGE_KEYS.SEARCH_HISTORY, []);
+    return Array.isArray(items) ? items : [];
+  },
+  add: async (keyword) => {
+    const trimmed = String(keyword || '').trim();
+    if (!trimmed) return [];
+    const current = await recentSearchStorage.getAll();
+    const deduped = current.filter(
+      (item) => item.toLowerCase() !== trimmed.toLowerCase()
+    );
+    const next = [trimmed, ...deduped].slice(0, MAX_RECENT_SEARCHES);
+    await appStorage.setJSON(STORAGE_KEYS.SEARCH_HISTORY, next);
+    return next;
+  },
+  remove: async (keyword) => {
+    const current = await recentSearchStorage.getAll();
+    const next = current.filter(
+      (item) => item.toLowerCase() !== String(keyword || '').toLowerCase()
+    );
+    await appStorage.setJSON(STORAGE_KEYS.SEARCH_HISTORY, next);
+    return next;
+  },
+  clear: async () => {
+    await appStorage.remove(STORAGE_KEYS.SEARCH_HISTORY);
+    return [];
+  },
+};
+
+export const followingShopStorage = {
+  getIds: async () => {
+    const ids = await appStorage.getJSON(STORAGE_KEYS.FOLLOWING_SHOPS, ['shop-taca-audio']);
+    return Array.isArray(ids) ? ids : [];
+  },
+  follow: async (shopId) => {
+    const ids = await followingShopStorage.getIds();
+    if (ids.includes(shopId)) return ids;
+    const next = [...ids, shopId];
+    await appStorage.setJSON(STORAGE_KEYS.FOLLOWING_SHOPS, next);
+    return next;
+  },
+  unfollow: async (shopId) => {
+    const ids = await followingShopStorage.getIds();
+    const next = ids.filter((id) => id !== shopId);
+    await appStorage.setJSON(STORAGE_KEYS.FOLLOWING_SHOPS, next);
+    return next;
+  },
 };

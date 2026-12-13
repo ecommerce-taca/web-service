@@ -195,7 +195,6 @@ export const authApi = {
     }
     const response = await apiClient.post('/auth/email/resend', {
       purpose: 'EMAIL_VERIFY',
-      ...(email ? { email: String(email).trim().toLowerCase() } : {}),
     });
     return unwrapApiResponse(response);
   },
