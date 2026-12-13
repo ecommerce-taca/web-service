@@ -3,8 +3,19 @@ FROM node:20-alpine AS build
 
 WORKDIR /app
 
-COPY . .
+COPY package.json package-lock.json ./
+COPY apps/shell/package.json apps/shell/package.json
+COPY apps/buyer/package.json apps/buyer/package.json
+COPY apps/seller/package.json apps/seller/package.json
+COPY apps/admin/package.json apps/admin/package.json
+COPY apps/landing/package.json apps/landing/package.json
+COPY shared/ui-components/package.json shared/ui-components/package.json
 RUN npm ci
+
+COPY apps/ apps/
+COPY shared/ shared/
+
+ARG VITE_GOOGLE_CLIENT_ID=""
 
 # Mọi URL đều tương đối (cùng origin) → image dùng được cho bất kỳ domain nào đứng sau API Gateway.
 #   /                    → shell
@@ -13,6 +24,7 @@ RUN npm ci
 ENV VITE_API_URL=/api/v1 \
     VITE_USE_MOCK=false \
     VITE_GATEWAY_TARGET=/ \
+    VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     VITE_REMOTE_BUYER_URL=/remotes/buyer/assets/remoteEntry.js \
     VITE_REMOTE_SELLER_URL=/remotes/seller/assets/remoteEntry.js \
     VITE_REMOTE_ADMIN_URL=/remotes/admin/assets/remoteEntry.js

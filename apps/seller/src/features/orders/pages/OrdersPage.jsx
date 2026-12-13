@@ -130,10 +130,17 @@ export default function OrdersPage() {
     if (targetBulkIds.length === 0 || bulkSubmitting) return;
     setBulkSubmitting(true);
     try {
-      await bulkAcceptSellerOrders(targetBulkIds);
-      toast.success(
-        `Đã xác nhận hàng loạt ${targetBulkIds.length} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`
-      );
+      const res = await bulkAcceptSellerOrders(targetBulkIds);
+      const data = res?.data ?? res;
+      const failedCount = res?.meta?.failed_count ?? (Array.isArray(data?.failed) ? data.failed.length : 0);
+      const succeededCount = res?.meta?.succeeded_count ?? (Array.isArray(data?.succeeded) ? data.succeeded.length : targetBulkIds.length - failedCount);
+      if (failedCount > 0) {
+        toast.warning(`Đã xác nhận ${succeededCount} đơn, có ${failedCount} đơn không thể xác nhận.`);
+      } else {
+        toast.success(
+          `Đã xác nhận hàng loạt ${succeededCount} đơn hàng thành công! Đang chuyển sang chuẩn bị hàng.`
+        );
+      }
       setBulkConfirmOpen(false);
       fetchOrders();
     } catch (err) {
@@ -142,6 +149,25 @@ export default function OrdersPage() {
       }
     } finally {
       setBulkSubmitting(false);
+    }
+  };
+
+  const handleAcceptSingleOrder = async (ord) => {
+    setFeedback(null);
+    try {
+      await fulfillSellerOrder(ord.id, {
+        action: 'ACCEPT',
+        version: ord.version || 1,
+      });
+      toast.success(`Đã xác nhận đơn hàng ${ord.id}. Bạn có thể chuẩn bị bàn giao vận chuyển.`);
+      fetchOrders();
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setFeedback({
+          type: 'error',
+          text: getSafeErrorMessage(err, `Không thể xác nhận đơn ${ord.id}. Vui lòng thử lại.`),
+        });
+      }
     }
   };
 
@@ -498,8 +524,8 @@ export default function OrdersPage() {
                         <div className="flex flex-col gap-1 items-start">
                           <StatusBadge status={order.status} type={order.status_type} />
                           {order.sla && (
-                            <span className="text-[10px] font-mono font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
-                              SLA {order.sla}
+                            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded">
+                              Hạn xử lý: {order.sla}
                             </span>
                           )}
                         </div>
@@ -513,6 +539,15 @@ export default function OrdersPage() {
                         <div className="flex items-center justify-end gap-2.5">
                           {isCancellable ? (
                             <>
+                              {(order.status_type === 'pending' || order.status === 'CONFIRMED') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAcceptSingleOrder(order)}
+                                  className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg text-[12px] font-semibold transition-colors cursor-pointer"
+                                >
+                                  Xác nhận
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setSelectedOrderShipment(order)}

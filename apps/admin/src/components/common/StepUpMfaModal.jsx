@@ -1,25 +1,60 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { ShieldCheck, X, AlertCircle } from 'lucide-react';
-import { verify2FA } from '../../services/admin-auth.api';
+import { requestStepUpChallenge, verify2FA } from '../../services/admin-auth.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function StepUpMfaModal({
   isOpen,
   onClose,
   onSuccess,
+  challengeId: externalChallengeId = '',
   title = 'Xác thực bảo mật 2 lớp (2FA)',
   description = 'Thao tác nhạy cảm yêu cầu xác thực OTP 2FA trước khi hệ thống chấp thuận yêu cầu.',
 }) {
   const [code, setCode] = useState('');
+  const [method, setMethod] = useState('TOTP');
+  const [challengeId, setChallengeId] = useState(externalChallengeId);
+  const [initializing, setInitializing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || externalChallengeId) return;
+
+    let isMounted = true;
+    const timer = setTimeout(() => {
+      if (!isMounted) return;
+      setInitializing(true);
+      setErrorMessage('');
+      requestStepUpChallenge()
+        .then((res) => {
+          if (!isMounted) return;
+          setChallengeId(res?.challenge_id || '');
+          setInitializing(false);
+        })
+        .catch((err) => {
+          if (!isMounted || isCancellation(err)) return;
+          setErrorMessage(
+            getSafeErrorMessage(err, 'Không thể khởi tạo phiên xác thực 2FA Step-Up. Vui lòng thử lại.')
+          );
+          setInitializing(false);
+        });
+    }, 0);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, externalChallengeId]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
     setCode('');
+    setMethod('TOTP');
+    setChallengeId('');
     setErrorMessage('');
     if (onClose) onClose();
   };
@@ -27,8 +62,12 @@ export default function StepUpMfaModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
     const cleanCode = code.trim();
-    if (!cleanCode || cleanCode.length < 6) {
-      setErrorMessage('Vui lòng nhập đầy đủ mã OTP 6 chữ số từ ứng dụng Authenticator.');
+    if (!cleanCode || (method === 'TOTP' && cleanCode.length < 6)) {
+      setErrorMessage(
+        method === 'TOTP'
+          ? 'Vui lòng nhập đầy đủ mã OTP 6 chữ số từ ứng dụng Authenticator.'
+          : 'Vui lòng nhập mã khôi phục (Recovery Code).'
+      );
       return;
     }
 
@@ -36,15 +75,32 @@ export default function StepUpMfaModal({
     setErrorMessage('');
 
     try {
-      // Gọi POST /auth/2fa/verify với purpose STEP_UP (§2.12 auth-user.md)
+      let activeChallengeId = externalChallengeId || challengeId;
+      if (!activeChallengeId) {
+        const challengeRes = await requestStepUpChallenge();
+        activeChallengeId = challengeRes?.challenge_id || '';
+        setChallengeId(activeChallengeId);
+      }
+
+      if (!activeChallengeId) {
+        setErrorMessage('Không lấy được mã phiên xác thực (challenge_id) từ máy chủ.');
+        return;
+      }
+
+      // Gọi POST /auth/2fa/verify với purpose STEP_UP kèm challenge_id (§2.12 auth-user.md)
       const res = await verify2FA({
         purpose: 'STEP_UP',
-        method: 'TOTP',
+        challenge_id: activeChallengeId,
+        method,
         code: cleanCode,
       });
 
       const payload = res?.data || res;
-      const stepUpToken = payload?.step_up_token || `stepup-${Date.now()}`;
+      const stepUpToken = payload?.step_up_token;
+      if (!stepUpToken) {
+        setErrorMessage('Máy chủ không trả về mã xác thực Step-Up hợp lệ.');
+        return;
+      }
 
       if (onSuccess) {
         onSuccess(stepUpToken);
@@ -108,22 +164,42 @@ export default function StepUpMfaModal({
           )}
 
           <div>
-            <label htmlFor="stepup-totp-input" className="block text-[11px] font-black uppercase text-slate-700 tracking-wider mb-1.5">
-              Mã xác thực 2FA / TOTP (6 chữ số)
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="stepup-totp-input" className="block text-[11px] font-black uppercase text-slate-700 tracking-wider">
+                {method === 'TOTP' ? 'Mã xác thực 2FA / TOTP (6 chữ số)' : 'Mã khôi phục (Recovery Code)'}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setMethod((m) => (m === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
+                  setCode('');
+                  setErrorMessage('');
+                }}
+                className="text-[11px] font-semibold text-[#0A68FF] hover:underline cursor-pointer"
+              >
+                {method === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã TOTP 6 số'}
+              </button>
+            </div>
             <input
               id="stepup-totp-input"
               type="text"
-              inputMode="numeric"
-              maxLength={6}
+              inputMode={method === 'TOTP' ? 'numeric' : 'text'}
+              maxLength={method === 'TOTP' ? 6 : 64}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="000000"
+              onChange={(e) =>
+                setCode(method === 'TOTP' ? e.target.value.replace(/[^0-9]/g, '') : e.target.value)
+              }
+              placeholder={method === 'TOTP' ? '000000' : 'XXXX-XXXX-XXXX'}
               autoFocus
-              className="w-full px-4 py-3 border border-slate-300 rounded-xl text-[20px] font-mono font-bold tracking-[0.35em] text-center text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+              disabled={initializing || loading}
+              className="w-full px-4 py-3 border border-slate-300 rounded-xl text-[20px] font-mono font-bold tracking-[0.25em] text-center text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 disabled:bg-slate-50"
             />
             <p className="text-[11px] text-slate-400 mt-1.5 text-center">
-              Nhập mã 6 số từ ứng dụng xác thực (Authenticator) để xác nhận thao tác.
+              {initializing
+                ? 'Đang khởi tạo phiên xác thực với máy chủ...'
+                : method === 'TOTP'
+                ? 'Nhập mã 6 số từ ứng dụng xác thực (Authenticator) để xác nhận thao tác.'
+                : 'Nhập một mã khôi phục chưa sử dụng để xác nhận thao tác.'}
             </p>
           </div>
 
@@ -138,7 +214,7 @@ export default function StepUpMfaModal({
             </button>
             <button
               type="submit"
-              disabled={loading || code.trim().length < 6}
+              disabled={initializing || loading || (method === 'TOTP' ? code.trim().length < 6 : !code.trim())}
               className="px-5 py-2.5 text-[13px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors shadow-xs cursor-pointer"
             >
               {loading ? 'Đang xác thực...' : 'Xác nhận Thao tác'}
@@ -156,6 +232,7 @@ StepUpMfaModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func.isRequired,
+  challengeId: PropTypes.string,
   title: PropTypes.string,
   description: PropTypes.string,
 };

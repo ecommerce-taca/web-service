@@ -10,6 +10,8 @@ import {
   Ticket,
   Users,
   ScrollText,
+  Database,
+  Bell,
   X,
   ExternalLink,
   KeyRound,
@@ -31,6 +33,8 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
     { label: 'Phí & Thuế', path: `${basePath}/fees`, icon: Receipt },
     { label: 'Tài chính', path: `${basePath}/finance`, icon: WalletCards },
     { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
+    { label: 'Chỉ mục tìm kiếm', path: `${basePath}/search-index`, icon: Database },
+    { label: 'Lịch sử thông báo', path: `${basePath}/notifications`, icon: Bell },
     { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
     { label: 'Nhật ký kiểm toán', path: `${basePath}/audit-logs`, icon: ScrollText },
   ];

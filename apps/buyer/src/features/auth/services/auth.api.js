@@ -182,6 +182,11 @@ export const authApi = {
     const response = await apiClient.post('/auth/signin', payload);
     const loggedUser = response.data?.user || response.user;
     if (loggedUser && loggedUser.email_verified === false) {
+      // Lưu access_token tạm để người dùng có thể gọi POST /auth/email/resend (yêu cầu JWT)
+      const tokens = response.data?.tokens || response.tokens;
+      if (tokens?.access_token) {
+        localStorage.setItem('taca_access_token', tokens.access_token);
+      }
       const err = new Error('Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.');
       err.response = {
         status: 403,
@@ -649,25 +654,19 @@ export const authApi = {
       };
     }
 
-    // Khi kết nối Backend thật:
-    try {
-      const payload = {
-        current_password: cleanOld,
-        old_password: cleanOld,
-        new_password: cleanNew
-      };
-      const response = await apiClient.put('/users/me/password', payload);
-      return response;
-    } catch (err) {
-      if (err.response?.status === 404) {
-        const response = await apiClient.post('/auth/password/change', {
-          current_password: cleanOld,
-          new_password: cleanNew
-        });
-        return response;
-      }
-      throw err;
+    // Khi kết nối Backend thật: gọi thẳng POST /auth/password/change (user-auth-service)
+    const response = await apiClient.post('/auth/password/change', {
+      current_password: cleanOld,
+      new_password: cleanNew,
+    });
+    const tokens = response?.data?.tokens || response?.tokens;
+    if (tokens?.access_token) {
+      localStorage.setItem('taca_access_token', tokens.access_token);
     }
+    if (tokens?.refresh_token) {
+      localStorage.setItem('taca_refresh_token', tokens.refresh_token);
+    }
+    return response;
   },
 
   /**

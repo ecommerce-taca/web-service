@@ -3,55 +3,52 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, ShieldCheck } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
+import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
   const [name, setName] = useState('');
   const [scope, setScope] = useState('CATEGORY');
-  const [scopeLabel, setScopeLabel] = useState('Điện thoại › Apple');
+  const [scopeLabel, setScopeLabel] = useState('');
   const [commissionPercent, setCommissionPercent] = useState('5.0');
   const [paymentPercent, setPaymentPercent] = useState('1.5');
   const [vatPercent, setVatPercent] = useState('10');
   const [effectiveFrom, setEffectiveFrom] = useState('2026-11-01');
   const [effectiveTo, setEffectiveTo] = useState('2026-12-31');
   const [note, setNote] = useState('');
-  const [stepUpToken, setStepUpToken] = useState('123456');
+  const [isMfaOpen, setIsMfaOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Vui lòng nhập tên quy tắc biểu phí');
       return;
     }
-    if (!stepUpToken.trim()) {
-      setError('Vui lòng nhập mã xác thực 2FA (6 chữ số)');
-      return;
-    }
+    setError('');
+    setIsMfaOpen(true);
+  };
 
+  const handleMfaSuccess = async (verifiedStepUpToken) => {
     try {
       setIsSubmitting(true);
       setError('');
 
       const rateBps = Math.round(parseFloat(commissionPercent) * 100);
-      const paymentBps = Math.round(parseFloat(paymentPercent) * 100);
-      const vatBps = Math.round(parseFloat(vatPercent) * 100);
+      const normalizedScope = scope === 'CATEGORY' ? 'CATEGORY' : 'GLOBAL';
 
       await adminFinanceApi.updateFees(
         {
-          name: name.trim(),
-          scope,
-          scope_label: scopeLabel,
+          scope: normalizedScope,
+          category_id: normalizedScope === 'CATEGORY' ? (scopeLabel.trim() || null) : null,
           rate_bps: rateBps,
-          payment_rate_bps: paymentBps,
-          vat_rate_bps: vatBps,
           effective_from: new Date(effectiveFrom).toISOString(),
-          effective_to: effectiveTo ? new Date(effectiveTo).toISOString() : null,
-          note: note.trim() || `Tạo biểu phí ${name}`
+          note: note.trim() || `Tạo biểu phí ${name.trim()}`
         },
-        stepUpToken
+        verifiedStepUpToken
       );
 
       if (onSuccess) {
@@ -59,10 +56,13 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
       }
       onClose();
     } catch (err) {
-      console.error('Lỗi tạo biểu phí:', err);
-      setError('Không thể tạo biểu phí. Vui lòng kiểm tra lại thông tin và mã xác thực 2FA.');
+      if (!isCancellation(err)) {
+        console.error('Lỗi tạo biểu phí:', err);
+        setError(getSafeErrorMessage(err, 'Không thể tạo biểu phí. Vui lòng kiểm tra lại thông tin và mã xác thực 2FA.'));
+      }
     } finally {
       setIsSubmitting(false);
+      setIsMfaOpen(false);
     }
   };
 
@@ -76,7 +76,7 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
               Tạo Biểu phí & Thuế Mới
             </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
-              Cấu hình commission, phí thanh toán và VAT theo phiên bản (Effective-dated)
+              Cấu hình hoa hồng, phí thanh toán và VAT theo ngày bắt đầu áp dụng
             </p>
           </div>
           <button
@@ -248,25 +248,11 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
             />
           </div>
 
-          {/* 2FA Step-up (Required by FINANCE_OPS §3.8) */}
-          <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl">
-            <div className="flex items-center gap-2 mb-1.5">
-              <ShieldCheck className="w-4 h-4 text-indigo-700" aria-hidden="true" />
-              <label className="text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                Xác thực 2FA Quản trị viên *
-              </label>
-            </div>
-            <input
-              type="text"
-              required
-              maxLength={6}
-              value={stepUpToken}
-              onChange={(e) => setStepUpToken(e.target.value)}
-              placeholder="Nhập mã xác thực 6 chữ số"
-              className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-[13px] font-bold tracking-widest text-indigo-950 focus:outline-none focus:border-indigo-600"
-            />
-            <p className="text-[11px] text-indigo-700 mt-1">
-              Bắt buộc nhập mã 2FA mỗi khi thay đổi biểu phí tài chính trên sàn.
+          {/* 2FA Step-up notice */}
+          <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-[11px] text-indigo-800 m-0">
+              Khi bấm <strong>+ Tạo biểu phí</strong>, hệ thống sẽ mở hộp thoại xác thực <strong>2FA Step-Up</strong> để xác nhận thay đổi biểu phí tài chính.
             </p>
           </div>
 
@@ -289,16 +275,17 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
           </div>
         </form>
       </div>
+      <StepUpMfaModal
+        isOpen={isMfaOpen}
+        onClose={() => setIsMfaOpen(false)}
+        onSuccess={handleMfaSuccess}
+        title="Xác thực 2FA Tạo Biểu Phí"
+        description="Vui lòng nhập mã xác thực 2FA để áp dụng cấu hình biểu phí mới."
+      />
     </div>,
     document.body
   );
 }
-
-CreateFeeRuleModal.propTypes = {
-  isOpen: PropTypes.bool.isRequired,
-  onClose: PropTypes.func.isRequired,
-  onSuccess: PropTypes.func
-};
 
 CreateFeeRuleModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,

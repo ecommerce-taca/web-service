@@ -226,7 +226,7 @@ export default function AdminFinancePage() {
         format: exportFormat,
       });
       const payload = unwrapApiResponse(res);
-      const url = payload?.export_url;
+      const url = payload?.download_url || payload?.export_url;
       if (!url) {
         throw new Error('EXPORT_URL_MISSING');
       }

@@ -3,15 +3,18 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, Zap, Lock } from 'lucide-react';
 import { signinAdmin, quickDemoAdminLogin, verify2FA } from '../../services/admin-auth.api';
+import { isMockMode } from '../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
+  const showDemoControls = isMockMode() || !import.meta.env?.PROD;
   // Step: 'CREDENTIALS' | 'MFA_CHALLENGE'
   const [step, setStep] = useState('CREDENTIALS');
-  const [identifier, setIdentifier] = useState('admin@taca.vn');
-  const [password, setPassword] = useState('AdminSecret#2026');
+  const [identifier, setIdentifier] = useState(() => (showDemoControls ? 'admin@taca.vn' : ''));
+  const [password, setPassword] = useState(() => (showDemoControls ? 'AdminSecret#2026' : ''));
   const [force2fa, setForce2fa] = useState(false);
   const [challengeId, setChallengeId] = useState('');
+  const [mfaMethod] = useState('TOTP');
   const [totpCode, setTotpCode] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -47,8 +50,13 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
 
   const handleMfaSubmit = async (e) => {
     e.preventDefault();
-    if (!totpCode.trim() || totpCode.trim().length < 6) {
-      setErrorMessage('Vui lòng nhập đủ 6 chữ số mã xác thực 2FA.');
+    const cleanCode = totpCode.trim();
+    if (!cleanCode || (mfaMethod === 'TOTP' && cleanCode.length < 6)) {
+      setErrorMessage(
+        mfaMethod === 'TOTP'
+          ? 'Vui lòng nhập đủ 6 chữ số mã xác thực 2FA.'
+          : 'Vui lòng nhập mã khôi phục (Recovery Code).'
+      );
       return;
     }
     setLoading(true);
@@ -57,12 +65,12 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
       const res = await verify2FA({
         purpose: 'LOGIN',
         challenge_id: challengeId,
-        method: 'TOTP',
-        code: totpCode.trim(),
+        method: mfaMethod,
+        code: cleanCode,
       });
 
       const payload = res?.data || res;
-      if (payload?.verified) {
+      if (payload?.verified || payload?.tokens?.access_token) {
         if (onSuccess) onSuccess();
         if (onClose) onClose();
       } else {
@@ -190,20 +198,22 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
                 </button>
               </form>
 
-              {/* Quick Demo Login Option */}
-              <div className="pt-4 border-t border-slate-800">
-                <p className="text-[11px] text-slate-400 text-center mb-2 font-medium">
-                  Kiểm thử nhanh (Tài khoản mẫu Super Admin):
-                </p>
-                <button
-                  type="button"
-                  onClick={handleQuickDemo}
-                  className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 rounded-xl font-bold text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <Zap className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                  <span>Đăng nhập Super Admin (Trần Hoàng · 2FA ON)</span>
-                </button>
-              </div>
+              {/* Quick Demo Login Option — chỉ hiển thị ở môi trường Dev hoặc Mock */}
+              {showDemoControls && (
+                <div className="pt-4 border-t border-slate-800">
+                  <p className="text-[11px] text-slate-400 text-center mb-2 font-medium">
+                    Kiểm thử nhanh (Tài khoản mẫu Super Admin):
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleQuickDemo}
+                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 rounded-xl font-bold text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Zap className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Đăng nhập Super Admin (Trần Hoàng · 2FA ON)</span>
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             /* STEP 2: MFA CHALLENGE (TOTP 6 DIGITS) (#12 POST /auth/2fa/verify) */

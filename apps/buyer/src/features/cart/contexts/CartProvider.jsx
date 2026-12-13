@@ -105,7 +105,9 @@ export const CartProvider = ({ children }) => {
       });
     } catch (err) {
       if (!isMountedRef.current) return;
-      if (err?.status !== 401 && !isCancellation(err)) {
+      const errCode = err?.response?.data?.error?.code || err?.normalizedError?.code;
+      const isCartGateway401 = errCode === 'CART_UNAUTHENTICATED';
+      if ((err?.status !== 401 || isCartGateway401) && !isCancellation(err)) {
         setError(getSafeErrorMessage(err, 'Không thể tải giỏ hàng từ hệ thống.'));
       }
     } finally {

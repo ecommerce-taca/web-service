@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ShieldCheck, Star, Search, X } from 'lucide-react';
+import { ShieldCheck, Star, Search, X, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 import FilterSidebar from '../components/FilterSidebar';
 import SortBar from '../components/SortBar';
 import ProductCard from '../../products/components/ProductCard';
@@ -29,6 +29,8 @@ const SearchPage = () => {
   const sort = searchParams.get('sort') || 'popular';
   const isOfficial = searchParams.get('official') === 'true';
   const minRating = Number(searchParams.get('rating')) || 0;
+  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const pageSize = 20;
 
   // Local state for fetched products
   const [products, setProducts] = useState([]);
@@ -36,6 +38,7 @@ const SearchPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   // Favorites hook integration
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -52,6 +55,8 @@ const SearchPage = () => {
       minPrice: priceBounds.minPrice,
       maxPrice: priceBounds.maxPrice,
       sort,
+      page,
+      size: pageSize,
       isOfficial: isOfficial || undefined,
       rating: minRating || undefined,
     };
@@ -78,7 +83,7 @@ const SearchPage = () => {
     return () => {
       controller.abort();
     };
-  }, [query, category, brand, priceRange, sort, isOfficial, minRating, retryCount]);
+  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, retryCount]);
 
   // Helper to update specific param while keeping other params intact
   const updateParam = (key, value) => {
@@ -88,6 +93,9 @@ const SearchPage = () => {
         next.delete(key);
       } else {
         next.set(key, String(value));
+      }
+      if (key !== 'page') {
+        next.delete('page');
       }
       return next;
     });
@@ -211,6 +219,18 @@ const SearchPage = () => {
 
         {/* Right Content */}
         <div className="flex-1 min-w-0 w-full">
+          {/* Mobile Filter Trigger */}
+          <div className="lg:hidden mb-3 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setIsMobileFilterOpen(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-taca-border text-[13px] font-bold text-taca-text-main hover:border-taca-primary hover:text-taca-primary transition-colors cursor-pointer shadow-2xs"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-taca-primary" aria-hidden="true" />
+              <span>Bộ lọc tìm kiếm</span>
+            </button>
+          </div>
+
           {/* Sorting Bar */}
           <SortBar
             currentSort={sort}
@@ -306,8 +326,87 @@ const SearchPage = () => {
               </button>
             </div>
           )}
+
+          {/* Pagination */}
+          {!loading && !error && totalCount > pageSize && (
+            <div className="mt-6 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => updateParam('page', page - 1)}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-taca-border text-[13px] font-bold text-taca-text-main hover:border-taca-primary hover:text-taca-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Trang trước</span>
+              </button>
+              <span className="px-3 py-2 text-[13px] font-bold text-taca-text-muted">
+                Trang <strong className="text-taca-text-main">{page}</strong> / {Math.max(1, Math.ceil(totalCount / pageSize))}
+              </span>
+              <button
+                type="button"
+                disabled={page >= Math.ceil(totalCount / pageSize)}
+                onClick={() => updateParam('page', page + 1)}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-taca-border text-[13px] font-bold text-taca-text-main hover:border-taca-primary hover:text-taca-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Mobile Filter Drawer */}
+      {isMobileFilterOpen && (
+        <div
+          className="fixed inset-0 z-[120] lg:hidden flex bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bộ lọc tìm kiếm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsMobileFilterOpen(false);
+          }}
+        >
+          <div className="w-[300px] max-w-[85vw] bg-white h-full overflow-y-auto p-4 shadow-2xl flex flex-col gap-3">
+            <div className="flex items-center justify-between pb-3 border-b border-taca-border">
+              <span className="text-[15px] font-extrabold text-taca-text-main">Bộ lọc tìm kiếm</span>
+              <button
+                type="button"
+                onClick={() => setIsMobileFilterOpen(false)}
+                aria-label="Đóng bộ lọc"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <FilterSidebar
+              selectedCategory={category}
+              onCategoryChange={(val) => {
+                updateParam('category', val);
+                setIsMobileFilterOpen(false);
+              }}
+              selectedBrand={brand}
+              onBrandChange={(val) => {
+                updateParam('brand', val);
+                setIsMobileFilterOpen(false);
+              }}
+              selectedPriceRange={priceRange}
+              onPriceRangeChange={(val) => {
+                updateParam('priceRange', val);
+                setIsMobileFilterOpen(false);
+              }}
+              isOfficialOnly={isOfficial}
+              onOfficialChange={(val) => updateParam('official', val)}
+              minRating={minRating}
+              onRatingChange={(val) => updateParam('rating', val)}
+              onResetFilters={() => {
+                handleResetFilters();
+                setIsMobileFilterOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

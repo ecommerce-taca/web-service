@@ -7,7 +7,6 @@
  */
 
 import { getOnboardingProgress } from './seller-shop.api';
-import { isMockMode } from '../../../../shared/utils/api-client';
 
 class SellerRealtimeService {
   constructor() {
@@ -37,12 +36,9 @@ class SellerRealtimeService {
       return;
     }
 
-    if (isMockMode()) {
-      this._startFallbackSync();
-      return;
-    }
-
-    this._setupWebSocket(token);
+    // Gateway chỉ hỗ trợ WS /ws/messages (không có /ws/notifications) và notification-service là REST-only.
+    // Sử dụng cơ chế đồng bộ polling an toàn qua GET /api/v1/seller/onboarding để tránh 404 & rò rỉ JWT trên URL.
+    this._startFallbackSync();
   }
 
   /**

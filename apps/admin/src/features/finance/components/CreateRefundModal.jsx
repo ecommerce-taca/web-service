@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, RotateCcw, ShieldCheck, AlertCircle } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
-  const [paymentId, setPaymentId] = useState(initialPayment?.payment_id || 'payment-01912fa1');
-  const [orderId, setOrderId] = useState(initialPayment?.order_id || 'ord-01912fa0');
-  const [amount, setAmount] = useState(String(initialPayment?.amount || 1094000));
+  const [paymentId, setPaymentId] = useState(initialPayment?.payment_id || (isMockMode() ? 'payment-01912fa1' : ''));
+  const [orderId, setOrderId] = useState(initialPayment?.order_id || (isMockMode() ? 'ord-01912fa0' : ''));
+  const [amount, setAmount] = useState(initialPayment?.amount ? String(initialPayment.amount) : (isMockMode() ? '1094000' : ''));
   const [reason, setReason] = useState('Khách hàng hủy đơn / đối soát hoàn hàng');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');

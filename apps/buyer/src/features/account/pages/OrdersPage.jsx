@@ -8,9 +8,11 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 
 const TABS = [
   { label: 'Tất cả', value: '' },
-  { label: 'Chờ xác nhận', value: 'PENDING' },
-  { label: 'Đang giao', value: 'SHIPPING' },
-  { label: 'Đã giao', value: 'COMPLETED' },
+  { label: 'Chờ thanh toán', value: 'PENDING_PAYMENT' },
+  { label: 'Đã xác nhận', value: 'CONFIRMED' },
+  { label: 'Đang chuẩn bị', value: 'PROCESSING' },
+  { label: 'Đang giao', value: 'SHIPPED' },
+  { label: 'Đã giao', value: 'DELIVERED' },
   { label: 'Đã hủy', value: 'CANCELLED' }
 ];
 
@@ -29,17 +31,21 @@ const OrdersPage = () => {
       const items = response?.data?.data || response?.data || [];
       
       const formattedOrders = items.map(o => ({
-        id: o.id,
-        storeName: o.shop?.name || 'Gian hàng Taca',
+        id: o.order_id || o.id,
+        orderNumber: o.order_number || o.order_id || o.id,
+        storeName: o.shop?.shop_name || o.shop?.name || 'Gian hàng Taca',
         status: o.status,
-        totalPrice: o.total_amount || 0,
-        createdAt: o.created_at,
-        items: (o.order_items || []).map(i => ({
-          name: i.product_name,
-          variant: i.variant_name || '',
-          price: i.unit_price,
-          quantity: i.quantity,
-          image: i.product_image
+        version: o.version || 1,
+        totalPrice: o.amounts?.grand_total ?? o.grand_total ?? o.total_amount ?? 0,
+        createdAt: o.placed_at || o.created_at,
+        items: (o.items || o.order_items || []).map(i => ({
+          product_id: i.product_id || i.productId,
+          sku_id: i.sku_id || i.skuId,
+          name: i.title_snapshot || i.product_name || i.title || 'Sản phẩm',
+          variant: i.variant_label_snapshot || i.variant_name || i.sku_label_snapshot || '',
+          price: i.unit_price_snapshot ?? i.unit_price ?? 0,
+          quantity: i.quantity || 1,
+          image: i.product_image || i.image_url || ''
         }))
       }));
       setOrders(formattedOrders);

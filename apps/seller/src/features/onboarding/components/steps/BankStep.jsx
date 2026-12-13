@@ -36,7 +36,7 @@ export default function BankStep({
                 {bankSummary.bank_name}
               </p>
               <p className="text-xs text-slate-600 font-mono mt-0.5">
-                {bankSummary.account_name} · {bankSummary.account_number_masked}
+                {bankSummary.account_name || '—'} · {bankSummary.masked_account || bankSummary.account_number_masked || '—'}
               </p>
             </div>
             <span className="text-xs font-bold px-2.5 py-1 bg-white text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center gap-1 shrink-0">
@@ -181,7 +181,7 @@ export default function BankStep({
           <div className="bg-white p-3.5 rounded-xl border border-indigo-100">
             <span className="font-bold text-slate-500 uppercase text-[10px] block mb-1">4. Tài khoản ngân hàng</span>
             <p className="font-bold text-slate-900">{bankSummary ? bankSummary.bank_name : (bankForm.account_number ? bankForm.bank_name : 'Chưa lưu ngân hàng')}</p>
-            <p className="text-slate-500 font-mono">{bankSummary ? bankSummary.account_number_masked : (bankForm.account_number ? `STK: ${bankForm.account_number}` : '---')}</p>
+            <p className="text-slate-500 font-mono">{bankSummary ? (bankSummary.masked_account || bankSummary.account_number_masked || '---') : (bankForm.account_number ? `STK: ${bankForm.account_number}` : '---')}</p>
           </div>
         </div>
 

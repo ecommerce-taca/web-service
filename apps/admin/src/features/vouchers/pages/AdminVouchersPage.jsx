@@ -61,32 +61,37 @@ export default function AdminVouchersPage() {
       ...(scopeFilter !== 'ALL' ? { scope: scopeFilter } : {}),
     };
 
-    adminVoucherApi
-      .getAdminVouchers(params)
-      .then((res) => {
-        if (!isMounted) return;
-        const list = Array.isArray(res?.data) ? res.data : [];
-        setVouchers(list);
-        if (res?.meta) {
-          setMeta({
-            ...res.meta,
-            total: Number(res.meta.total ?? list.length),
-            total_pages: Number(res.meta.total_pages ?? 1),
-          });
-        } else {
-          setMeta((prev) => ({ ...prev, total: list.length, total_pages: 1 }));
-        }
-        setError(null);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (!isMounted || isCancellation(err)) return;
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher.'));
-        setLoading(false);
-      });
+    const timer = setTimeout(() => {
+      if (!isMounted) return;
+      setLoading(true);
+      adminVoucherApi
+        .getAdminVouchers(params)
+        .then((res) => {
+          if (!isMounted) return;
+          const list = Array.isArray(res?.data) ? res.data : [];
+          setVouchers(list);
+          if (res?.meta) {
+            setMeta({
+              ...res.meta,
+              total: Number(res.meta.total ?? list.length),
+              total_pages: Number(res.meta.total_pages ?? 1),
+            });
+          } else {
+            setMeta((prev) => ({ ...prev, total: list.length, total_pages: 1 }));
+          }
+          setError(null);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (!isMounted || isCancellation(err)) return;
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher.'));
+          setLoading(false);
+        });
+    }, 0);
 
     return () => {
       isMounted = false;
+      clearTimeout(timer);
     };
   }, [activeTab, scopeFilter, searchQuery, page, size, reloadTrigger]);
 

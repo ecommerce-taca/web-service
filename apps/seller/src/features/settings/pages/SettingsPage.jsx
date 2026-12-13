@@ -187,11 +187,16 @@ export default function SettingsPage() {
     setSaving(true);
     setErrorMessage('');
     try {
-      const res = await updateShopProfile({
+      const payload = {
         name: shopName.trim(),
         description: desc,
-        logo_object_key: logoUrl.trim(),
-      });
+      };
+      // Chỉ gửi logo_object_key khi là object key hợp lệ (không phải URL hoặc chuỗi rỗng)
+      const trimmedLogo = logoUrl.trim();
+      if (trimmedLogo && !/^https?:\/\//i.test(trimmedLogo)) {
+        payload.logo_object_key = trimmedLogo;
+      }
+      const res = await updateShopProfile(payload);
       if (res?.name) setShopName(res.name);
       setIsDirty(false);
       notifySuccess('Đã lưu hồ sơ gian hàng.');
@@ -284,8 +289,8 @@ export default function SettingsPage() {
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
         account_name: bankForm.account_name.trim().toUpperCase(),
-        account_number_masked: res.account_number_masked,
-        verified: true,
+        account_number_masked: res.masked_account || res.account_number_masked,
+        verified: res.verified ?? true,
       });
       setBankForm((prev) => ({ ...prev, account_number: '' }));
       setIsDirty(false);

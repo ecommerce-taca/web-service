@@ -19,11 +19,26 @@ export const setupBrowserMocks = () => {
       }
     };
   }
-  if (typeof globalThis.dispatchEvent !== 'function') {
-    globalThis.dispatchEvent = () => true;
-  }
+  const listeners = new Map();
   if (typeof globalThis.addEventListener !== 'function') {
-    globalThis.addEventListener = () => {};
+    globalThis.addEventListener = (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    };
+  }
+  if (typeof globalThis.removeEventListener !== 'function') {
+    globalThis.removeEventListener = (type, fn) => {
+      listeners.get(type)?.delete(fn);
+    };
+  }
+  if (typeof globalThis.dispatchEvent !== 'function') {
+    globalThis.dispatchEvent = (event) => {
+      const set = listeners.get(event?.type);
+      if (set) {
+        for (const fn of [...set]) fn(event);
+      }
+      return true;
+    };
   }
   // Tránh BroadcastChannel của Node.js giữ event loop khiến `node --test` không thoát
   globalThis.BroadcastChannel = class MockBroadcastChannel {

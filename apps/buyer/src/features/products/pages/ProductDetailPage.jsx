@@ -86,7 +86,12 @@ const ProductDetailPage = () => {
       <nav className="flex min-w-0 items-center gap-1 text-[12px] sm:text-[13px] text-taca-text-muted overflow-x-auto whitespace-nowrap" aria-label="Breadcrumb">
         <Link to="/" className="text-taca-text-muted hover:text-taca-primary transition-colors">Trang chủ</Link>
         <span>/</span>
-        <Link to="/category/dien-thoai" className="text-taca-text-muted hover:text-taca-primary transition-colors">Điện thoại</Link>
+        <Link
+          to={product.primary_category_id ? `/category/${product.primary_category_id}` : '/search'}
+          className="text-taca-text-muted hover:text-taca-primary transition-colors"
+        >
+          {product.category_name || 'Danh mục sản phẩm'}
+        </Link>
         <span>/</span>
         <span className="text-taca-text-main font-semibold">{product.title || product.name}</span>
       </nav>

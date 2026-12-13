@@ -134,9 +134,9 @@ const FollowingShopsPage = () => {
             {filteredShops.map((item) => {
               const shopId = item.shop_id || item.id;
               const name = item.shop_name || item.name || 'Gian hàng Taca';
-              const rating = item.rating || 4.9;
-              const followers = item.followers_count || 12500;
-              const isOfficial = item.is_official ?? true;
+              const rating = item.rating ?? null;
+              const followers = item.followers_count ?? item.follower_count ?? null;
+              const isOfficial = Boolean(item.is_verified ?? item.is_official);
               const isUnfollowing = actionLoadingId === shopId;
 
               return (

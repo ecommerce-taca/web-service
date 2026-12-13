@@ -17,7 +17,7 @@ export const getSellerUser = () => {
     // fallback
   }
   const token = localStorage.getItem('taca_access_token');
-  if (token) return DEMO_SELLER_USER;
+  if (token && isMockMode()) return DEMO_SELLER_USER;
   return null;
 };
 
@@ -35,7 +35,7 @@ export const signinSeller = async ({ identifier, password, remember_me = true })
       });
 
       const payload = res?.data || res;
-      const user = payload?.user || res?.user || DEMO_SELLER_USER;
+      const user = payload?.user || res?.user || null;
       const tokens = payload?.tokens || payload;
       const accessToken = tokens?.access_token || payload?.access_token;
       const refreshToken = tokens?.refresh_token || payload?.refresh_token;
@@ -45,7 +45,9 @@ export const signinSeller = async ({ identifier, password, remember_me = true })
         if (refreshToken) {
           localStorage.setItem('taca_refresh_token', refreshToken);
         }
-        localStorage.setItem('taca_user', JSON.stringify(user));
+        if (user) {
+          localStorage.setItem('taca_user', JSON.stringify(user));
+        }
         window.dispatchEvent(new Event('auth:login'));
       }
       return { user, tokens: { access_token: accessToken, refresh_token: refreshToken } };
@@ -70,6 +72,9 @@ export const signinSeller = async ({ identifier, password, remember_me = true })
 };
 
 export const quickDemoLogin = () => {
+  if (import.meta.env?.PROD && !isMockMode()) {
+    throw new Error('Demo login is disabled in production.');
+  }
   const mockToken = `mock_seller_access_${Date.now()}`;
   localStorage.setItem('taca_access_token', mockToken);
   localStorage.setItem('taca_refresh_token', `mock_seller_refresh_${Date.now()}`);

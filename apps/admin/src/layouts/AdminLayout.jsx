@@ -52,6 +52,18 @@ export default function AdminLayout() {
         subtitle: 'Phát hành, chỉnh sửa và kiểm soát ngân sách mã giảm giá sàn & hỗ trợ phí ship.',
       };
     }
+    if (path.includes('/search-index')) {
+      return {
+        title: 'Chỉ mục tìm kiếm',
+        subtitle: 'Giám sát tốc độ đồng bộ sản phẩm lên thanh tìm kiếm và chạy đồng bộ lại khi cần thiết.',
+      };
+    }
+    if (path.includes('/notifications')) {
+      return {
+        title: 'Lịch sử gửi thông báo',
+        subtitle: 'Theo dõi trạng thái gửi email và thông báo trong ứng dụng tới người mua và người bán.',
+      };
+    }
     if (path.includes('/users') || path.includes('/roles')) {
       return {
         title: 'Người dùng & Phân quyền',

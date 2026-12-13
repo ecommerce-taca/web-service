@@ -7,7 +7,7 @@ import { CartProvider } from '../features/cart/contexts/CartProvider';
 import { FavoritesProvider } from '../features/products/contexts/FavoritesProvider';
 import AuthModal from '../features/auth/components/AuthModal';
 import ScrollToTop from '../components/common/ScrollToTop';
-import { ErrorBoundary, ToastProvider } from '@taca/ui-components';
+import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
 const HomePage = lazy(() => import('../features/home/pages/HomePage'));
@@ -115,7 +115,17 @@ function AppContent() {
             </Route>
 
             <Route path="/seller/*" element={<SellerRedirectNotice />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route
+              path="*"
+              element={
+                <NotFoundPage
+                  title="Không tìm thấy trang"
+                  description="Sản phẩm hoặc đường dẫn bạn tìm kiếm không tồn tại hoặc đã bị thay đổi."
+                  homeLabel="Về trang chủ Taca"
+                  homeHref="/"
+                />
+              }
+            />
           </Route>
         </Routes>
       </Suspense>

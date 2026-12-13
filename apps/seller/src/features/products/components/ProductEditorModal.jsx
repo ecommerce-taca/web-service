@@ -568,7 +568,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     const safeBasePrice = minPrice > 0 ? minPrice : 10000;
     const priceSummary = {
       base_price: safeBasePrice,
-      ...(minPrice > 0 ? { sale_price: minPrice } : {}),
+      sale_price: minPrice > 0 ? minPrice : safeBasePrice,
       currency: 'VND'
     };
 
@@ -694,7 +694,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       const safeBasePrice = minPrice > 0 ? minPrice : 10000;
       const priceSummary = {
         base_price: safeBasePrice,
-        ...(minPrice > 0 ? { sale_price: minPrice } : {}),
+        sale_price: minPrice > 0 ? minPrice : safeBasePrice,
         currency: 'VND'
       };
 

@@ -14,6 +14,9 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
   const [scope, setScope] = useState(() => voucher?.scope || 'PLATFORM');
   const [discountType, setDiscountType] = useState(() => voucher?.discount_type || 'FIXED');
   const [value, setValue] = useState(() => voucher?.value != null ? String(voucher.value) : '50000');
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState(() =>
+    voucher?.max_discount_amount != null ? String(voucher.max_discount_amount) : ''
+  );
   const [minOrder, setMinOrder] = useState(() => voucher?.min_order != null ? String(voucher.min_order) : '200000');
   const [usageLimit, setUsageLimit] = useState(() => voucher?.usage_limit != null ? String(voucher.usage_limit) : '1000');
   const [startsAt, setStartsAt] = useState(() => {
@@ -73,12 +76,18 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
     setErrorMsg('');
 
     try {
+      // Spec checkout-docs §3.5: scope FREESHIP dùng discount_type 'FREESHIP' | 'PERCENT' (không dùng 'FIXED')
+      const normalizedDiscountType =
+        scope === 'FREESHIP' && discountType === 'FIXED' ? 'FREESHIP' : discountType;
       const payload = {
         code: code.trim().toUpperCase(),
         title: title.trim() || `Voucher ${code.trim().toUpperCase()}`,
         scope,
-        discount_type: discountType,
+        discount_type: normalizedDiscountType,
         value: Number(value),
+        ...(normalizedDiscountType === 'PERCENT' && Number(maxDiscountAmount) > 0
+          ? { max_discount_amount: Number(maxDiscountAmount) }
+          : {}),
         min_order: Number(minOrder) || 0,
         usage_limit: Number(usageLimit) || 1000,
         starts_at: new Date(startsAt).toISOString(),
@@ -245,6 +254,25 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
               />
             </div>
           </div>
+
+          {discountType === 'PERCENT' && (
+            <div>
+              <label htmlFor="max-discount-input" className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                Giảm tối đa (₫) (tùy chọn)
+              </label>
+              <input
+                id="max-discount-input"
+                name="maxDiscountAmount"
+                type="number"
+                min={0}
+                step={10000}
+                value={maxDiscountAmount}
+                onChange={(e) => setMaxDiscountAmount(e.target.value)}
+                placeholder="VD: 200000"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 text-[13px]"
+              />
+            </div>
+          )}
 
           {/* Min Order & Usage Limit */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

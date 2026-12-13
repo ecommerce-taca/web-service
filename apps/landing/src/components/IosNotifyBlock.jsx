@@ -74,8 +74,8 @@ export default function IosNotifyBlock({ scrollRequest }) {
         <div className="min-w-0 flex-[1_1_420px]">
           {submitted ? (
             <FormSuccess
-              title={`Cảm ơn ${submitted.name}, bạn đã đăng ký thành công`}
-              message={`Chúng tôi sẽ gửi thông báo tới ${submitted.email} ngay khi Taca có trên App Store.`}
+              title={`Đã ghi nhận đăng ký của ${submitted.name}`}
+              message={`Danh sách chờ iOS đang được đồng bộ. Bạn cũng có thể liên hệ hotro@taca.vn để nhận thông báo phát hành App Store cho ${submitted.email}.`}
             />
           ) : (
             <form className="landing-form flex flex-col gap-3.5" onSubmit={handleSubmit} noValidate>

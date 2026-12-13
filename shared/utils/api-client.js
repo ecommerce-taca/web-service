@@ -49,7 +49,9 @@ const waitForStorageChangeOrDelay = (delayMs) => new Promise((resolve) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    window.removeEventListener('storage', onStorage);
+    if (typeof window.removeEventListener === 'function') {
+      window.removeEventListener('storage', onStorage);
+    }
     resolve();
   };
   const onStorage = (e) => {
@@ -138,6 +140,9 @@ if (typeof window !== 'undefined') {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const authChannel = new BroadcastChannel('taca_auth_channel');
+      if (typeof authChannel.unref === 'function') {
+        authChannel.unref();
+      }
       authChannel.onmessage = (event) => {
         if (event.data?.type === 'AUTH_LOGOUT') {
           window.dispatchEvent(new Event('auth:logout'));
@@ -157,11 +162,12 @@ if (typeof window !== 'undefined') {
 }
 
 export const isMockMode = () => {
-  if (typeof window !== 'undefined') {
+  const flag = import.meta.env?.VITE_USE_MOCK;
+  const allowLocalOverride = !import.meta.env?.PROD || flag === 'true' || flag === true;
+  if (allowLocalOverride && typeof window !== 'undefined') {
     if (localStorage.getItem('taca_mock_mode') === 'false') return false;
     if (localStorage.getItem('taca_mock_mode') === 'true') return true;
   }
-  const flag = import.meta.env?.VITE_USE_MOCK;
   if (flag === 'false' || flag === false) return false;
   if (flag === 'true' || flag === true) return true;
   return false;

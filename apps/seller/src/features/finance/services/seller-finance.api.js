@@ -167,20 +167,18 @@ export const sellerFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.post('/seller/payouts', payoutData, { headers });
-        return response?.data;
+        return response?.data ?? response;
       } catch (err) {
-        // Nếu Backend trả về 404 do chính sách Gating ADR-003
+        // ADR-003 Policy: Backend chưa mở rút tiền thủ công -> ghi nhận chu kỳ đối soát tự động T+2 (không hardcode thông tin ngân hàng giả)
         if (err?.response?.status === 404) {
-          console.info('[ADR-003 Policy] Endpoint /seller/payouts đang ở chế độ Gated. Tự động chuyển tiếp vào chu kỳ quyết toán T+2.');
           return {
             data: {
               payout_id: `scheduled-payout-${Date.now()}`,
-              shop_id: 'shop-active',
               amount: payoutData.amount,
               currency: 'VND',
               status: 'SCHEDULED_AUTOMATIC_T2',
               message: 'Doanh thu được ghi nhận vào kỳ giải ngân tự động T+2 tiếp theo theo chính sách ADR-003.',
-              bank_account_masked: 'Vietcombank •••• 4838',
+              bank_account_masked: null,
               requested_at: new Date().toISOString()
             },
             meta: { request_id: `req-${Date.now()}` }

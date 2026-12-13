@@ -20,8 +20,24 @@ import {
 import ProductCard from '../components/ProductCard';
 import FilterSidebar from '../../search/components/FilterSidebar';
 import { productApi } from '../services/product.api';
+import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { useFavorites } from '../hooks/useFavorites';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const findCategoryInTree = (nodes, slugOrId) => {
+  if (!Array.isArray(nodes) || !slugOrId) return null;
+  for (const node of nodes) {
+    const id = node.category_id || node.id;
+    if (id === slugOrId || node.slug === slugOrId) return node;
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      const found = findCategoryInTree(node.children, slugOrId);
+      if (found) return found;
+    }
+  }
+  return null;
+};
 
 const PRICE_MAP = {
   'under-5m': { minPrice: 0, maxPrice: 5000000 },
@@ -128,54 +144,71 @@ const CategoryLandingPage = () => {
 
   useEffect(() => {
     let isMounted = true;
-    const targetCatId = subCategorySlug || categorySlug || 'dien-thoai';
-    productApi.getCategoryById(targetCatId)
-      .then(res => {
+    const rawTarget = subCategorySlug || categorySlug || 'dien-thoai-tablet';
+
+    const loadCategoryAndProducts = async () => {
+      let resolvedCatId = rawTarget;
+      let resolvedCatObj = null;
+
+      if (rawTarget !== 'all') {
+        if (UUID_REGEX.test(rawTarget)) {
+          try {
+            const catRes = await productApi.getCategoryById(rawTarget);
+            resolvedCatObj = catRes?.data || null;
+          } catch (err) {
+            if (!isCancellation(err)) {
+              console.warn('[CategoryLandingPage] Lỗi lấy thông tin danh mục:', err);
+            }
+          }
+        } else {
+          try {
+            const treeRes = await productApi.getCategories();
+            const tree = Array.isArray(treeRes?.data) ? treeRes.data : [];
+            const matched = findCategoryInTree(tree, rawTarget);
+            if (matched) {
+              resolvedCatObj = matched;
+              resolvedCatId = matched.category_id || matched.id || rawTarget;
+            }
+          } catch (err) {
+            if (!isCancellation(err)) {
+              console.warn('[CategoryLandingPage] Lỗi tra cứu danh mục từ slug:', err);
+            }
+          }
+        }
+      }
+
+      if (isMounted) {
+        setCategoryInfo(resolvedCatObj);
+      }
+
+      const priceBounds = PRICE_MAP[priceRange] || {};
+      try {
+        const res = await productApi.getProducts({
+          category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
+          category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+          brand: brand || undefined,
+          minPrice: priceBounds.minPrice,
+          maxPrice: priceBounds.maxPrice,
+          isOfficial: isOfficial || undefined,
+          rating: minRating || undefined,
+          sort: activeChip,
+          size: 16,
+        });
         if (!isMounted) return;
-        setCategoryInfo(res?.data || null);
-      })
-      .catch(err => {
-        console.warn('[CategoryLandingPage] Lỗi lấy thông tin danh mục:', err);
-      });
-
-    return () => {
-      isMounted = false;
+        const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        setProducts(normalizeProductList(rawList));
+        setError(null);
+        setLoading(false);
+      } catch (err) {
+        if (!isMounted || isCancellation(err)) return;
+        console.error('Failed to load category products', err);
+        setProducts([]);
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
+        setLoading(false);
+      }
     };
-  }, [categorySlug, subCategorySlug]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const priceBounds = PRICE_MAP[priceRange] || {};
-    const targetCatId = subCategorySlug || categorySlug || 'dien-thoai';
-
-    productApi.getProducts({ 
-      category: targetCatId !== 'all' ? targetCatId : undefined,
-      brand: brand || undefined,
-      minPrice: priceBounds.minPrice,
-      maxPrice: priceBounds.maxPrice,
-      isOfficial: isOfficial || undefined,
-      rating: minRating || undefined,
-      sort: activeChip,
-      size: 16
-    })
-      .then(res => {
-        if (isMounted) {
-          const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
-          setProducts(list);
-          setError(null);
-          setLoading(false);
-        }
-      })
-      .catch(err => {
-        if (isMounted) {
-          if (isCancellation(err)) return;
-          console.error('Failed to load category products', err);
-          setProducts([]);
-          setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
-          setLoading(false);
-        }
-      });
+    loadCategoryAndProducts();
 
     return () => {
       isMounted = false;

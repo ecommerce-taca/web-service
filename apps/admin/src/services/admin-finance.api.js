@@ -1,5 +1,12 @@
 import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
 
+const generateIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 export const adminFinanceApi = {
   /**
    * Đối soát giao dịch sàn và VNPAY: GET /admin/payments/reconciliation (#10)
@@ -9,7 +16,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/payments/reconciliation', { params });
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/payments/reconciliation failed:', err);
         throw err;
@@ -70,7 +77,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/fees');
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/fees failed:', err);
         throw err;
@@ -180,7 +187,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       const response = await apiClient.put('/admin/fees', feePayload, { headers });
-      return response?.data;
+      return response;
     }
     return { data: { success: true, version_id: `fee-${Date.now()}` } };
   },
@@ -192,7 +199,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/taxes');
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/taxes failed:', err);
         throw err;
@@ -217,7 +224,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       const response = await apiClient.put('/admin/taxes', taxPayload, { headers });
-      return response?.data;
+      return response;
     }
     return { data: { success: true, version_id: `tax-${Date.now()}` } };
   },
@@ -230,7 +237,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/settlements', { params });
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/settlements failed:', err);
         throw err;
@@ -281,7 +288,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get(`/admin/settlements/${batchId}`);
-        return response?.data;
+        return response;
       } catch (err) {
         console.error(`API Gateway GET /admin/settlements/${batchId} failed:`, err);
         throw err;
@@ -345,7 +352,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       const response = await apiClient.post(`/admin/settlements/${batchId}/retry`, {}, { headers });
-      return response?.data;
+      return response;
     }
     return { data: { batch_id: batchId, status: 'PROCESSING' } };
   },
@@ -357,7 +364,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/finance/summary', { params });
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/finance/summary failed:', err);
         throw err;
@@ -381,7 +388,7 @@ export const adminFinanceApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.get('/admin/finance/summary/export', { params });
-        return response?.data;
+        return response;
       } catch (err) {
         console.error('API Gateway GET /admin/finance/summary/export failed:', err);
         throw err;
@@ -405,14 +412,16 @@ export const adminFinanceApi = {
    */
   createRefund: async (paymentId, refundData, stepUpToken = '') => {
     if (!paymentId) throw new Error('paymentId is required');
-    const headers = {};
+    const headers = {
+      'Idempotency-Key': generateIdempotencyKey(),
+    };
     if (stepUpToken) {
       headers['X-MFA-Step-Up'] = stepUpToken;
     }
     if (!isMockMode()) {
       try {
         const response = await apiClient.post(`/payments/${paymentId}/refunds`, refundData, { headers });
-        return response?.data;
+        return response;
       } catch (err) {
         console.error(`API Gateway POST /payments/${paymentId}/refunds failed:`, err);
         throw err;

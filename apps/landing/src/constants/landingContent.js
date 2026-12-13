@@ -188,7 +188,7 @@ export const FAQS = [
   },
   {
     question: 'Mở shop cần giấy tờ gì?',
-    answer: '[DANH SÁCH GIẤY TỜ KYC]. Bạn vào Seller Center ngay sau khi tạo shop; KYC cần để đăng bán và rút tiền.',
+    answer: 'CCCD/CMND của người đại diện pháp luật, Giấy chứng nhận đăng ký kinh doanh (hoặc hộ kinh doanh) và thông tin tài khoản ngân hàng nhận tiền. Bạn có thể vào Seller Center ngay sau khi tạo shop; KYC cần hoàn tất trước khi đăng bán và rút tiền.',
   },
   {
     question: 'Phí bán hàng trên Taca là bao nhiêu?',

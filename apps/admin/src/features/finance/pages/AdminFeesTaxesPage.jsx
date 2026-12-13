@@ -79,8 +79,8 @@ export default function AdminFeesTaxesPage() {
     () => fees.filter((r) => r.status === 'PENDING').length,
     [fees]
   );
-  const currentTaxRate = taxes[0]?.tax_rate_bps != null
-    ? `${(taxes[0].tax_rate_bps / 100).toFixed(1)}%`
+  const currentTaxRate = (taxes[0]?.rate_bps ?? taxes[0]?.tax_rate_bps) != null
+    ? `${((taxes[0].rate_bps ?? taxes[0].tax_rate_bps) / 100).toFixed(1)}%`
     : '—';
 
   const handleOpenApproveMfa = (rule) => {

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { ShieldCheck, X, Check } from 'lucide-react';
+import { ShieldCheck, X, Check, Copy, KeyRound, Download } from 'lucide-react';
 import { setup2FA, verify2FA } from '../../services/admin-auth.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
@@ -12,13 +12,16 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   const [totpCode, setTotpCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [success, setSuccess] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState([]);
   const [copied, setCopied] = useState(false);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
 
   const handleModalClose = () => {
     setSetupData(null);
     setTotpCode('');
     setErrorMessage('');
     setSuccess(false);
+    setRecoveryCodes([]);
     if (onClose) onClose();
   };
 
@@ -51,20 +54,38 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   if (!isOpen) return null;
 
   const extractSecret = (uri) => {
-    if (!uri) return 'JBSWY3DPEHPK3PXP';
-    const match = uri.match(/secret=([A-Z0-9]+)/i);
-    return match ? match[1] : 'JBSWY3DPEHPK3PXP';
+    if (!uri) return '';
+    const match = uri.match(/secret=([A-Z2-7]+)/i);
+    return match ? match[1] : '';
   };
 
   const secretKey = extractSecret(setupData?.otpauth_uri);
-  const qrCodeUrl = setupData?.otpauth_uri
-    ? `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(setupData.otpauth_uri)}&size=200x200`
-    : '';
 
   const handleCopySecret = () => {
-    navigator.clipboard?.writeText(secretKey);
+    if (!secretKey) return;
+    navigator.clipboard?.writeText(secretKey).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyRecoveryCodes = () => {
+    if (!recoveryCodes.length) return;
+    navigator.clipboard?.writeText(recoveryCodes.join('\n')).catch(() => {});
+    setCopiedRecovery(true);
+    setTimeout(() => setCopiedRecovery(false), 2000);
+  };
+
+  const handleDownloadRecoveryCodes = () => {
+    if (!recoveryCodes.length) return;
+    const blob = new Blob([`TACA ADMIN 2FA RECOVERY CODES\n${recoveryCodes.join('\n')}\n`], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'taca-admin-recovery-codes.txt';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleVerifyEnroll = async (e) => {
@@ -87,11 +108,15 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
 
       const payload = res?.data || res;
       if (payload?.verified || payload?.status === 'ENABLED') {
+        const codes = Array.isArray(payload?.recovery_codes) ? payload.recovery_codes : [];
+        setRecoveryCodes(codes);
         setSuccess(true);
         if (onEnrollSuccess) onEnrollSuccess();
-        setTimeout(() => {
-          if (onClose) onClose();
-        }, 1800);
+        if (codes.length === 0) {
+          setTimeout(() => {
+            if (onClose) onClose();
+          }, 1800);
+        }
       } else {
         setErrorMessage('Mã xác thực không hợp lệ. Vui lòng kiểm tra lại đồng hồ thiết bị.');
       }
@@ -136,14 +161,55 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
         {/* Body */}
         <div className="p-6 space-y-5">
           {success ? (
-            <div className="py-8 text-center space-y-3">
-              <div className="w-16 h-16 bg-emerald-950/80 border border-emerald-500/50 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
-                <Check className="w-8 h-8" aria-hidden="true" />
+            <div className="py-4 text-center space-y-4">
+              <div className="w-14 h-14 bg-emerald-950/80 border border-emerald-500/50 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
+                <Check className="w-7 h-7" aria-hidden="true" />
               </div>
               <h3 className="text-lg font-bold text-white">Bật 2FA thành công!</h3>
               <p className="text-[13px] text-slate-400 max-w-sm mx-auto">
                 Tài khoản quản trị của bạn hiện đã được bảo vệ với mã OTP 6 chữ số theo tiêu chuẩn RFC 6238 TOTP.
               </p>
+
+              {recoveryCodes.length > 0 && (
+                <div className="text-left p-4 bg-slate-950 border border-amber-500/40 rounded-2xl space-y-3">
+                  <p className="text-[12px] font-bold text-amber-300 m-0">
+                    Lưu mã khôi phục (Recovery Codes) — chỉ hiển thị một lần duy nhất:
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-[12px] text-slate-100">
+                    {recoveryCodes.map((c) => (
+                      <div key={c} className="px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-center">
+                        {c}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCopyRecoveryCodes}
+                      className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{copiedRecovery ? 'Đã sao chép' : 'Sao chép tất cả'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadRecoveryCodes}
+                      className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Tải file .txt</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleModalClose}
+                className="w-full py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[13px] font-bold cursor-pointer"
+              >
+                Tôi đã lưu mã khôi phục & Hoàn tất
+              </button>
             </div>
           ) : loading ? (
             <div className="py-12 text-center text-slate-400">
@@ -159,42 +225,39 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
               )}
 
               <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-slate-950/60 border border-slate-800 rounded-2xl">
-                {/* QR Code preview */}
-                <div className="w-36 h-36 bg-white p-2 rounded-xl shrink-0 flex items-center justify-center shadow-md">
-                  {qrCodeUrl ? (
-                    <img
-                      src={qrCodeUrl}
-                      alt="TOTP QR Code"
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <div className="text-slate-400 text-xs text-center">QR Code</div>
-                  )}
+                {/* Không gửi otpauth_uri (chứa secret gốc) lên dịch vụ QR bên thứ 3 */}
+                <div className="w-36 h-36 bg-slate-900 border border-slate-700 p-3 rounded-xl shrink-0 flex flex-col items-center justify-center gap-2 text-center shadow-md">
+                  <KeyRound className="w-8 h-8 text-blue-400" aria-hidden="true" />
+                  <div className="text-[11px] font-semibold text-slate-200 leading-tight">
+                    Khóa bảo mật cục bộ
+                  </div>
+                  <div className="text-[10px] text-slate-400 leading-tight">
+                    Không truyền secret qua máy chủ ngoài
+                  </div>
                 </div>
 
                 {/* Instructions */}
                 <div className="space-y-2 text-[12px] text-slate-300">
                   <p className="font-semibold text-white m-0">
-                    1. Quét mã QR bằng ứng dụng Authenticator
+                    1. Nhập khóa bí mật vào ứng dụng Authenticator
                   </p>
                   <p className="text-slate-400 m-0">
-                    Hỗ trợ Google Authenticator, Microsoft Authenticator, hoặc 1Password.
+                    Mở Google Authenticator / Authy → Chọn <strong>Nhập khóa thiết lập (Enter a setup key)</strong>, dán khóa bên dưới (chế độ Time-based / TOTP).
                   </p>
-                  <div className="pt-1">
-                    <span className="text-[11px] text-slate-400 block">Hoặc nhập mã khóa thủ công:</span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <code className="px-2 py-1 bg-slate-800 rounded font-mono text-cyan-300 text-[11px]">
+                  {secretKey && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <code className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[12px] font-mono text-cyan-300 select-all break-all">
                         {secretKey}
                       </code>
                       <button
                         type="button"
                         onClick={handleCopySecret}
-                        className="text-[11px] text-[#38BDF8] hover:underline cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer"
                       >
-                        {copied ? 'Đã chép!' : 'Sao chép'}
+                        {copied ? 'Đã copy' : 'Copy'}
                       </button>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 

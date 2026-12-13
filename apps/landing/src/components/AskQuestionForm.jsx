@@ -66,16 +66,24 @@ export default function AskQuestionForm() {
       {submitted ? (
         <FormSuccess
           tone="white"
-          title={`Đã gửi câu hỏi. Cảm ơn ${submitted.name}!`}
-          message={`Chúng tôi sẽ trả lời tới ${submitted.email} sớm nhất có thể.`}
+          title={`Đã ghi nhận câu hỏi của ${submitted.name}`}
+          message={`Cổng hỗ trợ tự động đang hoàn thiện. Để được phản hồi ngay qua email ${submitted.email}, vui lòng gửi tới hotro@taca.vn hoặc gọi Hotline 1900 1234.`}
           action={
-            <button
-              type="button"
-              onClick={handleAskAgain}
-              className="press ml-auto cursor-pointer whitespace-nowrap rounded-[10px] border-0 bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-900"
-            >
-              Hỏi thêm
-            </button>
+            <div className="ml-auto flex items-center gap-2">
+              <a
+                href={`mailto:hotro@taca.vn?subject=${encodeURIComponent(`Câu hỏi từ ${submitted.name}`)}`}
+                className="press whitespace-nowrap rounded-[10px] bg-blue-600 px-4 py-2.5 text-sm font-bold text-white no-underline"
+              >
+                Gửi email ngay
+              </a>
+              <button
+                type="button"
+                onClick={handleAskAgain}
+                className="press cursor-pointer whitespace-nowrap rounded-[10px] border-0 bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-900"
+              >
+                Hỏi thêm
+              </button>
+            </div>
           }
         />
       ) : (

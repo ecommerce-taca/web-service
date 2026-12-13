@@ -37,7 +37,7 @@ export default function PaymentTab({
           </div>
           <p className="text-[15px] font-extrabold text-slate-900">{bankSummary.bank_name}</p>
           <p className="text-xs text-slate-600 font-mono">
-            Chủ tài khoản: <strong className="text-slate-800">{bankSummary.account_name}</strong> · Số TK: <strong className="text-slate-800">{bankSummary.account_number_masked}</strong>
+            Chủ tài khoản: <strong className="text-slate-800">{bankSummary.account_name || '—'}</strong> · Số TK: <strong className="text-slate-800">{bankSummary.masked_account || bankSummary.account_number_masked || '—'}</strong>
           </p>
         </div>
       )}

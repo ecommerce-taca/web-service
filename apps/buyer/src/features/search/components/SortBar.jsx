@@ -1,10 +1,11 @@
 import PropTypes from 'prop-types';
-import { Flame, Zap, Sparkles, ArrowUp, ArrowDown } from 'lucide-react';
+import { Flame, Zap, Sparkles, ArrowUp, ArrowDown, Star } from 'lucide-react';
 
 const SORT_OPTIONS = [
   { id: 'popular', label: 'Phổ biến', icon: Flame },
   { id: 'sales', label: 'Bán chạy', icon: Zap },
   { id: 'newest', label: 'Mới nhất', icon: Sparkles },
+  { id: 'rating_desc', label: 'Đánh giá cao', icon: Star },
   { id: 'price-asc', label: 'Giá thấp → cao', icon: ArrowUp },
   { id: 'price-desc', label: 'Giá cao → thấp', icon: ArrowDown },
 ];

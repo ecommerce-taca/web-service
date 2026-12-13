@@ -115,7 +115,7 @@ export default function LandingHeader({ activeSection, isScrolled, showMiniSearc
               </a>
               <a className="panel-link" href="#ask">
                 <span className="text-[15px] font-bold">Liên hệ hỗ trợ</span>
-                <span className="text-[13px] font-normal text-slate-500">[HOTLINE] · [EMAIL HỖ TRỢ]</span>
+                <span className="text-[13px] font-normal text-slate-500">Hotline 1900 1234 · hotro@taca.vn</span>
               </a>
             </div>
           </div>

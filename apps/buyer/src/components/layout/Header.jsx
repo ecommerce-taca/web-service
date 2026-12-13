@@ -6,7 +6,8 @@ import { useCart } from '../../features/cart/hooks/useCart';
 import { getSellerRegistrationStatus } from '../../features/account/services/seller-register.api';
 import searchApi from '../../features/search/services/search.api';
 import SearchSuggestDropdown from '../../features/search/components/SearchSuggestDropdown';
-import { BrandLogo } from '@taca/ui-components';
+import { BrandLogo, NotificationBell } from '@taca/ui-components';
+import { useNotifications } from '../../../../../shared/utils/useNotifications';
 import MegaMenu from './MegaMenu';
 
 const getSellerUrl = (path = '/seller') => {
@@ -18,6 +19,7 @@ const getSellerUrl = (path = '/seller') => {
 
 const Header = () => {
   const { user, openAuthModal } = useAuth();
+  const notificationProps = useNotifications(Boolean(user));
   const { cartCount } = useCart();
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState({ keywords: [], categories: [], topProducts: [] });
@@ -259,11 +261,12 @@ const Header = () => {
 
           {/* Right Action Group - Căn phải chuẩn đẹp */}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
-            {/* Smart Seller Portal Link */}
+            {/* Smart Seller Portal Link — hiển thị cả trên mobile dạng icon gọn */}
             <a
               href={getSellerUrl(sellerNav.url)}
               title={sellerNav.subText}
-              className="hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+              aria-label={sellerNav.title}
+              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
             >
               <Store className="w-4 h-4 text-taca-primary shrink-0" />
               <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
@@ -287,6 +290,8 @@ const Header = () => {
             </a>
 
             <span className="hidden sm:block h-5 w-px bg-taca-border" />
+
+            {user && <NotificationBell {...notificationProps} />}
 
             {/* User / Đăng nhập */}
             {user ? (
@@ -372,13 +377,21 @@ const Header = () => {
           </div>
           
           <nav className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1">
-            {['Điện thoại', 'Laptop', 'Nhà sách', 'Gia dụng', 'Làm đẹp', 'Thời trang', 'Voucher'].map((cat) => (
+            {[
+              { label: 'Điện thoại', to: '/category/dien-thoai-tablet' },
+              { label: 'Laptop', to: '/category/laptop-may-vi-tinh' },
+              { label: 'Nhà sách', to: '/category/nha-sach-taca' },
+              { label: 'Gia dụng', to: '/category/dien-gia-dung' },
+              { label: 'Làm đẹp', to: '/category/lam-dep-suc-khoe' },
+              { label: 'Thời trang', to: '/category/thoi-trang' },
+              { label: 'Voucher', to: '/account/vouchers' },
+            ].map((item) => (
               <Link
-                key={cat}
-                to={`/category/${cat.toLowerCase().replace(/\s+/g, '-')}`}
+                key={item.label}
+                to={item.to}
                 className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
               >
-                {cat}
+                {item.label}
               </Link>
             ))}
           </nav>
