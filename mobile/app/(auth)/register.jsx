@@ -67,8 +67,8 @@ export default function RegisterScreen() {
     if (phone.trim() && (cleanDigits.length < 9 || cleanDigits.length > 11)) {
       errors.phone = 'Số điện thoại cần có 9–11 chữ số.';
     }
-    if (password.length < 8) {
-      errors.password = 'Mật khẩu cần tối thiểu 8 ký tự.';
+    if (password.length < 12 || password.length > 72) {
+      errors.password = 'Mật khẩu cần từ 12 đến 72 ký tự theo yêu cầu bảo mật.';
     }
     if (confirmPassword !== password) {
       errors.confirmPassword = 'Mật khẩu xác nhận không khớp.';
@@ -204,7 +204,7 @@ export default function RegisterScreen() {
                   setPassword(v);
                   if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
                 }}
-                placeholder="Tối thiểu 8 ký tự gồm chữ & số"
+                placeholder="Tối thiểu 12 ký tự gồm chữ & số"
                 secureTextEntry
                 showPasswordToggle
                 error={fieldErrors.password}

@@ -133,7 +133,7 @@ export default function ProductDetailScreen() {
   const selectedLabel =
     product?.attributeDefinitions?.length > 0
       ? product.attributeDefinitions
-          .map((g) => selectedAttrs[g.name])
+          .map((g) => selectedAttrs[g.key || g.name])
           .filter(Boolean)
           .join(' · ')
       : '';

@@ -1,9 +1,10 @@
 /**
- * Pure query-param sanitizers & response mappers for Mobile Catalog/Search APIs.
- * Separated from apiClient so Node unit tests can verify BE DTO alignment
- * (NestJS ValidationPipe forbidNonWhitelisted) without RN runtime dependencies.
+ * Pure query-param sanitizers & response mappers verified directly against
+ * live Backend DTOs via GitHub MCP:
+ * - Product-Catalog-Service: QueryProductsDto, ProductCardDto, ProductDetailDto
+ * - search-service: SuggestQueryDto, Suggestion[], SearchProductsQueryDto, ProductCard
+ * - user-auth-service: GetPublicShopResponse, GetFollowerCountResponse, ContainsFavoritesResponse
  */
-import { normalizeProduct } from '../../../../../shared/utils/adapters/product.adapter.js';
 
 export const CATALOG_SORT_MAP = Object.freeze({
   newest: 'newest',
@@ -24,8 +25,7 @@ export const SEARCH_SORT_MAP = Object.freeze({
 });
 
 /**
- * Whitelist đúng 8 field của QueryProductsDto (GET /products & GET /shops/:id/products)
- * để tránh HTTP 400 forbidNonWhitelisted trên Product Catalog Service.
+ * Whitelist đúng 8 field của QueryProductsDto (Product-Catalog-Service)
  */
 export const sanitizeCatalogQueryParams = (params = {}) => {
   const query = {};
@@ -64,7 +64,7 @@ export const sanitizeCatalogQueryParams = (params = {}) => {
 };
 
 /**
- * Chuẩn hóa query cho GET /products/search khớp Search Service BE
+ * Chuẩn hóa query cho GET /products/search (SearchProductsQueryDto)
  */
 export const buildSearchQueryParams = (params = {}) => {
   const q = String(params.q || '').trim();
@@ -99,90 +99,233 @@ export const buildSearchQueryParams = (params = {}) => {
 };
 
 /**
- * Chuẩn hóa chi tiết sản phẩm từ Backend bằng shared normalizeProduct
- * (hỗ trợ cả stock_display dạng object { available_qty_snapshot }, price_override, media[])
+ * Trích xuất cặp giá (price, originalPrice) an toàn cho mọi DTO:
+ * - ProductPriceDto: { base_price, sale_price, currency }
+ * - price_summary:   { base_price, sale_price, currency }
+ * - Search price:    { amount, currency }
+ * - Numeric price:   6490000
  */
-export const normalizeRemoteProductDetail = (raw) => {
-  if (!raw || typeof raw !== 'object') return null;
-  const normalized = normalizeProduct(raw);
-  if (!normalized) return null;
+export const extractPricePair = (raw = {}) => {
+  const priceObj =
+    raw?.price && typeof raw.price === 'object' ? raw.price : null;
+  const summaryObj =
+    raw?.price_summary && typeof raw.price_summary === 'object'
+      ? raw.price_summary
+      : null;
 
-  const images = (normalized.images || []).filter(
-    (uri) => uri && uri !== 'https://placehold.co/400'
-  );
-  const image =
-    normalized.image && normalized.image !== 'https://placehold.co/400'
-      ? normalized.image
-      : images[0] || '';
+  const saleCandidate =
+    priceObj?.sale_price ??
+    priceObj?.amount ??
+    summaryObj?.sale_price ??
+    raw?.sale_price ??
+    (typeof raw?.price === 'number' || typeof raw?.price === 'string'
+      ? raw.price
+      : undefined) ??
+    raw?.price_override;
 
-  const shopRaw = raw.shop_projection || raw.shop || {};
-  const shopName = shopRaw.name || raw.shop_name || 'Gian hàng Taca';
-  const shop = {
-    id: String(shopRaw.shop_id || shopRaw.id || raw.shop_id || ''),
-    name: shopName,
-    initials: shopName.trim().slice(0, 2).toUpperCase() || 'TC',
-    rating: Number(shopRaw.rating ?? 0),
-    followers_count: Number(shopRaw.follower_count ?? shopRaw.followers_count ?? 0),
-    response_rate: shopRaw.response_rate || '',
-    response_time: shopRaw.response_time || '',
-    is_official: Boolean(shopRaw.is_official ?? raw.is_official),
-  };
+  const baseCandidate =
+    priceObj?.base_price ??
+    summaryObj?.base_price ??
+    raw?.original_price ??
+    raw?.originalPrice ??
+    saleCandidate;
 
-  const skus = (normalized.skus || []).map((sku) => ({
-    id: sku.id,
-    sku_code: sku.sku_code || '',
-    attributes: sku.attributes || {},
-    price: Number(sku.price || normalized.price || 0),
-    original_price: Number(sku.originalPrice || normalized.originalPrice || 0),
-    stock: Number(sku.stock ?? 0),
-  }));
-
-  const totalSkuStock =
-    skus.length > 0
-      ? skus.reduce((sum, s) => sum + Math.max(0, Number(s.stock || 0)), 0)
-      : Number(raw.stock_display?.available_qty_snapshot ?? raw.stock_display ?? raw.stock ?? 0);
-
-  const price = Number(normalized.price || 0);
-  const originalPrice = Number(normalized.originalPrice || price);
+  const sale = Number(saleCandidate);
+  const base = Number(baseCandidate);
+  const safeSale = Number.isFinite(sale) && sale > 0 ? sale : 0;
+  const safeBase = Number.isFinite(base) && base > 0 ? base : safeSale;
 
   return {
-    id: normalized.id,
-    name: normalized.name,
-    slug: normalized.slug,
-    brand: normalized.brand,
-    price,
-    originalPrice,
-    discountPercent:
-      originalPrice > price && originalPrice > 0
-        ? Math.round(((originalPrice - price) / originalPrice) * 100)
-        : 0,
-    rating: Number(normalized.rating || 0),
-    reviewCount: Number(normalized.reviewCount || 0),
-    soldCount: Number(normalized.soldCount || 0),
-    stock: Number.isNaN(totalSkuStock) ? 0 : totalSkuStock,
-    isOfficial: Boolean(raw.is_official ?? shop.is_official),
-    shopId: shop.id,
-    shopName: shop.name,
-    image,
-    images,
-    description: normalized.description || '',
-    highlights: Array.isArray(raw.highlights) ? raw.highlights : [],
-    attributeDefinitions: normalized.attribute_definitions || [],
-    skus,
-    shop: shop.id ? shop : null,
+    price: safeSale > 0 ? safeSale : safeBase,
+    originalPrice: safeBase >= safeSale ? safeBase : safeSale,
   };
 };
 
 /**
- * Chuẩn hóa item trả về từ Search Service (GET /products/search)
+ * Chuẩn hóa ProductCardDto từ GET /products & GET /shops/:id/products
+ */
+export const normalizeCatalogCard = (raw = {}) => {
+  const { price, originalPrice } = extractPricePair(raw);
+  const discountPercent =
+    originalPrice > price && originalPrice > 0
+      ? Math.round(((originalPrice - price) / originalPrice) * 100)
+      : 0;
+
+  const mediaList = Array.isArray(raw.media) ? raw.media : [];
+  const image =
+    raw.cover_media?.url ||
+    mediaList.find((m) => m?.is_cover)?.url ||
+    mediaList[0]?.url ||
+    raw.image_url ||
+    raw.image ||
+    '';
+
+  const stockStatus = raw.stock_display?.status || '';
+  const numericStock =
+    typeof raw.stock_display === 'object' && raw.stock_display !== null
+      ? raw.stock_display.available_qty_snapshot !== undefined
+        ? Number(raw.stock_display.available_qty_snapshot)
+        : stockStatus === 'OUT_OF_STOCK'
+          ? 0
+          : -1
+      : Number(raw.stock_display ?? raw.stock ?? -1);
+
+  return {
+    id: String(raw.product_id || raw.id || ''),
+    name: raw.title || raw.name || 'Sản phẩm',
+    slug: raw.slug || '',
+    brand: raw.brand || '',
+    price,
+    originalPrice,
+    discountPercent,
+    rating: Number(raw.rating_summary?.avg ?? raw.rating_summary?.average_rating ?? raw.rating ?? 0),
+    reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.review_count ?? 0),
+    soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
+    stock: Number.isNaN(numericStock) ? -1 : numericStock,
+    stockStatus,
+    image,
+    shopId: String(raw.shop?.shop_id || raw.shop?.id || raw.shop_id || ''),
+    shopName: raw.shop?.name || raw.shop_name || '',
+    tag: discountPercent > 0 ? `-${discountPercent}%` : raw.tag || null,
+  };
+};
+
+/**
+ * Chuẩn hóa ProductDetailDto từ GET /products/:productId
+ * Hỗ trợ đầy đủ attributes: AttributeItemDto[] ({ key, label, type, values })
+ * lẫn attribute_definitions ({ name, display_as, values })
+ */
+export const normalizeRemoteProductDetail = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const { price, originalPrice } = extractPricePair(raw);
+  const discountPercent =
+    originalPrice > price && originalPrice > 0
+      ? Math.round(((originalPrice - price) / originalPrice) * 100)
+      : 0;
+
+  const rawMedia = Array.isArray(raw.media) ? raw.media : [];
+  const sortedMedia = [...rawMedia].sort(
+    (a, b) => Number(b?.is_cover ? 1 : 0) - Number(a?.is_cover ? 1 : 0) || Number(a?.sort_order ?? 0) - Number(b?.sort_order ?? 0)
+  );
+  const images =
+    sortedMedia.length > 0
+      ? sortedMedia.map((m) => m?.url).filter(Boolean)
+      : Array.isArray(raw.images)
+        ? raw.images.filter(Boolean)
+        : raw.cover_media?.url
+          ? [raw.cover_media.url]
+          : [];
+
+  const shopRaw = raw.shop || raw.shop_projection || {};
+  const shopName = shopRaw.name || raw.shop_name || 'Gian hàng Taca';
+  const shopId = String(shopRaw.shop_id || shopRaw.id || raw.shop_id || '');
+  const shop = shopId
+    ? {
+        id: shopId,
+        name: shopName,
+        slug: shopRaw.slug || '',
+        logo_url: shopRaw.logo_url || '',
+        initials: shopName.trim().slice(0, 2).toUpperCase() || 'TC',
+        rating: Number(shopRaw.rating ?? 0),
+        followers_count: Number(shopRaw.follower_count ?? shopRaw.followers_count ?? 0),
+        response_rate: shopRaw.response_rate || '',
+        response_time: shopRaw.response_time || '',
+        is_official: Boolean(shopRaw.is_verified ?? shopRaw.is_official ?? raw.is_official),
+      }
+    : null;
+
+  // Chuẩn hóa attributes (ProductDetailDto.attributes) hoặc attribute_definitions
+  const rawAttributes =
+    Array.isArray(raw.attributes) && raw.attributes.length > 0
+      ? raw.attributes
+      : Array.isArray(raw.attribute_definitions)
+        ? raw.attribute_definitions
+        : [];
+
+  const attributeDefinitions = rawAttributes.map((attr) => {
+    const key = String(attr.key || attr.name || '');
+    const name = String(attr.label || attr.name || attr.key || '');
+    return {
+      key,
+      name,
+      display_as:
+        attr.display_as ||
+        (String(attr.type || '').toUpperCase() === 'COLOR' ? 'COLOR_SWATCH' : 'PLAIN'),
+      values: Array.isArray(attr.values) ? attr.values.map(String) : [],
+      value_meta: attr.value_meta || {},
+    };
+  });
+
+  const skus = Array.isArray(raw.skus)
+    ? raw.skus.map((sku, idx) => {
+        const skuPrices = extractPricePair(sku);
+        const rawStock = sku.stock_display;
+        const parsedStock =
+          typeof rawStock === 'object' && rawStock !== null
+            ? Number(rawStock.available_qty_snapshot ?? 0)
+            : Number(rawStock ?? sku.stock ?? 0);
+        const safeStock = Number.isNaN(parsedStock) ? 0 : parsedStock;
+        const normalizedAttrs = {};
+        if (sku.attributes && typeof sku.attributes === 'object') {
+          for (const [k, v] of Object.entries(sku.attributes)) {
+            normalizedAttrs[k] = String(v);
+          }
+        }
+        return {
+          id: String(sku.sku_id || sku.id || `sku-${idx}`),
+          sku_code: sku.seller_sku || sku.sku_code || '',
+          attributes: normalizedAttrs,
+          price: skuPrices.price || price,
+          original_price: skuPrices.originalPrice || originalPrice,
+          stock: safeStock,
+        };
+      })
+    : [];
+
+  const totalStock =
+    skus.length > 0
+      ? skus.reduce((sum, s) => sum + Math.max(0, Number(s.stock || 0)), 0)
+      : Number(raw.stock_display?.available_qty_snapshot ?? raw.stock_display ?? raw.stock ?? 0);
+
+  return {
+    id: String(raw.product_id || raw.id || ''),
+    name: raw.title || raw.name || 'Sản phẩm',
+    slug: raw.slug || '',
+    brand: raw.brand || '',
+    price,
+    originalPrice,
+    discountPercent,
+    rating: Number(raw.rating_summary?.avg ?? raw.rating_summary?.average_rating ?? raw.rating ?? 0),
+    reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.review_count ?? 0),
+    soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
+    stock: Number.isNaN(totalStock) ? 0 : totalStock,
+    isOfficial: Boolean(shop?.is_official ?? raw.is_official),
+    shopId,
+    shopName,
+    image: images[0] || '',
+    images,
+    description: raw.description || '',
+    highlights: Array.isArray(raw.highlights) ? raw.highlights : [],
+    attributeDefinitions,
+    skus,
+    shop,
+  };
+};
+
+/**
+ * Chuẩn hóa item trả về từ Search Service (ProductCard trong result.mapper.ts)
  */
 export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
   const id = String(raw?.product_id || raw?.productId || raw?.id || '');
   const resolvedUrl = hydratedUrlById.get(id);
   const rawCover = raw?.cover_url || raw?.cover_media?.url || raw?.image || '';
   const fallbackUrl = /^(https?:)?\/\//.test(rawCover) ? rawCover : '';
-  const price = Number(raw?.price?.amount ?? raw?.price ?? 0);
-  const originalPrice = Number(raw?.original_price ?? raw?.originalPrice ?? price);
+  const { price, originalPrice } = extractPricePair(raw);
+  const discountPercent =
+    originalPrice > price && originalPrice > 0
+      ? Math.round(((originalPrice - price) / originalPrice) * 100)
+      : 0;
 
   return {
     id,
@@ -191,17 +334,96 @@ export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
     brand: raw?.brand || '',
     price,
     originalPrice,
-    discountPercent:
-      originalPrice > price && originalPrice > 0
-        ? Math.round(((originalPrice - price) / originalPrice) * 100)
-        : 0,
+    discountPercent,
     rating: Number(raw?.rating_avg ?? raw?.rating ?? 0),
     soldCount: Number(raw?.sold_count ?? raw?.salesCount ?? 0),
     image: resolvedUrl || fallbackUrl,
     shopName: raw?.shop?.name || '',
-    tag:
-      originalPrice > price && originalPrice > 0
-        ? `-${Math.round(((originalPrice - price) / originalPrice) * 100)}%`
-        : null,
+    tag: discountPercent > 0 ? `-${discountPercent}%` : null,
   };
+};
+
+/**
+ * Chuẩn hóa response từ GET /search/suggest?prefix=...
+ * BE trả Suggestion[] ({ text, type: 'QUERY'|'PRODUCT'|'BRAND', product_id? })
+ */
+export const normalizeSuggestResponse = (unwrapped) => {
+  if (Array.isArray(unwrapped)) {
+    const keywords = [];
+    const topProducts = [];
+    for (const item of unwrapped) {
+      if (!item || typeof item !== 'object') continue;
+      const text = String(item.text || '').trim();
+      if (!text) continue;
+      if (item.type === 'PRODUCT' && item.product_id) {
+        topProducts.push({
+          id: String(item.product_id),
+          title: text,
+          price: 0,
+          thumbnail: '',
+        });
+      } else {
+        keywords.push(text);
+      }
+    }
+    return {
+      keywords: Array.from(new Set(keywords)).slice(0, 6),
+      categories: [],
+      topProducts: topProducts.slice(0, 4),
+    };
+  }
+
+  return {
+    keywords: Array.isArray(unwrapped?.keywords) ? unwrapped.keywords : [],
+    categories: Array.isArray(unwrapped?.categories) ? unwrapped.categories : [],
+    topProducts: Array.isArray(unwrapped?.topProducts) ? unwrapped.topProducts : [],
+  };
+};
+
+/**
+ * Chuẩn hóa GetPublicShopResponse từ user-auth-service
+ * Fields BE: id, name, slug, logo_url, description, is_verified, status, follower_count, created_at
+ */
+export const normalizePublicShop = (
+  payload = {},
+  { fallbackFollowers = 0, isFollowing = false } = {}
+) => {
+  const name = payload.name || 'Gian hàng Taca';
+  const rawFollowers =
+    payload.follower_count ?? payload.followers_count ?? fallbackFollowers;
+  const followersCount = Number(rawFollowers);
+  return {
+    id: String(payload.id || payload.shop_id || ''),
+    name,
+    slug: payload.slug || '',
+    logo_url: payload.logo_url || '',
+    initials: name.trim().slice(0, 2).toUpperCase() || 'TC',
+    business_name: payload.business_name || '',
+    description: payload.description || '',
+    rating: Number(payload.rating ?? 0),
+    rating_count: Number(payload.rating_count ?? 0),
+    followers_count: Number.isFinite(followersCount) && followersCount >= 0 ? followersCount : 0,
+    response_rate: payload.response_rate || '',
+    response_time: payload.response_time || '',
+    products_count: Number(payload.products_count ?? 0),
+    is_official: Boolean(payload.is_verified ?? payload.is_official),
+    is_following: Boolean(payload.is_following ?? isFollowing),
+    location: payload.location || '',
+    vouchers: Array.isArray(payload.vouchers) ? payload.vouchers : [],
+  };
+};
+
+/**
+ * Chuẩn hóa ContainsFavoritesResponse (Map<String, Boolean>) từ user-auth-service
+ */
+export const normalizeContainsFavorites = (payload) => {
+  if (Array.isArray(payload)) {
+    return payload.map(String);
+  }
+  if (payload && typeof payload === 'object') {
+    return Object.entries(payload)
+      .filter(([, isFav]) => Boolean(isFav))
+      .map(([productId]) => String(productId));
+  }
+  return [];
 };
