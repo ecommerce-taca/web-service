@@ -13,8 +13,8 @@ import { tokenStorage } from './storage';
 
 const DEFAULT_DEV_API_URL =
   Platform.OS === 'android'
-    ? 'http://10.0.2.2:8081/api/v1'
-    : 'http://localhost:8081/api/v1';
+    ? 'http://10.0.2.2:8090/api/v1'
+    : 'http://localhost:8090/api/v1';
 
 export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || DEFAULT_DEV_API_URL

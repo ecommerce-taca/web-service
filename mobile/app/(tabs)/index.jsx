@@ -1,22 +1,21 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Image } from 'expo-image';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Bell,
-  Heart,
-  Home as HomeIcon,
+  Headphones,
+  Laptop,
   MapPin,
   MessageCircle,
   Search,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
-  Star,
   Ticket,
 } from 'lucide-react-native';
+import { ProductCard } from '../../src/components/ProductCard';
 import {
   Badge,
   BrandLogo,
@@ -25,42 +24,41 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
 
-const formatPriceVnd = (value) => {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'Liên hệ';
-  return `${numeric.toLocaleString('vi-VN')}đ`;
-};
-
-const formatSoldCount = (count) => {
-  const numeric = Number(count);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'Mới mở bán';
-  if (numeric >= 1000) {
-    return `Đã bán ${(numeric / 1000).toFixed(1).replace('.', ',')}k`;
-  }
-  return `Đã bán ${numeric}`;
-};
-
-const getTagStyle = (tag) => {
-  if (tag === 'MALL') return 'bg-taca-buyer';
-  if (tag === 'HOT') return 'bg-amber-600';
-  if (tag === 'NEW') return 'bg-taca-success';
-  return 'bg-taca-sale';
-};
-
-const QUICK_CATEGORIES = [
-  { label: 'Điện tử', icon: Sparkles, bg: 'bg-taca-buyer-light', color: '#0068A0' },
-  { label: 'Thời trang', icon: Heart, bg: 'bg-rose-50', color: '#E11D48' },
-  { label: 'Gia dụng', icon: HomeIcon, bg: 'bg-emerald-50', color: '#10A048' },
-  { label: 'Voucher', icon: Ticket, bg: 'bg-amber-50', color: '#D97706' },
+const QUICK_CAT_STYLES = [
+  { icon: Sparkles, bg: 'bg-taca-buyer-light', color: '#0068A0' },
+  { icon: Headphones, bg: 'bg-rose-50', color: '#E11D48' },
+  { icon: Laptop, bg: 'bg-emerald-50', color: '#10A048' },
 ];
 
 export default function HomeScreen() {
   const router = useRouter();
   const { requireAuth } = useAuth();
-  const [likedIds, setLikedIds] = useState(() => new Set());
+  const { isLiked, toggleWishlist } = useWishlist();
+  const [headerNotice, setHeaderNotice] = useState('');
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ['catalog', 'categories'],
+    queryFn: () => catalogApi.getCategories(),
+  });
+
+  const quickCategories = [
+    ...categories.slice(0, 3).map((cat, idx) => ({
+      label: cat.name,
+      categoryId: cat.id,
+      ...QUICK_CAT_STYLES[idx % QUICK_CAT_STYLES.length],
+    })),
+    {
+      label: 'Deal Hot',
+      categoryId: null,
+      icon: Ticket,
+      bg: 'bg-amber-50',
+      color: '#D97706',
+    },
+  ];
 
   const {
     data: products = [],
@@ -76,7 +74,9 @@ export default function HomeScreen() {
 
   const handleOpenChat = () => {
     requireAuth(
-      () => {},
+      () => {
+        setHeaderNotice('Hộp thư trò chuyện với Shop sẽ được mở ở Phase 6.');
+      },
       {
         heading: 'Đăng nhập để nhắn tin với Shop',
         title: 'Tin nhắn cửa hàng & Hỗ trợ Taca',
@@ -85,23 +85,15 @@ export default function HomeScreen() {
     );
   };
 
-  const handleToggleWishlist = (product) => {
+  const handleOpenNotifications = () => {
     requireAuth(
       () => {
-        setLikedIds((prev) => {
-          const next = new Set(prev);
-          if (next.has(product.id)) {
-            next.delete(product.id);
-          } else {
-            next.add(product.id);
-          }
-          return next;
-        });
+        setHeaderNotice('Trung tâm thông báo đơn hàng & ưu đãi sẽ được mở ở Phase 6.');
       },
       {
-        heading: 'Đăng nhập để lưu yêu thích',
-        title: product.name,
-        subtitle: 'Lưu sản phẩm yêu thích để theo dõi giảm giá nhanh chóng',
+        heading: 'Đăng nhập để xem Thông báo',
+        title: 'Thông báo đơn hàng & Ưu đãi',
+        subtitle: 'Cập nhật trạng thái vận chuyển và mã giảm giá mới nhất',
       }
     );
   };
@@ -130,7 +122,7 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              onPress={handleOpenChat}
+              onPress={handleOpenNotifications}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Thông báo"
@@ -141,22 +133,30 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <Pressable
-          onPress={() => router.push('/search')}
-          accessibilityRole="button"
-          accessibilityLabel="Tìm kiếm sản phẩm"
-          className="h-11 flex-row items-center justify-between rounded-card border border-taca-border bg-taca-surface px-3.5"
-        >
-          <View className="flex-row items-center gap-2">
+        <View className="h-11 flex-row items-center justify-between rounded-card border border-taca-border bg-taca-surface pl-3.5 pr-1.5">
+          <Pressable
+            onPress={() => router.push('/search')}
+            accessibilityRole="button"
+            accessibilityLabel="Tìm kiếm sản phẩm"
+            className="h-full flex-1 flex-row items-center gap-2"
+          >
             <Search size={17} color="#0068A0" />
             <Text className="text-sm text-taca-text-muted">
               Tìm sản phẩm, thương hiệu, cửa hàng...
             </Text>
-          </View>
-          <View className="h-7 w-7 items-center justify-center rounded-control border border-taca-border bg-white">
+          </Pressable>
+          <Pressable
+            onPress={() =>
+              router.push({ pathname: '/search', params: { openFilter: '1' } })
+            }
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Mở bộ lọc nhanh"
+            className="h-8 w-8 items-center justify-center rounded-control border border-taca-border bg-white"
+          >
             <SlidersHorizontal size={14} color="#0F172A" />
-          </View>
-        </Pressable>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
@@ -171,6 +171,18 @@ export default function HomeScreen() {
           />
         }
       >
+        {/* Header Action Notice */}
+        {headerNotice ? (
+          <View className="mb-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
+            <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
+              {headerNotice}
+            </Text>
+            <Pressable onPress={() => setHeaderNotice('')} hitSlop={8}>
+              <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Hero Banner */}
         <View className="mb-4 flex-row items-center justify-between rounded-panel bg-taca-buyer p-4">
           <View className="flex-1 pr-3">
@@ -190,20 +202,32 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* Quick Categories */}
+        {/* Quick Categories (đồng bộ từ BE /categories) */}
         <View className="mb-5 flex-row items-center justify-around rounded-card border border-taca-border bg-white px-2 py-3">
-          {QUICK_CATEGORIES.map((cat) => {
+          {quickCategories.map((cat) => {
             const IconComp = cat.icon;
             return (
               <Pressable
-                key={cat.label}
-                onPress={() => router.push('/search')}
-                className="items-center gap-1.5 px-2"
+                key={cat.categoryId || cat.label}
+                onPress={() => {
+                  if (cat.categoryId) {
+                    router.push({
+                      pathname: '/search',
+                      params: { category: cat.categoryId },
+                    });
+                  } else {
+                    router.push('/(tabs)/deals');
+                  }
+                }}
+                className="flex-1 items-center gap-1.5 px-1"
               >
                 <View className={`h-10 w-10 items-center justify-center rounded-card ${cat.bg}`}>
                   <IconComp size={19} color={cat.color} />
                 </View>
-                <Text className="text-[11px] font-semibold text-taca-text-main">
+                <Text
+                  numberOfLines={1}
+                  className="text-[11px] font-semibold text-taca-text-main"
+                >
                   {cat.label}
                 </Text>
               </Pressable>
@@ -241,88 +265,15 @@ export default function HomeScreen() {
           />
         ) : (
           <View className="flex-row flex-wrap justify-between gap-y-3">
-            {products.map((product) => {
-              const isLiked = likedIds.has(product.id);
-              const hasOriginalPrice =
-                Number(product.originalPrice) > Number(product.price);
-              return (
-                <View
-                  key={product.id}
-                  className="w-[48.5%] overflow-hidden rounded-card border border-taca-border bg-white"
-                >
-                  <View className="relative h-36 w-full bg-slate-100">
-                    {product.image ? (
-                      <Image
-                        source={{ uri: product.image }}
-                        style={{ width: '100%', height: '100%' }}
-                        contentFit="cover"
-                        cachePolicy="memory-disk"
-                      />
-                    ) : (
-                      <View className="flex-1 items-center justify-center">
-                        <ShoppingBag size={28} color="#94A3B8" />
-                      </View>
-                    )}
-
-                    {product.tag ? (
-                      <View
-                        className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 ${getTagStyle(product.tag)}`}
-                      >
-                        <Text className="text-[10px] font-bold text-white">
-                          {product.tag}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    <Pressable
-                      onPress={() => handleToggleWishlist(product)}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel={isLiked ? 'Bỏ yêu thích' : 'Lưu yêu thích'}
-                      className="absolute right-2 top-2 h-7 w-7 items-center justify-center rounded-full bg-white/90"
-                    >
-                      <Heart
-                        size={14}
-                        color={isLiked ? '#E11D48' : '#64748B'}
-                        fill={isLiked ? '#E11D48' : 'none'}
-                      />
-                    </Pressable>
-                  </View>
-
-                  <View className="p-2.5">
-                    <Text
-                      numberOfLines={2}
-                      className="min-h-[34px] text-xs font-semibold leading-4 text-taca-text-main"
-                    >
-                      {product.name}
-                    </Text>
-
-                    <View className="mt-1.5 flex-row flex-wrap items-baseline gap-1.5">
-                      <Text className="text-sm font-bold text-taca-sale">
-                        {formatPriceVnd(product.price)}
-                      </Text>
-                      {hasOriginalPrice ? (
-                        <Text className="text-[10px] text-slate-400 line-through">
-                          {formatPriceVnd(product.originalPrice)}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    <View className="mt-1.5 flex-row items-center justify-between">
-                      <View className="flex-row items-center gap-0.5">
-                        <Star size={11} color="#D97706" fill="#D97706" />
-                        <Text className="text-[11px] font-semibold text-taca-text-main">
-                          {product.rating ? Number(product.rating).toFixed(1) : '5.0'}
-                        </Text>
-                      </View>
-                      <Text numberOfLines={1} className="text-[10px] text-taca-text-muted">
-                        {formatSoldCount(product.soldCount)}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
+            {products.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                isLiked={isLiked(product.id)}
+                onPress={(p) => router.push(`/product/${p.id}`)}
+                onToggleWishlist={toggleWishlist}
+              />
+            ))}
           </View>
         )}
       </ScrollView>

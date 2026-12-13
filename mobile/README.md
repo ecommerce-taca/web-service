@@ -10,10 +10,10 @@ npm install
 cp .env.example .env
 ```
 
-Chỉnh `EXPO_PUBLIC_API_URL` trong `mobile/.env` theo môi trường của bạn:
-- **Android Emulator:** `http://10.0.2.2:8081/api/v1`
-- **iOS Simulator:** `http://localhost:8081/api/v1`
-- **Điện thoại thật (cùng Wi-Fi LAN):** `http://<IP-LAN-MAY-TINH>:8081/api/v1`
+Chỉnh `EXPO_PUBLIC_API_URL` trong `mobile/.env` theo môi trường của bạn (mặc định trỏ qua local API Gateway proxy cổng `8090`):
+- **Android Emulator:** `http://10.0.2.2:8090/api/v1`
+- **iOS Simulator / Web Preview:** `http://localhost:8090/api/v1`
+- **Điện thoại thật (cùng Wi-Fi LAN):** `http://<IP-LAN-MAY-TINH>:8090/api/v1`
 - **Khi có server HTTPS / Cloudflare Tunnel:** `https://<domain>/api/v1`
 
 Chạy ứng dụng:

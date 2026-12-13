@@ -1,0 +1,99 @@
+/**
+ * Pure session lifecycle orchestration helpers for AuthProvider.
+ * Separated from React Native JSX so hydrate, login, logout, and Auth Gate
+ * flows can be unit-tested directly in Node (TEST-01).
+ */
+
+export async function hydrateAuthSession({
+  tokenStorage,
+  appStorage,
+  authApi,
+  lastAccountKey,
+}) {
+  const [accessToken, savedUser, savedLastAccount] = await Promise.all([
+    tokenStorage.getAccessToken(),
+    tokenStorage.getUser(),
+    appStorage.getJSON(lastAccountKey, null),
+  ]);
+
+  let user = null;
+
+  if (accessToken) {
+    user = savedUser || null;
+    try {
+      const freshUser = await authApi.getCurrentUser();
+      if (freshUser) {
+        user = freshUser;
+        await tokenStorage.setUser(freshUser);
+      }
+    } catch {
+      // Giữ savedUser nếu chỉ mất mạng tạm thời; nếu refresh token thất bại thì
+      // apiClient tự kích hoạt logoutListener để xóa phiên.
+    }
+  }
+
+  return {
+    user,
+    lastAccount: savedLastAccount || null,
+  };
+}
+
+export async function persistAuthSession({
+  session,
+  tokenStorage,
+  appStorage,
+  authApi,
+  lastAccountKey,
+}) {
+  const { user: nextUser, accessToken, refreshToken } = session || {};
+  await tokenStorage.setTokens({ accessToken, refreshToken });
+
+  let resolvedUser = nextUser || null;
+  if (!resolvedUser && accessToken) {
+    try {
+      resolvedUser = await authApi.getCurrentUser();
+    } catch {
+      resolvedUser = null;
+    }
+  }
+
+  let lastAccount = null;
+  if (resolvedUser) {
+    await tokenStorage.setUser(resolvedUser);
+    lastAccount = {
+      full_name: resolvedUser.full_name || resolvedUser.name || '',
+      email: resolvedUser.email || '',
+      phone: resolvedUser.phone || '',
+    };
+    await appStorage.setJSON(lastAccountKey, lastAccount);
+  }
+
+  return {
+    user: resolvedUser,
+    lastAccount,
+  };
+}
+
+export async function performAuthLogout({
+  authApi,
+  tokenStorage,
+  queryClient,
+}) {
+  try {
+    await authApi.signOut();
+  } finally {
+    await tokenStorage.clearSession();
+    queryClient?.clear?.();
+  }
+}
+
+export function evaluateAuthGate({ user, isHydrating, action }) {
+  if (isHydrating) {
+    return { status: 'hydrating', shouldOpenModal: false, executed: false };
+  }
+  if (user) {
+    action?.();
+    return { status: 'authenticated', shouldOpenModal: false, executed: true };
+  }
+  return { status: 'guest', shouldOpenModal: true, executed: false };
+}

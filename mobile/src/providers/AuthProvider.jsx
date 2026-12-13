@@ -1,9 +1,25 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { BrandLogo } from '../components/ui/BrandLogo';
 import { authApi } from '../features/auth/services/auth.api';
 import { AuthGateModal } from '../features/auth/components/AuthGateModal';
 import { registerAuthLogoutListener } from '../lib/api';
 import { queryClient } from '../lib/query-client';
 import { appStorage, STORAGE_KEYS, tokenStorage } from '../lib/storage';
+import {
+  evaluateAuthGate,
+  hydrateAuthSession,
+  performAuthLogout,
+  persistAuthSession,
+} from './auth-session';
 
 const AuthContext = createContext(null);
 
@@ -19,30 +35,18 @@ export function AuthProvider({ children }) {
 
     const hydrate = async () => {
       try {
-        const [accessToken, savedUser, savedLastAccount] = await Promise.all([
-          tokenStorage.getAccessToken(),
-          tokenStorage.getUser(),
-          appStorage.getJSON(STORAGE_KEYS.LAST_ACCOUNT, null),
-        ]);
-
-        if (mounted && savedLastAccount) {
-          setLastAccount(savedLastAccount);
+        const result = await hydrateAuthSession({
+          tokenStorage,
+          appStorage,
+          authApi,
+          lastAccountKey: STORAGE_KEYS.LAST_ACCOUNT,
+        });
+        if (!mounted) return;
+        if (result.lastAccount) {
+          setLastAccount(result.lastAccount);
         }
-
-        if (mounted && accessToken) {
-          if (savedUser) {
-            setUser(savedUser);
-          }
-          // Đồng bộ thông tin user mới nhất từ Backend (không chặn khởi động nếu mất mạng)
-          try {
-            const freshUser = await authApi.getCurrentUser();
-            if (mounted && freshUser) {
-              setUser(freshUser);
-              await tokenStorage.setUser(freshUser);
-            }
-          } catch {
-            // Nếu token hết hạn mà refresh thất bại, apiClient sẽ tự kích hoạt logoutListener
-          }
+        if (result.user) {
+          setUser(result.user);
         }
       } finally {
         if (mounted) {
@@ -65,29 +69,21 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const persistSession = useCallback(async ({ user: nextUser, accessToken, refreshToken }) => {
-    await tokenStorage.setTokens({ accessToken, refreshToken });
-
-    let resolvedUser = nextUser;
-    if (!resolvedUser && accessToken) {
-      try {
-        resolvedUser = await authApi.getCurrentUser();
-      } catch {
-        resolvedUser = null;
-      }
-    }
+  const persistSession = useCallback(async (session) => {
+    const { user: resolvedUser, lastAccount: summary } =
+      await persistAuthSession({
+        session,
+        tokenStorage,
+        appStorage,
+        authApi,
+        lastAccountKey: STORAGE_KEYS.LAST_ACCOUNT,
+      });
 
     if (resolvedUser) {
-      await tokenStorage.setUser(resolvedUser);
       setUser(resolvedUser);
-
-      const summary = {
-        full_name: resolvedUser.full_name || resolvedUser.name || '',
-        email: resolvedUser.email || '',
-        phone: resolvedUser.phone || '',
-      };
+    }
+    if (summary) {
       setLastAccount(summary);
-      await appStorage.setJSON(STORAGE_KEYS.LAST_ACCOUNT, summary);
     }
 
     // Thực thi đúng 1 lần tác vụ đang chờ sau khi đăng nhập qua Auth Gate (AUTH-01)
@@ -128,10 +124,11 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     pendingActionRef.current = null;
-    await authApi.signOut();
-    await tokenStorage.clearSession();
-    setUser(null);
-    queryClient.clear();
+    try {
+      await performAuthLogout({ authApi, tokenStorage, queryClient });
+    } finally {
+      setUser(null);
+    }
   }, []);
 
   const clearLastAccount = useCallback(async () => {
@@ -141,15 +138,17 @@ export function AuthProvider({ children }) {
 
   const requireAuth = useCallback(
     (action, context = null) => {
-      if (user) {
-        action?.();
+      const decision = evaluateAuthGate({ user, isHydrating, action });
+      if (decision.executed) {
         return true;
       }
-      pendingActionRef.current = typeof action === 'function' ? action : null;
-      setAuthGate({ visible: true, context });
+      if (decision.shouldOpenModal) {
+        pendingActionRef.current = typeof action === 'function' ? action : null;
+        setAuthGate({ visible: true, context });
+      }
       return false;
     },
-    [user]
+    [user, isHydrating]
   );
 
   const closeAuthGate = useCallback(() => {
@@ -169,17 +168,43 @@ export function AuthProvider({ children }) {
       clearLastAccount,
       requireAuth,
     }),
-    [user, lastAccount, isHydrating, persistSession, login, register, logout, clearLastAccount, requireAuth]
+    [
+      user,
+      lastAccount,
+      isHydrating,
+      persistSession,
+      login,
+      register,
+      logout,
+      clearLastAccount,
+      requireAuth,
+    ]
   );
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
-      <AuthGateModal
-        visible={authGate.visible}
-        context={authGate.context}
-        onClose={closeAuthGate}
-      />
+      {isHydrating ? (
+        <View className="flex-1 items-center justify-center bg-white px-6">
+          <BrandLogo height={34} />
+          <ActivityIndicator
+            size="small"
+            color="#0068A0"
+            style={{ marginTop: 18 }}
+          />
+          <Text className="mt-3 text-xs font-medium text-taca-text-muted">
+            Đang khôi phục phiên đăng nhập...
+          </Text>
+        </View>
+      ) : (
+        <>
+          {children}
+          <AuthGateModal
+            visible={authGate.visible}
+            context={authGate.context}
+            onClose={closeAuthGate}
+          />
+        </>
+      )}
     </AuthContext.Provider>
   );
 }

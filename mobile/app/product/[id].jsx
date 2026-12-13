@@ -1,0 +1,699 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import {
+  Dimensions,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  MessageCircle,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Star,
+  Store,
+  Truck,
+} from 'lucide-react-native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../../src/components/ui';
+import { catalogApi } from '../../src/features/home/services/catalog.api';
+import {
+  findMatchingSku,
+  SkuBottomSheet,
+} from '../../src/features/products/components/SkuBottomSheet';
+import { useWishlist } from '../../src/features/products/hooks/useWishlist';
+import { getSafeErrorMessage } from '../../src/lib/api';
+import {
+  formatCompactNumber,
+  formatDateVi,
+  formatPriceVnd,
+  formatSoldCount,
+} from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
+
+const SCREEN_WIDTH = Dimensions.get('window').width;
+
+const REVIEW_FILTERS = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'media', label: 'Có hình ảnh' },
+  { id: '5', label: '5★' },
+  { id: '4', label: '4★' },
+];
+
+export default function ProductDetailScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams();
+  const productId = Array.isArray(id) ? id[0] : id;
+  const { requireAuth } = useAuth();
+
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [attrOverridesByProduct, setAttrOverridesByProduct] = useState({});
+  const [qtyByProduct, setQtyByProduct] = useState({});
+  const [skuSheetState, setSkuSheetState] = useState({
+    visible: false,
+    mode: 'cart',
+  });
+  const { isLiked: checkIsLiked, toggleWishlist } = useWishlist();
+  const [reviewFilter, setReviewFilter] = useState('all');
+  const [actionToast, setActionToast] = useState('');
+
+  const {
+    data: product,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['product', 'detail', productId],
+    queryFn: () => catalogApi.getProductDetail(productId),
+    enabled: Boolean(productId),
+  });
+
+  const { data: reviewData } = useQuery({
+    queryKey: ['product', 'reviews', productId, reviewFilter],
+    queryFn: () =>
+      catalogApi.getProductReviews(productId, {
+        withMedia: reviewFilter === 'media',
+        rating:
+          reviewFilter === '5' ? 5 : reviewFilter === '4' ? 4 : undefined,
+      }),
+    enabled: Boolean(productId),
+  });
+
+  const skusList = product?.skus;
+  const defaultSku =
+    Array.isArray(skusList) && skusList.length > 0
+      ? skusList.find((sku) => Number(sku.stock) > 0) || skusList[0]
+      : null;
+  const defaultAttrs = defaultSku?.attributes || {};
+
+  const activeProductKey = String(product?.id || productId || '');
+  const selectedAttrs =
+    attrOverridesByProduct[activeProductKey] ?? defaultAttrs;
+  const quantity = qtyByProduct[activeProductKey] ?? 1;
+
+  const handleChangeAttrs = (nextAttrs) => {
+    setAttrOverridesByProduct((prev) => ({
+      ...prev,
+      [activeProductKey]: nextAttrs,
+    }));
+  };
+
+  const handleChangeQuantity = (nextQty) => {
+    setQtyByProduct((prev) => ({
+      ...prev,
+      [activeProductKey]: nextQty,
+    }));
+  };
+
+  const matchedSku = product ? findMatchingSku(product.skus, selectedAttrs) : null;
+  const activePrice = matchedSku?.price ?? product?.price ?? 0;
+  const activeOriginalPrice =
+    matchedSku?.original_price ?? product?.originalPrice ?? activePrice;
+  const activeStock = matchedSku
+    ? Number(matchedSku.stock)
+    : Number(product?.stock ?? 0);
+
+  const selectedLabel =
+    product?.attributeDefinitions?.length > 0
+      ? product.attributeDefinitions
+          .map((g) => selectedAttrs[g.name])
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+
+  const openSkuSheet = (mode) => {
+    setSkuSheetState({ visible: true, mode });
+  };
+
+  const handleConfirmSku = ({ sku, quantity: qty, mode }) => {
+    setSkuSheetState((prev) => ({ ...prev, visible: false }));
+    const variantDesc = selectedLabel ? ` (${selectedLabel})` : '';
+    requireAuth(
+      () => {
+        if (mode === 'buy') {
+          setActionToast(
+            `Đã chọn Mua ngay ${qty}× ${product.name}${variantDesc} — sẵn sàng chuyển sang Giỏ hàng/Thanh toán ở Phase 4.`
+          );
+        } else {
+          setActionToast(
+            `Đã thêm ${qty}× ${product.name}${variantDesc} vào giỏ hàng${sku?.sku_code ? ` [${sku.sku_code}]` : ''}.`
+          );
+        }
+      },
+      {
+        heading:
+          mode === 'buy'
+            ? 'Đăng nhập để tiến hành mua ngay'
+            : 'Đăng nhập để thêm vào giỏ hàng',
+        title: product.name,
+        subtitle: `${qty} sản phẩm${variantDesc} · ${formatPriceVnd(activePrice * qty)}`,
+      }
+    );
+  };
+
+  const isLiked = product ? checkIsLiked(product.id) : false;
+
+  const handleToggleWishlist = () => {
+    if (!product) return;
+    toggleWishlist(product);
+  };
+
+  const handleChatShop = () => {
+    if (!product) return;
+    requireAuth(
+      () => {
+        setActionToast(`Đã gửi yêu cầu kết nối trò chuyện với ${product.shop?.name}.`);
+      },
+      {
+        heading: 'Đăng nhập để nhắn tin với Shop',
+        title: product.shop?.name || 'Gian hàng Taca',
+        subtitle: `Hỏi nhanh về ${product.name}`,
+      }
+    );
+  };
+
+  const gallery =
+    product?.images && product.images.length > 0
+      ? product.images
+      : product?.image
+        ? [product.image]
+        : [];
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      {/* Sticky Top Header */}
+      <View className="flex-row items-center justify-between border-b border-taca-border bg-white px-3 py-2">
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          className="h-11 w-11 items-center justify-center rounded-control"
+        >
+          <ChevronLeft size={22} color="#0F172A" />
+        </Pressable>
+
+        <Text
+          numberOfLines={1}
+          className="flex-1 px-2 text-center text-sm font-bold text-taca-text-main"
+        >
+          Chi tiết sản phẩm
+        </Text>
+
+        <View className="flex-row items-center gap-1">
+          <Pressable
+            onPress={() => router.push('/search')}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Tìm kiếm"
+            className="h-10 w-10 items-center justify-center rounded-control"
+          >
+            <Search size={19} color="#0F172A" />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/(tabs)/cart')}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Giỏ hàng"
+            className="h-10 w-10 items-center justify-center rounded-control"
+          >
+            <ShoppingCart size={19} color="#0F172A" />
+          </Pressable>
+        </View>
+      </View>
+
+      {isLoading ? (
+        <LoadingState message="Đang tải thông tin sản phẩm..." />
+      ) : isError || !product ? (
+        <ErrorState
+          title="Không thể tải thông tin sản phẩm"
+          message={getSafeErrorMessage(
+            error,
+            'Vui lòng kiểm tra kết nối mạng và thử lại.'
+          )}
+          onRetry={refetch}
+        />
+      ) : (
+        <>
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{ paddingBottom: 24 }}
+          >
+            {actionToast ? (
+              <View className="mx-4 mt-3 flex-row items-start justify-between gap-2 rounded-card border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
+                <CheckCircle2 size={16} color="#10A048" />
+                <Text className="flex-1 text-xs leading-5 text-emerald-800">
+                  {actionToast}
+                </Text>
+                <Pressable onPress={() => setActionToast('')} hitSlop={8}>
+                  <Text className="text-xs font-bold text-emerald-700">Đóng</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Swipeable Image Gallery */}
+            <View className="relative bg-white">
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={(event) => {
+                  const idx = Math.round(
+                    event.nativeEvent.contentOffset.x / SCREEN_WIDTH
+                  );
+                  setActiveImageIndex(idx);
+                }}
+              >
+                {gallery.length > 0 ? (
+                  gallery.map((uri, index) => (
+                    <View
+                      key={`${uri}-${index}`}
+                      style={{ width: SCREEN_WIDTH, height: 320 }}
+                      className="bg-slate-100"
+                    >
+                      <Image
+                        source={{ uri }}
+                        style={{ width: '100%', height: '100%' }}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                      />
+                    </View>
+                  ))
+                ) : (
+                  <View
+                    style={{ width: SCREEN_WIDTH, height: 320 }}
+                    className="items-center justify-center bg-slate-100"
+                  >
+                    <ShoppingBag size={42} color="#94A3B8" />
+                  </View>
+                )}
+              </ScrollView>
+
+              {gallery.length > 1 ? (
+                <View className="absolute bottom-3 right-3 rounded-pill bg-black/55 px-2.5 py-1">
+                  <Text className="text-[11px] font-bold text-white">
+                    {activeImageIndex + 1} / {gallery.length}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Price & Core Info */}
+            <View className="border-b border-taca-border bg-white px-4 pb-4 pt-4">
+              <View className="flex-row items-center justify-between">
+                <View className="flex-row flex-wrap items-baseline gap-2">
+                  <Text className="text-2xl font-bold text-taca-sale">
+                    {formatPriceVnd(activePrice)}
+                  </Text>
+                  {activeOriginalPrice > activePrice ? (
+                    <Text className="text-sm text-slate-400 line-through">
+                      {formatPriceVnd(activeOriginalPrice)}
+                    </Text>
+                  ) : null}
+                  {product.discountPercent > 0 ? (
+                    <Badge
+                      label={`-${product.discountPercent}%`}
+                      variant="sale"
+                    />
+                  ) : null}
+                </View>
+
+                <Pressable
+                  onPress={handleToggleWishlist}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={isLiked ? 'Bỏ yêu thích' : 'Lưu yêu thích'}
+                  className="h-10 w-10 items-center justify-center rounded-full bg-taca-surface"
+                >
+                  <Heart
+                    size={20}
+                    color={isLiked ? '#E11D48' : '#64748B'}
+                    fill={isLiked ? '#E11D48' : 'none'}
+                  />
+                </Pressable>
+              </View>
+
+              <View className="mt-2.5 flex-row flex-wrap items-center gap-1.5">
+                {product.isOfficial ? (
+                  <Badge label="Taca Mall" variant="brand" />
+                ) : null}
+                {product.brand ? (
+                  <Badge label={product.brand} variant="neutral" />
+                ) : null}
+              </View>
+
+              <Text className="mt-2 text-base font-bold leading-6 text-taca-text-main">
+                {product.name}
+              </Text>
+
+              <View className="mt-2.5 flex-row items-center gap-3">
+                {Number(product.rating) > 0 ? (
+                  <View className="flex-row items-center gap-1">
+                    <Star size={14} color="#D97706" fill="#D97706" />
+                    <Text className="text-xs font-bold text-taca-text-main">
+                      {Number(product.rating).toFixed(1)}
+                    </Text>
+                    <Text className="text-xs text-taca-text-muted">
+                      ({product.reviewCount || 0} đánh giá)
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-xs text-taca-text-muted">
+                    Chưa có đánh giá
+                  </Text>
+                )}
+                <View className="h-3 w-[1px] bg-slate-200" />
+                <Text className="text-xs font-medium text-taca-text-muted">
+                  {formatSoldCount(product.soldCount)}
+                </Text>
+              </View>
+            </View>
+
+            {/* SKU Selector Row */}
+            {product.attributeDefinitions?.length > 0 ? (
+              <Pressable
+                onPress={() => openSkuSheet('cart')}
+                className="mt-2.5 flex-row items-center justify-between border-y border-taca-border bg-white px-4 py-3.5"
+              >
+                <View className="flex-1 pr-3">
+                  <Text className="text-xs font-semibold text-taca-text-muted">
+                    Phân loại đang chọn
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    className="mt-0.5 text-sm font-bold text-taca-text-main"
+                  >
+                    {selectedLabel || 'Chọn phân loại sản phẩm'}
+                  </Text>
+                  <Text className="mt-0.5 text-xs font-medium text-taca-success">
+                    {activeStock > 0
+                      ? `Còn ${activeStock} sản phẩm · Số lượng: ${quantity}`
+                      : 'Tạm hết hàng'}
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1.5">
+                  <Text className="text-xs font-bold text-taca-buyer">Đổi</Text>
+                  <ChevronRight size={14} color="#0068A0" />
+                </View>
+              </Pressable>
+            ) : null}
+
+            {/* Shipping & Trust Bar */}
+            <View className="mt-2.5 gap-2.5 border-y border-taca-border bg-white px-4 py-3.5">
+              <View className="flex-row items-center gap-2.5">
+                <Truck size={16} color="#0068A0" />
+                <Text className="flex-1 text-xs text-taca-text-main">
+                  <Text className="font-bold">Giao nhanh 2H</Text> tại TP.HCM ·
+                  Miễn phí vận chuyển đơn từ 300.000đ
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-2.5">
+                <RotateCcw size={16} color="#10A048" />
+                <Text className="flex-1 text-xs text-taca-text-main">
+                  Đổi trả miễn phí trong 15 ngày · Kiểm tra hàng trước khi nhận
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-2.5">
+                <ShieldCheck size={16} color="#10A048" />
+                <Text className="flex-1 text-xs text-taca-text-main">
+                  100% chính hãng · Bảo hành điện tử chính hãng toàn quốc
+                </Text>
+              </View>
+            </View>
+
+            {/* Shop Summary Card */}
+            {product.shop ? (
+              <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
+                <View className="flex-row items-center justify-between gap-3">
+                  <View className="flex-1 flex-row items-center gap-3">
+                    <View className="h-12 w-12 items-center justify-center rounded-full bg-taca-buyer">
+                      <Text className="text-sm font-bold text-white">
+                        {product.shop.initials || 'TC'}
+                      </Text>
+                    </View>
+                    <View className="flex-1">
+                      <View className="flex-row items-center gap-1.5">
+                        <Text
+                          numberOfLines={1}
+                          className="text-sm font-bold text-taca-text-main"
+                        >
+                          {product.shop.name}
+                        </Text>
+                      </View>
+                      <Text className="mt-0.5 text-xs text-taca-text-muted">
+                        ★ {Number(product.shop.rating || 4.9).toFixed(1)} ·{' '}
+                        {formatCompactNumber(product.shop.followers_count)} theo
+                        dõi · Phản hồi {product.shop.response_rate || '98%'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Pressable
+                    onPress={() => router.push(`/shop/${product.shop.id}`)}
+                    className="flex-row items-center gap-1 rounded-control border border-taca-buyer px-3 py-2"
+                  >
+                    <Store size={14} color="#0068A0" />
+                    <Text className="text-xs font-bold text-taca-buyer">
+                      Xem Shop
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Description & Highlights */}
+            <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
+              <Text className="text-sm font-bold text-taca-text-main">
+                Mô tả sản phẩm
+              </Text>
+              {product.description ? (
+                <Text className="mt-2 text-xs leading-5 text-slate-600">
+                  {product.description}
+                </Text>
+              ) : null}
+
+              {product.highlights?.length > 0 ? (
+                <View className="mt-3 gap-2 rounded-card bg-taca-surface p-3">
+                  <Text className="text-xs font-bold text-taca-text-main">
+                    Điểm nổi bật
+                  </Text>
+                  {product.highlights.map((bullet, idx) => (
+                    <View key={idx} className="flex-row items-start gap-2">
+                      <View className="mt-1.5 h-1.5 w-1.5 rounded-full bg-taca-buyer" />
+                      <Text className="flex-1 text-xs leading-5 text-slate-600">
+                        {bullet}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+
+            {/* Reviews Section */}
+            <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-bold text-taca-text-main">
+                  Đánh giá sản phẩm
+                </Text>
+                <View className="flex-row items-center gap-1">
+                  {Number(reviewData?.aggregate?.avg || product.rating) > 0 ? (
+                    <>
+                      <Star size={14} color="#D97706" fill="#D97706" />
+                      <Text className="text-xs font-bold text-taca-text-main">
+                        {Number(reviewData?.aggregate?.avg || product.rating).toFixed(1)}/5
+                      </Text>
+                      <Text className="text-xs text-taca-text-muted">
+                        ({reviewData?.aggregate?.count ?? 0})
+                      </Text>
+                    </>
+                  ) : (
+                    <Text className="text-xs text-taca-text-muted">
+                      Chưa có đánh giá
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              {/* Review Filter Pills */}
+              <View className="mt-3 flex-row flex-wrap gap-2">
+                {REVIEW_FILTERS.map((f) => {
+                  const active = reviewFilter === f.id;
+                  return (
+                    <Pressable
+                      key={f.id}
+                      onPress={() => setReviewFilter(f.id)}
+                      className={`rounded-pill border px-3 py-1.5 ${
+                        active
+                          ? 'border-taca-buyer bg-taca-buyer-light'
+                          : 'border-taca-border bg-white'
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                        }`}
+                      >
+                        {f.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Review Cards */}
+              {!reviewData?.reviews || reviewData.reviews.length === 0 ? (
+                <View className="mt-3">
+                  <EmptyState
+                    icon={<Star size={22} color="#94A3B8" />}
+                    title="Chưa có đánh giá phù hợp"
+                    description="Thử chọn bộ lọc khác để xem tất cả nhận xét từ người mua."
+                  />
+                </View>
+              ) : (
+                <View className="mt-4 gap-4">
+                  {reviewData.reviews.map((rv) => (
+                    <View
+                      key={rv.id}
+                      className="border-b border-slate-100 pb-4 last:border-b-0 last:pb-0"
+                    >
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-xs font-bold text-taca-text-main">
+                          {rv.author_name}
+                        </Text>
+                        <Text className="text-[11px] text-taca-text-muted">
+                          {formatDateVi(rv.created_at)}
+                        </Text>
+                      </View>
+
+                      <View className="mt-1 flex-row items-center gap-2">
+                        <View className="flex-row gap-0.5">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              size={11}
+                              color={star <= rv.rating ? '#D97706' : '#CBD5E1'}
+                              fill={star <= rv.rating ? '#D97706' : 'none'}
+                            />
+                          ))}
+                        </View>
+                        {rv.is_verified_purchase ? (
+                          <Text className="text-[10px] font-semibold text-taca-success">
+                            Đã mua hàng
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {rv.variant_label ? (
+                        <Text className="mt-1 text-[11px] text-taca-text-muted">
+                          Phân loại: {rv.variant_label}
+                        </Text>
+                      ) : null}
+
+                      <Text className="mt-1.5 text-xs leading-5 text-slate-700">
+                        {rv.comment}
+                      </Text>
+
+                      {Array.isArray(rv.media) && rv.media.length > 0 ? (
+                        <View className="mt-2 flex-row gap-2">
+                          {rv.media.map((uri, idx) => (
+                            <View
+                              key={`${uri}-${idx}`}
+                              className="h-16 w-16 overflow-hidden rounded-control bg-slate-100"
+                            >
+                              <Image
+                                source={{ uri }}
+                                style={{ width: '100%', height: '100%' }}
+                                contentFit="cover"
+                              />
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+
+                      {rv.seller_reply ? (
+                        <View className="mt-2.5 rounded-control bg-taca-surface p-2.5">
+                          <Text className="text-[11px] font-bold text-taca-buyer">
+                            Phản hồi của Shop
+                          </Text>
+                          <Text className="mt-0.5 text-xs leading-4 text-slate-600">
+                            {rv.seller_reply}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          </ScrollView>
+
+          {/* Sticky Bottom Buy Bar (PDP-01 synced price & stock) */}
+          <SafeAreaView
+            edges={['bottom']}
+            className="border-t border-taca-border bg-white px-4 py-2.5"
+          >
+            <View className="flex-row items-center gap-2.5">
+              <Pressable
+                onPress={handleChatShop}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Chat với Shop"
+                className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+              >
+                <MessageCircle size={19} color="#0068A0" />
+              </Pressable>
+
+              <View className="flex-1">
+                <Button
+                  title="Thêm giỏ"
+                  variant="outline"
+                  disabled={activeStock <= 0}
+                  onPress={() => openSkuSheet('cart')}
+                />
+              </View>
+
+              <View className="flex-[1.2]">
+                <Button
+                  title={activeStock <= 0 ? 'Hết hàng' : 'Mua ngay'}
+                  disabled={activeStock <= 0}
+                  onPress={() => openSkuSheet('buy')}
+                />
+              </View>
+            </View>
+          </SafeAreaView>
+
+          <SkuBottomSheet
+            visible={skuSheetState.visible}
+            mode={skuSheetState.mode}
+            product={product}
+            selectedAttrs={selectedAttrs}
+            quantity={quantity}
+            onChangeAttrs={handleChangeAttrs}
+            onChangeQuantity={handleChangeQuantity}
+            onClose={() =>
+              setSkuSheetState((prev) => ({ ...prev, visible: false }))
+            }
+            onConfirm={handleConfirmSku}
+          />
+        </>
+      )}
+    </SafeAreaView>
+  );
+}

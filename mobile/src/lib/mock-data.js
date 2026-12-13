@@ -16,18 +16,135 @@ export const MOCK_BUYER_USER = {
 
 export const MOCK_CATEGORIES = [
   { id: 'cat-electronics', name: 'Điện tử & Phụ kiện', slug: 'dien-tu-phu-kien' },
-  { id: 'cat-fashion', name: 'Thời trang', slug: 'thoi-trang' },
-  { id: 'cat-home', name: 'Nhà cửa & Gia dụng', slug: 'nha-cua-gia-dung' },
-  { id: 'cat-beauty', name: 'Làm đẹp & Sức khỏe', slug: 'lam-dep-suc-khoe' },
-  { id: 'cat-laptop', name: 'Laptop & PC', slug: 'laptop-pc' },
   { id: 'cat-audio', name: 'Âm thanh', slug: 'am-thanh' },
+  { id: 'cat-laptop', name: 'Laptop & PC', slug: 'laptop-pc' },
+  { id: 'cat-fashion', name: 'Thời trang', slug: 'thoi-trang' },
+  { id: 'cat-home', name: 'Gia dụng', slug: 'nha-cua-gia-dung' },
+  { id: 'cat-beauty', name: 'Làm đẹp', slug: 'lam-dep-suc-khoe' },
 ];
+
+export const MOCK_BRANDS = ['Sony', 'Anker', 'Keychron', 'Logitech', 'Marshall', 'Apple'];
+
+export const MOCK_TRENDING_SEARCHES = [
+  'Sony WH-1000XM5',
+  'Sạc nhanh 65W',
+  'Bàn phím cơ',
+  'Logitech MX Master',
+  'AirPods Pro 2',
+  'Loa Marshall',
+];
+
+export const MOCK_SHOPS = {
+  'shop-taca-audio': {
+    id: 'shop-taca-audio',
+    name: 'Taca Audio Official',
+    slug: 'taca-audio-official',
+    initials: 'TA',
+    business_name: 'Công ty TNHH Âm Thanh Chính Hãng Taca',
+    description:
+      'Gian hàng chính hãng ủy quyền chuyên tai nghe chống ồn, loa Hi-Res và thiết bị âm thanh cao cấp. Cam kết bảo hành điện tử 12–24 tháng toàn quốc.',
+    rating: 4.9,
+    rating_count: 3420,
+    followers_count: 128400,
+    response_rate: '99%',
+    response_time: 'Phản hồi trong vài phút',
+    products_count: 68,
+    is_official: true,
+    location: 'Quận 10, TP.HCM',
+    vouchers: [
+      { id: 'sv-1', code: 'AUDIO150', title: 'Giảm 150.000đ', subtitle: 'Đơn từ 3.000.000đ' },
+      { id: 'sv-2', code: 'AUDIO50', title: 'Giảm 50.000đ', subtitle: 'Đơn từ 1.000.000đ' },
+    ],
+  },
+  'shop-anker-vn': {
+    id: 'shop-anker-vn',
+    name: 'Anker Vietnam Flagship',
+    slug: 'anker-vietnam-flagship',
+    initials: 'AK',
+    business_name: 'Anker Innovations Vietnam',
+    description:
+      'Thương hiệu phụ kiện sạc nhanh GaN, cáp sạc và pin dự phòng hàng đầu. Đổi mới 1 đổi 1 trong 18 tháng cho mọi sản phẩm chính hãng.',
+    rating: 4.9,
+    rating_count: 5890,
+    followers_count: 96500,
+    response_rate: '98%',
+    response_time: 'Hoạt động 3 phút trước',
+    products_count: 112,
+    is_official: true,
+    location: 'Quận 1, TP.HCM',
+    vouchers: [
+      { id: 'sv-3', code: 'ANKER30', title: 'Giảm 30.000đ', subtitle: 'Đơn từ 500.000đ' },
+      { id: 'sv-4', code: 'ANKER80', title: 'Giảm 80.000đ', subtitle: 'Đơn từ 1.200.000đ' },
+    ],
+  },
+  'shop-keychron-vn': {
+    id: 'shop-keychron-vn',
+    name: 'Keychron Official VN',
+    slug: 'keychron-official-vn',
+    initials: 'KC',
+    business_name: 'Keychron Authorized Distributor VN',
+    description:
+      'Bàn phím cơ không dây QMK/VIA chuẩn Mac & Windows, switch chính hãng và phụ kiện setup góc làm việc tối giản.',
+    rating: 4.8,
+    rating_count: 1940,
+    followers_count: 42300,
+    response_rate: '97%',
+    response_time: 'Hoạt động 8 phút trước',
+    products_count: 54,
+    is_official: true,
+    location: 'Quận 3, TP.HCM',
+    vouchers: [
+      { id: 'sv-5', code: 'KEY100', title: 'Giảm 100.000đ', subtitle: 'Đơn từ 1.800.000đ' },
+    ],
+  },
+  'shop-logitech-vn': {
+    id: 'shop-logitech-vn',
+    name: 'Logitech Official Store',
+    slug: 'logitech-official-store',
+    initials: 'LG',
+    business_name: 'Logitech Vietnam Official',
+    description:
+      'Gian hàng chính thức Logitech tại Taca: dòng chuột văn phòng MX Master, bàn phím không dây và thiết bị hội họp.',
+    rating: 4.9,
+    rating_count: 4120,
+    followers_count: 88900,
+    response_rate: '99%',
+    response_time: 'Hoạt động 5 phút trước',
+    products_count: 85,
+    is_official: true,
+    location: 'TP. Thủ Đức, TP.HCM',
+    vouchers: [
+      { id: 'sv-6', code: 'LOGI120', title: 'Giảm 120.000đ', subtitle: 'Đơn từ 2.000.000đ' },
+    ],
+  },
+  'shop-taca-mall': {
+    id: 'shop-taca-mall',
+    name: 'Taca Tech Mall',
+    slug: 'taca-tech-mall',
+    initials: 'TM',
+    business_name: 'Taca Retail Distribution',
+    description:
+      'Siêu thị thiết bị đeo thông minh và công nghệ tiện ích giao nhanh 2H nội thành TP.HCM & Hà Nội.',
+    rating: 4.8,
+    rating_count: 1280,
+    followers_count: 34700,
+    response_rate: '96%',
+    response_time: 'Hoạt động 12 phút trước',
+    products_count: 74,
+    is_official: true,
+    location: 'Quận 7, TP.HCM',
+    vouchers: [
+      { id: 'sv-7', code: 'MALL100', title: 'Giảm 100.000đ', subtitle: 'Đơn từ 2.500.000đ' },
+    ],
+  },
+};
 
 export const MOCK_PRODUCTS = [
   {
     id: 'prod-sony-xm5',
     name: 'Tai nghe chụp tai Sony WH-1000XM5 Chống ồn chủ động ANC',
     slug: 'tai-nghe-sony-wh-1000xm5',
+    brand: 'Sony',
     price: 6490000,
     original_price: 7990000,
     discount_percent: 19,
@@ -36,14 +153,98 @@ export const MOCK_PRODUCTS = [
     sold_count: 1240,
     stock: 18,
     tag: '-19%',
+    is_official: true,
+    shop_id: 'shop-taca-audio',
     shop_name: 'Taca Audio Official',
-    image_url: 'https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=600&q=80',
-    category_id: 'cat-electronics',
+    image_url:
+      'https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=800&q=80',
+    ],
+    category_id: 'cat-audio',
+    description:
+      'Sony WH-1000XM5 mang lại chuẩn mực chống ồn chủ động hàng đầu với bộ xử lý kép QN1 & V1 cùng 8 micro thu âm đa hướng. Thiết kế gọn nhẹ êm ái đeo cả ngày, thời lượng pin lên đến 30 giờ và sạc nhanh 3 phút nghe 3 giờ.',
+    highlights: [
+      'Chống ồn chủ động ANC đa micro với bộ xử lý kép V1 + QN1',
+      'Pin 30 giờ (bật ANC), sạc nhanh USB-C PD 3 phút dùng 3 giờ',
+      'Hỗ trợ LDAC Hi-Res Audio Wireless & kết nối đa điểm 2 thiết bị',
+      'Bảo hành chính hãng Sony Việt Nam 12 tháng toàn quốc',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Màu sắc',
+        display_as: 'COLOR_SWATCH',
+        values: ['Đen nhám', 'Bạc bạch kim', 'Xanh Midnight'],
+        value_meta: {
+          'Đen nhám': { swatch_hex: '#1E293B' },
+          'Bạc bạch kim': { swatch_hex: '#CBD5E1' },
+          'Xanh Midnight': { swatch_hex: '#1E3A5F' },
+        },
+      },
+      {
+        name: 'Phiên bản',
+        display_as: 'PLAIN',
+        values: ['Bản tiêu chuẩn', 'Kèm hộp bảo vệ'],
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-xm5-blk-std',
+        sku_code: 'XM5-BLK-STD',
+        attributes: { 'Màu sắc': 'Đen nhám', 'Phiên bản': 'Bản tiêu chuẩn' },
+        price: 6490000,
+        original_price: 7990000,
+        stock: 18,
+      },
+      {
+        id: 'sku-xm5-blk-pro',
+        sku_code: 'XM5-BLK-PRO',
+        attributes: { 'Màu sắc': 'Đen nhám', 'Phiên bản': 'Kèm hộp bảo vệ' },
+        price: 6790000,
+        original_price: 8290000,
+        stock: 9,
+      },
+      {
+        id: 'sku-xm5-slv-std',
+        sku_code: 'XM5-SLV-STD',
+        attributes: { 'Màu sắc': 'Bạc bạch kim', 'Phiên bản': 'Bản tiêu chuẩn' },
+        price: 6490000,
+        original_price: 7990000,
+        stock: 12,
+      },
+      {
+        id: 'sku-xm5-slv-pro',
+        sku_code: 'XM5-SLV-PRO',
+        attributes: { 'Màu sắc': 'Bạc bạch kim', 'Phiên bản': 'Kèm hộp bảo vệ' },
+        price: 6790000,
+        original_price: 8290000,
+        stock: 6,
+      },
+      {
+        id: 'sku-xm5-blu-std',
+        sku_code: 'XM5-BLU-STD',
+        attributes: { 'Màu sắc': 'Xanh Midnight', 'Phiên bản': 'Bản tiêu chuẩn' },
+        price: 6590000,
+        original_price: 7990000,
+        stock: 0,
+      },
+      {
+        id: 'sku-xm5-blu-pro',
+        sku_code: 'XM5-BLU-PRO',
+        attributes: { 'Màu sắc': 'Xanh Midnight', 'Phiên bản': 'Kèm hộp bảo vệ' },
+        price: 6890000,
+        original_price: 8290000,
+        stock: 0,
+      },
+    ],
   },
   {
     id: 'prod-keychron-k2',
     name: 'Bàn phím cơ Keychron K2 Pro Bluetooth QMK/VIA RGB',
     slug: 'ban-phim-co-keychron-k2-pro',
+    brand: 'Keychron',
     price: 2190000,
     original_price: 2590000,
     discount_percent: 15,
@@ -52,14 +253,76 @@ export const MOCK_PRODUCTS = [
     sold_count: 845,
     stock: 32,
     tag: 'HOT',
+    is_official: true,
+    shop_id: 'shop-keychron-vn',
     shop_name: 'Keychron Official VN',
-    image_url: 'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-laptop',
+    description:
+      'Keychron K2 Pro layout 75% gọn gàng hỗ trợ tùy biến QMK/VIA không giới hạn. Keycap PBT Double-shot chống bóng dầu, hotswap 5 pin và kết nối Bluetooth 5.1 tối đa 3 thiết bị cùng lúc.',
+    highlights: [
+      'Layout 75% nhỏ gọn, khung nhôm CNC chắc chắn',
+      'Hỗ trợ QMK/VIA remap phím trực quan trên macOS & Windows',
+      'Mạch hotswap 5 pin dễ dàng thay switch không cần hàn',
+      'Pin 4000mAh dùng lên tới 100 giờ (tắt LED)',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Switch',
+        display_as: 'PLAIN',
+        values: ['Brown Switch', 'Red Switch', 'Banana Switch'],
+      },
+      {
+        name: 'Khung vỏ',
+        display_as: 'PLAIN',
+        values: ['Khung nhôm RGB', 'Khung nhựa LED trắng'],
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-k2-brn-alu',
+        sku_code: 'K2P-BRN-ALU',
+        attributes: { Switch: 'Brown Switch', 'Khung vỏ': 'Khung nhôm RGB' },
+        price: 2190000,
+        original_price: 2590000,
+        stock: 16,
+      },
+      {
+        id: 'sku-k2-red-alu',
+        sku_code: 'K2P-RED-ALU',
+        attributes: { Switch: 'Red Switch', 'Khung vỏ': 'Khung nhôm RGB' },
+        price: 2190000,
+        original_price: 2590000,
+        stock: 11,
+      },
+      {
+        id: 'sku-k2-ban-alu',
+        sku_code: 'K2P-BAN-ALU',
+        attributes: { Switch: 'Banana Switch', 'Khung vỏ': 'Khung nhôm RGB' },
+        price: 2290000,
+        original_price: 2690000,
+        stock: 5,
+      },
+      {
+        id: 'sku-k2-brn-pls',
+        sku_code: 'K2P-BRN-PLS',
+        attributes: { Switch: 'Brown Switch', 'Khung vỏ': 'Khung nhựa LED trắng' },
+        price: 1890000,
+        original_price: 2290000,
+        stock: 0,
+      },
+    ],
   },
   {
     id: 'prod-anker-65w',
     name: 'Sạc nhanh Anker Nano 65W GaN II 3 cổng USB-C PD',
     slug: 'sac-nhanh-anker-nano-65w',
+    brand: 'Anker',
     price: 890000,
     original_price: 1150000,
     discount_percent: 23,
@@ -68,14 +331,71 @@ export const MOCK_PRODUCTS = [
     sold_count: 3420,
     stock: 64,
     tag: '-23%',
+    is_official: true,
+    shop_id: 'shop-anker-vn',
     shop_name: 'Anker Vietnam Flagship',
-    image_url: 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-electronics',
+    description:
+      'Củ sạc siêu nhỏ gọn công nghệ GaN II công suất 65W với 2 cổng USB-C và 1 cổng USB-A. Sạc nhanh đồng thời MacBook Air, iPhone và tai nghe với công nghệ kiểm soát nhiệt ActiveShield 2.0.',
+    highlights: [
+      'Công suất tối đa 65W sạc nhanh laptop USB-C & điện thoại',
+      'Kích thước nhỏ hơn 53% so với củ sạc laptop truyền thống',
+      'Bảo vệ quá nhiệt ActiveShield 2.0 đo nhiệt độ 3 triệu lần/ngày',
+      'Chân gập tiện lợi mang theo du lịch & công tác',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Màu sắc',
+        display_as: 'COLOR_SWATCH',
+        values: ['Trắng', 'Đen'],
+        value_meta: {
+          Trắng: { swatch_hex: '#F8FAFC' },
+          Đen: { swatch_hex: '#0F172A' },
+        },
+      },
+      {
+        name: 'Phân loại',
+        display_as: 'PLAIN',
+        values: ['3 cổng USB-C', 'Kèm cáp C-to-C 100W'],
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-ank-wht-3p',
+        sku_code: 'ANK65-WHT-3P',
+        attributes: { 'Màu sắc': 'Trắng', 'Phân loại': '3 cổng USB-C' },
+        price: 890000,
+        original_price: 1150000,
+        stock: 38,
+      },
+      {
+        id: 'sku-ank-blk-3p',
+        sku_code: 'ANK65-BLK-3P',
+        attributes: { 'Màu sắc': 'Đen', 'Phân loại': '3 cổng USB-C' },
+        price: 890000,
+        original_price: 1150000,
+        stock: 26,
+      },
+      {
+        id: 'sku-ank-wht-cbl',
+        sku_code: 'ANK65-WHT-CBL',
+        attributes: { 'Màu sắc': 'Trắng', 'Phân loại': 'Kèm cáp C-to-C 100W' },
+        price: 1090000,
+        original_price: 1390000,
+        stock: 19,
+      },
+    ],
   },
   {
     id: 'prod-logitech-mx3s',
     name: 'Chuột không dây Logitech MX Master 3S Silent 8000 DPI',
     slug: 'chuot-logitech-mx-master-3s',
+    brand: 'Logitech',
     price: 2250000,
     original_price: 2690000,
     discount_percent: 16,
@@ -84,14 +404,58 @@ export const MOCK_PRODUCTS = [
     sold_count: 2110,
     stock: 25,
     tag: 'MALL',
+    is_official: true,
+    shop_id: 'shop-logitech-vn',
     shop_name: 'Logitech Official Store',
-    image_url: 'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-laptop',
+    description:
+      'Logitech MX Master 3S nâng cấp cảm biến Darkfield 8000 DPI hoạt động mượt trên cả mặt kính, nút bấm Quiet Clicks giảm 90% tiếng ồn và con lăn điện từ MagSpeed cuộn 1000 dòng/giây.',
+    highlights: [
+      'Cảm biến 8000 DPI di mượt trên mọi bề mặt kể cả mặt kính',
+      'Nút bấm giảm 90% tiếng ồn, công thái học ôm gọn bàn tay',
+      'Con lăn điện từ MagSpeed siêu êm & chính xác từng pixel',
+      'Kết nối Bluetooth + Logi Bolt tới 3 thiết bị chuyển đổi 1 chạm',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Màu sắc',
+        display_as: 'COLOR_SWATCH',
+        values: ['Xám Graphite', 'Xám nhạt Pale Gray'],
+        value_meta: {
+          'Xám Graphite': { swatch_hex: '#334155' },
+          'Xám nhạt Pale Gray': { swatch_hex: '#E2E8F0' },
+        },
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-mx3s-grp',
+        sku_code: 'MX3S-GRP',
+        attributes: { 'Màu sắc': 'Xám Graphite' },
+        price: 2250000,
+        original_price: 2690000,
+        stock: 15,
+      },
+      {
+        id: 'sku-mx3s-gry',
+        sku_code: 'MX3S-GRY',
+        attributes: { 'Màu sắc': 'Xám nhạt Pale Gray' },
+        price: 2290000,
+        original_price: 2690000,
+        stock: 10,
+      },
+    ],
   },
   {
     id: 'prod-marshall-acton3',
     name: 'Loa Bluetooth Marshall Acton III Chính hãng ASH',
     slug: 'loa-marshall-acton-iii',
+    brand: 'Marshall',
     price: 6890000,
     original_price: 7490000,
     discount_percent: 8,
@@ -100,14 +464,58 @@ export const MOCK_PRODUCTS = [
     sold_count: 540,
     stock: 9,
     tag: 'MALL',
+    is_official: true,
+    shop_id: 'shop-taca-audio',
     shop_name: 'Taca Audio Official',
-    image_url: 'https://images.unsplash.com/photo-1545454675-3531b543be5d?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1545454675-3531b543be5d?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1545454675-3531b543be5d?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-audio',
+    description:
+      'Marshall Acton III sở hữu âm trường rộng mở hơn thế hệ trước, thiết kế cổ điển sang trọng với núm vặn đồng thau chỉnh Bass/Treble trực tiếp và kết nối Bluetooth 5.2 ổn định.',
+    highlights: [
+      'Công suất 60W Class D mạnh mẽ cho không gian phòng khách',
+      'Âm trường rộng với loa tweeter hướng góc ngoài chuẩn Marshall',
+      'Núm vặn cơ học chỉnh Bass/Treble đặc trưng cổ điển',
+      'Hàng phân phối chính hãng ASH tem điện tử bảo hành 12 tháng',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Màu sắc',
+        display_as: 'COLOR_SWATCH',
+        values: ['Đen cổ điển', 'Kem Cream'],
+        value_meta: {
+          'Đen cổ điển': { swatch_hex: '#18181B' },
+          'Kem Cream': { swatch_hex: '#F3EFE0' },
+        },
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-acton3-blk',
+        sku_code: 'ACT3-BLK',
+        attributes: { 'Màu sắc': 'Đen cổ điển' },
+        price: 6890000,
+        original_price: 7490000,
+        stock: 6,
+      },
+      {
+        id: 'sku-acton3-crm',
+        sku_code: 'ACT3-CRM',
+        attributes: { 'Màu sắc': 'Kem Cream' },
+        price: 6990000,
+        original_price: 7490000,
+        stock: 3,
+      },
+    ],
   },
   {
     id: 'prod-airpods-pro2',
     name: 'Tai nghe Apple AirPods Pro 2 USB-C Chính hãng VN/A',
     slug: 'apple-airpods-pro-2-usbc',
+    brand: 'Apple',
     price: 5590000,
     original_price: 6190000,
     discount_percent: 10,
@@ -116,14 +524,46 @@ export const MOCK_PRODUCTS = [
     sold_count: 2890,
     stock: 41,
     tag: '-10%',
+    is_official: true,
+    shop_id: 'shop-taca-audio',
     shop_name: 'Taca Audio Official',
-    image_url: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-electronics',
+    description:
+      'AirPods Pro thế hệ 2 với hộp sạc MagSafe USB-C trang bị chip Apple H2 tăng gấp đôi hiệu quả chống ồn chủ động, âm thanh thích ứng Adaptive Audio và kháng bụi nước IP54.',
+    highlights: [
+      'Chip Apple H2 xử lý chống ồn chủ động và Xuyên âm thông minh',
+      'Hộp sạc MagSafe USB-C tích hợp loa tìm kiếm Find My',
+      'Kháng bụi, mồ hôi và nước chuẩn IP54 cho cả tai nghe & hộp sạc',
+      'Nguyên seal chính hãng Apple Việt Nam (VN/A)',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Phiên bản',
+        display_as: 'PLAIN',
+        values: ['Hộp sạc USB-C (VN/A)'],
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-app2-usbc',
+        sku_code: 'APP2-USBC-VNA',
+        attributes: { 'Phiên bản': 'Hộp sạc USB-C (VN/A)' },
+        price: 5590000,
+        original_price: 6190000,
+        stock: 41,
+      },
+    ],
   },
   {
     id: 'prod-sony-wf1000xm5',
     name: 'Tai nghe True Wireless Sony WF-1000XM5 Hi-Res Audio',
     slug: 'sony-wf-1000xm5',
+    brand: 'Sony',
     price: 4890000,
     original_price: 5990000,
     discount_percent: 18,
@@ -132,14 +572,58 @@ export const MOCK_PRODUCTS = [
     sold_count: 920,
     stock: 14,
     tag: '-18%',
+    is_official: true,
+    shop_id: 'shop-taca-audio',
     shop_name: 'Taca Audio Official',
-    image_url: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-audio',
+    description:
+      'Tai nghe True Wireless chống ồn nhỏ gọn nhẹ hơn 25% so với thế hệ trước, trang bị màng loa Dynamic Driver X 8.4mm tái tạo dải trầm sâu và giọng hát rõ nét.',
+    highlights: [
+      'Bộ xử lý tích hợp V2 kết hợp HD Noise Cancelling QN2e',
+      'Thiết kế nhỏ gọn hơn 25%, đệm tai bọt biển cách âm tối ưu',
+      'Pin 8 giờ trên tai + 16 giờ hộp sạc không dây Qi',
+      'Kháng nước IPX4 phù hợp luyện tập và di chuyển',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Màu sắc',
+        display_as: 'COLOR_SWATCH',
+        values: ['Đen', 'Bạc'],
+        value_meta: {
+          Đen: { swatch_hex: '#111827' },
+          Bạc: { swatch_hex: '#D1D5DB' },
+        },
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-wfxm5-blk',
+        sku_code: 'WFXM5-BLK',
+        attributes: { 'Màu sắc': 'Đen' },
+        price: 4890000,
+        original_price: 5990000,
+        stock: 9,
+      },
+      {
+        id: 'sku-wfxm5-slv',
+        sku_code: 'WFXM5-SLV',
+        attributes: { 'Màu sắc': 'Bạc' },
+        price: 4890000,
+        original_price: 5990000,
+        stock: 5,
+      },
+    ],
   },
   {
     id: 'prod-watch-ultra',
     name: 'Đồng hồ thông minh Thể thao GPS Kháng nước 5ATM',
     slug: 'dong-ho-thong-minh-gps',
+    brand: 'Apple',
     price: 3490000,
     original_price: 4290000,
     discount_percent: 19,
@@ -148,10 +632,101 @@ export const MOCK_PRODUCTS = [
     sold_count: 615,
     stock: 22,
     tag: 'NEW',
+    is_official: true,
+    shop_id: 'shop-taca-mall',
     shop_name: 'Taca Tech Mall',
-    image_url: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80',
+    image_url:
+      'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80',
+    images: [
+      'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80',
+    ],
     category_id: 'cat-electronics',
+    description:
+      'Đồng hồ thông minh màn hình AMOLED siêu sáng 1200 nits tích hợp GPS băng tần kép, theo dõi nhịp tim/SpO2 24/7 và hơn 120 chế độ luyện tập thể thao chuyên sâu.',
+    highlights: [
+      'Màn hình AMOLED 1.43 inch kính sapphire chống trầy',
+      'Định vị GPS độc lập băng tần kép chính xác cao',
+      'Kháng nước 5ATM bơi lội thoải mái, pin 14 ngày',
+      'Nghe gọi Bluetooth trực tiếp ngay trên cổ tay',
+    ],
+    attribute_definitions: [
+      {
+        name: 'Dây đeo',
+        display_as: 'PLAIN',
+        values: ['Dây Silicone Đen', 'Dây Vải Alpine Cam'],
+      },
+    ],
+    skus: [
+      {
+        id: 'sku-wtch-blk',
+        sku_code: 'WTCH-SIL-BLK',
+        attributes: { 'Dây đeo': 'Dây Silicone Đen' },
+        price: 3490000,
+        original_price: 4290000,
+        stock: 14,
+      },
+      {
+        id: 'sku-wtch-org',
+        sku_code: 'WTCH-ALP-ORG',
+        attributes: { 'Dây đeo': 'Dây Vải Alpine Cam' },
+        price: 3690000,
+        original_price: 4490000,
+        stock: 8,
+      },
+    ],
   },
+];
+
+export const MOCK_REVIEWS = [
+  {
+    id: 'rv-1',
+    product_id: 'prod-sony-xm5',
+    author_name: 'Nguyễn Minh Anh',
+    rating: 5,
+    variant_label: 'Đen nhám · Bản tiêu chuẩn',
+    comment:
+      'Chống ồn cực kỳ ấn tượng, ngồi quán cà phê bật ANC gần như tách biệt hẳn xung quanh. Shop đóng gói 2 lớp chống sốc cẩn thận, giao nhanh 2 tiếng ở Q10.',
+    media: [
+      'https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=400&q=80',
+    ],
+    is_verified_purchase: true,
+    seller_reply:
+      'Taca Audio Official cảm ơn bạn đã tin tưởng ủng hộ! Chúc bạn có trải nghiệm nghe nhạc tuyệt vời cùng Sony WH-1000XM5.',
+    created_at: '2026-12-08T10:20:00Z',
+  },
+  {
+    id: 'rv-2',
+    product_id: 'prod-sony-xm5',
+    author_name: 'Trần Quốc Bảo',
+    rating: 5,
+    variant_label: 'Bạc bạch kim · Bản tiêu chuẩn',
+    comment:
+      'Màu bạc bạch kim ngoài đời sang lắm, đeo 3–4 tiếng làm việc không hề đau tai. Kiểm tra bảo hành điện tử chính hãng Sony VN khớp ngay.',
+    media: [],
+    is_verified_purchase: true,
+    seller_reply: null,
+    created_at: '2026-12-04T15:45:00Z',
+  },
+  {
+    id: 'rv-3',
+    product_id: 'prod-sony-xm5',
+    author_name: 'Lê Thu Hà',
+    rating: 4,
+    variant_label: 'Đen nhám · Kèm hộp bảo vệ',
+    comment:
+      'Chất âm rất trong và bass gọn, pin trâu đúng quảng cáo. Trừ nhẹ 1 sao vì shipper gọi giao hơi trễ hơn khung giờ dự kiến một chút.',
+    media: [],
+    is_verified_purchase: true,
+    seller_reply: null,
+    created_at: '2026-11-29T09:10:00Z',
+  },
+];
+
+export const MOCK_FLASH_SLOTS = [
+  { id: '09:00', time: '09:00', status: 'Đã kết thúc', active: false },
+  { id: '12:00', time: '12:00', status: 'Đang diễn ra', active: true },
+  { id: '15:00', time: '15:00', status: 'Sắp mở bán', active: false },
+  { id: '21:00', time: '21:00', status: 'Sắp mở bán', active: false },
 ];
 
 export const MOCK_FLASH_DEALS = [
@@ -209,5 +784,5 @@ export const MOCK_FLASH_DEALS = [
   },
 ];
 
-export const mockDelay = (ms = 350) =>
+export const mockDelay = (ms = 300) =>
   new Promise((resolve) => setTimeout(resolve, ms));

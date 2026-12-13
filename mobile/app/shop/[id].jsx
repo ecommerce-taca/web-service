@@ -1,0 +1,505 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  Check,
+  ChevronLeft,
+  Clock,
+  MapPin,
+  MessageCircle,
+  Package,
+  Search,
+  ShieldCheck,
+  Star,
+  Ticket,
+  UserPlus,
+} from 'lucide-react-native';
+import { ProductCard } from '../../src/components/ProductCard';
+import {
+  Badge,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../../src/components/ui';
+import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { useWishlist } from '../../src/features/products/hooks/useWishlist';
+import { getSafeErrorMessage } from '../../src/lib/api';
+import { formatCompactNumber } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
+
+const SHOP_SORT_OPTIONS = [
+  { id: '', label: 'Mặc định' },
+  { id: 'newest', label: 'Mới nhất' },
+  { id: 'price_asc', label: 'Giá thấp' },
+  { id: 'price_desc', label: 'Giá cao' },
+];
+
+export default function ShopScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams();
+  const shopId = Array.isArray(id) ? id[0] : id;
+  const queryClient = useQueryClient();
+  const { requireAuth } = useAuth();
+
+  const [activeTab, setActiveTab] = useState('products');
+  const [sort, setSort] = useState('');
+  const [savedVouchers, setSavedVouchers] = useState(() => new Set());
+  const { isLiked, toggleWishlist } = useWishlist();
+  const [notice, setNotice] = useState('');
+
+  const {
+    data: shop,
+    isLoading: isLoadingShop,
+    isError: isShopError,
+    error: shopError,
+    refetch: refetchShop,
+  } = useQuery({
+    queryKey: ['shop', 'profile', shopId],
+    queryFn: () => catalogApi.getShopProfile(shopId),
+    enabled: Boolean(shopId),
+  });
+
+  const {
+    data: products = [],
+    isLoading: isLoadingProducts,
+    isRefetching,
+    refetch: refetchProducts,
+  } = useQuery({
+    queryKey: ['shop', 'products', shopId, sort],
+    queryFn: () => catalogApi.getShopProducts(shopId, { sort }),
+    enabled: Boolean(shopId),
+  });
+
+  const followMutation = useMutation({
+    mutationFn: (currentlyFollowing) =>
+      currentlyFollowing
+        ? catalogApi.unfollowShop(shop.id)
+        : catalogApi.followShop(shop.id),
+    onSuccess: (_, wasFollowing) => {
+      queryClient.invalidateQueries({ queryKey: ['shop', 'profile', shopId] });
+      setNotice(
+        wasFollowing
+          ? `Đã bỏ theo dõi ${shop?.name}.`
+          : `Đã theo dõi ${shop?.name}.`
+      );
+    },
+  });
+
+  const handleToggleFollow = () => {
+    if (!shop) return;
+    requireAuth(
+      () => {
+        followMutation.mutate(Boolean(shop.is_following));
+      },
+      {
+        heading: 'Đăng nhập để theo dõi cửa hàng',
+        title: shop.name,
+        subtitle: 'Nhận thông báo sớm về voucher độc quyền và sản phẩm mới',
+      }
+    );
+  };
+
+  const handleChatShop = () => {
+    if (!shop) return;
+    requireAuth(
+      () => {
+        setNotice(`Đã mở yêu cầu trò chuyện với ${shop.name}.`);
+      },
+      {
+        heading: 'Đăng nhập để nhắn tin với Shop',
+        title: shop.name,
+        subtitle: 'Trao đổi trực tiếp về sản phẩm và chính sách bảo hành',
+      }
+    );
+  };
+
+  const handleSaveVoucher = (voucher) => {
+    requireAuth(
+      () => {
+        setSavedVouchers((prev) => {
+          const next = new Set(prev);
+          next.add(voucher.id);
+          return next;
+        });
+        setNotice(`Đã lưu mã giảm giá ${voucher.code} (${voucher.title}).`);
+      },
+      {
+        heading: 'Đăng nhập để lưu Voucher của Shop',
+        title: `${voucher.code} · ${voucher.title}`,
+        subtitle: voucher.subtitle,
+      }
+    );
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      {/* Brand Blue Shop Header matching Penpot 10 - Shop Storefront */}
+      <View className="bg-taca-buyer px-3 pb-4 pt-2">
+        <View className="flex-row items-center justify-between">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#FFFFFF" />
+          </Pressable>
+
+          <Text
+            numberOfLines={1}
+            className="flex-1 px-2 text-center text-sm font-bold text-white"
+          >
+            Gian hàng chính hãng
+          </Text>
+
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/search',
+                params: { q: shop?.name || '' },
+              })
+            }
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Tìm trong shop"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <Search size={19} color="#FFFFFF" />
+          </Pressable>
+        </View>
+
+        {shop ? (
+          <View className="mt-2 px-1">
+            <View className="flex-row items-center gap-3">
+              <View className="h-14 w-14 items-center justify-center rounded-full border-2 border-white/40 bg-white">
+                <Text className="text-base font-bold text-taca-buyer">
+                  {shop.initials || 'TC'}
+                </Text>
+              </View>
+
+              <View className="flex-1">
+                <View className="flex-row flex-wrap items-center gap-1.5">
+                  <Text
+                    numberOfLines={1}
+                    className="text-base font-bold text-white"
+                  >
+                    {shop.name}
+                  </Text>
+                  {shop.is_official ? (
+                    <Badge
+                      label="Taca Mall"
+                      className="bg-white/20"
+                    />
+                  ) : null}
+                </View>
+
+                <View className="mt-1 flex-row flex-wrap items-center gap-2.5">
+                  {Number(shop.rating) > 0 ? (
+                    <View className="flex-row items-center gap-1">
+                      <Star size={12} color="#FDE047" fill="#FDE047" />
+                      <Text className="text-xs font-semibold text-white">
+                        {Number(shop.rating).toFixed(1)}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text className="text-xs text-sky-100">Chưa có đánh giá</Text>
+                  )}
+                  <Text className="text-xs text-sky-100">
+                    {formatCompactNumber(shop.followers_count)} người theo dõi
+                  </Text>
+                  {shop.response_rate ? (
+                    <Text className="text-xs text-sky-100">
+                      Phản hồi {shop.response_rate}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+
+            {/* Follow & Chat CTAs */}
+            <View className="mt-3.5 flex-row gap-2.5">
+              <Pressable
+                onPress={handleToggleFollow}
+                disabled={followMutation.isPending}
+                className={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-control ${
+                  shop.is_following
+                    ? 'border border-white/50 bg-white/15'
+                    : 'bg-white'
+                }`}
+              >
+                {shop.is_following ? (
+                  <Check size={15} color="#FFFFFF" />
+                ) : (
+                  <UserPlus size={15} color="#0068A0" />
+                )}
+                <Text
+                  className={`text-xs font-bold ${
+                    shop.is_following ? 'text-white' : 'text-taca-buyer'
+                  }`}
+                >
+                  {shop.is_following ? 'Đang theo dõi' : 'Theo dõi Shop'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleChatShop}
+                className="h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-control border border-white/50 bg-white/10"
+              >
+                <MessageCircle size={15} color="#FFFFFF" />
+                <Text className="text-xs font-bold text-white">Chat ngay</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      {isLoadingShop ? (
+        <LoadingState message="Đang tải gian hàng..." />
+      ) : isShopError || !shop ? (
+        <ErrorState
+          title="Không thể tải thông tin cửa hàng"
+          message={getSafeErrorMessage(
+            shopError,
+            'Vui lòng kiểm tra kết nối mạng và thử lại.'
+          )}
+          onRetry={refetchShop}
+        />
+      ) : (
+        <>
+          {/* Shop Tabs */}
+          <View className="flex-row border-b border-taca-border bg-white px-4">
+            <Pressable
+              onPress={() => setActiveTab('products')}
+              className={`mr-6 border-b-2 py-3 ${
+                activeTab === 'products'
+                  ? 'border-taca-buyer'
+                  : 'border-transparent'
+              }`}
+            >
+              <Text
+                className={`text-sm font-bold ${
+                  activeTab === 'products'
+                    ? 'text-taca-buyer'
+                    : 'text-taca-text-muted'
+                }`}
+              >
+                Sản phẩm ({products.length})
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setActiveTab('about')}
+              className={`border-b-2 py-3 ${
+                activeTab === 'about'
+                  ? 'border-taca-buyer'
+                  : 'border-transparent'
+              }`}
+            >
+              <Text
+                className={`text-sm font-bold ${
+                  activeTab === 'about'
+                    ? 'text-taca-buyer'
+                    : 'text-taca-text-muted'
+                }`}
+              >
+                Giới thiệu
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetching}
+                onRefresh={() => {
+                  refetchShop();
+                  refetchProducts();
+                }}
+                tintColor="#0068A0"
+                colors={['#0068A0']}
+              />
+            }
+          >
+            {notice ? (
+              <View className="mb-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
+                <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
+                  {notice}
+                </Text>
+                <Pressable onPress={() => setNotice('')} hitSlop={8}>
+                  <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Shop Vouchers */}
+            {Array.isArray(shop.vouchers) && shop.vouchers.length > 0 ? (
+              <View className="mb-4">
+                <View className="mb-2 flex-row items-center gap-1.5">
+                  <Ticket size={15} color="#0068A0" />
+                  <Text className="text-sm font-bold text-taca-text-main">
+                    Voucher của Shop
+                  </Text>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10 }}
+                >
+                  {shop.vouchers.map((voucher) => {
+                    const isSaved = savedVouchers.has(voucher.id);
+                    return (
+                      <View
+                        key={voucher.id}
+                        className="w-60 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light p-3"
+                      >
+                        <View className="flex-1 pr-2">
+                          <Text className="text-xs font-bold text-taca-buyer">
+                            {voucher.title}
+                          </Text>
+                          <Text className="mt-0.5 text-[11px] text-taca-text-muted">
+                            {voucher.subtitle}
+                          </Text>
+                          <Text className="mt-1 text-[10px] font-bold text-taca-text-main">
+                            Mã: {voucher.code}
+                          </Text>
+                        </View>
+
+                        <Pressable
+                          onPress={() => handleSaveVoucher(voucher)}
+                          disabled={isSaved}
+                          className={`rounded-control px-3 py-1.5 ${
+                            isSaved ? 'bg-slate-200' : 'bg-taca-buyer'
+                          }`}
+                        >
+                          <Text
+                            className={`text-[11px] font-bold ${
+                              isSaved ? 'text-slate-600' : 'text-white'
+                            }`}
+                          >
+                            {isSaved ? 'Đã lưu' : 'Lưu'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {activeTab === 'products' ? (
+              <View>
+                {/* Sort Pills */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  className="mb-3"
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {SHOP_SORT_OPTIONS.map((opt) => {
+                    const active = sort === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        onPress={() => setSort(opt.id)}
+                        className={`rounded-pill border px-3.5 py-1.5 ${
+                          active
+                            ? 'border-taca-buyer bg-taca-buyer-light'
+                            : 'border-taca-border bg-white'
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                          }`}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {isLoadingProducts ? (
+                  <LoadingState message="Đang tải sản phẩm của Shop..." />
+                ) : products.length === 0 ? (
+                  <EmptyState
+                    icon={<Package size={26} color="#0068A0" />}
+                    title="Shop chưa có sản phẩm nào"
+                    description="Quay lại sau để khám phá các mặt hàng mới từ gian hàng này."
+                  />
+                ) : (
+                  <View className="flex-row flex-wrap justify-between gap-y-3">
+                    {products.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        isLiked={isLiked(product.id)}
+                        onPress={(p) => router.push(`/product/${p.id}`)}
+                        onToggleWishlist={toggleWishlist}
+                      />
+                    ))}
+                  </View>
+                )}
+              </View>
+            ) : (
+              /* About Shop Tab */
+              <View className="gap-3">
+                <View className="rounded-card border border-taca-border bg-white p-4">
+                  <Text className="text-sm font-bold text-taca-text-main">
+                    Giới thiệu gian hàng
+                  </Text>
+                  <Text className="mt-2 text-xs leading-5 text-slate-600">
+                    {shop.description ||
+                      'Gian hàng đối tác chính thức trên hệ thống thương mại điện tử Taca.'}
+                  </Text>
+                </View>
+
+                <View className="gap-3 rounded-card border border-taca-border bg-white p-4">
+                  <Text className="text-sm font-bold text-taca-text-main">
+                    Thông tin hoạt động
+                  </Text>
+
+                  <View className="flex-row items-center gap-2.5">
+                    <MapPin size={15} color="#0068A0" />
+                    <Text className="text-xs text-slate-700">
+                      Kho giao hàng: <Text className="font-semibold">{shop.location || 'TP.HCM'}</Text>
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center gap-2.5">
+                    <Clock size={15} color="#0068A0" />
+                    <Text className="text-xs text-slate-700">
+                      Trạng thái: <Text className="font-semibold">{shop.response_time || 'Hoạt động gần đây'}</Text>
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center gap-2.5">
+                    <ShieldCheck size={15} color="#10A048" />
+                    <Text className="text-xs text-slate-700">
+                      Đơn vị vận hành:{' '}
+                      <Text className="font-semibold">
+                        {shop.business_name || shop.name}
+                      </Text>
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        </>
+      )}
+    </SafeAreaView>
+  );
+}

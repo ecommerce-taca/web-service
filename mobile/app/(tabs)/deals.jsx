@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,20 +8,7 @@ import { Bell, Clock, Flame, ShoppingBag, Zap } from 'lucide-react-native';
 import { EmptyState, ErrorState, LoadingState } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
-import { useAuth } from '../../src/providers/AuthProvider';
-
-const FLASH_SLOTS = [
-  { id: '09:00', time: '09:00', status: 'Đã kết thúc', active: false },
-  { id: '12:00', time: '12:00', status: 'Đang diễn ra', active: true },
-  { id: '15:00', time: '15:00', status: 'Sắp mở bán', active: false },
-  { id: '21:00', time: '21:00', status: 'Sắp mở bán', active: false },
-];
-
-const formatPriceVnd = (value) => {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'Liên hệ';
-  return `${numeric.toLocaleString('vi-VN')}đ`;
-};
+import { formatPriceVnd } from '../../src/lib/format';
 
 const formatCountdown = (totalSeconds) => {
   const safe = Math.max(0, totalSeconds);
@@ -31,20 +19,12 @@ const formatCountdown = (totalSeconds) => {
 };
 
 export default function DealsScreen() {
-  const { requireAuth } = useAuth();
-  const [selectedSlot, setSelectedSlot] = useState('12:00');
-  const [remainingSeconds, setRemainingSeconds] = useState(2 * 3600 + 14 * 60 + 36);
-  const [actionNotice, setActionNotice] = useState('');
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const router = useRouter();
+  const [selectedSlotOverride, setSelectedSlotOverride] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const {
-    data: deals = [],
+    data,
     isLoading,
     isRefetching,
     isError,
@@ -55,20 +35,29 @@ export default function DealsScreen() {
     queryFn: () => catalogApi.getFlashDeals(),
   });
 
-  const activeSlotDeals = deals.filter((item) => item.slot === selectedSlot);
+  const slots = data?.slots || [];
+  const deals = data?.deals || [];
+  const baseCountdown = Number(data?.countdownSeconds || 0);
+  const selectedSlot = selectedSlotOverride ?? data?.activeSlotId ?? null;
 
-  const handleBuyDeal = (deal) => {
-    if (deal.soldOut) return;
-    requireAuth(
-      () => {
-        setActionNotice(`Đã giữ suất "${deal.name}" (${formatPriceVnd(deal.price)}).`);
-      },
-      {
-        heading: 'Đăng nhập để săn Deal Flash Sale',
-        title: deal.name,
-        subtitle: `Giá ưu đãi ${formatPriceVnd(deal.price)} · Số lượng có hạn`,
-      }
-    );
+  useEffect(() => {
+    if (baseCountdown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [baseCountdown]);
+
+  const remainingSeconds = Math.max(0, baseCountdown - elapsedSeconds);
+
+  const visibleDeals =
+    slots.length > 0 && selectedSlot
+      ? deals.filter((item) => item.slot === selectedSlot)
+      : deals;
+
+  const handleOpenProduct = (deal) => {
+    if (!deal?.productId) return;
+    router.push(`/product/${deal.productId}`);
   };
 
   return (
@@ -81,48 +70,49 @@ export default function DealsScreen() {
             <Text className="text-lg font-bold text-white">Deal Hot Mỗi Ngày</Text>
           </View>
 
-          <View className="flex-row items-center gap-1.5 rounded-pill bg-black/25 px-2.5 py-1">
-            <Clock size={12} color="#FFFFFF" />
-            <Text className="text-xs font-bold text-white">
-              {formatCountdown(remainingSeconds)}
-            </Text>
-          </View>
+          {baseCountdown > 0 ? (
+            <View className="flex-row items-center gap-1.5 rounded-pill bg-black/25 px-2.5 py-1">
+              <Clock size={12} color="#FFFFFF" />
+              <Text className="text-xs font-bold text-white">
+                {formatCountdown(remainingSeconds)}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
-        {/* Time Slot Selector */}
-        <View className="mt-3 flex-row gap-2">
-          {FLASH_SLOTS.map((slot) => {
-            const isSelected = selectedSlot === slot.id;
-            return (
-              <Pressable
-                key={slot.id}
-                onPress={() => {
-                  setSelectedSlot(slot.id);
-                  setActionNotice('');
-                }}
-                className={`flex-1 items-center rounded-control py-1.5 ${
-                  isSelected ? 'bg-white' : 'bg-white/15'
-                }`}
-              >
-                <Text
-                  className={`text-xs font-bold ${
-                    isSelected ? 'text-taca-sale' : 'text-white'
+        {/* Time Slot Selector — chỉ hiển thị khi có khung giờ thực từ dữ liệu */}
+        {slots.length > 0 ? (
+          <View className="mt-3 flex-row gap-2">
+            {slots.map((slot) => {
+              const isSelected = selectedSlot === slot.id;
+              return (
+                <Pressable
+                  key={slot.id}
+                  onPress={() => setSelectedSlotOverride(slot.id)}
+                  className={`flex-1 items-center rounded-control py-1.5 ${
+                    isSelected ? 'bg-white' : 'bg-white/15'
                   }`}
                 >
-                  {slot.time}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  className={`mt-0.5 text-[10px] font-medium ${
-                    isSelected ? 'text-taca-text-main' : 'text-rose-100'
-                  }`}
-                >
-                  {slot.status}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Text
+                    className={`text-xs font-bold ${
+                      isSelected ? 'text-taca-sale' : 'text-white'
+                    }`}
+                  >
+                    {slot.time}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    className={`mt-0.5 text-[10px] font-medium ${
+                      isSelected ? 'text-taca-text-main' : 'text-rose-100'
+                    }`}
+                  >
+                    {slot.status}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
 
       <ScrollView
@@ -137,29 +127,18 @@ export default function DealsScreen() {
           />
         }
       >
-        {actionNotice ? (
-          <View className="mb-3 flex-row items-center justify-between rounded-card border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
-            <Text className="flex-1 pr-2 text-xs font-medium text-emerald-800">
-              {actionNotice}
-            </Text>
-            <Pressable onPress={() => setActionNotice('')} hitSlop={8}>
-              <Text className="text-xs font-bold text-emerald-700">Đóng</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
         {isLoading ? (
-          <LoadingState message="Đang tải khung giờ Flash Sale..." />
+          <LoadingState message="Đang tải chương trình ưu đãi..." />
         ) : isError ? (
           <ErrorState
             title="Chưa thể tải danh sách ưu đãi"
             message={getSafeErrorMessage(
               error,
-              'Không thể tải danh sách Flash Sale. Vui lòng thử lại.'
+              'Không thể tải danh sách ưu đãi. Vui lòng thử lại.'
             )}
             onRetry={refetch}
           />
-        ) : activeSlotDeals.length === 0 ? (
+        ) : visibleDeals.length === 0 ? (
           <EmptyState
             icon={
               selectedSlot === '09:00' ? (
@@ -169,112 +148,145 @@ export default function DealsScreen() {
               )
             }
             title={
-              selectedSlot === '09:00'
+              slots.length > 0 && selectedSlot === '09:00'
                 ? 'Khung giờ 09:00 đã kết thúc'
-                : `Khung giờ ${selectedSlot} sắp mở bán`
+                : slots.length > 0 && selectedSlot
+                  ? `Khung giờ ${selectedSlot} sắp mở bán`
+                  : 'Chưa có chương trình ưu đãi phù hợp'
             }
             description={
-              selectedSlot === '09:00'
-                ? 'Chuyển sang khung giờ 12:00 đang diễn ra để săn các sản phẩm giảm sâu đến 40%.'
-                : 'Quay lại khung giờ 12:00 đang diễn ra hoặc đặt lịch nhắc khi khung giờ mới mở bán.'
+              slots.length > 0 && data?.activeSlotId
+                ? `Chuyển sang khung giờ ${data.activeSlotId} đang diễn ra để săn các sản phẩm giảm sâu.`
+                : 'Hệ thống sẽ tự động cập nhật khi có sản phẩm khuyến mãi mới từ gian hàng.'
             }
-            actionLabel="Xem khung 12:00 đang diễn ra"
-            onAction={() => setSelectedSlot('12:00')}
+            actionLabel={
+              slots.length > 0 && data?.activeSlotId
+                ? `Xem khung ${data.activeSlotId} đang diễn ra`
+                : 'Tải lại'
+            }
+            onAction={() => {
+              if (slots.length > 0 && data?.activeSlotId) {
+                setSelectedSlotOverride(data.activeSlotId);
+              } else {
+                refetch();
+              }
+            }}
           />
         ) : (
           <View className="gap-3">
-            {activeSlotDeals.map((deal) => (
-              <View
-                key={deal.id}
-                className="flex-row gap-3 rounded-card border border-taca-border bg-white p-3"
-              >
-                <View className="relative h-24 w-24 overflow-hidden rounded-control bg-slate-100">
-                  {deal.image ? (
-                    <Image
-                      source={{ uri: deal.image }}
-                      style={{ width: '100%', height: '100%' }}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
-                    />
-                  ) : (
-                    <View className="flex-1 items-center justify-center">
-                      <ShoppingBag size={24} color="#94A3B8" />
-                    </View>
-                  )}
-
-                  {deal.discountLabel ? (
-                    <View className="absolute left-1.5 top-1.5 rounded bg-taca-sale px-1.5 py-0.5">
-                      <Text className="text-[10px] font-bold text-white">
-                        {deal.discountLabel}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <View className="flex-1 justify-between">
-                  <Text
-                    numberOfLines={2}
-                    className="text-sm font-semibold leading-5 text-taca-text-main"
+            {visibleDeals.map((deal) => {
+              const hasProgress = typeof deal.soldPercent === 'number';
+              return (
+                <View
+                  key={deal.id}
+                  className="flex-row gap-3 rounded-card border border-taca-border bg-white p-3"
+                >
+                  <Pressable
+                    onPress={() => handleOpenProduct(deal)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem ${deal.name}`}
+                    className="relative h-24 w-24 overflow-hidden rounded-control bg-slate-100 active:opacity-90"
                   >
-                    {deal.name}
-                  </Text>
+                    {deal.image ? (
+                      <Image
+                        source={{ uri: deal.image }}
+                        style={{ width: '100%', height: '100%' }}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                      />
+                    ) : (
+                      <View className="flex-1 items-center justify-center">
+                        <ShoppingBag size={24} color="#94A3B8" />
+                      </View>
+                    )}
 
-                  <View className="mt-1 flex-row items-baseline gap-2">
-                    <Text className="text-base font-bold text-taca-sale">
-                      {formatPriceVnd(deal.price)}
-                    </Text>
-                    {deal.originalPrice > deal.price ? (
-                      <Text className="text-xs text-slate-400 line-through">
-                        {formatPriceVnd(deal.originalPrice)}
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  <View className="mt-2 flex-row items-end justify-between gap-2">
-                    <View className="flex-1">
-                      <View className="mb-1 flex-row items-center gap-1">
-                        <Flame
-                          size={11}
-                          color={deal.soldOut ? '#94A3B8' : '#E11D48'}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          className={`text-[11px] font-medium ${
-                            deal.soldOut ? 'text-slate-400' : 'text-taca-sale'
-                          }`}
-                        >
-                          {deal.statusText}
+                    {deal.discountLabel ? (
+                      <View className="absolute left-1.5 top-1.5 rounded bg-taca-sale px-1.5 py-0.5">
+                        <Text className="text-[10px] font-bold text-white">
+                          {deal.discountLabel}
                         </Text>
                       </View>
-                      <View className="h-1.5 w-full overflow-hidden rounded-full bg-rose-100">
-                        <View
-                          className={`h-full rounded-full ${
-                            deal.soldOut ? 'bg-slate-300' : 'bg-taca-sale'
-                          }`}
-                          style={{ width: `${Math.min(100, Math.max(8, deal.soldPercent || 0))}%` }}
-                        />
-                      </View>
-                    </View>
+                    ) : null}
+                  </Pressable>
 
+                  <View className="flex-1 justify-between">
                     <Pressable
-                      onPress={() => handleBuyDeal(deal)}
-                      disabled={deal.soldOut}
-                      className={`h-9 items-center justify-center rounded-control px-3 ${
-                        deal.soldOut ? 'bg-slate-200' : 'bg-taca-buyer'
-                      }`}
+                      onPress={() => handleOpenProduct(deal)}
+                      accessibilityRole="button"
+                      accessibilityLabel={deal.name}
+                      className="active:opacity-80"
                     >
                       <Text
-                        className={`text-xs font-bold ${
-                          deal.soldOut ? 'text-slate-500' : 'text-white'
+                        numberOfLines={2}
+                        className="text-sm font-semibold leading-5 text-taca-text-main"
+                      >
+                        {deal.name}
+                      </Text>
+
+                      <View className="mt-1 flex-row items-baseline gap-2">
+                        <Text className="text-base font-bold text-taca-sale">
+                          {formatPriceVnd(deal.price)}
+                        </Text>
+                        {Number(deal.originalPrice) > Number(deal.price) ? (
+                          <Text className="text-xs text-slate-400 line-through">
+                            {formatPriceVnd(deal.originalPrice)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+
+                    <View className="mt-2 flex-row items-end justify-between gap-2">
+                      <View className="flex-1">
+                        {deal.statusText ? (
+                          <View className="mb-1 flex-row items-center gap-1">
+                            <Flame
+                              size={11}
+                              color={deal.soldOut ? '#94A3B8' : '#E11D48'}
+                            />
+                            <Text
+                              numberOfLines={1}
+                              className={`text-[11px] font-medium ${
+                                deal.soldOut ? 'text-slate-400' : 'text-taca-sale'
+                              }`}
+                            >
+                              {deal.statusText}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {hasProgress ? (
+                          <View className="h-1.5 w-full overflow-hidden rounded-full bg-rose-100">
+                            <View
+                              className={`h-full rounded-full ${
+                                deal.soldOut ? 'bg-slate-300' : 'bg-taca-sale'
+                              }`}
+                              style={{
+                                width: `${Math.min(100, Math.max(8, deal.soldPercent))}%`,
+                              }}
+                            />
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <Pressable
+                        onPress={() => handleOpenProduct(deal)}
+                        disabled={deal.soldOut}
+                        className={`h-9 items-center justify-center rounded-control px-3 ${
+                          deal.soldOut ? 'bg-slate-200' : 'bg-taca-buyer'
                         }`}
                       >
-                        {deal.soldOut ? 'Hết suất' : 'Mua ngay'}
-                      </Text>
-                    </Pressable>
+                        <Text
+                          className={`text-xs font-bold ${
+                            deal.soldOut ? 'text-slate-500' : 'text-white'
+                          }`}
+                        >
+                          {deal.soldOut ? 'Hết suất' : 'Xem & Mua'}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
       </ScrollView>
