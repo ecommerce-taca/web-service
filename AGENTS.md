@@ -26,6 +26,7 @@ Dự án áp dụng mô hình phân tầng tài liệu ngữ cảnh (Hierarchica
 | **Seller (Remote)** | [apps/seller/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/seller/AGENTS.md) | Merchant Dashboard, Onboarding 4 bước, SKU Matrix tổ hợp, Inventory, Realtime SSE |
 | **Admin (Remote)** | [apps/admin/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/admin/AGENTS.md) | System Portal, RBAC, 2FA/Step-Up MFA, KYC, Catalog/VAT, Inventory, Vouchers, Finance |
 | **Landing** | [apps/landing/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/apps/landing/AGENTS.md) | Trang giới thiệu & điều hướng nền tảng Taca Ecommerce |
+| **Mobile (Buyer)** | [mobile/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/mobile/AGENTS.md) | Ứng dụng di động React Native + Expo (cô lập dependency, share `shared/`) |
 | **Shared Primitives** | [shared/ui-components/AGENTS.md](file:///d:/di_hoc/taca_ecommerce/shared/ui-components/AGENTS.md) | Thư viện Design System chung (`@taca/ui-components`), Zero-logic, PropTypes |
 | **Project Skills** | [.agent/skills/](file:///d:/di_hoc/taca_ecommerce/.agent/skills/) | Bộ skill chuyên biệt cho tích hợp API, Micro-Frontend & API Functional Testing |
 | **Scripts & Tests** | [scripts/README.md](file:///d:/di_hoc/taca_ecommerce/scripts/README.md) | Bộ script seed đa ngành hàng & test chức năng 11 services qua API Gateway |

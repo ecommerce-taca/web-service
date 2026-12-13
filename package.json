@@ -16,6 +16,10 @@
     "serve:remotes": "concurrently \"npm run preview --host -w @taca/buyer\" \"npm run preview --host -w @taca/seller\" \"npm run preview --host -w @taca/admin\"",
     "dev:shell": "npm run dev --host -w @taca/shell",
     "dev:landing": "npm run dev --host -w @taca/landing",
+    "dev:mobile": "npm run start --prefix mobile",
+    "dev:mobile:clear": "npm run start:clear --prefix mobile",
+    "dev:mobile:tunnel": "npm run start:tunnel --prefix mobile",
+    "lint:mobile": "npm run lint --prefix mobile",
     "dev": "concurrently \"npm run build:remotes && npm run serve:remotes\" \"npm run dev:shell\"",
     "prepare": "husky"
   },
@@ -34,6 +38,6 @@
     "puppeteer": "^25.11.0"
   },
   "lint-staged": {
-    "*.{js,jsx}": "eslint --fix"
+    "*.{js,jsx}": "eslint --fix --no-warn-ignored"
   }
 }

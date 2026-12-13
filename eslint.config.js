@@ -6,7 +6,7 @@ import react from 'eslint-plugin-react';
 
 export default [
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/.husky/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/.husky/**', 'mobile/**'],
   },
   {
     files: ['**/*.{js,jsx,mjs,cjs}'],
