@@ -8,15 +8,18 @@ import {
   MOCK_SHOPS,
   mockDelay,
 } from '../../../lib/mock-data';
-import { followingShopStorage } from '../../../lib/storage';
+import { followingShopStorage, tokenStorage } from '../../../lib/storage';
 import {
   normalizeCategory,
   normalizeProductList,
 } from '../../../../../shared/utils/adapters/product.adapter';
 import {
   buildSearchQueryParams,
+  normalizeCatalogCard,
+  normalizePublicShop,
   normalizeRemoteProductDetail,
   normalizeSearchItem,
+  normalizeSuggestResponse,
   sanitizeCatalogQueryParams,
 } from './catalog-mapper';
 
@@ -78,10 +81,7 @@ export const catalogApi = {
         : Array.isArray(payload?.products)
           ? payload.products
           : [];
-    return normalizeProductList(items).map((p) => ({
-      ...p,
-      image: p.image === 'https://placehold.co/400' ? '' : p.image,
-    }));
+    return items.map(normalizeCatalogCard);
   },
 
   getCategories: async () => {
@@ -195,20 +195,13 @@ export const catalogApi = {
       };
     }
 
+    // Real BE (search-service SuggestQueryDto): dùng ?prefix=...&limit=... (không dùng q!)
     const response = await apiClient.get('/search/suggest', {
-      params: { q: trimmed },
+      params: { prefix: trimmed, limit: 8 },
       signal,
     });
     const unwrapped = unwrapApiResponse(response);
-    return {
-      keywords: Array.isArray(unwrapped?.keywords) ? unwrapped.keywords : [],
-      categories: Array.isArray(unwrapped?.categories)
-        ? unwrapped.categories
-        : [],
-      topProducts: Array.isArray(unwrapped?.topProducts)
-        ? unwrapped.topProducts
-        : [],
-    };
+    return normalizeSuggestResponse(unwrapped);
   },
 
   searchProducts: async (params = {}, { signal } = {}) => {
@@ -385,10 +378,7 @@ export const catalogApi = {
       : Array.isArray(payload?.items)
         ? payload.items
         : [];
-    const items = normalizeProductList(rawItems).map((p) => ({
-      ...p,
-      image: p.image === 'https://placehold.co/400' ? '' : p.image,
-    }));
+    const items = rawItems.map(normalizeCatalogCard);
     return {
       items,
       total: response?.meta?.total ?? items.length,
@@ -511,37 +501,48 @@ export const catalogApi = {
 
     const response = await apiClient.get(`/shops/${shopId}`);
     const payload = unwrapApiResponse(response) || {};
-    let followersCount = Number(
-      payload.followers_count ?? payload.follower_count ?? -1
-    );
-    if (followersCount < 0) {
+    let fallbackFollowers = 0;
+    if (
+      payload.follower_count === undefined &&
+      payload.followers_count === undefined
+    ) {
       try {
         const countRes = await apiClient.get(`/shops/${shopId}/followers/count`);
         const countPayload = unwrapApiResponse(countRes);
-        followersCount = Number(countPayload?.followers_count ?? 0);
+        fallbackFollowers = Number(
+          countPayload?.follower_count ?? countPayload?.followers_count ?? 0
+        );
       } catch {
-        followersCount = 0;
+        fallbackFollowers = 0;
       }
     }
 
-    const name = payload.name || 'Gian hàng Taca';
-    return {
-      id: String(payload.id || payload.shop_id || shopId),
-      name,
-      initials: name.trim().slice(0, 2).toUpperCase() || 'TC',
-      business_name: payload.business_name || '',
-      description: payload.description || '',
-      rating: Number(payload.rating ?? 0),
-      rating_count: Number(payload.rating_count ?? 0),
-      followers_count: followersCount,
-      response_rate: payload.response_rate || '',
-      response_time: payload.response_time || '',
-      products_count: Number(payload.products_count ?? 0),
-      is_official: Boolean(payload.is_official),
-      is_following: Boolean(payload.is_following),
-      location: payload.location || '',
-      vouchers: Array.isArray(payload.vouchers) ? payload.vouchers : [],
-    };
+    // GetPublicShopResponse không chứa is_following -> kiểm tra /users/me/following khi đã đăng nhập
+    let isFollowing = Boolean(payload.is_following);
+    if (payload.is_following === undefined) {
+      try {
+        const accessToken = await tokenStorage.getAccessToken();
+        if (accessToken) {
+          const followRes = await apiClient.get('/users/me/following', {
+            params: { page: 1, size: 100 },
+          });
+          const followList = unwrapApiResponse(followRes);
+          if (Array.isArray(followList)) {
+            const targetId = String(payload.id || shopId);
+            isFollowing = followList.some(
+              (entry) => String(entry?.shop_id || entry?.id || '') === targetId
+            );
+          }
+        }
+      } catch {
+        // Bỏ qua nếu chưa đăng nhập hoặc lỗi tạm thời
+      }
+    }
+
+    return normalizePublicShop(
+      { ...payload, id: payload.id || shopId },
+      { fallbackFollowers, isFollowing }
+    );
   },
 
   getShopProducts: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
@@ -570,10 +571,7 @@ export const catalogApi = {
       : Array.isArray(payload?.items)
         ? payload.items
         : [];
-    return normalizeProductList(items).map((p) => ({
-      ...p,
-      image: p.image === 'https://placehold.co/400' ? '' : p.image,
-    }));
+    return items.map(normalizeCatalogCard);
   },
 
   followShop: async (shopId) => {

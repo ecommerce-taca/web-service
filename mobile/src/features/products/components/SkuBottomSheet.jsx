@@ -103,8 +103,9 @@ export function SkuBottomSheet({
 
   const handleConfirm = () => {
     for (const group of attributeGroups) {
-      if (!selectedAttrs[group.name]) {
-        setMissingGroup(group.name);
+      const attrKey = group.key || group.name;
+      if (!selectedAttrs[attrKey]) {
+        setMissingGroup(group.name || attrKey);
         return;
       }
     }
@@ -171,7 +172,10 @@ export function SkuBottomSheet({
                 >
                   Đã chọn:{' '}
                   {attributeGroups
-                    .map((g) => selectedAttrs[g.name] || `Chưa chọn ${g.name}`)
+                    .map((g) => {
+                      const attrKey = g.key || g.name;
+                      return selectedAttrs[attrKey] || `Chưa chọn ${g.name}`;
+                    })
                     .join(' · ')}
                 </Text>
               ) : null}
@@ -195,11 +199,12 @@ export function SkuBottomSheet({
           >
             {/* Attribute Groups */}
             {attributeGroups.map((group) => {
-              const isMissing = missingGroup === group.name;
+              const attrKey = group.key || group.name;
+              const isMissing = missingGroup === (group.name || attrKey);
               const isColorSwatch = group.display_as === 'COLOR_SWATCH';
               return (
                 <View
-                  key={group.name}
+                  key={attrKey}
                   className={
                     isMissing
                       ? 'rounded-card border border-rose-200 bg-rose-50/60 p-3'
@@ -219,10 +224,10 @@ export function SkuBottomSheet({
 
                   <View className="flex-row flex-wrap gap-2">
                     {(group.values || []).map((val) => {
-                      const active = selectedAttrs[group.name] === val;
+                      const active = selectedAttrs[attrKey] === val;
                       const inStock = isOptionInStock(
                         skus,
-                        group.name,
+                        attrKey,
                         val,
                         selectedAttrs
                       );
@@ -233,7 +238,7 @@ export function SkuBottomSheet({
                         <Pressable
                           key={val}
                           disabled={!inStock}
-                          onPress={() => handleSelectOption(group.name, val)}
+                          onPress={() => handleSelectOption(attrKey, val)}
                           className={`flex-row items-center gap-2 rounded-control border px-3.5 py-2.5 ${
                             !inStock
                               ? 'border-slate-200 bg-slate-100 opacity-50'

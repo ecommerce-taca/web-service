@@ -1,6 +1,7 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
+import { normalizeContainsFavorites } from '../../home/services/catalog-mapper';
 
 const readMockFavoriteIds = async () => {
   const ids = await appStorage.getJSON(STORAGE_KEYS.FAVORITES, []);
@@ -82,6 +83,6 @@ export const favoritesApi = {
       params: { product_ids: ids.join(',') },
     });
     const payload = unwrapApiResponse(response);
-    return Array.isArray(payload) ? payload.map(String) : [];
+    return normalizeContainsFavorites(payload);
   },
 };

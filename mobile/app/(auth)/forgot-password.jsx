@@ -63,8 +63,8 @@ export default function ForgotPasswordScreen() {
       setError('Vui lòng nhập mã xác thực từ email.');
       return;
     }
-    if (newPassword.length < 8) {
-      setError('Mật khẩu mới cần tối thiểu 8 ký tự.');
+    if (newPassword.length < 12 || newPassword.length > 72) {
+      setError('Mật khẩu mới cần từ 12 đến 72 ký tự theo yêu cầu bảo mật.');
       return;
     }
     if (newPassword !== confirmPassword) {

@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   Clock,
   Search as SearchIcon,
+  ShoppingBag,
   SlidersHorizontal,
   Tag,
   Trash2,
@@ -336,12 +337,16 @@ export default function SearchScreen() {
                         onPress={() => router.push(`/product/${item.id}`)}
                         className="flex-row items-center gap-3 rounded-card border border-taca-border bg-taca-surface p-2.5"
                       >
-                        <View className="h-12 w-12 overflow-hidden rounded-control bg-white">
-                          <Image
-                            source={{ uri: item.thumbnail }}
-                            style={{ width: '100%', height: '100%' }}
-                            contentFit="cover"
-                          />
+                        <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-control bg-white">
+                          {item.thumbnail ? (
+                            <Image
+                              source={{ uri: item.thumbnail }}
+                              style={{ width: '100%', height: '100%' }}
+                              contentFit="cover"
+                            />
+                          ) : (
+                            <ShoppingBag size={18} color="#94A3B8" />
+                          )}
                         </View>
                         <View className="flex-1">
                           <Text
@@ -350,9 +355,15 @@ export default function SearchScreen() {
                           >
                             {item.title}
                           </Text>
-                          <Text className="mt-0.5 text-xs font-bold text-taca-sale">
-                            {formatPriceVnd(item.price)}
-                          </Text>
+                          {Number(item.price) > 0 ? (
+                            <Text className="mt-0.5 text-xs font-bold text-taca-sale">
+                              {formatPriceVnd(item.price)}
+                            </Text>
+                          ) : (
+                            <Text className="mt-0.5 text-[11px] font-medium text-taca-buyer">
+                              Xem chi tiết sản phẩm
+                            </Text>
+                          )}
                         </View>
                       </Pressable>
                     ))}
