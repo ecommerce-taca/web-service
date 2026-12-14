@@ -71,8 +71,18 @@ const MOCK_DELIVERIES = [
   },
 ];
 
+const createAbortError = () => {
+  const err = new Error('canceled');
+  err.name = 'AbortError';
+  err.code = 'ERR_CANCELED';
+  return err;
+};
+
 export const notificationApi = {
-  getNotifications: async ({ page = 1, size = 20, read_status, category } = {}) => {
+  getNotifications: async ({ page = 1, size = 20, read_status, category, signal } = {}) => {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (isMockMode()) {
       const filtered = MOCK_NOTIFICATIONS.filter((item) => {
         if (read_status === 'UNREAD' && item.read) return false;
@@ -94,29 +104,49 @@ export const notificationApi = {
       ...(read_status && read_status !== 'ALL' ? { read_status } : {}),
       ...(category && category !== 'ALL' ? { category } : {}),
     };
-    return apiClient.get('/notifications', { params });
+    return apiClient.get('/notifications', {
+      params,
+      ...(signal ? { signal } : {}),
+    });
   },
 
-  getUnreadCount: async () => {
+  getUnreadCount: async ({ signal } = {}) => {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (isMockMode()) {
       return createResponseEnvelope({
         unread_count: MOCK_NOTIFICATIONS.filter((n) => !n.read).length,
       });
     }
-    return apiClient.get('/notifications/unread-count');
+    return apiClient.get('/notifications/unread-count', signal ? { signal } : undefined);
   },
 
-  markRead: async (notificationId) => {
+  markRead: async (notificationId, { signal } = {}) => {
     if (!notificationId) throw new Error('notificationId is required');
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (isMockMode()) {
       const target = MOCK_NOTIFICATIONS.find((n) => n.notification_id === notificationId);
       if (target) target.read = true;
       return createResponseEnvelope({ notification_id: notificationId, read: true });
     }
-    return apiClient.patch(`/notifications/${notificationId}/read`, {});
+    return apiClient.patch(
+      `/notifications/${notificationId}/read`,
+      {},
+      signal ? { signal } : undefined
+    );
   },
 
-  markAllRead: async (before) => {
+  markAllRead: async (before, options = {}) => {
+    const isOptionsObject = before && typeof before === 'object' && 'signal' in before;
+    const resolvedBefore = isOptionsObject ? before.before : before;
+    const resolvedSignal = isOptionsObject ? before.signal : options?.signal;
+
+    if (resolvedSignal?.aborted) {
+      throw createAbortError();
+    }
     if (isMockMode()) {
       let count = 0;
       MOCK_NOTIFICATIONS.forEach((n) => {
@@ -127,7 +157,11 @@ export const notificationApi = {
       });
       return createResponseEnvelope({ marked_count: count }, { unread_count: 0 });
     }
-    return apiClient.patch('/notifications/read-all', before ? { before } : {});
+    return apiClient.patch(
+      '/notifications/read-all',
+      resolvedBefore ? { before: resolvedBefore } : {},
+      resolvedSignal ? { signal: resolvedSignal } : undefined
+    );
   },
 
   getPreferences: async () => {

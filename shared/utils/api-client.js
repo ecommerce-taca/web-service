@@ -14,109 +14,279 @@ const resolveConfiguredTimeout = () => {
 
 const REFRESH_LOCK_NAME = 'taca_auth_refresh_lock';
 const REFRESH_LOCK_STORAGE_KEY = 'taca_auth_refresh_lock';
-const REFRESH_LOCK_TTL_MS = 15000;
-const REFRESH_LOCK_WAIT_MS = 15000;
+const REFRESH_LOCK_TTL_MS = 6000;
+const REFRESH_LOCK_HEARTBEAT_MS = 2000;
+const REFRESH_LOCK_WAIT_MS = 20000;
+const REFRESH_LOCK_VERIFY_MS = 15;
+const REFRESH_LOCK_POLL_MS = 50;
 const REFRESH_REQUEST_TIMEOUT_MS = 15000;
 const TAB_INSTANCE_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-const readStorageLock = () => {
-  try {
-    const raw = localStorage.getItem(REFRESH_LOCK_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-};
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const releaseStorageLock = (ownerId) => {
-  try {
-    const current = readStorageLock();
-    if (current?.owner === ownerId) {
-      localStorage.removeItem(REFRESH_LOCK_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors on cleanup
-  }
-};
-
-const waitForStorageChangeOrDelay = (delayMs) => new Promise((resolve) => {
-  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
-    setTimeout(resolve, delayMs);
-    return;
-  }
-  let settled = false;
-  const finish = () => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    if (typeof window.removeEventListener === 'function') {
-      window.removeEventListener('storage', onStorage);
-    }
-    resolve();
-  };
-  const onStorage = (e) => {
-    if (e.key === 'taca_access_token' || e.key === REFRESH_LOCK_STORAGE_KEY || e.key === null) {
-      finish();
+export const createCrossTabRefreshHandler = ({
+  lockName = REFRESH_LOCK_NAME,
+  storageKey = REFRESH_LOCK_STORAGE_KEY,
+  accessTokenKey = 'taca_access_token',
+  lockTtlMs = REFRESH_LOCK_TTL_MS,
+  heartbeatMs = REFRESH_LOCK_HEARTBEAT_MS,
+  lockWaitMs = REFRESH_LOCK_WAIT_MS,
+  verifyDelayMs = REFRESH_LOCK_VERIFY_MS,
+  pollIntervalMs = REFRESH_LOCK_POLL_MS,
+  tabId = TAB_INSTANCE_ID,
+  getNow = () => Date.now(),
+  getStorage = () => (typeof localStorage !== 'undefined' ? localStorage : null),
+  getWindow = () => (typeof window !== 'undefined' ? window : null),
+  getNavigator = () => (typeof navigator !== 'undefined' ? navigator : null),
+} = {}) => {
+  const readStorageLock = (storage) => {
+    try {
+      const raw = storage.getItem(storageKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
     }
   };
-  const timer = setTimeout(finish, delayMs);
-  window.addEventListener('storage', onStorage);
-});
 
-const runWithStorageFallbackLock = async (failedAccessToken, originalError, runRefresh) => {
-  const ownerId = `${TAB_INSTANCE_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
-  let acquired = false;
-
-  while (Date.now() < deadline) {
-    const latestToken = localStorage.getItem('taca_access_token');
-    if (latestToken && failedAccessToken && latestToken !== failedAccessToken) {
-      return latestToken;
-    }
-
-    const existingLock = readStorageLock();
-    if (!existingLock || typeof existingLock.expiresAt !== 'number' || existingLock.expiresAt <= Date.now()) {
-      try {
-        localStorage.setItem(
-          REFRESH_LOCK_STORAGE_KEY,
-          JSON.stringify({ owner: ownerId, expiresAt: Date.now() + REFRESH_LOCK_TTL_MS })
+  const renewStorageLock = (storage, ownerId) => {
+    try {
+      const current = readStorageLock(storage);
+      if (current?.owner === ownerId) {
+        storage.setItem(
+          storageKey,
+          JSON.stringify({ owner: ownerId, expiresAt: getNow() + lockTtlMs })
         );
-        const confirmed = readStorageLock();
-        if (confirmed?.owner === ownerId) {
-          acquired = true;
-          break;
-        }
+      }
+    } catch {
+      // Ignore storage errors during heartbeat renewal
+    }
+  };
+
+  const releaseStorageLock = (storage, ownerId) => {
+    try {
+      const current = readStorageLock(storage);
+      if (current?.owner === ownerId) {
+        storage.removeItem(storageKey);
+      }
+    } catch {
+      // Ignore storage errors on cleanup
+    }
+  };
+
+  const waitForStorageChangeOrDelay = (delayMs) => new Promise((resolve) => {
+    const win = getWindow();
+    if (!win || typeof win.addEventListener !== 'function') {
+      setTimeout(resolve, delayMs);
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (typeof win.removeEventListener === 'function') {
+        win.removeEventListener('storage', onStorage);
+      }
+      resolve();
+    };
+    const onStorage = (e) => {
+      if (e.key === accessTokenKey || e.key === storageKey || e.key === null) {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, delayMs);
+    win.addEventListener('storage', onStorage);
+  });
+
+  const isStorageAvailable = (storage) => {
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    try {
+      storage.getItem(storageKey);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const tryAcquireStorageLock = async (storage, ownerId) => {
+    const existingLock = readStorageLock(storage);
+    const now = getNow();
+    if (existingLock && typeof existingLock.expiresAt === 'number' && existingLock.expiresAt > now) {
+      return { status: 'busy' };
+    }
+
+    if (existingLock && typeof storage.removeItem === 'function') {
+      try {
+        storage.removeItem(storageKey);
       } catch {
-        // Storage unavailable; fall back to direct execution
-        acquired = true;
-        break;
+        // Ignore cleanup failure before attempting write
       }
     }
 
-    await waitForStorageChangeOrDelay(50);
-  }
+    try {
+      storage.setItem(
+        storageKey,
+        JSON.stringify({ owner: ownerId, expiresAt: now + lockTtlMs })
+      );
+    } catch (err) {
+      // Không được trả về acquired = true khi ghi lock thất bại (QuotaExceededError, v.v.)
+      return { status: 'write_error', error: err };
+    }
 
-  if (!acquired) {
-    const latestToken = localStorage.getItem('taca_access_token');
-    if (latestToken && failedAccessToken && latestToken !== failedAccessToken) {
+    const immediate = readStorageLock(storage);
+    if (immediate?.owner !== ownerId) {
+      return { status: 'busy' };
+    }
+    if (verifyDelayMs > 0) {
+      await sleepMs(verifyDelayMs);
+    }
+    const verified = readStorageLock(storage);
+    if (verified?.owner === ownerId) {
+      return { status: 'acquired' };
+    }
+    return { status: 'busy' };
+  };
+
+  const resolveReusableToken = (storage, failedAccessToken, initialStorageToken) => {
+    let latestToken = null;
+    try {
+      latestToken = storage.getItem(accessTokenKey);
+    } catch {
+      return null;
+    }
+    if (!latestToken) {
+      return null;
+    }
+    if (failedAccessToken && latestToken !== failedAccessToken) {
       return latestToken;
     }
-    throw attachNormalizedError(originalError);
-  }
+    if (!failedAccessToken && latestToken !== initialStorageToken) {
+      return latestToken;
+    }
+    return null;
+  };
 
-  try {
-    return await runRefresh();
-  } finally {
-    releaseStorageLock(ownerId);
-  }
+  const runWithStorageFallbackLock = async (failedAccessToken, originalError, runRefresh) => {
+    const storage = getStorage();
+    if (!isStorageAvailable(storage)) {
+      return runRefresh();
+    }
+
+    const initialStorageToken = storage.getItem(accessTokenKey);
+    const ownerId = `${tabId}-${getNow()}-${Math.random().toString(36).slice(2, 8)}`;
+    const deadline = getNow() + lockWaitMs;
+    let acquired = false;
+    let writeFailedCount = 0;
+
+    while (getNow() < deadline) {
+      const reusable = resolveReusableToken(storage, failedAccessToken, initialStorageToken);
+      if (reusable) {
+        return reusable;
+      }
+
+      const acquireResult = await tryAcquireStorageLock(storage, ownerId);
+      if (acquireResult.status === 'acquired') {
+        acquired = true;
+        break;
+      }
+
+      const tokenAfterCheck = resolveReusableToken(storage, failedAccessToken, initialStorageToken);
+      if (tokenAfterCheck) {
+        return tokenAfterCheck;
+      }
+
+      if (acquireResult.status === 'write_error') {
+        writeFailedCount += 1;
+        const activeLock = readStorageLock(storage);
+        // Nếu không có tab khác đang giữ lock và việc ghi lock tiếp tục lỗi, fail safely thay vì refresh trùng
+        if (!activeLock && writeFailedCount >= 2) {
+          throw attachNormalizedError(originalError);
+        }
+      } else {
+        writeFailedCount = 0;
+      }
+
+      const remaining = deadline - getNow();
+      if (remaining <= 0) {
+        break;
+      }
+      await waitForStorageChangeOrDelay(Math.min(pollIntervalMs, remaining));
+    }
+
+    if (!acquired) {
+      const reusable = resolveReusableToken(storage, failedAccessToken, initialStorageToken);
+      if (reusable) {
+        return reusable;
+      }
+      const finalAcquire = await tryAcquireStorageLock(storage, ownerId);
+      acquired = finalAcquire.status === 'acquired';
+    }
+
+    if (!acquired) {
+      throw attachNormalizedError(originalError);
+    }
+
+    const win = getWindow();
+    const onUnload = () => releaseStorageLock(storage, ownerId);
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('pagehide', onUnload);
+      win.addEventListener('beforeunload', onUnload);
+    }
+
+    const effectiveHeartbeatMs = Math.max(10, Math.min(heartbeatMs, Math.floor(lockTtlMs / 2)));
+    const heartbeatTimer = setInterval(() => {
+      renewStorageLock(storage, ownerId);
+    }, effectiveHeartbeatMs);
+    if (typeof heartbeatTimer?.unref === 'function') {
+      heartbeatTimer.unref();
+    }
+
+    try {
+      const reusable = resolveReusableToken(storage, failedAccessToken, initialStorageToken);
+      if (reusable) {
+        return reusable;
+      }
+      return await runRefresh();
+    } finally {
+      clearInterval(heartbeatTimer);
+      if (win && typeof win.removeEventListener === 'function') {
+        win.removeEventListener('pagehide', onUnload);
+        win.removeEventListener('beforeunload', onUnload);
+      }
+      releaseStorageLock(storage, ownerId);
+    }
+  };
+
+  return async (failedAccessToken, originalError, runRefresh) => {
+    const storage = getStorage();
+    const initialToken = isStorageAvailable(storage) ? storage.getItem(accessTokenKey) : null;
+    const nav = getNavigator();
+    if (nav?.locks && typeof nav.locks.request === 'function') {
+      let callbackEntered = false;
+      try {
+        return await nav.locks.request(lockName, async () => {
+          callbackEntered = true;
+          if (isStorageAvailable(storage)) {
+            const reusable = resolveReusableToken(storage, failedAccessToken, initialToken);
+            if (reusable) {
+              return reusable;
+            }
+          }
+          return await runRefresh();
+        });
+      } catch (err) {
+        if (callbackEntered) {
+          throw err;
+        }
+      }
+    }
+    return runWithStorageFallbackLock(failedAccessToken, originalError, runRefresh);
+  };
 };
 
-const runCrossTabRefresh = (failedAccessToken, originalError, runRefresh) => {
-  if (typeof navigator !== 'undefined' && navigator?.locks && typeof navigator.locks.request === 'function') {
-    return navigator.locks.request(REFRESH_LOCK_NAME, () => runRefresh());
-  }
-  return runWithStorageFallbackLock(failedAccessToken, originalError, runRefresh);
-};
+const runCrossTabRefresh = createCrossTabRefreshHandler();
 
 /**
  * Phát tín hiệu đăng xuất đồng bộ trên cả cửa sổ hiện tại và toàn bộ các tab khác

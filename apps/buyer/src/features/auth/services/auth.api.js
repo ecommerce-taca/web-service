@@ -3,6 +3,28 @@ import { toBackendPhone } from '../../../../../../shared/utils/phone';
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Giữ access_token ngắn hạn trong bộ nhớ chỉ phục vụ /auth/email/resend khi email chưa xác minh;
+// tuyệt đối không ghi token chưa xác thực vào localStorage hoặc sessionStorage.
+let pendingVerificationAccessToken = null;
+let pendingVerificationEpoch = 0;
+
+const resetPendingVerificationToken = () => {
+  pendingVerificationEpoch += 1;
+  pendingVerificationAccessToken = null;
+  return pendingVerificationEpoch;
+};
+
+const extractPendingVerificationToken = (response) => {
+  const tokens = response?.data?.tokens || response?.tokens;
+  return tokens?.access_token || response?.data?.access_token || response?.access_token || null;
+};
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('auth:logout', () => {
+    resetPendingVerificationToken();
+  });
+}
+
 // Lấy danh sách tài khoản Mock đã đăng ký và kích hoạt trong localStorage
 const getMockUsers = () => {
   const data = localStorage.getItem('taca_mock_users');
@@ -66,6 +88,8 @@ export const authApi = {
    * Hỗ trợ cả Mock và Backend thật qua API Gateway
    */
   login: async (credentials) => {
+    // Xóa token tạm của phiên xác minh trước ngay khi bắt đầu luồng đăng nhập mới
+    const attemptEpoch = resetPendingVerificationToken();
     if (isMockMode()) {
       await delay(600);
       const rawId = (credentials.identifier || '').trim().toLowerCase();
@@ -81,17 +105,33 @@ export const authApi = {
       });
 
       if (pendingUser) {
-        const err = new Error('Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.');
-        err.response = {
-          status: 403,
-          data: {
-            error: {
-              code: 'AUTH_EMAIL_NOT_VERIFIED',
-              message: 'Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.'
+        if (pendingUser.password && credentials.password !== pendingUser.password) {
+          const err = new Error('Email/Số điện thoại hoặc mật khẩu không chính xác.');
+          err.response = {
+            status: 401,
+            data: {
+              error: {
+                code: 'AUTH_INVALID_CREDENTIALS',
+                message: 'Email/Số điện thoại hoặc mật khẩu không chính xác.'
+              }
             }
+          };
+          throw err;
+        }
+        pendingVerificationAccessToken = null;
+        return {
+          data: {
+            user: {
+              id: pendingUser.id,
+              full_name: pendingUser.full_name,
+              email: pendingUser.email,
+              phone: pendingUser.phone,
+              email_verified: false,
+              phone_verified: false
+            },
+            tokens: null
           }
         };
-        throw err;
       }
 
       // 2. Tìm trong danh sách users chính thức
@@ -119,22 +159,7 @@ export const authApi = {
         throw err;
       }
 
-      // 3. Kiểm tra trạng thái xác thực email
-      if (user.email_verified === false) {
-        const err = new Error('Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.');
-        err.response = {
-          status: 403,
-          data: {
-            error: {
-              code: 'AUTH_EMAIL_NOT_VERIFIED',
-              message: 'Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.'
-            }
-          }
-        };
-        throw err;
-      }
-
-      // 4. Kiểm tra mật khẩu
+      // 3. Kiểm tra mật khẩu trước khi tiết lộ trạng thái xác thực email
       if (user.password && credentials.password !== user.password) {
         const err = new Error('Email/Số điện thoại hoặc mật khẩu không chính xác.');
         err.response = {
@@ -147,6 +172,25 @@ export const authApi = {
           }
         };
         throw err;
+      }
+
+      // 4. Trả về user với email_verified: false (không cấp tokens) để AuthModal chuyển sang màn hình xác minh
+      if (user.email_verified === false) {
+        pendingVerificationAccessToken = null;
+        return {
+          data: {
+            user: {
+              id: user.id,
+              full_name: user.full_name,
+              email: user.email,
+              phone: user.phone,
+              email_verified: false,
+              phone_verified: user.phone_verified,
+              date_of_birth: user.date_of_birth
+            },
+            tokens: null
+          }
+        };
       }
 
       return {
@@ -180,26 +224,30 @@ export const authApi = {
       remember_me: credentials.remember_me !== false
     };
     const response = await apiClient.post('/auth/signin', payload);
-    const loggedUser = response.data?.user || response.user;
+    const loggedUser = response?.data?.user || response?.user;
     if (loggedUser && loggedUser.email_verified === false) {
-      // Lưu access_token tạm để người dùng có thể gọi POST /auth/email/resend (yêu cầu JWT)
-      const tokens = response.data?.tokens || response.tokens;
-      if (tokens?.access_token) {
-        localStorage.setItem('taca_access_token', tokens.access_token);
+      // Giữ access_token tạm trong bộ nhớ cho /auth/email/resend, không lưu vào localStorage
+      if (attemptEpoch === pendingVerificationEpoch) {
+        pendingVerificationAccessToken = extractPendingVerificationToken(response);
       }
-      const err = new Error('Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.');
-      err.response = {
-        status: 403,
+      return {
+        ...(response && typeof response === 'object' ? response : {}),
         data: {
-          error: {
-            code: 'AUTH_EMAIL_NOT_VERIFIED',
-            message: 'Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.'
-          }
-        }
+          ...(response?.data && typeof response.data === 'object' ? response.data : {}),
+          user: loggedUser,
+          tokens: null,
+        },
+        ...(response?.user ? { user: loggedUser, tokens: null } : {}),
       };
-      throw err;
+    }
+    if (attemptEpoch === pendingVerificationEpoch) {
+      pendingVerificationAccessToken = null;
     }
     return response;
+  },
+
+  clearPendingVerification: () => {
+    resetPendingVerificationToken();
   },
 
   /**
@@ -207,6 +255,8 @@ export const authApi = {
    * Nhận Google id_token và trả về session chuẩn (tokens + user)
    */
   loginWithGoogle: async (idToken) => {
+    // Không giữ lại token tạm của tài khoản chưa xác minh khi đăng nhập Google
+    resetPendingVerificationToken();
     // ==========================================
     // MOCK MODE
     // ==========================================
@@ -305,6 +355,8 @@ export const authApi = {
    * Tạo tài khoản với email_verified: false và gửi link kích hoạt đến email
    */
   register: async (userData) => {
+    // Xóa token tạm của phiên trước khi đăng ký tài khoản mới
+    const attemptEpoch = resetPendingVerificationToken();
     if (isMockMode()) {
       await delay(700);
       const users = getMockUsers();
@@ -376,6 +428,13 @@ export const authApi = {
       ...(finalPhone ? { phone: finalPhone } : {})
     };
     const response = await apiClient.post('/auth/signup', payload);
+    const registeredUser = response?.data?.user || response?.user;
+    if (attemptEpoch === pendingVerificationEpoch) {
+      pendingVerificationAccessToken =
+        registeredUser?.email_verified === true
+          ? null
+          : extractPendingVerificationToken(response);
+    }
     return response;
   },
 
@@ -383,6 +442,7 @@ export const authApi = {
    * Đăng xuất: POST /auth/signout
    */
   logout: async () => {
+    resetPendingVerificationToken();
     if (isMockMode()) {
       await delay(200);
       return;
@@ -440,6 +500,7 @@ export const authApi = {
         // Xóa khỏi pending
         pendings.splice(pendingIndex, 1);
         saveMockPending(pendings);
+        pendingVerificationAccessToken = null;
 
         return {
           data: {
@@ -474,6 +535,7 @@ export const authApi = {
 
     // Kết nối Backend thật theo đặc tả API
     const response = await apiClient.post('/auth/email/verify', { token });
+    resetPendingVerificationToken();
     return response;
   },
 
@@ -511,9 +573,19 @@ export const authApi = {
       };
     }
 
-    const response = await apiClient.post('/auth/email/resend', {
-      purpose: 'EMAIL_VERIFY'
-    });
+    const requestConfig = pendingVerificationAccessToken
+      ? {
+          _preserveAuthHeader: true,
+          headers: { Authorization: `Bearer ${pendingVerificationAccessToken}` },
+        }
+      : undefined;
+    const response = await apiClient.post(
+      '/auth/email/resend',
+      {
+        purpose: 'EMAIL_VERIFY'
+      },
+      requestConfig
+    );
     return response;
   },
 

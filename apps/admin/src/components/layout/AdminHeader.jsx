@@ -9,7 +9,7 @@ export default function AdminHeader({
   user = null,
   onToggleSidebar,
 }) {
-  const notificationProps = useNotifications(Boolean(user));
+  const notificationProps = useNotifications(Boolean(user), user?.id ?? user?.email ?? null);
   const displayName = user?.full_name || user?.email || 'Admin';
   const primaryRole =
     Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : 'ADMIN';
