@@ -38,7 +38,7 @@ loadDotEnv();
 const gatewayTarget = (
   process.env.TEST_GATEWAY_URL ||
   process.env.VITE_GATEWAY_TARGET ||
-  'http://localhost:8081'
+  'http://localhost:8090'
 ).replace(/\/+$/, '');
 
 const apiPrefix = (process.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');

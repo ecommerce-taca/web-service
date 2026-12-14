@@ -25,7 +25,7 @@ Bộ script Node.js (zero external dependencies) gọi trực tiếp **API Gatew
 Script tự đọc file `.env` ở thư mục gốc và hỗ trợ ghi đè qua biến môi trường:
 
 ```env
-TEST_GATEWAY_URL=http://localhost:8081
+TEST_GATEWAY_URL=http://localhost:8090
 TEST_BUYER_EMAIL=buyer.test@taca.vn
 TEST_BUYER_PASSWORD=Taca@123456
 TEST_SELLER_EMAIL=seller.test@taca.vn
@@ -37,7 +37,7 @@ TEST_ADMIN_PASSWORD=Admin@123456
 ## 3. Cách chạy
 
 ```bash
-# 1. Chạy toàn bộ 11 service qua API Gateway (mặc định http://localhost:8081/api/v1)
+# 1. Chạy toàn bộ 11 service qua API Gateway (mặc định http://localhost:8090/api/v1)
 npm run test:api
 
 # 2. Chỉ seed danh mục & 15 sản phẩm đa ngành hàng
