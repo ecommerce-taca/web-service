@@ -90,7 +90,7 @@ const INITIAL_DEMO_ORDERS = [
 const MOCK_PREVIEW_SHIPPING_FEE = 30000;
 
 const parseStrictMockNumber = (value, { allowZero = true } = {}) => {
-  let num = null;
+  let num;
   if (typeof value === 'number') {
     num = value;
   } else if (typeof value === 'string') {
