@@ -5,6 +5,7 @@ import {
 } from '../../../../../../shared/utils/error-normalizer';
 import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import { shouldPreserveIdempotencyKey } from './checkoutIdempotency';
+import { clearCheckoutIntent } from './checkoutIntent';
 
 const parseFiniteMoney = (value) => {
   if (typeof value === 'number') {
@@ -636,6 +637,7 @@ export const executeCheckoutSubmit = async ({
     }
 
     idempotencyTracker.clear();
+    clearCheckoutIntent();
 
     const responseData = res?.data?.data || res?.data || {};
     const orders = responseData?.orders || (responseData?.data ? [responseData.data] : []);
@@ -709,6 +711,7 @@ export const executeCheckoutSubmit = async ({
     console.error('Failed to create order', e);
     if (!shouldPreserveIdempotencyKey(e)) {
       idempotencyTracker.clear();
+    clearCheckoutIntent();
     }
     const normalized = e?.normalizedError || normalizeError(e);
     if (normalized.category === 'cancellation') {

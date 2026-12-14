@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ShoppingCart,
@@ -10,9 +11,34 @@ import {
 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
 import { Button } from '@taca/ui-components';
+import {
+  CHECKOUT_INTENT_MODES,
+  saveCheckoutIntent,
+} from '../../checkout/utils/checkoutIntent';
 
 const formatCurrency = (amount) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(amount) || 0);
+
+const CartItemThumbnail = ({ src, alt }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        className="w-full h-full object-cover"
+        onError={() => setImgError(true)}
+      />
+    );
+  }
+
+  return <Package className="w-8 h-8 text-slate-300" aria-hidden="true" />;
+};
 
 const AVAILABILITY_BADGE = {
   OUT_OF_STOCK: {
@@ -67,6 +93,10 @@ export default function CartPage() {
 
   const handleCheckout = () => {
     if (selectedItems.length > 0) {
+      saveCheckoutIntent({
+        mode: CHECKOUT_INTENT_MODES.CART_CHECKOUT,
+        items: selectedItems,
+      });
       navigate('/checkout');
     }
   };
@@ -237,11 +267,7 @@ export default function CartPage() {
                         to={`/product/${item.productId}`}
                         className="ml-3 sm:ml-4 w-20 h-20 sm:w-24 sm:h-24 bg-slate-50 rounded-lg flex-shrink-0 cursor-pointer hover:opacity-90 overflow-hidden border border-taca-border flex items-center justify-center"
                       >
-                        {item.image ? (
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <Package className="w-8 h-8 text-slate-300" aria-hidden="true" />
-                        )}
+                        <CartItemThumbnail src={item.image} alt={item.name} />
                       </Link>
                       <div className="ml-3 sm:ml-4 flex flex-col justify-between min-h-[80px] sm:min-h-[96px] min-w-0 flex-1">
                         <div>

@@ -3,6 +3,69 @@ import { normalizeError } from './error-normalizer.js';
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 15000;
 
+/**
+ * Contract-verified HTTP 401 error codes that indicate the user's access JWT
+ * is expired, invalid, or missing at the gateway/auth boundary and may be
+ * recovered by refreshing the session once.
+ *
+ * All other 401 codes (including NOTIFICATION_UNAUTHENTICATED, CART_UNAUTHENTICATED,
+ * AUTH_MFA_REQUIRED, AUTH_INVALID_CREDENTIALS, and unknown/missing codes)
+ * default to NOT refreshing.
+ */
+export const REFRESHABLE_ACCESS_TOKEN_401_CODES = Object.freeze(new Set([
+  'AUTH_TOKEN_EXPIRED',
+  'AUTH_TOKEN_INVALID',
+  'GATEWAY_TOKEN_EXPIRED',
+  'GATEWAY_TOKEN_INVALID',
+  'GATEWAY_AUTH_REQUIRED',
+  'UNAUTHORIZED',
+]));
+
+export const shouldAttemptTokenRefreshOn401 = (error) => {
+  if (error?.response?.status !== 401) return false;
+  const originalRequest = error.config;
+  if (!originalRequest || originalRequest._retry) return false;
+
+  const url = typeof originalRequest.url === 'string' ? originalRequest.url : '';
+  if (
+    url.includes('/auth/signin') ||
+    url.includes('/auth/signup') ||
+    url.includes('/auth/email') ||
+    url.includes('/auth/password') ||
+    url.includes('/auth/signout') ||
+    url.includes('/auth/refresh')
+  ) {
+    return false;
+  }
+
+  const rawCode = error.response?.data?.error?.code;
+  const backendErrorCode = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : '';
+  return Boolean(backendErrorCode && REFRESHABLE_ACCESS_TOKEN_401_CODES.has(backendErrorCode));
+};
+
+const decodeJwtSub = (token) => {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = typeof atob === 'function'
+      ? atob(padded)
+      : Buffer.from(padded, 'base64').toString('utf8');
+    const payload = JSON.parse(json);
+    return typeof payload?.sub === 'string' ? payload.sub : null;
+  } catch {
+    return null;
+  }
+};
+
+const isSameJwtSubject = (a, b) => {
+  const subA = decodeJwtSub(a);
+  const subB = decodeJwtSub(b);
+  return !(subA && subB && subA !== subB);
+};
+
 export const attachNormalizedError = (error) => {
   if (error && typeof error === 'object' && !error.normalizedError) {
     try {
@@ -123,6 +186,9 @@ export function createApiClient({
 
   const performRefreshRequest = async (failedAccessToken, originalError) => {
     const currentAccessToken = await getAccessToken();
+    if (currentAccessToken && failedAccessToken && !isSameJwtSubject(failedAccessToken, currentAccessToken)) {
+      throw attachNormalizedError(originalError);
+    }
     if (currentAccessToken && failedAccessToken && currentAccessToken !== failedAccessToken) {
       return currentAccessToken;
     }
@@ -154,6 +220,22 @@ export function createApiClient({
 
       if (!newAccessToken) {
         throw new Error('AUTH_REFRESH_TOKEN_INVALID: Không tìm thấy access_token trong response.');
+      }
+
+      const latestRefreshToken = await getRefreshToken();
+      if (!latestRefreshToken) {
+        await clearSessionAndLogout();
+        throw attachNormalizedError(originalError);
+      }
+
+      // If refresh token already changed (rotated by another tab or switched account),
+      // do not overwrite the newer session with stale tokens.
+      if (latestRefreshToken !== refreshToken) {
+        const latestAccessToken = await getAccessToken();
+        if (latestAccessToken && (!failedAccessToken || latestAccessToken !== failedAccessToken)) {
+          return latestAccessToken;
+        }
+        throw attachNormalizedError(originalError);
       }
 
       await setTokens({
@@ -207,25 +289,8 @@ export function createApiClient({
 
       const originalRequest = error.config;
 
-      // Do not attempt token refresh or broadcast logout for public auth endpoints
-      const isAuthEndpoint = originalRequest?.url && (
-        originalRequest.url.includes('/auth/signin') ||
-        originalRequest.url.includes('/auth/signup') ||
-        originalRequest.url.includes('/auth/email') ||
-        originalRequest.url.includes('/auth/password') ||
-        originalRequest.url.includes('/auth/signout')
-      );
-
-      // Do not treat downstream service-auth rejections (e.g. Cart gateway token mismatch) as expired user JWT
-      const backendErrorCode = error.response?.data?.error?.code;
-      const isNonJwtUpstream401 = backendErrorCode === 'CART_UNAUTHENTICATED';
-
-      // Handle 401 Unauthorized for protected endpoints
-      if (error.response?.status === 401 && !isAuthEndpoint && !isNonJwtUpstream401 && !originalRequest?._retry) {
-        if (originalRequest?.url?.includes('/auth/refresh')) {
-          return Promise.reject(attachNormalizedError(error));
-        }
-
+      // Handle 401 Unauthorized for protected endpoints when error may be expired/invalid access JWT
+      if (shouldAttemptTokenRefreshOn401(error)) {
         const failedAccessToken = extractBearerToken(originalRequest?.headers);
         originalRequest._retry = true;
 

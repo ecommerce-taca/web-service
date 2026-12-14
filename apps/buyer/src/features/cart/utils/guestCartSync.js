@@ -3,13 +3,77 @@ import {
   getPendingBuyNow,
   savePendingBuyNow,
   clearPendingBuyNow,
+  getStoredGuestCart,
+  saveStoredGuestCart,
+  clearStoredGuestCart,
+  createCartIdempotencyKey,
   saveItemMeta,
 } from '../services/cart.api';
+import {
+  clearCheckoutIntent,
+  promoteCheckoutIntentOwner,
+  syncCheckoutIntentServerItem,
+} from '../../checkout/utils/checkoutIntent';
 
 export const PENDING_BUY_NOW_STATUS = Object.freeze({
   PENDING_ADD: 'PENDING_ADD',
   ADDED_NEEDS_REFRESH: 'ADDED_NEEDS_REFRESH',
 });
+
+export const GUEST_CART_ITEM_STATUS = Object.freeze({
+  PENDING_ADD: 'PENDING_ADD',
+  SYNCED: 'SYNCED',
+});
+
+const sanitizeGuestCartForOwner = (rawGuestItems, ownerKey) => {
+  if (!Array.isArray(rawGuestItems) || rawGuestItems.length === 0) return [];
+  return rawGuestItems.filter((item) => {
+    if (!item || !item.product_id || !item.sku_id) return false;
+    if (item.ownerKey && ownerKey && item.ownerKey !== ownerKey) return false;
+    return true;
+  });
+};
+
+const prepareGuestMergeQueue = (rawGuestItems, rawPending, ownerKey) => {
+  const validGuestItems = sanitizeGuestCartForOwner(rawGuestItems, ownerKey);
+  if (validGuestItems.length === 0) return [];
+
+  const pendingMatches = (item) =>
+    Boolean(
+      rawPending &&
+      String(item.product_id) === String(rawPending.product_id) &&
+      String(item.sku_id) === String(rawPending.sku_id)
+    );
+
+  return validGuestItems
+    .map((item) => {
+      const baseQty = Math.max(1, Math.min(999, Math.trunc(Number(item.quantity) || 1)));
+      if (pendingMatches(item) && item.status !== GUEST_CART_ITEM_STATUS.SYNCED) {
+        const pendingQty = Math.max(1, Math.min(999, Math.trunc(Number(rawPending.quantity) || 1)));
+        const remainingQty = baseQty - pendingQty;
+        if (remainingQty <= 0) {
+          return null;
+        }
+        return {
+          ...item,
+          quantity: remainingQty,
+          ownerKey: item.ownerKey || ownerKey || null,
+          status: item.status || GUEST_CART_ITEM_STATUS.PENDING_ADD,
+          idempotencyKey: item.idempotencyKey || createCartIdempotencyKey(),
+        };
+      }
+      return {
+        ...item,
+        quantity: baseQty,
+        ownerKey: item.ownerKey || ownerKey || null,
+        status: item.status === GUEST_CART_ITEM_STATUS.SYNCED
+          ? GUEST_CART_ITEM_STATUS.SYNCED
+          : GUEST_CART_ITEM_STATUS.PENDING_ADD,
+        idempotencyKey: item.idempotencyKey || createCartIdempotencyKey(),
+      };
+    })
+    .filter(Boolean);
+};
 
 /**
  * Đồng bộ 2 pha cho sản phẩm Mua ngay của guest sau khi đăng nhập thành công:
@@ -33,21 +97,213 @@ export const syncPendingBuyNowOnLogin = async ({
   }
 
   const rawPending = getPendingBuyNow();
-  if (!rawPending) {
+  const rawGuestItems = getStoredGuestCart();
+  const guestMergeQueue = prepareGuestMergeQueue(rawGuestItems, rawPending, ownerKey);
+
+  if (!rawPending && guestMergeQueue.length === 0) {
+    if (rawGuestItems.length > 0) {
+      // Clear foreign-owner guest cart records without leaking them into current session
+      clearStoredGuestCart();
+    }
     setCartSyncError?.(null);
     await refreshCart?.();
     return { synced: false, hasPending: false };
   }
 
   // Kiểm tra ownership: không đồng bộ bản ghi pending thuộc tài khoản khác
-  if (rawPending.ownerKey && ownerKey && rawPending.ownerKey !== ownerKey) {
+  if (rawPending && rawPending.ownerKey && ownerKey && rawPending.ownerKey !== ownerKey) {
     clearPendingBuyNow();
-    if (!isSessionActive()) {
-      return { synced: false, hasPending: false, stale: true };
+    if (guestMergeQueue.length === 0) {
+      if (!isSessionActive()) {
+        return { synced: false, hasPending: false, stale: true };
+      }
+      setCartSyncError?.(null);
+      await refreshCart?.();
+      return { synced: false, hasPending: false, clearedForeignPending: true };
     }
+  }
+
+  // Hợp nhất Guest Cart (taca_guest_cart_items) với Authenticated Cart khi đăng nhập
+  if (guestMergeQueue.length > 0) {
+    saveStoredGuestCart(guestMergeQueue);
     setCartSyncError?.(null);
-    await refreshCart?.();
-    return { synced: false, hasPending: false, clearedForeignPending: true };
+
+    try {
+      // 1. Lấy Authenticated Cart hiện có trước khi merge để kiểm soát giới hạn số lượng (1..999)
+      const preMergeRes = await cartApi.getCart();
+      if (!isSessionActive()) {
+        return { synced: false, hasPending: Boolean(getStoredGuestCart().length), stale: true };
+      }
+      const existingServerItems = Array.isArray(preMergeRes?.data?.items)
+        ? preMergeRes.data.items
+        : [];
+      const serverQtyBySku = new Map();
+      for (const sItem of existingServerItems) {
+        const key = `${String(sItem.productId)}::${String(sItem.skuId)}`;
+        serverQtyBySku.set(key, (serverQtyBySku.get(key) || 0) + (Number(sItem.quantity) || 0));
+      }
+
+      const mergedTargetKeys = [];
+      let workingQueue = [...guestMergeQueue];
+
+      // 2. Đồng bộ tuần tự từng item chưa SYNCED qua POST /cart/items (tránh CART_VERSION_CONFLICT)
+      for (let idx = 0; idx < workingQueue.length; idx += 1) {
+        const gItem = workingQueue[idx];
+        const skuKey = `${String(gItem.product_id)}::${String(gItem.sku_id)}`;
+        mergedTargetKeys.push({ product_id: String(gItem.product_id), sku_id: String(gItem.sku_id) });
+
+        saveItemMeta(gItem.sku_id, {
+          image: gItem.image || '',
+          shopName: gItem.shopName || '',
+          variant: gItem.variant || '',
+        });
+
+        if (gItem.status === GUEST_CART_ITEM_STATUS.SYNCED) {
+          continue;
+        }
+
+        const existingQty = serverQtyBySku.get(skuKey) || 0;
+        const allowedAddQty = Math.min(gItem.quantity, Math.max(0, 999 - existingQty));
+        let syncedItemId = gItem.syncedItemId || null;
+
+        if (allowedAddQty > 0) {
+          const addRes = await cartApi.addItem(
+            {
+              product_id: gItem.product_id,
+              sku_id: gItem.sku_id,
+              quantity: allowedAddQty,
+              price: gItem.price,
+            },
+            gItem.idempotencyKey
+          );
+          if (!isSessionActive()) {
+            return { synced: false, hasPending: Boolean(getStoredGuestCart().length), stale: true };
+          }
+          const addedData = addRes?.data || {};
+          if (addedData.item_id) {
+            syncedItemId = String(addedData.item_id);
+          }
+          if (addedData.cart_id) {
+            setCartId?.(addedData.cart_id);
+          }
+          serverQtyBySku.set(skuKey, existingQty + allowedAddQty);
+        }
+
+        workingQueue = workingQueue.map((entry, entryIdx) =>
+          entryIdx === idx
+            ? {
+                ...entry,
+                status: GUEST_CART_ITEM_STATUS.SYNCED,
+                syncedItemId,
+              }
+            : entry
+        );
+        saveStoredGuestCart(workingQueue);
+      }
+
+      // Nếu đồng thời có pendingBuyNow (từ Mua ngay), đồng bộ nốt trước khi fetch giỏ hợp nhất
+      if (rawPending && (!rawPending.ownerKey || !ownerKey || rawPending.ownerKey === ownerKey)) {
+        if (rawPending.status !== PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH) {
+          const addPendingRes = await cartApi.addItem(
+            {
+              product_id: rawPending.product_id,
+              sku_id: rawPending.sku_id,
+              quantity: rawPending.quantity,
+              price: rawPending.price,
+            },
+            rawPending.idempotencyKey
+          );
+          if (!isSessionActive()) {
+            return { synced: false, hasPending: true, stale: true };
+          }
+          savePendingBuyNow({
+            ...rawPending,
+            ownerKey: rawPending.ownerKey || ownerKey || null,
+            status: PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH,
+            syncedCartId: addPendingRes?.data?.cart_id || rawPending.syncedCartId || null,
+            syncedItemId: addPendingRes?.data?.item_id
+              ? String(addPendingRes.data.item_id)
+              : rawPending.syncedItemId || null,
+          });
+        }
+        mergedTargetKeys.push({
+          product_id: String(rawPending.product_id),
+          sku_id: String(rawPending.sku_id),
+        });
+      }
+
+      // 3. Tải lại toàn bộ giỏ hàng đã hợp nhất từ server
+      const finalCartRes = await cartApi.getCart();
+      if (!isSessionActive()) {
+        return { synced: false, hasPending: Boolean(getStoredGuestCart().length), stale: true };
+      }
+      const remoteItems = Array.isArray(finalCartRes?.data?.items) ? finalCartRes.data.items : [];
+      const finalCartId = finalCartRes?.data?.cart_id || null;
+
+      setCartId?.(finalCartId);
+      setItems?.(remoteItems);
+      setSelectedIds?.((prev) => {
+        const availableSet = new Set(
+          remoteItems.filter((i) => i.available !== false).map((i) => i.id)
+        );
+        const mergedIds = remoteItems
+          .filter(
+            (i) =>
+              availableSet.has(i.id) &&
+              mergedTargetKeys.some(
+                (t) => String(i.productId) === t.product_id && String(i.skuId) === t.sku_id
+              )
+          )
+          .map((i) => i.id);
+        const preserved = Array.isArray(prev) ? prev.filter((id) => availableSet.has(id)) : [];
+        const combined = Array.from(new Set([...mergedIds, ...preserved]));
+        return combined.length > 0 ? combined : Array.from(availableSet);
+      });
+
+      // 4. Chỉ xóa Guest Cart và pendingBuyNow sau khi merge + GET /cart hoàn tất thành công
+      clearStoredGuestCart();
+      if (rawPending) {
+        const matchedPendingRemote = remoteItems.find(
+          (i) =>
+            String(i.productId) === String(rawPending.product_id) &&
+            String(i.skuId) === String(rawPending.sku_id)
+        );
+        syncCheckoutIntentServerItem({
+          productId: rawPending.product_id,
+          skuId: rawPending.sku_id,
+          itemId: matchedPendingRemote?.id || rawPending.syncedItemId || null,
+          ownerKey,
+        });
+        clearPendingBuyNow();
+      }
+      setCartSyncError?.(null);
+
+      return {
+        synced: true,
+        hasPending: false,
+        cartId: finalCartId,
+        mergedGuestCount: workingQueue.length,
+      };
+    } catch (err) {
+      if (!isSessionActive() || isCancellation(err)) {
+        return {
+          synced: false,
+          hasPending: Boolean(getStoredGuestCart().length || getPendingBuyNow()),
+          stale: !isSessionActive(),
+          canceled: isCancellation(err),
+        };
+      }
+      const safeMsg = getSafeErrorMessage(
+        err,
+        'Không thể đồng bộ giỏ hàng tạm vào tài khoản. Vui lòng thử đồng bộ lại.'
+      );
+      setCartSyncError?.(safeMsg);
+      return {
+        synced: false,
+        hasPending: Boolean(getStoredGuestCart().length || getPendingBuyNow()),
+        error: safeMsg,
+      };
+    }
   }
 
   let currentPending = {
@@ -195,7 +451,16 @@ export const syncPendingBuyNowOnLogin = async ({
     });
 
     // Chỉ xóa pending sau khi đã xác nhận getCart chứa targetItem và khôi phục selection thành công
+    syncCheckoutIntentServerItem({
+      productId: currentPending.product_id,
+      skuId: currentPending.sku_id,
+      itemId: targetItem.id || currentPending.syncedItemId || null,
+      ownerKey,
+    });
     clearPendingBuyNow();
+    if (rawGuestItems.length > 0) {
+      clearStoredGuestCart();
+    }
     setCartSyncError?.(null);
 
     return {
@@ -304,6 +569,8 @@ export const createCartSessionCoordinator = ({
     setCartSyncError?.(null);
     if (clearStorage) {
       clearPendingBuyNow();
+      clearStoredGuestCart();
+      clearCheckoutIntent();
       cartApi?.clearCart?.().catch(() => {});
     }
   };
@@ -382,8 +649,16 @@ export const createCartSessionCoordinator = ({
       activeOwnerKey = null;
       activeOwnerEmail = null;
       activeHasUserId = false;
-      // Chỉ xóa pendingBuyNow khi thực sự logout từ phiên đã đăng nhập; giữ nguyên khi guest mới mở/reload trang.
-      resetState({ clearStorage: wasAuthenticated });
+      // Chỉ xóa state/storage khi thực sự logout từ phiên đã đăng nhập; giữ nguyên giỏ hàng guest khi mới mở/reload trang.
+      if (wasAuthenticated) {
+        resetState({ clearStorage: true });
+      } else {
+        clearDebounceTimers?.();
+        pendingSyncPromise = null;
+        pendingSyncOwner = null;
+        setError?.(null);
+        setCartSyncError?.(null);
+      }
       return null;
     }
 
@@ -401,6 +676,7 @@ export const createCartSessionCoordinator = ({
 
     if (isEmailToUserIdUpgrade || (isAnonymousUpgrade && pendingSyncPromise)) {
       promotePendingOwner(prev, normalizedNext);
+      promoteCheckoutIntentOwner(prev, normalizedNext);
       activeOwnerKey = normalizedNext;
       activeOwnerEmail = nextEmail || activeOwnerEmail;
       activeHasUserId = nextHasUserId || activeHasUserId;
@@ -425,9 +701,12 @@ export const createCartSessionCoordinator = ({
       activeHasUserId = nextHasUserId;
       resetState({ clearStorage: false });
       clearPendingBuyNow();
+      clearStoredGuestCart();
+      clearCheckoutIntent();
       return syncCurrentSession(normalizedNext);
     }
 
+    promoteCheckoutIntentOwner(prev, normalizedNext);
     epoch += 1;
     activeOwnerKey = normalizedNext;
     activeOwnerEmail = nextEmail;

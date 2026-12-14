@@ -15,6 +15,10 @@ import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
 import { createCheckoutAttemptTracker } from '../utils/checkoutIdempotency';
 import {
+  getCheckoutIntent,
+  resolveCheckoutItemsFromIntent,
+} from '../utils/checkoutIntent';
+import {
   createCheckoutSessionController,
   executeCheckoutPreview,
   executeCheckoutSubmit,
@@ -29,18 +33,52 @@ export default function CheckoutPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user, isAuthenticated, openAuthModal } = useAuth();
-  const { cartId, selectedItems, refreshCart, cartSyncError, retryCartSync } = useCart();
+  const {
+    cartId,
+    items: cartItems,
+    loading: cartLoading,
+    selectedItems,
+    refreshCart,
+    cartSyncError,
+    retryCartSync,
+  } = useCart();
 
   const canFetchAccountData = isAuthenticated || isMockMode();
   const checkoutSessionIdentity = canFetchAccountData
     ? String(user?.id || user?.user_id || user?.email || 'authenticated')
     : null;
 
-  // Danh sách sản phẩm thanh toán: chỉ lấy các sản phẩm được chọn và còn khả dụng (memoized để tránh re-abort preview)
-  const items = useMemo(
-    () => selectedItems.filter((item) => item.available !== false),
-    [selectedItems]
-  );
+  const checkoutIntentResult = getCheckoutIntent({
+    ownerKey: checkoutSessionIdentity,
+  });
+  const hasProviderItemsList = Array.isArray(cartItems);
+
+  // Khôi phục đúng danh sách sản phẩm theo Checkout Intent (BUY_NOW hoặc CART_CHECKOUT), không fallback sang toàn bộ giỏ hàng
+  const checkoutResolution = useMemo(() => {
+    if (!hasProviderItemsList && !checkoutIntentResult.valid) {
+      return {
+        mode: null,
+        items: (selectedItems || []).filter((item) => item.available !== false),
+        errorReason: null,
+      };
+    }
+    return resolveCheckoutItemsFromIntent({
+      intentResult: checkoutIntentResult,
+      cartItems,
+      cartLoading,
+      isAuthenticated,
+    });
+  }, [
+    hasProviderItemsList,
+    checkoutIntentResult,
+    cartItems,
+    cartLoading,
+    isAuthenticated,
+    selectedItems,
+  ]);
+  const items = checkoutResolution.items;
+  const isMissingOrInvalidIntent =
+    hasProviderItemsList && !checkoutIntentResult.valid;
 
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const [addresses, setAddresses] = useState([]);
@@ -515,6 +553,36 @@ export default function CheckoutPage() {
               variant="warning"
               title="Lưu ý cập nhật từ giỏ hàng"
               message={previewWarnings.join(' ')}
+            />
+          </div>
+        )}
+
+        {isMissingOrInvalidIntent && (
+          <div className="mb-6">
+            <AlertBanner
+              variant="warning"
+              title="Không có sản phẩm nào được chọn để thanh toán"
+              message="Phiên chọn sản phẩm thanh toán không tồn tại hoặc đã hết hạn. Vui lòng quay lại giỏ hàng để chọn sản phẩm hoặc chọn Mua ngay từ trang sản phẩm."
+              action={(
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate('/cart')}
+                  >
+                    Quay lại giỏ hàng
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate('/')}
+                  >
+                    Chọn sản phẩm lại
+                  </Button>
+                </div>
+              )}
             />
           </div>
         )}

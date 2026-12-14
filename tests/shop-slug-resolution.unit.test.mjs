@@ -7,7 +7,7 @@ import { setupBrowserMocks } from './test-env.mjs';
 const storage = setupBrowserMocks();
 
 const { default: apiClient } = await import('../shared/utils/api-client.js');
-const { shopApi } = await import('../apps/buyer/src/features/shops/services/shop.api.js');
+const { shopApi, clearShopSlugCache } = await import('../apps/buyer/src/features/shops/services/shop.api.js');
 const { productApi } = await import('../apps/buyer/src/features/products/services/product.api.js');
 const { createShopHeroCoordinator } = await import(
   '../apps/buyer/src/features/shops/utils/shopProfileLoader.js'
@@ -482,5 +482,109 @@ describe('Buyer Shop Slug-to-UUID Resolution', () => {
     assert.match(shopHeroSrc, /const coordinator = createCoordinator\(\);/);
     assert.match(shopHeroSrc, /coordinator\.unmount\(\);/);
     assert.match(shopHeroSrc, /coordinatorRef\.current = null;/);
+  });
+
+  it('10) resolves shop slug via Product Catalog when GET /shops/{slug} returns 400 AUTH_INVALID_INPUT and caches UUID', async () => {
+    clearShopSlugCache();
+    const calls = [];
+    const originalAdapter = apiClient.defaults.adapter;
+
+    apiClient.defaults.adapter = async (config) => {
+      calls.push(config.url);
+      if (config.url === `/shops/${SHOP_A_SLUG}`) {
+        const err = new Error('Bad Request');
+        err.response = {
+          status: 400,
+          data: { error: { code: 'AUTH_INVALID_INPUT', message: 'Thông tin shop chưa đúng.' } },
+        };
+        throw err;
+      }
+      if (config.url === '/products') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: {
+            data: [
+              {
+                product_id: 'prod-1',
+                shop: { shop_id: SHOP_A_UUID, name: 'Điện Máy Xanh XXM', slug: SHOP_A_SLUG },
+              },
+            ],
+            meta: { page: 1, size: 100, total_pages: 1 },
+          },
+        };
+      }
+      if (config.url === `/shops/${SHOP_A_UUID}`) {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: {
+            data: {
+              id: SHOP_A_UUID,
+              name: 'Điện Máy Xanh XXM',
+              slug: SHOP_A_SLUG,
+              status: 'ACTIVE',
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${config.url}`);
+    };
+
+    try {
+      const first = await shopApi.getShopProfile(SHOP_A_SLUG);
+      assert.equal(first.data.id, SHOP_A_UUID);
+      assert.equal(first.data.name, 'Điện Máy Xanh XXM');
+      assert.deepEqual(calls, [`/shops/${SHOP_A_SLUG}`, '/products', `/shops/${SHOP_A_UUID}`]);
+
+      // Second call uses cached UUID directly without hitting 400 or /products again
+      calls.length = 0;
+      const second = await shopApi.getShopProfile(SHOP_A_SLUG);
+      assert.equal(second.data.id, SHOP_A_UUID);
+      assert.deepEqual(calls, [`/shops/${SHOP_A_UUID}`]);
+    } finally {
+      clearShopSlugCache();
+      apiClient.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it('11) throws 404 SHOP_NOT_FOUND when slug returns 400 and is absent from catalog', async () => {
+    clearShopSlugCache();
+    const originalAdapter = apiClient.defaults.adapter;
+
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url === '/shops/missing-shop-slug') {
+        const err = new Error('Bad Request');
+        err.response = {
+          status: 400,
+          data: { error: { code: 'AUTH_INVALID_INPUT', message: 'Thông tin shop chưa đúng.' } },
+        };
+        throw err;
+      }
+      if (config.url === '/products') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { data: [], meta: { page: 1, size: 100, total_pages: 1 } },
+        };
+      }
+      throw new Error(`Unexpected request: ${config.url}`);
+    };
+
+    try {
+      await assert.rejects(
+        () => shopApi.getShopProfile('missing-shop-slug'),
+        (err) => err?.status === 404 && err?.code === 'SHOP_NOT_FOUND'
+      );
+    } finally {
+      clearShopSlugCache();
+      apiClient.defaults.adapter = originalAdapter;
+    }
   });
 });

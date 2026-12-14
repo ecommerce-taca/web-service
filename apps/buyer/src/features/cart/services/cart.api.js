@@ -7,6 +7,7 @@ import {
 } from '../../../../../../shared/utils/error-normalizer';
 
 const STORAGE_KEY = 'taca_cart_items';
+const GUEST_CART_KEY = 'taca_guest_cart_items';
 const CART_ID_KEY = 'taca_cart_id';
 const META_CACHE_KEY = 'taca_cart_item_meta';
 const PENDING_BUY_NOW_KEY = 'taca_pending_buy_now';
@@ -66,6 +67,41 @@ export const saveStoredLocalCart = (items) => {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.isArray(items) ? items : []));
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const getStoredGuestCart = () => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(GUEST_CART_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredGuestCart = (items) => {
+  if (typeof window === 'undefined') return;
+  try {
+    const list = Array.isArray(items) ? items : [];
+    if (list.length === 0) {
+      localStorage.removeItem(GUEST_CART_KEY);
+    } else {
+      localStorage.setItem(GUEST_CART_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const clearStoredGuestCart = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(GUEST_CART_KEY);
   } catch {
     // ignore storage errors
   }
@@ -132,11 +168,48 @@ export const saveItemMeta = (skuId, meta) => {
 };
 
 /**
+ * Chuẩn hóa URL ảnh từ Product Catalog Service / Cart item payload.
+ * Hỗ trợ: cover_media.url, coverImage, media[].url, image_url, thumbnail_url, image, images[0]
+ */
+export const extractProductImageUrl = (source) => {
+  if (!source || typeof source !== 'object') return '';
+  if (typeof source.cover_media?.url === 'string' && source.cover_media.url.trim()) {
+    return source.cover_media.url.trim();
+  }
+  if (typeof source.coverImage === 'string' && source.coverImage.trim()) {
+    return source.coverImage.trim();
+  }
+  if (Array.isArray(source.media)) {
+    const cover =
+      source.media.find((m) => m?.is_cover && typeof m?.url === 'string' && m.url.trim()) ||
+      source.media.find((m) => typeof m?.url === 'string' && m.url.trim());
+    if (cover?.url) {
+      return cover.url.trim();
+    }
+  }
+  if (typeof source.image_url === 'string' && source.image_url.trim()) {
+    return source.image_url.trim();
+  }
+  if (typeof source.thumbnail_url === 'string' && source.thumbnail_url.trim()) {
+    return source.thumbnail_url.trim();
+  }
+  if (typeof source.image === 'string' && source.image.trim()) {
+    return source.image.trim();
+  }
+  if (Array.isArray(source.images) && source.images.length > 0) {
+    const first = source.images[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+    if (typeof first?.url === 'string' && first.url.trim()) return first.url.trim();
+  }
+  return '';
+};
+
+/**
  * Map CartItemResponse từ Backend (snake_case) sang cấu trúc UI sử dụng.
  * Backend fields: item_id, product_id, sku_id, shop_id, title_snapshot,
  * sku_label_snapshot, unit_price_snapshot, quantity, line_total, available, availability_status
  */
-export const mapCartItemFromApi = (raw, metaCache = {}) => {
+export const mapCartItemFromApi = (raw, metaCache = {}, catalogMediaByProductId = {}) => {
   const itemId = String(raw?.item_id || raw?.id || '');
   const productId = String(raw?.product_id || raw?.productId || '');
   const skuId = String(raw?.sku_id || raw?.skuId || raw?.sku || '');
@@ -149,6 +222,11 @@ export const mapCartItemFromApi = (raw, metaCache = {}) => {
     : availabilityStatus === 'AVAILABLE' || availabilityStatus === 'STALE' || availabilityStatus === 'UNKNOWN';
 
   const cachedMeta = metaCache[skuId] || {};
+  const resolvedImage =
+    extractProductImageUrl(raw) ||
+    cachedMeta.image ||
+    catalogMediaByProductId[productId] ||
+    '';
 
   return {
     id: itemId,
@@ -164,7 +242,7 @@ export const mapCartItemFromApi = (raw, metaCache = {}) => {
     quantity,
     available,
     availabilityStatus,
-    image: raw?.image || cachedMeta.image || '',
+    image: resolvedImage,
     shopName: raw?.shop_name || cachedMeta.shopName || '',
   };
 };
@@ -251,7 +329,54 @@ export const cartApi = {
         const cartId = payload?.cart_id || null;
         const rawItems = Array.isArray(payload?.items) ? payload.items : [];
         const metaCache = getItemMetaCache();
-        const items = rawItems.map((item) => mapCartItemFromApi(item, metaCache));
+        let items = rawItems.map((item) => mapCartItemFromApi(item, metaCache));
+
+        // Bổ sung ảnh từ Product Catalog Service khi BE cart chưa trả ảnh (hoặc sau logout/login mới)
+        const missingProductIds = Array.from(
+          new Set(items.filter((item) => !item.image && item.productId).map((item) => item.productId))
+        );
+        if (missingProductIds.length > 0) {
+          try {
+            const catalogRes = await apiClient.get('/products', {
+              params: {
+                product_ids: missingProductIds.slice(0, 100).join(','),
+                size: Math.min(100, missingProductIds.length),
+              },
+            });
+            const catalogList = Array.isArray(catalogRes?.data)
+              ? catalogRes.data
+              : Array.isArray(catalogRes?.data?.items)
+                ? catalogRes.data.items
+                : Array.isArray(catalogRes)
+                  ? catalogRes
+                  : [];
+            const catalogMediaByProductId = {};
+            for (const prod of catalogList) {
+              const pid = String(prod?.product_id || prod?.id || '');
+              const url = extractProductImageUrl(prod);
+              if (pid && url) {
+                catalogMediaByProductId[pid] = url;
+              }
+            }
+            if (Object.keys(catalogMediaByProductId).length > 0) {
+              items = items.map((item) => {
+                if (item.image || !item.productId) return item;
+                const hydratedImage = catalogMediaByProductId[item.productId] || '';
+                if (!hydratedImage) return item;
+                if (item.skuId) {
+                  saveItemMeta(item.skuId, {
+                    image: hydratedImage,
+                    shopName: item.shopName,
+                    variant: item.variant,
+                  });
+                }
+                return { ...item, image: hydratedImage };
+              });
+            }
+          } catch {
+            // Fallback silently to placeholder if catalog batch hydration fails
+          }
+        }
 
         saveStoredCartId(cartId);
         saveStoredLocalCart(items);
@@ -374,6 +499,7 @@ export const cartApi = {
    */
   clearCart: async () => {
     saveStoredLocalCart([]);
+    clearStoredGuestCart();
     saveStoredCartId(null);
     clearPendingBuyNow();
     if (typeof window !== 'undefined') {

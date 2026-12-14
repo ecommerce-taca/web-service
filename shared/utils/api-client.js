@@ -22,6 +22,23 @@ const REFRESH_LOCK_POLL_MS = 50;
 const REFRESH_REQUEST_TIMEOUT_MS = 15000;
 const TAB_INSTANCE_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
+const decodeJwtSubject = (token) => {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = typeof atob === 'function'
+      ? atob(padded)
+      : Buffer.from(padded, 'base64').toString('utf8');
+    const payload = JSON.parse(json);
+    return typeof payload?.sub === 'string' ? payload.sub : null;
+  } catch {
+    return null;
+  }
+};
+
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const createCrossTabRefreshHandler = ({
@@ -149,6 +166,15 @@ export const createCrossTabRefreshHandler = ({
     return { status: 'busy' };
   };
 
+  const isSameAccountToken = (failedAccessToken, latestToken) => {
+    const failedSub = decodeJwtSubject(failedAccessToken);
+    const latestSub = decodeJwtSubject(latestToken);
+    if (failedSub && latestSub && failedSub !== latestSub) {
+      return false;
+    }
+    return true;
+  };
+
   const resolveReusableToken = (storage, failedAccessToken, initialStorageToken) => {
     let latestToken = null;
     try {
@@ -160,7 +186,7 @@ export const createCrossTabRefreshHandler = ({
       return null;
     }
     if (failedAccessToken && latestToken !== failedAccessToken) {
-      return latestToken;
+      return isSameAccountToken(failedAccessToken, latestToken) ? latestToken : null;
     }
     if (!failedAccessToken && latestToken !== initialStorageToken) {
       return latestToken;
