@@ -1,0 +1,828 @@
+/**
+ * Pure mappers, 3-Slot Voucher Stacking Engine (voucher.md §3.2 / checkout.md §3.3),
+ * Order State Machine (order.md §3.1), Payment/Shipment normalizers & Strict DTO builders
+ * cho Phase 5 (Checkout, VNPAY, Orders, Shipment, CreateReview).
+ * Tách thuần JS (không import React Native) để chạy Node unit tests trực tiếp.
+ */
+
+import { formatPhoneDisplay } from '../../../../../shared/utils/phone';
+
+export const ORDER_STATUS_TABS = Object.freeze([
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'PENDING_PAYMENT', label: 'Chờ thanh toán' },
+  { id: 'CONFIRMED', label: 'Đã xác nhận' },
+  { id: 'PROCESSING', label: 'Đang chuẩn bị' },
+  { id: 'SHIPPED', label: 'Đang giao' },
+  { id: 'DELIVERED', label: 'Hoàn thành' },
+  { id: 'CANCELLED', label: 'Đã hủy' },
+]);
+
+export const CANCEL_ORDER_REASONS = Object.freeze([
+  { code: 'CHANGE_ADDRESS', label: 'Muốn thay đổi địa chỉ giao hàng' },
+  { code: 'CHANGE_VOUCHER', label: 'Muốn thay đổi mã giảm giá / thanh toán' },
+  { code: 'CHANGE_MIND', label: 'Đổi ý, không muốn mua nữa' },
+  { code: 'FOUND_CHEAPER', label: 'Tìm thấy sản phẩm giá tốt hơn' },
+  { code: 'OTHER', label: 'Lý do khác' },
+]);
+
+export const REVIEW_COMMENT_MAX_LENGTH = 5000;
+
+const VOUCHER_INELIGIBLE_LABELS = Object.freeze({
+  EXPIRED: 'Mã giảm giá đã hết hạn',
+  MIN_ORDER_NOT_MET: 'Chưa đạt giá trị đơn hàng tối thiểu',
+  USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng',
+  SCOPE_MISMATCH: 'Không áp dụng cho cửa hàng/sản phẩm trong đơn này',
+  ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó',
+});
+
+const toFiniteNumber = (value, fallback = 0) => {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const formatVndSimple = (value) =>
+  `${Math.round(Math.max(0, toFiniteNumber(value, 0))).toLocaleString('vi-VN')}đ`;
+
+export const isPendingPaymentStatus = (status) =>
+  String(status || '').toUpperCase() === 'PENDING_PAYMENT';
+
+export const isDeliveredStatus = (status) => {
+  const s = String(status || '').toUpperCase();
+  return s === 'DELIVERED' || s === 'COMPLETED';
+};
+
+export const isShippedStatus = (status) => {
+  const s = String(status || '').toUpperCase();
+  return s === 'SHIPPED' || s === 'SHIPPING';
+};
+
+export const isCancellableOrderStatus = (status) => {
+  const s = String(status || '').toUpperCase();
+  return s === 'PENDING_PAYMENT' || s === 'CONFIRMED' || s === 'PENDING';
+};
+
+export const canPayOrderWithVnpay = (order) => {
+  if (!order) return false;
+  const status = String(order.status || '').trim().toUpperCase();
+  const paymentStatus = String(order.payment?.status || order.payment_status || '')
+    .trim()
+    .toUpperCase();
+  return status === 'PENDING_PAYMENT' && paymentStatus !== 'SUCCESS';
+};
+
+export const getOrderStatusMeta = (status) => {
+  const s = String(status || '').trim().toUpperCase();
+  switch (s) {
+    case 'PENDING_PAYMENT':
+      return { label: 'Chờ thanh toán', variant: 'warning' };
+    case 'CONFIRMED':
+    case 'PENDING':
+      return { label: 'Đã xác nhận', variant: 'info' };
+    case 'PROCESSING':
+      return { label: 'Đang chuẩn bị hàng', variant: 'info' };
+    case 'SHIPPED':
+    case 'SHIPPING':
+      return { label: 'Đang giao hàng', variant: 'info' };
+    case 'DELIVERED':
+    case 'COMPLETED':
+      return { label: 'Hoàn thành', variant: 'success' };
+    case 'CANCELLED':
+      return { label: 'Đã hủy', variant: 'neutral' };
+    default:
+      return { label: s || 'Đang xử lý', variant: 'neutral' };
+  }
+};
+
+/**
+ * Khớp đầy đủ 7 trạng thái trong PaymentStatus.java (payment-wallet-service):
+ * PENDING | PENDING_COD | SUCCESS | FAILED | EXPIRED | PARTIALLY_REFUNDED | REFUNDED
+ */
+export const getPaymentStatusMeta = (paymentStatus, paymentMethod) => {
+  const s = String(paymentStatus || '').trim().toUpperCase();
+  const m = String(paymentMethod || '').trim().toUpperCase();
+  switch (s) {
+    case 'SUCCESS':
+      return { label: 'Đã thanh toán', variant: 'success' };
+    case 'PENDING':
+      return { label: 'Chờ thanh toán VNPAY', variant: 'warning' };
+    case 'PENDING_COD':
+      return { label: 'Thanh toán khi nhận hàng (COD)', variant: 'neutral' };
+    case 'FAILED':
+      return { label: 'Thanh toán thất bại', variant: 'danger' };
+    case 'EXPIRED':
+      return { label: 'Hết hạn thanh toán', variant: 'neutral' };
+    case 'PARTIALLY_REFUNDED':
+      return { label: 'Hoàn tiền một phần', variant: 'info' };
+    case 'REFUNDED':
+      return { label: 'Đã hoàn tiền', variant: 'info' };
+    default:
+      return {
+        label: m === 'COD' ? 'Thanh toán khi nhận hàng (COD)' : 'Chưa thanh toán',
+        variant: 'neutral',
+      };
+  }
+};
+
+export const createCheckoutIdempotencyKey = () => {
+  if (typeof globalThis?.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `mchk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+/**
+ * Giữ nguyên Idempotency-Key khi kết quả request trước chưa rõ (network/5xx/429/CHECKOUT_IN_PROGRESS).
+ * Khớp hoàn toàn apps/buyer/src/features/checkout/utils/checkoutIdempotency.js.
+ */
+export const shouldPreserveCheckoutIdempotencyKey = (err) => {
+  if (!err?.response) return true;
+  const status = Number(err.response.status);
+  const code = err.response?.data?.error?.code || err.response?.data?.code;
+  if (status >= 500 || status === 429) return true;
+  if (status === 409 && code === 'CHECKOUT_IN_PROGRESS') return true;
+  return false;
+};
+
+/**
+ * Strict payload cho POST /api/v1/checkout/preview (checkout.md §3.2)
+ */
+export const buildCheckoutPreviewBody = ({
+  cartId,
+  selectedItemIds = [],
+  addressId,
+  voucherIds = [],
+} = {}) => {
+  const cleanItems = (Array.isArray(selectedItemIds) ? selectedItemIds : [])
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  if (cleanItems.length === 0) {
+    throw new Error('Vui lòng chọn ít nhất 1 sản phẩm để xem trước thanh toán.');
+  }
+
+  return {
+    cart_id: String(cartId || '').trim(),
+    selected_item_ids: cleanItems,
+    address_id: addressId ? String(addressId).trim() : null,
+    voucher_ids: (Array.isArray(voucherIds) ? voucherIds : [])
+      .map((v) => String(v || '').trim())
+      .filter(Boolean),
+  };
+};
+
+/**
+ * Strict 5-field payload cho POST /api/v1/checkout (checkout-docs/docs/api/checkout.md §3.3).
+ * Tuyệt đối không gửi thêm field ngoài contract (như `note`) để tránh lỗi 400 strict Jackson.
+ */
+export const buildCheckoutSubmitBody = ({
+  cartId,
+  selectedItemIds = [],
+  addressId,
+  paymentMethod = 'COD',
+  voucherIds = [],
+} = {}) => {
+  const cleanCartId = String(cartId || '').trim();
+  const cleanAddressId = String(addressId || '').trim();
+  const cleanItems = (Array.isArray(selectedItemIds) ? selectedItemIds : [])
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+
+  if (!cleanCartId) throw new Error('Thiếu mã giỏ hàng (cart_id).');
+  if (!cleanAddressId) throw new Error('Vui lòng chọn địa chỉ giao hàng.');
+  if (cleanItems.length === 0) {
+    throw new Error('Vui lòng chọn ít nhất 1 sản phẩm để đặt hàng.');
+  }
+
+  const normalizedMethod =
+    String(paymentMethod || 'COD').trim().toUpperCase() === 'VNPAY'
+      ? 'VNPAY'
+      : 'COD';
+
+  return {
+    cart_id: cleanCartId,
+    selected_item_ids: cleanItems,
+    address_id: cleanAddressId,
+    payment_method: normalizedMethod,
+    voucher_ids: (Array.isArray(voucherIds) ? voucherIds : [])
+      .map((v) => String(v || '').trim())
+      .filter(Boolean),
+  };
+};
+
+/**
+ * Định tuyến sau khi POST /api/v1/checkout trả 201 (checkout.md §3.3 & order.md §3.7).
+ * Xử lý đủ 3 nhánh:
+ * - VNPAY + VNPAY_QR có payment_id -> /payment/vnpay
+ * - VNPAY + RETRY_LATER (hoặc thiếu payment_id) -> /payment/result (status=PENDING, method=VNPAY)
+ * - COD -> /payment/result (status=SUCCESS, method=COD)
+ */
+export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallbackAmount = 0) => {
+  const firstOrder = Array.isArray(result?.orders) ? result.orders[0] : null;
+  const paymentAction = result?.payment_next_action || {};
+  const actionType = String(paymentAction.type || '').trim().toUpperCase();
+  const normalizedMethod =
+    String(paymentMethod || 'COD').trim().toUpperCase() === 'VNPAY' ? 'VNPAY' : 'COD';
+  const paymentId =
+    paymentAction.payment_id ||
+    firstOrder?.payment?.paymentId ||
+    firstOrder?.payment_id ||
+    null;
+
+  if (actionType === 'RETRY_LATER') {
+    return {
+      pathname: '/payment/result',
+      params: {
+        status: 'PENDING',
+        method: 'VNPAY',
+        reason: 'RETRY_LATER',
+        orderId: String(firstOrder?.id || ''),
+        orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
+        amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+      },
+    };
+  }
+
+  if (normalizedMethod === 'VNPAY' || actionType === 'VNPAY_QR') {
+    if (paymentId) {
+      return {
+        pathname: '/payment/vnpay',
+        params: {
+          paymentId: String(paymentId),
+          orderId: String(firstOrder?.id || ''),
+          amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+          paymentUrl: String(paymentAction.payment_url || ''),
+          expiresAt: String(result?.reservation_expires_at || ''),
+        },
+      };
+    }
+
+    return {
+      pathname: '/payment/result',
+      params: {
+        status: 'PENDING',
+        method: 'VNPAY',
+        reason: 'RETRY_LATER',
+        orderId: String(firstOrder?.id || ''),
+        orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
+        amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+      },
+    };
+  }
+
+  return {
+    pathname: '/payment/result',
+    params: {
+      status: 'SUCCESS',
+      method: 'COD',
+      orderId: String(firstOrder?.id || ''),
+      orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
+      amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+    },
+  };
+};
+
+/**
+ * Định dạng cảnh báo từ POST /api/v1/checkout/preview (checkout.md §3.2)
+ */
+export const formatCheckoutWarning = (warning) => {
+  if (!warning) return '';
+  if (typeof warning === 'string') return warning;
+  const code = String(warning.code || '').trim().toUpperCase();
+  switch (code) {
+    case 'PRICE_CHANGED': {
+      const hasPrices = warning.old_price !== undefined && warning.new_price !== undefined;
+      if (hasPrices) {
+        return `Giá sản phẩm vừa cập nhật từ ${formatVndSimple(warning.old_price)} sang ${formatVndSimple(warning.new_price)}.`;
+      }
+      return 'Giá một số sản phẩm trong đơn vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.';
+    }
+    case 'STOCK_LOW': {
+      if (warning.available !== undefined) {
+        return `Số lượng tồn kho hiện chỉ còn ${warning.available} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
+      }
+      return 'Một số sản phẩm trong đơn còn ít hàng trong kho.';
+    }
+    case 'ITEM_UNAVAILABLE':
+      return 'Có sản phẩm trong đơn hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.';
+    case 'VOUCHER_NOT_APPLICABLE':
+      return warning.voucher_code
+        ? `Mã giảm giá ${warning.voucher_code} không đủ điều kiện áp dụng cho đơn hàng này.`
+        : 'Một mã giảm giá đã chọn không đủ điều kiện áp dụng cho đơn hàng này.';
+    default:
+      return warning.message || code || 'Vui lòng kiểm tra lại thông tin đơn hàng.';
+  }
+};
+
+/**
+ * Chuẩn hóa thông báo lỗi nghiệp vụ từ POST /api/v1/checkout (checkout.md §3.3)
+ */
+export const formatCheckoutSubmitError = (err, fallback = 'Không thể đặt hàng lúc này. Vui lòng kiểm tra thông tin và thử lại.') => {
+  const code = String(
+    err?.response?.data?.error?.code || err?.response?.data?.code || ''
+  )
+    .trim()
+    .toUpperCase();
+
+  switch (code) {
+    case 'CHECKOUT_IN_PROGRESS':
+      return 'Yêu cầu đặt hàng trước đang được xử lý. Vui lòng đợi giây lát rồi thử lại.';
+    case 'CHECKOUT_VOUCHER_SLOT_CONFLICT':
+    case 'ORDER_VOUCHER_SLOT_CONFLICT':
+      return 'Xung đột mã giảm giá: chỉ được dùng tối đa 1 Voucher Sàn, 1 mã Freeship và 1 Voucher mỗi Shop.';
+    case 'CHECKOUT_VOUCHER_INVALID':
+    case 'ORDER_VOUCHER_INVALID':
+      return 'Mã giảm giá không hợp lệ hoặc đã hết hạn sử dụng. Vui lòng chọn lại mã khác.';
+    case 'CHECKOUT_STOCK_UNAVAILABLE':
+    case 'INVENTORY_STOCK_INSUFFICIENT':
+      return 'Một hoặc nhiều sản phẩm không đủ tồn kho khả dụng. Vui lòng quay lại giỏ hàng cập nhật số lượng.';
+    case 'INVENTORY_SKU_DISABLED':
+    case 'INVENTORY_SKU_NOT_FOUND':
+      return 'Phân loại sản phẩm hiện đã ngừng kinh doanh. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+    default:
+      if (err?.response?.status === 409) {
+        return 'Giá sản phẩm hoặc tồn kho vừa thay đổi. Vui lòng kiểm tra lại đơn hàng trước khi đặt.';
+      }
+      return fallback;
+  }
+};
+
+/**
+ * Chuẩn hóa Voucher DTO từ BE (checkout-docs/docs/api/voucher.md §3.2) & mock fixture.
+ * BE fields: voucher_id, code, scope (PLATFORM|SHOP|FREESHIP), shop_id,
+ *            discount_type (FIXED|PERCENT|FREESHIP), value, max_discount, min_order,
+ *            expires_at, eligible, ineligible_reason, discount_amount.
+ */
+export const normalizeVoucher = (raw = {}) => {
+  const id = String(raw.voucher_id || raw.id || raw.code || '').trim();
+  const code = String(raw.code || id).trim();
+
+  const rawScope = String(raw.scope || '').trim().toUpperCase();
+  const rawKind = String(raw.kind || '').trim().toUpperCase();
+  const rawType = String(raw.type || '').trim().toUpperCase();
+  const rawDiscountType = String(raw.discount_type || '').trim().toUpperCase();
+  const rawProvider = String(raw.provider || '').trim().toUpperCase();
+
+  let scope = 'PLATFORM';
+  if (
+    rawScope === 'FREESHIP' ||
+    rawKind === 'FREESHIP' ||
+    rawType === 'SHIPPING' ||
+    rawDiscountType === 'FREESHIP'
+  ) {
+    scope = 'FREESHIP';
+  } else if (rawScope === 'SHOP' || rawProvider === 'SHOP' || Boolean(raw.shop_id)) {
+    scope = 'SHOP';
+  }
+
+  let discountType = 'FIXED';
+  if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
+    discountType = 'FREESHIP';
+  } else if (
+    rawDiscountType === 'PERCENT' ||
+    rawDiscountType === 'PERCENTAGE' ||
+    (raw.discount_percent !== undefined && raw.discount_percent !== null)
+  ) {
+    discountType = 'PERCENT';
+  }
+
+  const value = Math.max(
+    0,
+    toFiniteNumber(
+      raw.value ?? raw.discount_value ?? raw.discount_percent ?? raw.discount_amount,
+      0
+    )
+  );
+  const rawMax = raw.max_discount ?? raw.max_discount_amount;
+  const maxDiscount =
+    rawMax !== undefined && rawMax !== null && toFiniteNumber(rawMax, 0) > 0
+      ? toFiniteNumber(rawMax, 0)
+      : null;
+  const minOrder = Math.max(
+    0,
+    toFiniteNumber(raw.min_order ?? raw.min_order_value ?? raw.minOrderValue, 0)
+  );
+  const shopId = raw.shop_id ? String(raw.shop_id) : null;
+  const expiresAt = raw.expires_at || raw.valid_until || null;
+
+  let title = raw.title ? String(raw.title).trim() : '';
+  if (!title) {
+    if (scope === 'FREESHIP') {
+      const cap = maxDiscount ?? value;
+      title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+    } else if (discountType === 'PERCENT') {
+      title =
+        maxDiscount !== null
+          ? `Giảm ${value}% tối đa ${formatVndSimple(maxDiscount)}`
+          : `Giảm ${value}% đơn hàng`;
+    } else {
+      title = `Giảm ${formatVndSimple(value)}`;
+    }
+  }
+
+  const scopeLabel =
+    scope === 'FREESHIP'
+      ? 'Mã vận chuyển'
+      : scope === 'SHOP'
+        ? raw.shop_name || 'Voucher Shop'
+        : 'Voucher Taca Sàn';
+
+  const subtitle =
+    raw.subtitle ||
+    raw.description ||
+    (minOrder > 0 ? `Đơn từ ${formatVndSimple(minOrder)} · ${scopeLabel}` : scopeLabel);
+
+  return {
+    id,
+    voucherId: id,
+    code,
+    scope,
+    kind: scope === 'FREESHIP' ? 'FREESHIP' : 'DISCOUNT',
+    slotKey: scope === 'SHOP' ? `SHOP:${shopId || 'DEFAULT'}` : scope,
+    shopId,
+    shopName: raw.shop_name || '',
+    discountType,
+    value,
+    maxDiscount,
+    minOrder,
+    expiresAt,
+    title,
+    subtitle,
+    serverEligible: typeof raw.eligible === 'boolean' ? raw.eligible : null,
+    serverIneligibleReason: raw.ineligible_reason
+      ? String(raw.ineligible_reason).trim().toUpperCase()
+      : null,
+    serverDiscountAmount:
+      raw.discount_amount !== undefined && raw.discount_amount !== null
+        ? Math.max(0, toFiniteNumber(raw.discount_amount, 0))
+        : null,
+  };
+};
+
+/**
+ * Luật cộng dồn Voucher 3-slot theo BE (checkout.md §3.3 & voucher.md §3.2):
+ * - Tối đa 1 FREESHIP
+ * - Tối đa 1 PLATFORM (Voucher Taca Sàn)
+ * - Tối đa 1 SHOP cho MỖI shop_id trong đơn hàng
+ */
+export const evaluateVoucherSelection = (
+  vouchers = [],
+  subtotal = 0,
+  shippingFee = 0,
+  selectedVoucherIds = [],
+  { shopSubtotals = null } = {}
+) => {
+  const safeSubtotal = Math.max(0, toFiniteNumber(subtotal, 0));
+  const safeShipping = Math.max(0, toFiniteNumber(shippingFee, 0));
+  const selectedSet = new Set((selectedVoucherIds || []).map(String));
+
+  const evaluated = vouchers.map((raw) => {
+    const v = normalizeVoucher(raw);
+    const expired = Boolean(v.expiresAt && new Date(v.expiresAt).getTime() < Date.now());
+    const shopMatchSubtotal =
+      v.scope === 'SHOP' && shopSubtotals && v.shopId
+        ? toFiniteNumber(shopSubtotals[v.shopId], -1)
+        : safeSubtotal;
+
+    let eligible = true;
+    let ineligibleReason = '';
+
+    if (v.serverEligible === false) {
+      eligible = false;
+      ineligibleReason =
+        VOUCHER_INELIGIBLE_LABELS[v.serverIneligibleReason] ||
+        'Mã giảm giá không đủ điều kiện áp dụng';
+    } else if (expired) {
+      eligible = false;
+      ineligibleReason = VOUCHER_INELIGIBLE_LABELS.EXPIRED;
+    } else if (v.scope === 'SHOP' && shopSubtotals && v.shopId && shopMatchSubtotal < 0) {
+      eligible = false;
+      ineligibleReason = VOUCHER_INELIGIBLE_LABELS.SCOPE_MISMATCH;
+    } else {
+      const targetSubtotal = v.scope === 'SHOP' && shopSubtotals && v.shopId ? shopMatchSubtotal : safeSubtotal;
+      if (targetSubtotal < v.minOrder) {
+        eligible = false;
+        const missing = formatVndSimple(v.minOrder - targetSubtotal);
+        ineligibleReason = `Mua thêm ${missing} để dùng mã này`;
+      }
+    }
+
+    let estimatedDiscount = 0;
+    if (eligible) {
+      if (v.serverDiscountAmount !== null && v.serverEligible === true) {
+        estimatedDiscount =
+          v.scope === 'FREESHIP'
+            ? Math.min(safeShipping, v.serverDiscountAmount)
+            : Math.min(safeSubtotal, v.serverDiscountAmount);
+      } else if (v.scope === 'FREESHIP') {
+        const cap = v.maxDiscount ?? (v.value > 0 ? v.value : safeShipping);
+        estimatedDiscount = Math.min(safeShipping, Math.max(0, cap));
+      } else {
+        const base =
+          v.scope === 'SHOP' && shopSubtotals && v.shopId && shopMatchSubtotal >= 0
+            ? shopMatchSubtotal
+            : safeSubtotal;
+        if (v.discountType === 'PERCENT') {
+          const rawAmount = Math.round((base * v.value) / 100);
+          estimatedDiscount = Math.min(
+            base,
+            v.maxDiscount !== null ? Math.min(rawAmount, v.maxDiscount) : rawAmount
+          );
+        } else {
+          estimatedDiscount = Math.min(base, v.value);
+        }
+      }
+    }
+
+    return {
+      ...v,
+      eligible,
+      ineligibleReason,
+      selected: eligible && selectedSet.has(v.id),
+      estimatedDiscount,
+    };
+  });
+
+  // Giữ tối đa 1 FREESHIP + 1 PLATFORM + 1 SHOP cho mỗi shop_id
+  let activeFreeship = null;
+  let activePlatform = null;
+  const activeShopMap = new Map();
+
+  const normalizedEvaluated = evaluated.map((v) => {
+    if (!v.selected) return v;
+    if (v.scope === 'FREESHIP') {
+      if (!activeFreeship) {
+        activeFreeship = v;
+        return v;
+      }
+      return { ...v, selected: false };
+    }
+    if (v.scope === 'PLATFORM') {
+      if (!activePlatform) {
+        activePlatform = v;
+        return v;
+      }
+      return { ...v, selected: false };
+    }
+    const shopSlot = v.slotKey;
+    if (!activeShopMap.has(shopSlot)) {
+      activeShopMap.set(shopSlot, v);
+      return v;
+    }
+    return { ...v, selected: false };
+  });
+
+  const activeShopVouchers = Array.from(activeShopMap.values());
+  const freeshipDiscount = activeFreeship ? activeFreeship.estimatedDiscount : 0;
+  const shopDiscount = activeShopVouchers.reduce((sum, v) => sum + v.estimatedDiscount, 0);
+  const platformDiscount = activePlatform ? activePlatform.estimatedDiscount : 0;
+  const voucherDiscount = Math.min(safeSubtotal, shopDiscount + platformDiscount);
+  const totalSavings = freeshipDiscount + voucherDiscount;
+  const grandTotal = Math.max(0, safeSubtotal + safeShipping - totalSavings);
+
+  const appliedVoucherIds = [
+    activeFreeship?.id,
+    activePlatform?.id,
+    ...activeShopVouchers.map((v) => v.id),
+  ].filter(Boolean);
+
+  return {
+    vouchers: normalizedEvaluated,
+    activeFreeship,
+    activePlatform,
+    activeShopVouchers,
+    activeDiscount: activePlatform || activeShopVouchers[0] || null,
+    appliedVoucherIds,
+    subtotal: safeSubtotal,
+    shippingFee: safeShipping,
+    freeshipDiscount,
+    shopDiscount,
+    platformDiscount,
+    voucherDiscount,
+    totalSavings,
+    grandTotal,
+  };
+};
+
+/**
+ * Chuẩn hóa Order item (hỗ trợ cả live items[] lẫn mock order_items[])
+ */
+export const normalizeOrderItem = (raw = {}) => {
+  const unitPrice = toFiniteNumber(
+    raw.unit_price_snapshot ?? raw.unit_price ?? raw.unitPrice ?? raw.price,
+    0
+  );
+  const quantity = Math.max(1, Math.trunc(toFiniteNumber(raw.quantity, 1)));
+  const lineTotal = toFiniteNumber(raw.line_total ?? raw.lineTotal, unitPrice * quantity);
+
+  return {
+    id: String(raw.order_item_id || raw.id || raw.sku_id || raw.product_id || ''),
+    productId: String(raw.product_id || raw.productId || ''),
+    skuId: String(raw.sku_id || raw.skuId || raw.sku || ''),
+    name: raw.title_snapshot || raw.product_name || raw.name || 'Sản phẩm Taca',
+    variant: raw.variant_label_snapshot || raw.variant_name || raw.variant || raw.sku_label_snapshot || '',
+    unitPrice,
+    quantity,
+    lineTotal,
+    image: raw.product_image || raw.image_url || raw.image || '',
+  };
+};
+
+/**
+ * Chuẩn hóa Order từ GET /orders và GET /orders/{orderId} (order-docs/docs/api/order.md §3.1)
+ */
+export const normalizeOrder = (raw = {}) => {
+  const id = String(raw.order_id || raw.id || '');
+  const orderNumber = String(raw.order_number || raw.orderNumber || id || '');
+  const rawItems = Array.isArray(raw.items)
+    ? raw.items
+    : Array.isArray(raw.order_items)
+      ? raw.order_items
+      : [];
+  const items = rawItems.map(normalizeOrderItem);
+
+  const rawAddress = raw.address_snapshot || raw.shipping_address || raw.address || null;
+  const rawPhone = rawAddress?.phone_masked || rawAddress?.phone || '';
+  const phoneDisplay = rawPhone
+    ? String(rawPhone).includes('*')
+      ? String(rawPhone)
+      : formatPhoneDisplay(rawPhone)
+    : '';
+  const composedAddress = rawAddress
+    ? [
+        rawAddress.line1 || rawAddress.address,
+        rawAddress.line2,
+        rawAddress.ward || rawAddress.ward_name,
+        rawAddress.district || rawAddress.district_name,
+        rawAddress.province || rawAddress.province_name,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  const address = {
+    recipientName: String(
+      rawAddress?.recipient_name || rawAddress?.recipient || rawAddress?.name || ''
+    ).trim(),
+    phoneDisplay,
+    fullAddress: String(rawAddress?.detail_address || composedAddress || '').trim(),
+  };
+
+  const paymentObj = raw.payment && typeof raw.payment === 'object' ? raw.payment : {};
+  const rawMethod = String(paymentObj.method || raw.payment_method || 'COD')
+    .trim()
+    .toUpperCase();
+  const payment = {
+    method: rawMethod === 'VNPAY QR' || rawMethod === 'VNPAY_QR' ? 'VNPAY' : rawMethod,
+    status: String(paymentObj.status || raw.payment_status || '').trim().toUpperCase(),
+    paymentId: paymentObj.payment_id || raw.payment_id || null,
+    paidAt: paymentObj.paid_at || raw.paid_at || null,
+  };
+
+  const amountsObj = raw.amounts && typeof raw.amounts === 'object' ? raw.amounts : {};
+  const subtotal = toFiniteNumber(
+    amountsObj.subtotal ?? raw.subtotal ?? items.reduce((s, i) => s + i.lineTotal, 0),
+    0
+  );
+  const shippingFee = toFiniteNumber(amountsObj.shipping_fee ?? raw.shipping_fee, 0);
+  const freeshipDiscount = toFiniteNumber(amountsObj.freeship_discount, 0);
+  const shopDiscount = toFiniteNumber(amountsObj.shop_discount, 0);
+  const platformDiscount = toFiniteNumber(amountsObj.platform_discount, 0);
+  const discount = toFiniteNumber(
+    amountsObj.discount ?? raw.discount_amount,
+    shopDiscount + platformDiscount
+  );
+  // Theo order.md §3.1: `tax` là VAT đã bao gồm trong `subtotal`, TUYỆT ĐỐI không cộng thêm vào `grand_total`
+  const tax = Math.max(0, toFiniteNumber(amountsObj.tax ?? raw.tax, 0));
+  const grandTotal = toFiniteNumber(
+    amountsObj.grand_total ?? raw.grand_total ?? raw.total_amount,
+    Math.max(0, subtotal + shippingFee - freeshipDiscount - discount)
+  );
+
+  const appliedVouchers = Array.isArray(raw.applied_vouchers)
+    ? raw.applied_vouchers.map((av) => ({
+        voucherId: String(av.voucher_id || av.id || ''),
+        scope: String(av.scope || '').toUpperCase(),
+        code: String(av.code || ''),
+        discountAmount: toFiniteNumber(av.discount_amount, 0),
+      }))
+    : [];
+
+  const status = String(raw.status || 'CONFIRMED').trim().toUpperCase();
+
+  return {
+    id,
+    orderNumber,
+    status,
+    version: Math.max(1, Math.trunc(toFiniteNumber(raw.version, 1))),
+    shopId: String(raw.shop?.shop_id || raw.shop_id || ''),
+    shopName: raw.shop?.shop_name || raw.shop?.name || raw.shop_name || 'Gian hàng Taca',
+    items,
+    address,
+    payment,
+    amounts: {
+      subtotal,
+      shippingFee,
+      freeshipDiscount,
+      shopDiscount,
+      platformDiscount,
+      discount,
+      tax,
+      grandTotal,
+    },
+    appliedVouchers,
+    createdAt: raw.placed_at || raw.created_at || raw.createdAt || '',
+    expiresAt: raw.reservation_expires_at || raw.expires_at || null,
+  };
+};
+
+export const hasValidReorderItems = (items = []) =>
+  Array.isArray(items) &&
+  items.length > 0 &&
+  items.every((item) => Boolean(item?.productId && item?.skuId));
+
+/**
+ * Chuẩn hóa GET /api/v1/payments/{paymentId} theo đúng GetPaymentData.java (payment-wallet-service):
+ * { payment_id, checkout_group_id, status, method, amount, currency,
+ *   captured_amount, refunded_amount, expires_at, paid_at, orders: [{ order_id, shop_id, ... }] }
+ */
+export const normalizePaymentStatus = (raw = {}) => {
+  const orders = Array.isArray(raw.orders) ? raw.orders : [];
+  const primaryOrderId = raw.order_id || orders[0]?.order_id || '';
+  return {
+    paymentId: String(raw.payment_id || raw.id || ''),
+    checkoutGroupId: String(raw.checkout_group_id || ''),
+    orderId: String(primaryOrderId),
+    orders,
+    method: String(raw.method || 'VNPAY').toUpperCase(),
+    amount: toFiniteNumber(raw.amount, 0),
+    currency: String(raw.currency || 'VND'),
+    capturedAmount: toFiniteNumber(raw.captured_amount, 0),
+    refundedAmount: toFiniteNumber(raw.refunded_amount, 0),
+    status: String(raw.status || 'PENDING').toUpperCase(),
+    paymentUrl: raw.payment_url || raw.checkout_url || '',
+    qrPayload: raw.qr_payload || '',
+    expiresAt: raw.expires_at || null,
+    paidAt: raw.paid_at || null,
+    bankCode: raw.bank_code || raw.bankCode || '',
+    providerRefMasked: raw.provider_ref_masked || raw.transactionNo || '',
+  };
+};
+
+/**
+ * Chuẩn hóa GET /api/v1/orders/{orderId}/shipment theo ShipmentController.java (shipment-service).
+ * BE trả `timeline[]` theo `findByShipmentIdOrderByOccurredAtAsc` (cũ nhất -> mới nhất).
+ * Luôn sắp xếp giảm dần theo `occurred_at` (mới nhất lên đầu) để UI highlight chính xác bước mới nhất.
+ */
+export const normalizeShipment = (raw = null) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawTimeline = Array.isArray(raw.timeline) ? raw.timeline : [];
+  const sortedTimeline = [...rawTimeline].sort((a, b) => {
+    const timeA = a?.occurred_at ? new Date(a.occurred_at).getTime() : 0;
+    const timeB = b?.occurred_at ? new Date(b.occurred_at).getTime() : 0;
+    return timeB - timeA;
+  });
+  return {
+    ...raw,
+    shipment_id: String(raw.shipment_id || ''),
+    order_id: String(raw.order_id || ''),
+    carrier: raw.carrier || '',
+    tracking_code: raw.tracking_code || '',
+    status: String(raw.status || '').toUpperCase(),
+    estimated_delivery: raw.estimated_delivery || null,
+    timeline: sortedTimeline,
+  };
+};
+
+/**
+ * Strict CreateReviewDto cho POST /api/v1/products/{productId}/reviews
+ * (rating-comment-service forbidNonWhitelisted: order_id, sku_id, rating, comment?, media_ids?)
+ */
+export const buildCreateReviewBody = ({
+  orderId,
+  skuId,
+  rating,
+  comment,
+  mediaIds,
+} = {}) => {
+  const cleanOrderId = String(orderId || '').trim();
+  const cleanSkuId = String(skuId || '').trim();
+  if (!cleanOrderId || !cleanSkuId) {
+    throw new Error('Thiếu mã đơn hàng (order_id) hoặc mã phân loại (sku_id).');
+  }
+
+  const body = {
+    order_id: cleanOrderId,
+    sku_id: cleanSkuId,
+    rating: Math.min(5, Math.max(1, Math.round(toFiniteNumber(rating, 5)))),
+  };
+
+  const trimmedComment = typeof comment === 'string' ? comment.trim() : '';
+  if (trimmedComment) {
+    body.comment = trimmedComment.slice(0, REVIEW_COMMENT_MAX_LENGTH);
+  }
+
+  if (Array.isArray(mediaIds) && mediaIds.length > 0) {
+    body.media_ids = mediaIds.slice(0, 6).map(String);
+  }
+
+  return body;
+};

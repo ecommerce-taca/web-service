@@ -206,9 +206,9 @@ export default function CartScreen() {
       });
       return;
     }
-    setBanner({
-      type: 'info',
-      text: `Đã chọn ${totals.totalQuantity} sản phẩm (${formatPriceVnd(totals.subtotal)}). Màn hình Thanh toán & VNPAY sẽ mở ở Phase 5 ngay khi Checkout/Order BE sẵn sàng.`,
+    router.push({
+      pathname: '/checkout',
+      params: { itemIds: Array.from(selectedIds).join(',') },
     });
   };
 

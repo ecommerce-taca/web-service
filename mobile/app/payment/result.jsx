@@ -1,0 +1,146 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Home,
+  Package,
+} from 'lucide-react-native';
+import { Badge, Button } from '../../src/components/ui';
+import { formatPriceVnd } from '../../src/lib/format';
+
+export default function PaymentResultScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+
+  const status = String(params.status || 'SUCCESS').toUpperCase();
+  const method = String(params.method || 'COD').toUpperCase();
+  const orderId = typeof params.orderId === 'string' ? params.orderId : '';
+  const orderNumber = typeof params.orderNumber === 'string' && params.orderNumber
+    ? params.orderNumber
+    : orderId;
+  const amount = Number(params.amount || 0);
+  const providerRef = typeof params.ref === 'string' ? params.ref : '';
+  const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
+
+  const isSuccess = status === 'SUCCESS';
+  const isPending = status === 'PENDING';
+
+  const config = isSuccess
+    ? {
+        Icon: CheckCircle2,
+        iconColor: '#10A048',
+        bg: 'bg-emerald-50',
+        title: method === 'COD' ? 'Đặt hàng thành công!' : 'Thanh toán VNPAY thành công!',
+        subtitle:
+          method === 'COD'
+            ? 'Đơn hàng đã được gửi tới cửa hàng để chuẩn bị và giao tận nơi cho bạn.'
+            : 'Giao dịch đã được xác nhận bởi hệ thống thanh toán Taca.',
+        badge: 'Thành công',
+        badgeVariant: 'success',
+      }
+    : isPending
+      ? {
+          Icon: Clock,
+          iconColor: '#D97706',
+          bg: 'bg-amber-50',
+          title: 'Đơn hàng đang chờ thanh toán',
+          subtitle:
+            reason === 'RETRY_LATER'
+              ? 'Đơn hàng đã được tạo và giữ chỗ, nhưng cổng VNPAY tạm thời bận. Bạn có thể mở Chi tiết đơn hàng để thanh toán lại sau ít phút.'
+              : 'Đơn hàng đã được giữ chỗ. Bạn có thể mở chi tiết đơn để thanh toán lại VNPAY trước khi hết hạn.',
+          badge: 'Chờ thanh toán',
+          badgeVariant: 'warning',
+        }
+      : {
+          Icon: AlertCircle,
+          iconColor: '#E11D48',
+          bg: 'bg-rose-50',
+          title: 'Thanh toán chưa hoàn tất',
+          subtitle:
+            'Giao dịch thanh toán thất bại hoặc đã hết hạn. Vui lòng kiểm tra lại đơn hàng của bạn.',
+          badge: status === 'EXPIRED' ? 'Hết hạn' : 'Thất bại',
+          badgeVariant: 'danger',
+        };
+
+  const IconComp = config.Icon;
+
+  return (
+    <SafeAreaView className="flex-1 bg-white px-5 py-8">
+      <View className="flex-1 items-center justify-center">
+        <View className={`h-20 w-20 items-center justify-center rounded-full ${config.bg}`}>
+          <IconComp size={42} color={config.iconColor} />
+        </View>
+
+        <View className="mt-4">
+          <Badge label={config.badge} variant={config.badgeVariant} />
+        </View>
+
+        <Text className="mt-3 text-center text-xl font-bold text-taca-text-main">
+          {config.title}
+        </Text>
+        <Text className="mt-2 text-center text-xs leading-5 text-taca-text-muted">
+          {config.subtitle}
+        </Text>
+
+        <View className="mt-6 w-full gap-2 rounded-card border border-taca-border bg-taca-surface p-4">
+          {orderNumber ? (
+            <View className="flex-row justify-between">
+              <Text className="text-xs text-taca-text-muted">Mã đơn hàng</Text>
+              <Text className="text-xs font-bold text-taca-text-main">
+                #{orderNumber}
+              </Text>
+            </View>
+          ) : null}
+          <View className="flex-row justify-between">
+            <Text className="text-xs text-taca-text-muted">Phương thức</Text>
+            <Text className="text-xs font-semibold text-taca-text-main">
+              {method === 'VNPAY' ? 'VNPAY QR' : 'Thanh toán khi nhận hàng (COD)'}
+            </Text>
+          </View>
+          {amount > 0 ? (
+            <View className="flex-row justify-between">
+              <Text className="text-xs text-taca-text-muted">Tổng thanh toán</Text>
+              <Text className="text-sm font-bold text-taca-sale">
+                {formatPriceVnd(amount)}
+              </Text>
+            </View>
+          ) : null}
+          {providerRef ? (
+            <View className="flex-row justify-between">
+              <Text className="text-xs text-taca-text-muted">Mã tham chiếu</Text>
+              <Text className="text-xs font-semibold text-taca-text-main">
+                {providerRef}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      <View className="gap-2.5">
+        {orderId ? (
+          <Button
+            title="Xem chi tiết đơn hàng"
+            icon={<Package size={16} color="#FFFFFF" />}
+            onPress={() => router.replace(`/account/order/${orderId}`)}
+          />
+        ) : (
+          <Button
+            title="Xem đơn hàng của tôi"
+            icon={<Package size={16} color="#FFFFFF" />}
+            onPress={() => router.replace('/(tabs)/orders')}
+          />
+        )}
+        <Button
+          title="Tiếp tục mua sắm"
+          variant="outline"
+          icon={<Home size={16} color="#0068A0" />}
+          textClassName="text-taca-buyer"
+          onPress={() => router.replace('/(tabs)')}
+        />
+      </View>
+    </SafeAreaView>
+  );
+}

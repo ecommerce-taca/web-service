@@ -58,11 +58,17 @@ export default function RootLayout() {
               <Stack.Screen name="product/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="shop/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="notifications" options={{ headerShown: false }} />
+              <Stack.Screen name="checkout" options={{ headerShown: false }} />
+              <Stack.Screen name="payment/vnpay" options={{ headerShown: false }} />
+              <Stack.Screen name="payment/result" options={{ headerShown: false }} />
               <Stack.Screen name="account/profile" options={{ headerShown: false }} />
               <Stack.Screen name="account/addresses" options={{ headerShown: false }} />
               <Stack.Screen name="account/wishlist" options={{ headerShown: false }} />
               <Stack.Screen name="account/following" options={{ headerShown: false }} />
               <Stack.Screen name="account/reviews" options={{ headerShown: false }} />
+              <Stack.Screen name="account/vouchers" options={{ headerShown: false }} />
+              <Stack.Screen name="account/write-review" options={{ headerShown: false }} />
+              <Stack.Screen name="account/order/[id]" options={{ headerShown: false }} />
             </Stack>
           </AuthProvider>
         </QueryClientProvider>
