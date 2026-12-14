@@ -19,8 +19,8 @@ export default defineConfig(({ mode }) => {
         shared: ['react', 'react-dom', 'react-router-dom']
       })
     ],
-    server: { 
-      port: 5173, 
+    server: {
+      port: 5173,
       cors: true,
       proxy: {
         '/api': {
