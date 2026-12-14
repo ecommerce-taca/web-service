@@ -19,7 +19,7 @@ const getSellerUrl = (path = '/seller') => {
 
 const Header = () => {
   const { user, openAuthModal } = useAuth();
-  const notificationProps = useNotifications(Boolean(user));
+  const notificationProps = useNotifications(Boolean(user), user?.id ?? user?.email ?? null);
   const { cartCount } = useCart();
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState({ keywords: [], categories: [], topProducts: [] });

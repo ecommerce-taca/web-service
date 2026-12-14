@@ -17,7 +17,7 @@ export default function SellerHeader({ shop = null, shopName, userName: initialU
   const userMenuRef = useRef(null);
 
   const [user, setUser] = useState(() => getSellerUser());
-  const notificationProps = useNotifications(Boolean(user));
+  const notificationProps = useNotifications(Boolean(user), user?.id ?? user?.email ?? null);
 
   useEffect(() => {
     if (!isUserMenuOpen) return;

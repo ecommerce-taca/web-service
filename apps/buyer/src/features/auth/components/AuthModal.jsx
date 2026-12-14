@@ -5,6 +5,12 @@ import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
 import { getAuthErrorMessage } from '../utils/authError';
 import { executeGoogleLogin } from '../utils/googleLogin';
+import {
+  createEmailVerificationState,
+  createEmailVerifiedSignInState,
+  executePasswordSignIn,
+  executeResendVerification,
+} from '../utils/authModalHelpers';
 
 const GoogleIcon = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -49,13 +55,24 @@ const AuthModal = () => {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [verifiedBanner, setVerifiedBanner] = useState('');
   const googleInitializedRef = useRef(false);
   const isMountedRef = useRef(true);
+  const isOpenRef = useRef(isAuthModalOpen);
+  const requestEpochRef = useRef(0);
+  const verifiedRedirectTimerRef = useRef(null);
+  const resendInfoTimerRef = useRef(null);
+
+  const isRequestActive = useCallback((reqEpoch) => {
+    return isMountedRef.current && isOpenRef.current && reqEpoch === requestEpochRef.current;
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (verifiedRedirectTimerRef.current) clearTimeout(verifiedRedirectTimerRef.current);
+      if (resendInfoTimerRef.current) clearTimeout(resendInfoTimerRef.current);
     };
   }, []);
 
@@ -77,6 +94,15 @@ const AuthModal = () => {
   }, [isWaitingEmailLink, countdown]);
 
   const resetState = useCallback(() => {
+    requestEpochRef.current += 1;
+    if (verifiedRedirectTimerRef.current) {
+      clearTimeout(verifiedRedirectTimerRef.current);
+      verifiedRedirectTimerRef.current = null;
+    }
+    if (resendInfoTimerRef.current) {
+      clearTimeout(resendInfoTimerRef.current);
+      resendInfoTimerRef.current = null;
+    }
     setMode('signin');
     setIdentifier('');
     setSignupPhone('');
@@ -86,15 +112,62 @@ const AuthModal = () => {
     setPendingEmail('');
     setCountdown(60);
     setResendInfo('');
+    setLoading(false);
+    setGoogleLoading(false);
     setError('');
     setSuccessMessage('');
-    setGoogleLoading(false);
+    setVerifiedBanner('');
+    authApi.clearPendingVerification?.();
+  }, []);
+
+  const enterWaitingEmailLink = useCallback((userObj, fallbackIdentifier, message) => {
+    requestEpochRef.current += 1;
+    const next = createEmailVerificationState({
+      user: userObj,
+      fallbackIdentifier,
+      message,
+    });
+    setLoading(false);
+    setPassword(next.password);
+    setConfirmPassword(next.confirmPassword);
+    setPendingEmail(next.pendingEmail);
+    setCountdown(next.countdown);
+    setResendInfo(next.resendInfo);
+    setSuccessMessage(next.successMessage);
+    setVerifiedBanner(next.verifiedBanner);
+    setError(next.error);
+    setMode(next.mode);
+  }, []);
+
+  const switchMode = useCallback((nextMode) => {
+    requestEpochRef.current += 1;
+    if (nextMode !== 'waiting_email_link') {
+      setPendingEmail('');
+      setResendInfo('');
+      authApi.clearPendingVerification?.();
+    }
+    setLoading(false);
+    setPassword('');
+    setConfirmPassword('');
+    setError('');
+    setSuccessMessage('');
+    setVerifiedBanner('');
+    setMode(nextMode);
   }, []);
 
   const handleClose = useCallback(() => {
+    isOpenRef.current = false;
     resetState();
     closeAuthModal();
   }, [resetState, closeAuthModal]);
+
+  // Đồng bộ isOpenRef và đảm bảo state nhạy cảm + request cũ luôn bị vô hiệu hóa khi đóng modal
+  useEffect(() => {
+    isOpenRef.current = isAuthModalOpen;
+    if (!isAuthModalOpen) {
+      resetState();
+    }
+  }, [isAuthModalOpen, resetState]);
 
   // Lắng nghe sự kiện xác thực thành công từ VerifyEmailPage (ở tab khác hoặc cùng tab)
   useEffect(() => {
@@ -103,13 +176,24 @@ const AuthModal = () => {
     const handleEmailVerifiedEvent = (verifiedEmail) => {
       if (!verifiedEmail) return;
       if (verifiedEmail.toLowerCase() === pendingEmail.toLowerCase()) {
+        const reqEpoch = requestEpochRef.current;
+        const targetEmail = pendingEmail;
+        authApi.clearPendingVerification?.();
         setSuccessMessage('Xác thực email thành công! Tài khoản đã được kích hoạt. Đang chuyển về màn hình Đăng nhập...');
-        setTimeout(() => {
-          setMode('signin');
-          setIdentifier(pendingEmail);
-          setPassword('');
-          setError('');
-          setSuccessMessage('Xác thực email thành công! Bạn có thể đăng nhập ngay bây giờ.');
+        if (verifiedRedirectTimerRef.current) {
+          clearTimeout(verifiedRedirectTimerRef.current);
+        }
+        verifiedRedirectTimerRef.current = setTimeout(() => {
+          verifiedRedirectTimerRef.current = null;
+          if (!isRequestActive(reqEpoch)) return;
+          const nextSignIn = createEmailVerifiedSignInState(targetEmail);
+          setSuccessMessage(nextSignIn.successMessage);
+          setMode(nextSignIn.mode);
+          setIdentifier(nextSignIn.identifier);
+          setPendingEmail(nextSignIn.pendingEmail);
+          setPassword(nextSignIn.password);
+          setError(nextSignIn.error);
+          setVerifiedBanner(nextSignIn.verifiedBanner);
         }, 1200);
       }
     };
@@ -135,7 +219,7 @@ const AuthModal = () => {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('auth:email_verified', handleCustomEvent);
     };
-  }, [isWaitingEmailLink, pendingEmail]);
+  }, [isWaitingEmailLink, pendingEmail, isRequestActive]);
 
   // Khởi tạo Google Identity Services (GIS) khi mở AuthModal
   useEffect(() => {
@@ -147,6 +231,7 @@ const AuthModal = () => {
           client_id: clientId,
           callback: (credentialResponse) => {
             if (!credentialResponse?.credential) return;
+            const reqEpoch = requestEpochRef.current;
             setGoogleLoading(true);
             setError('');
             executeGoogleLogin({
@@ -158,7 +243,7 @@ const AuthModal = () => {
               },
               onError: setError,
               onLoadingChange: setGoogleLoading,
-              isActive: () => isMountedRef.current,
+              isActive: () => isRequestActive(reqEpoch),
             });
           },
           auto_select: false,
@@ -168,7 +253,7 @@ const AuthModal = () => {
         // bỏ qua nếu SDK chưa sẵn sàng
       }
     }
-  }, [isAuthModalOpen, login, handleClose]);
+  }, [isAuthModalOpen, login, handleClose, isRequestActive]);
 
   const validatePassword = (pwd) => {
     return pwd.length >= 12 && pwd.length <= 72;
@@ -229,43 +314,29 @@ const AuthModal = () => {
     }
 
     setLoading(true);
-    try {
-      let finalIdentifier = identifier.trim();
-      if (!finalIdentifier.includes('@') && finalIdentifier.startsWith('0')) {
-        finalIdentifier = '+84' + finalIdentifier.slice(1);
-      }
-
-      const response = await authApi.login({ identifier: finalIdentifier, password });
-
-      const userFromLogin = response.data?.user || response.user;
-      const tokens = response.data?.tokens || response.tokens;
-
-      // Chặn đăng nhập nếu tài khoản chưa được xác thực email
-      if (userFromLogin && userFromLogin.email_verified === false) {
-        setError('Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email và nhấp vào đường link xác nhận.');
-        setPendingEmail(userFromLogin.email || finalIdentifier);
-        return;
-      }
-
-      login(userFromLogin, tokens);
-
-      try {
-        const profileRes = await authApi.getProfile();
-        const fullUser = profileRes.data?.user || profileRes.data;
-        if (fullUser) {
-          login(fullUser, tokens);
-        }
-      } catch (err) {
-        console.error('Lỗi lấy thông tin profile sau khi đăng nhập:', err);
-      }
-
-      closeAuthModal();
-    } catch (err) {
-      const errorMsg = getAuthErrorMessage(err, 'signin');
-      setError(errorMsg);
-    } finally {
-      setLoading(false);
+    setVerifiedBanner('');
+    let finalIdentifier = identifier.trim();
+    if (!finalIdentifier.includes('@') && finalIdentifier.startsWith('0')) {
+      finalIdentifier = '+84' + finalIdentifier.slice(1);
     }
+
+    const reqEpoch = requestEpochRef.current;
+    await executePasswordSignIn({
+      identifier: finalIdentifier,
+      password,
+      authApi,
+      isActive: () => isRequestActive(reqEpoch),
+      onRequireEmailVerification: (userObj, fallbackId, msg) => {
+        enterWaitingEmailLink(userObj, fallbackId, msg);
+      },
+      onLogin: (u, t) => {
+        login(u, t);
+        setPassword('');
+      },
+      onComplete: handleClose,
+      onError: setError,
+      onLoadingChange: setLoading,
+    });
   };
 
   const handleSignUp = async (e) => {
@@ -307,6 +378,8 @@ const AuthModal = () => {
     }
 
     setLoading(true);
+    setVerifiedBanner('');
+    const reqEpoch = requestEpochRef.current;
     try {
       const email = identifier.trim();
       let finalPhone = null;
@@ -324,6 +397,7 @@ const AuthModal = () => {
       };
 
       await authApi.register(payload);
+      if (!isRequestActive(reqEpoch)) return;
 
       // Chuyển sang màn hình yêu cầu click link trong email để kích hoạt, CHƯA đăng nhập người dùng
       setPendingEmail(email);
@@ -334,10 +408,13 @@ const AuthModal = () => {
       setConfirmPassword('');
       setMode('waiting_email_link');
     } catch (err) {
+      if (!isRequestActive(reqEpoch)) return;
       const errorMsg = getAuthErrorMessage(err, 'signup');
       setError(errorMsg);
     } finally {
-      setLoading(false);
+      if (isRequestActive(reqEpoch)) {
+        setLoading(false);
+      }
     }
   };
 
@@ -346,22 +423,33 @@ const AuthModal = () => {
     setError('');
     setResendInfo('');
     setLoading(true);
-    try {
-      await authApi.resendEmailVerification();
-      setCountdown(60);
-      setResendInfo('Đã gửi lại link xác nhận đến email của bạn! Vui lòng kiểm tra hộp thư.');
-      setTimeout(() => setResendInfo(''), 5000);
-    } catch (err) {
-      setError(getAuthErrorMessage(err, 'verify'));
-    } finally {
-      setLoading(false);
-    }
+    const reqEpoch = requestEpochRef.current;
+    await executeResendVerification({
+      authApi,
+      isActive: () => isRequestActive(reqEpoch),
+      onSuccess: () => {
+        setCountdown(60);
+        setResendInfo('Đã gửi lại link xác nhận đến email của bạn! Vui lòng kiểm tra hộp thư.');
+        if (resendInfoTimerRef.current) {
+          clearTimeout(resendInfoTimerRef.current);
+        }
+        resendInfoTimerRef.current = setTimeout(() => {
+          resendInfoTimerRef.current = null;
+          if (isRequestActive(reqEpoch)) {
+            setResendInfo('');
+          }
+        }, 5000);
+      },
+      onError: setError,
+      onLoadingChange: setLoading,
+    });
   };
 
   const handleForgot = async (e) => {
     e.preventDefault();
     setError('');
     setSuccessMessage('');
+    setVerifiedBanner('');
 
     if (!identifier) {
       setError('Vui lòng nhập Email hoặc Số điện thoại.');
@@ -375,6 +463,7 @@ const AuthModal = () => {
     }
 
     setLoading(true);
+    const reqEpoch = requestEpochRef.current;
     try {
       let finalIdentifier = identifier.trim();
       if (!finalIdentifier.includes('@') && finalIdentifier.startsWith('0')) {
@@ -382,18 +471,23 @@ const AuthModal = () => {
       }
 
       await authApi.forgotPassword(finalIdentifier);
+      if (!isRequestActive(reqEpoch)) return;
       setSuccessMessage('Yêu cầu thành công! Vui lòng kiểm tra email hoặc tin nhắn SMS để đặt lại mật khẩu.');
     } catch (err) {
+      if (!isRequestActive(reqEpoch)) return;
       const errorMsg = getAuthErrorMessage(err, 'forgot');
       setError(errorMsg);
     } finally {
-      setLoading(false);
+      if (isRequestActive(reqEpoch)) {
+        setLoading(false);
+      }
     }
   };
 
   // Hoàn tất đăng nhập sau khi nhận được ID Token
-  const completeGoogleLogin = (idToken) =>
-    executeGoogleLogin({
+  const completeGoogleLogin = (idToken) => {
+    const reqEpoch = requestEpochRef.current;
+    return executeGoogleLogin({
       idToken,
       loginWithGoogle: authApi.loginWithGoogle,
       onSuccess: (user, tokens) => {
@@ -402,8 +496,9 @@ const AuthModal = () => {
       },
       onError: setError,
       onLoadingChange: setGoogleLoading,
-      isActive: () => isMountedRef.current,
+      isActive: () => isRequestActive(reqEpoch),
     });
+  };
 
   // Callback nhận Google ID Token
   const handleGoogleCredential = (response) => {
@@ -509,7 +604,7 @@ const AuthModal = () => {
             </p>
 
             <div className="font-bold text-taca-text-main bg-gray-50 border border-taca-border px-4 py-2.5 rounded-lg my-3 text-[15px] break-all inline-block max-w-full">
-              {pendingEmail}
+              {pendingEmail || 'Email đã đăng ký của bạn'}
             </div>
 
             <p className="text-[14px] text-taca-text-muted px-4 mb-4 leading-relaxed">
@@ -548,10 +643,7 @@ const AuthModal = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setError('');
-                }}
+                onClick={() => switchMode('signup')}
                 className="text-[13px] text-taca-text-muted hover:text-taca-text-main underline cursor-pointer mt-1"
               >
                 Đổi email hoặc thông tin đăng ký
@@ -579,6 +671,13 @@ const AuthModal = () => {
               </p>
             </div>
 
+            {/* Banner sau khi xác thực email từ tab khác */}
+            {isSignIn && verifiedBanner && !error && (
+              <div className="bg-green-50 text-green-700 p-3 text-[13px] rounded-lg font-medium border border-green-200 mb-4">
+                {verifiedBanner}
+              </div>
+            )}
+
             {/* Error Message tiếng Việt */}
             {error && (
               <div className="bg-taca-sale/10 text-taca-sale p-3 text-[14px] rounded-lg font-medium border border-taca-sale/20 mb-4">
@@ -589,11 +688,8 @@ const AuthModal = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (identifier.includes('@')) {
-                        setPendingEmail(identifier.trim());
-                      }
-                      setMode('waiting_email_link');
-                      setError('');
+                      authApi.clearPendingVerification?.();
+                      enterWaitingEmailLink(null, identifier, '');
                     }}
                     className="mt-2 inline-flex items-center gap-1 text-[13px] font-bold text-taca-primary hover:underline cursor-pointer"
                   >
@@ -663,7 +759,7 @@ const AuthModal = () => {
 
               {isSignIn && (
                 <div className="text-center mt-2">
-                  <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className="text-[14px] font-bold text-taca-primary hover:text-taca-primary-hover focus:outline-none cursor-pointer">
+                  <button type="button" onClick={() => switchMode('forgot')} className="text-[14px] font-bold text-taca-primary hover:text-taca-primary-hover focus:outline-none cursor-pointer">
                     Quên mật khẩu?
                   </button>
                 </div>
@@ -709,7 +805,7 @@ const AuthModal = () => {
 
             <div className="text-center text-[13px] text-slate-600 pt-3 border-t border-slate-100">
               {isForgot ? (
-                <button type="button" onClick={() => { setMode('signin'); setError(''); }} className="font-bold cursor-pointer hover:text-taca-primary focus:outline-none flex items-center justify-center mx-auto gap-1">
+                <button type="button" onClick={() => switchMode('signin')} className="font-bold cursor-pointer hover:text-taca-primary focus:outline-none flex items-center justify-center mx-auto gap-1">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
                   Quay lại đăng nhập
                 </button>
@@ -717,14 +813,14 @@ const AuthModal = () => {
                 isSignIn ? (
                   <>
                     Chưa có tài khoản?{' '}
-                    <button type="button" onClick={() => { setMode('signup'); setError(''); }} className="font-bold text-taca-primary hover:text-taca-primary-hover hover:underline cursor-pointer focus:outline-none">
+                    <button type="button" onClick={() => switchMode('signup')} className="font-bold text-taca-primary hover:text-taca-primary-hover hover:underline cursor-pointer focus:outline-none">
                       Đăng ký ngay
                     </button>
                   </>
                 ) : (
                   <>
                     Đã có tài khoản?{' '}
-                    <button type="button" onClick={() => { setMode('signin'); setError(''); }} className="font-bold text-taca-primary hover:text-taca-primary-hover hover:underline cursor-pointer focus:outline-none">
+                    <button type="button" onClick={() => switchMode('signin')} className="font-bold text-taca-primary hover:text-taca-primary-hover hover:underline cursor-pointer focus:outline-none">
                       Đăng nhập
                     </button>
                   </>

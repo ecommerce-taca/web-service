@@ -189,7 +189,7 @@ export function createApiClient({
       const token = await getAccessToken();
       if (token) {
         setAuthHeader(config, token);
-      } else {
+      } else if (!config?._preserveAuthHeader) {
         clearAuthHeader(config);
       }
       return config;
