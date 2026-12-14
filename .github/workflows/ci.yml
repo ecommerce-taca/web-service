@@ -46,12 +46,43 @@ jobs:
       
     - name: Run Linter
       run: npm run lint
-      
+
+    - name: Run API Contract Dry-Run
+      run: npm run test:api:dry
+
     - name: Build Remotes
       run: npm run build:remotes
-      
+
     - name: Build Shell
       run: npm run build -w @taca/shell
+
+  mobile-checks:
+    name: Mobile Lint & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Install root test dependencies
+        run: npm ci
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Run Mobile Linter
+        run: npm run lint:mobile
+
+      - name: Run Mobile Unit Tests
+        run: npm run test:mobile
 
   docker:
     name: Build & Push Docker image
@@ -88,6 +119,8 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.tags.outputs.list }}
+          build-args: |
+            VITE_GOOGLE_CLIENT_ID=${{ vars.VITE_GOOGLE_CLIENT_ID || secrets.VITE_GOOGLE_CLIENT_ID }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

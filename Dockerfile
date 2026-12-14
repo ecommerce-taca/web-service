@@ -1,5 +1,5 @@
 # ---------- Build: bundle shell + 3 remote (buyer/seller/admin) thành file tĩnh ----------
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -23,7 +23,6 @@ ARG VITE_GOOGLE_CLIENT_ID=""
 #   /api/v1, /ws/...     → API Gateway (Kong), cùng origin nên không cần CORS
 ENV VITE_API_URL=/api/v1 \
     VITE_USE_MOCK=false \
-    VITE_GATEWAY_TARGET=/ \
     VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     VITE_REMOTE_BUYER_URL=/remotes/buyer/assets/remoteEntry.js \
     VITE_REMOTE_SELLER_URL=/remotes/seller/assets/remoteEntry.js \

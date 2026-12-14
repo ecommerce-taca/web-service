@@ -20,6 +20,7 @@
     "dev:mobile:clear": "npm run start:clear --prefix mobile",
     "dev:mobile:tunnel": "npm run start:tunnel --prefix mobile",
     "lint:mobile": "npm run lint --prefix mobile",
+    "test:mobile": "node --import ./tests/esm-register.mjs --test tests/mobile-*.test.mjs tests/auth-provider.unit.test.mjs tests/create-api-client.unit.test.mjs",
     "dev": "concurrently \"npm run build:remotes && npm run serve:remotes\" \"npm run dev:shell\"",
     "prepare": "husky"
   },
