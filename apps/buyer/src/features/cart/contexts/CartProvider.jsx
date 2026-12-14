@@ -1,13 +1,21 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, useContext } from 'react';
 import PropTypes from 'prop-types';
 import { CartContext } from './CartContext';
+import { AuthContext } from '../../auth/contexts/AuthContext';
 import {
   cartApi,
+  createCartIdempotencyKey,
   getStoredCartId,
   getStoredLocalCart,
   saveStoredLocalCart,
   saveItemMeta,
+  savePendingBuyNow,
 } from '../services/cart.api';
+import {
+  createCartSessionCoordinator,
+  deriveCartAuthIdentity,
+  PENDING_BUY_NOW_STATUS,
+} from '../utils/guestCartSync';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -60,6 +68,13 @@ const getInitialCart = () => {
 };
 
 export const CartProvider = ({ children }) => {
+  const authContext = useContext(AuthContext);
+  const hasAuthContext = Boolean(authContext);
+  const authIdentity = deriveCartAuthIdentity(authContext, hasAccessToken());
+  const authOwnerKey = authIdentity.ownerKey;
+  const authEmail = authIdentity.email;
+  const authIsUserId = authIdentity.isUserId;
+
   const [items, setItems] = useState(getInitialCart);
   const [cartId, setCartId] = useState(getStoredCartId);
   const [selectedIds, setSelectedIds] = useState(() =>
@@ -69,9 +84,11 @@ export const CartProvider = ({ children }) => {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [cartSyncError, setCartSyncError] = useState(null);
 
   const debounceTimersRef = useRef({});
   const isMountedRef = useRef(true);
+  const coordinatorRef = useRef(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -82,15 +99,22 @@ export const CartProvider = ({ children }) => {
     };
   }, []);
 
-  const refreshCart = useCallback(async () => {
+  const refreshCart = useCallback(async (expectedEpoch, expectedOwner) => {
     if (isMockMode() || !hasAccessToken()) {
       return;
     }
+    const coord = coordinatorRef.current;
+    const guardEpoch = expectedEpoch ?? coord?.getEpoch();
+    const guardOwner = expectedOwner ?? coord?.getActiveOwnerKey();
+    const isStillValid = () =>
+      isMountedRef.current &&
+      (!coord || coord.isSessionActive(guardEpoch, guardOwner));
+
     setLoading(true);
     setError(null);
     try {
       const res = await cartApi.getCart();
-      if (!isMountedRef.current) return;
+      if (!isStillValid()) return;
       const remoteItems = res?.data?.items || [];
       setCartId(res?.data?.cart_id || null);
       setItems(remoteItems);
@@ -104,37 +128,66 @@ export const CartProvider = ({ children }) => {
         return prev.filter((id) => availableSet.has(id));
       });
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isStillValid()) return;
       const errCode = err?.response?.data?.error?.code || err?.normalizedError?.code;
       const isCartGateway401 = errCode === 'CART_UNAUTHENTICATED';
       if ((err?.status !== 401 || isCartGateway401) && !isCancellation(err)) {
         setError(getSafeErrorMessage(err, 'Không thể tải giỏ hàng từ hệ thống.'));
       }
     } finally {
-      if (isMountedRef.current) {
+      if (isStillValid()) {
         setLoading(false);
       }
     }
   }, []);
 
-  // Đồng bộ giỏ hàng từ Backend khi khởi động (nếu đã đăng nhập) và lắng nghe sự kiện auth
-  useEffect(() => {
-    if (!isMockMode() && hasAccessToken()) {
-      refreshCart();
+  const getCoordinator = useCallback(() => {
+    if (!coordinatorRef.current) {
+      coordinatorRef.current = createCartSessionCoordinator({
+        cartApi,
+        refreshCart,
+        setCartId,
+        setItems,
+        setSelectedIds,
+        setError,
+        setCartSyncError,
+        clearDebounceTimers: () => {
+          Object.values(debounceTimersRef.current).forEach((t) => clearTimeout(t));
+          debounceTimersRef.current = {};
+        },
+        isMounted: () => isMountedRef.current,
+      });
     }
+    return coordinatorRef.current;
+  }, [refreshCart]);
+
+  const runLoginCartSync = useCallback(() => {
+    if (isMockMode() || !hasAccessToken()) {
+      return Promise.resolve({ synced: false, hasPending: false });
+    }
+    return getCoordinator().syncCurrentSession();
+  }, [getCoordinator]);
+
+  // Nguồn sự thật chính: theo dõi chuyển đổi authOwnerKey từ AuthProvider
+  useEffect(() => {
+    if (isMockMode()) return;
+    getCoordinator().handleAuthTransition(authOwnerKey, {
+      email: authEmail,
+      isUserId: authIsUserId,
+    });
+  }, [authOwnerKey, authEmail, authIsUserId, getCoordinator]);
+
+  // Fallback chỉ nghe event window khi không có AuthProvider bọc ngoài (hoặc luôn nghe auth:logout toàn cục)
+  useEffect(() => {
+    const coordinator = getCoordinator();
 
     const handleAuthLogin = () => {
-      refreshCart();
+      if (hasAuthContext || isMockMode() || !hasAccessToken()) return;
+      coordinator.handleAuthTransition('__token__');
     };
 
     const handleAuthLogout = () => {
-      Object.values(debounceTimersRef.current).forEach((t) => clearTimeout(t));
-      debounceTimersRef.current = {};
-      setItems([]);
-      setSelectedIds([]);
-      setCartId(null);
-      setError(null);
-      cartApi.clearCart().catch(() => {});
+      coordinator.handleAuthLogoutEvent();
     };
 
     window.addEventListener('auth:login', handleAuthLogin);
@@ -143,7 +196,7 @@ export const CartProvider = ({ children }) => {
       window.removeEventListener('auth:login', handleAuthLogin);
       window.removeEventListener('auth:logout', handleAuthLogout);
     };
-  }, [refreshCart]);
+  }, [getCoordinator, hasAuthContext]);
 
   // Đồng bộ localStorage khi items thay đổi
   useEffect(() => {
@@ -183,10 +236,16 @@ export const CartProvider = ({ children }) => {
     const shopName = product?.shop?.name || product?.shopName || '';
     const shopId = String(product?.shop?.id || product?.shop_id || product?.shopId || '');
 
-    saveItemMeta(skuId, { image, shopName });
+    saveItemMeta(skuId, { image, shopName, variant });
     setError(null);
 
     if (!isMockMode() && hasAccessToken()) {
+      const coord = getCoordinator();
+      const requestEpoch = coord.getEpoch();
+      const requestOwner = coord.getActiveOwnerKey();
+      const isSameSession = () =>
+        isMountedRef.current && coord.isSessionActive(requestEpoch, requestOwner);
+
       try {
         const res = await cartApi.addItem({
           product_id: productId,
@@ -194,6 +253,7 @@ export const CartProvider = ({ children }) => {
           quantity: qty,
           price: unitPrice,
         });
+        if (!isSameSession()) return false;
 
         const data = res?.data || {};
         const realItemId = String(data.item_id || `${productId}-${skuId}`);
@@ -250,11 +310,12 @@ export const CartProvider = ({ children }) => {
         setSelectedIds((prev) => (prev.includes(realItemId) ? prev : [...prev, realItemId]));
         return true;
       } catch (err) {
+        if (!isSameSession()) return false;
         if (!isCancellation(err)) {
           setError(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng.'));
         }
         if (err?.code === 'CART_VERSION_CONFLICT') {
-          refreshCart();
+          refreshCart(requestEpoch, requestOwner);
         }
         return false;
       }
@@ -262,6 +323,23 @@ export const CartProvider = ({ children }) => {
 
     // Guest / Mock mode local cart
     const localItemId = `${productId}-${skuId}`;
+    if (options?.buyNow && !isMockMode() && !hasAccessToken()) {
+      savePendingBuyNow({
+        status: PENDING_BUY_NOW_STATUS.PENDING_ADD,
+        ownerKey: null,
+        product_id: productId,
+        sku_id: skuId,
+        quantity: qty,
+        name: product?.name || product?.title || 'Sản phẩm',
+        variant,
+        price: unitPrice,
+        image,
+        shopName,
+        syncedCartId: null,
+        syncedItemId: null,
+        idempotencyKey: createCartIdempotencyKey(),
+      });
+    }
     setItems((prevItems) => {
       const existingIndex = prevItems.findIndex((i) => i.id === localItemId);
       if (existingIndex > -1) {
@@ -304,7 +382,7 @@ export const CartProvider = ({ children }) => {
 
     setSelectedIds((prev) => (prev.includes(localItemId) ? prev : [...prev, localItemId]));
     return true;
-  }, [refreshCart]);
+  }, [getCoordinator, refreshCart]);
 
   const removeFromCart = useCallback(async (itemId) => {
     if (debounceTimersRef.current[itemId]) {
@@ -316,16 +394,20 @@ export const CartProvider = ({ children }) => {
     setItems((prev) => prev.filter((i) => i.id !== itemId));
 
     if (!isMockMode() && hasAccessToken()) {
+      const coord = getCoordinator();
+      const requestEpoch = coord.getEpoch();
+      const requestOwner = coord.getActiveOwnerKey();
       try {
         await cartApi.removeItem(itemId);
       } catch (err) {
+        if (!coord.isSessionActive(requestEpoch, requestOwner)) return;
         if (err?.code !== 'CART_ITEM_NOT_FOUND' && !isCancellation(err)) {
           setError(getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'));
-          refreshCart();
+          refreshCart(requestEpoch, requestOwner);
         }
       }
     }
-  }, [refreshCart]);
+  }, [getCoordinator, refreshCart]);
 
   const updateQuantity = useCallback((itemId, newQuantity) => {
     const targetQty = Math.trunc(Number(newQuantity));
@@ -354,14 +436,20 @@ export const CartProvider = ({ children }) => {
         clearTimeout(debounceTimersRef.current[itemId]);
       }
 
+      const coord = getCoordinator();
+      const requestEpoch = coord.getEpoch();
+      const requestOwner = coord.getActiveOwnerKey();
+
       debounceTimersRef.current[itemId] = setTimeout(async () => {
         delete debounceTimersRef.current[itemId];
+        if (!coord.isSessionActive(requestEpoch, requestOwner)) return;
         try {
           const res = await cartApi.updateItemQuantity(itemId, clampedQty);
+          if (!coord.isSessionActive(requestEpoch, requestOwner)) return;
           const data = res?.data;
-          if (isMountedRef.current && data && typeof data.quantity === 'number') {
+          if (data && typeof data.quantity === 'number') {
             if (shouldRehydrateAfterUpdate) {
-              refreshCart();
+              refreshCart(requestEpoch, requestOwner);
               return;
             }
             setItems((prev) =>
@@ -377,15 +465,15 @@ export const CartProvider = ({ children }) => {
             );
           }
         } catch (err) {
-          if (!isMountedRef.current) return;
+          if (!coord.isSessionActive(requestEpoch, requestOwner)) return;
           if (!isCancellation(err)) {
             setError(getSafeErrorMessage(err, 'Không thể cập nhật số lượng sản phẩm.'));
-            refreshCart();
+            refreshCart(requestEpoch, requestOwner);
           }
         }
       }, 350);
     }
-  }, [items, removeFromCart, refreshCart]);
+  }, [items, removeFromCart, refreshCart, getCoordinator]);
 
   const clearCart = useCallback(() => {
     Object.values(debounceTimersRef.current).forEach((t) => clearTimeout(t));
@@ -394,6 +482,7 @@ export const CartProvider = ({ children }) => {
     setSelectedIds([]);
     setCartId(null);
     setError(null);
+    setCartSyncError(null);
     cartApi.clearCart().catch(() => {});
   }, []);
 
@@ -431,6 +520,7 @@ export const CartProvider = ({ children }) => {
     items,
     loading,
     error,
+    cartSyncError,
     cartCount,
     selectedIds,
     selectedItems,
@@ -440,6 +530,7 @@ export const CartProvider = ({ children }) => {
     removeFromCart,
     clearCart,
     refreshCart,
+    retryCartSync: runLoginCartSync,
     clearError,
     toggleSelectItem,
     selectAll,
@@ -449,6 +540,7 @@ export const CartProvider = ({ children }) => {
     items,
     loading,
     error,
+    cartSyncError,
     cartCount,
     selectedIds,
     selectedItems,
@@ -458,6 +550,7 @@ export const CartProvider = ({ children }) => {
     removeFromCart,
     clearCart,
     refreshCart,
+    runLoginCartSync,
     clearError,
     toggleSelectItem,
     selectAll,

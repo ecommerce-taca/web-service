@@ -81,12 +81,13 @@ export const addressApi = {
   /**
    * Lấy danh sách địa chỉ: GET /users/me/addresses
    */
-  getAddresses: async () => {
+  getAddresses: async (options = {}) => {
     if (isMockMode()) {
       await new Promise(resolve => setTimeout(resolve, 300));
       return { data: { data: getStoredMockAddresses() } };
     }
-    const response = await apiClient.get('/users/me/addresses');
+    const config = options?.signal ? { signal: options.signal } : undefined;
+    const response = await apiClient.get('/users/me/addresses', config);
     return response;
   },
 

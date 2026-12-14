@@ -137,7 +137,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
         shop_id: product.shop?.id || product.shop_id
       },
       1,
-      { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes }
+      { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes, buyNow: true }
     );
     if (ok !== false) {
       navigate('/checkout');

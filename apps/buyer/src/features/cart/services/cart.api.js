@@ -9,6 +9,7 @@ import {
 const STORAGE_KEY = 'taca_cart_items';
 const CART_ID_KEY = 'taca_cart_id';
 const META_CACHE_KEY = 'taca_cart_item_meta';
+const PENDING_BUY_NOW_KEY = 'taca_pending_buy_now';
 
 const ERROR_MESSAGES = {
   CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
@@ -81,6 +82,40 @@ export const getItemMetaCache = () => {
   }
 };
 
+export const getPendingBuyNow = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(PENDING_BUY_NOW_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+export const savePendingBuyNow = (item) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (item && typeof item === 'object') {
+      localStorage.setItem(PENDING_BUY_NOW_KEY, JSON.stringify(item));
+    } else {
+      localStorage.removeItem(PENDING_BUY_NOW_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const clearPendingBuyNow = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(PENDING_BUY_NOW_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export const saveItemMeta = (skuId, meta) => {
   if (typeof window === 'undefined' || !skuId) return;
   try {
@@ -88,6 +123,7 @@ export const saveItemMeta = (skuId, meta) => {
     current[String(skuId)] = {
       image: meta?.image || current[String(skuId)]?.image || '',
       shopName: meta?.shopName || current[String(skuId)]?.shopName || '',
+      variant: meta?.variant || current[String(skuId)]?.variant || '',
     };
     localStorage.setItem(META_CACHE_KEY, JSON.stringify(current));
   } catch {
@@ -122,7 +158,7 @@ export const mapCartItemFromApi = (raw, metaCache = {}) => {
     sku: skuId,
     shopId: String(raw?.shop_id || raw?.shopId || ''),
     name: raw?.title_snapshot || raw?.name || 'Sản phẩm',
-    variant: raw?.sku_label_snapshot || raw?.variant || 'Tiêu chuẩn',
+    variant: raw?.sku_label_snapshot || raw?.variant || cachedMeta.variant || 'Tiêu chuẩn',
     price: unitPrice,
     lineTotal,
     quantity,
@@ -136,7 +172,7 @@ export const mapCartItemFromApi = (raw, metaCache = {}) => {
 /**
  * Tạo Idempotency-Key hợp lệ theo IdempotencyKeyValidator của BE (ASCII 33..126, length 1..128)
  */
-const createIdempotencyKey = () => {
+export const createCartIdempotencyKey = () => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `cart-${crypto.randomUUID()}`;
   }
@@ -249,7 +285,7 @@ export const cartApi = {
    * Strict DTO: { product_id, sku_id, quantity } (fail-on-unknown-properties: true)
    * Response 201: { data: { cart_id, item_id, quantity, line_total }, meta: { request_id } }
    */
-  addItem: async (payload, idempotencyKey = createIdempotencyKey()) => {
+  addItem: async (payload, idempotencyKey = createCartIdempotencyKey()) => {
     const productId = String(payload?.product_id || payload?.productId || '').trim();
     const skuId = String(payload?.sku_id || payload?.skuId || payload?.sku || '').trim();
     const quantity = Math.max(1, Math.min(999, Math.trunc(Number(payload?.quantity) || 1)));
@@ -339,6 +375,7 @@ export const cartApi = {
   clearCart: async () => {
     saveStoredLocalCart([]);
     saveStoredCartId(null);
+    clearPendingBuyNow();
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(META_CACHE_KEY);
