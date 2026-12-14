@@ -116,7 +116,7 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
       );
 
       apiClient.defaults.adapter = async (config) => {
-        assert.equal(config.url, '/payments/pay-1/status');
+        assert.equal(config.url, '/payments/pay-1');
         return makeAxiosResponse(config, 200, {
           data: { payment_id: 'pay-1', status: 'SUCCESS' },
         });

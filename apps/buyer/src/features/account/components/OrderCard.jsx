@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -8,7 +9,13 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
-import { getOrderStatusInfo } from '../utils/orderStatus';
+import { normalizeOrder, hasValidReorderItems } from '../utils/orderAdapter';
+import {
+  getOrderStatusInfo,
+  isCancellableOrderStatus,
+  isDeliveredStatus,
+  isPendingPaymentStatus,
+} from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -16,11 +23,19 @@ const OrderCard = ({ order }) => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { toast } = useToast();
-  const statusInfo = getOrderStatusInfo(order.status);
+  const [reordering, setReordering] = useState(false);
+  const reorderingRef = useRef(false);
+
+  const normalizedOrder = normalizeOrder(order);
+  const statusInfo = getOrderStatusInfo(normalizedOrder.status);
   const StatusIcon = statusInfo.icon;
+  const orderId = normalizedOrder.id;
+  const displayOrderNumber = normalizedOrder.orderNumber || orderId;
+  const canReorder = hasValidReorderItems(normalizedOrder.items);
 
   const handleCardClick = () => {
-    navigate(`/account/orders/${order.id}`);
+    if (!orderId) return;
+    navigate(`/account/orders/${orderId}`);
   };
 
   const handleActionClick = (e, callback) => {
@@ -29,17 +44,20 @@ const OrderCard = ({ order }) => {
   };
 
   const handleReorder = async () => {
-    if (!order.items || order.items.length === 0) return;
+    if (reorderingRef.current) return;
+    if (!canReorder) return;
+    reorderingRef.current = true;
+    setReordering(true);
     try {
       // Tuần tự để tránh CAS version conflict trên MongoDB Cart document khi thêm nhiều SKU
-      for (const item of order.items) {
+      for (const item of normalizedOrder.items) {
         const ok = await addToCart(
           {
-            id: item.product_id || item.productId || item.id,
-            product_id: item.product_id || item.productId || item.id,
-            sku_id: item.sku_id || item.skuId || item.sku || item.id,
+            id: item.product_id || item.id,
+            product_id: item.product_id || item.id,
+            sku_id: item.sku_id || item.id,
             name: item.name,
-            price: item.price,
+            price: item.unitPrice,
             image: item.image,
             variant: item.variant,
           },
@@ -55,6 +73,9 @@ const OrderCard = ({ order }) => {
       if (isCancellation(err)) return;
       console.error('Reorder error:', err);
       toast.error(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
+    } finally {
+      reorderingRef.current = false;
+      setReordering(false);
     }
   };
 
@@ -72,15 +93,17 @@ const OrderCard = ({ order }) => {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-bold text-[14px] text-slate-900">
-                {order.storeName}
+                {normalizedOrder.storeName}
               </span>
-              <span className="text-[12px] font-mono text-slate-400">
-                #{order.id}
-              </span>
+              {displayOrderNumber && (
+                <span className="text-[12px] font-mono text-slate-400">
+                  #{displayOrderNumber}
+                </span>
+              )}
             </div>
-            {order.createdAt && (
+            {normalizedOrder.createdAt && (
               <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
-                Đặt lúc: {new Date(order.createdAt).toLocaleDateString('vi-VN')} {new Date(order.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                Đặt lúc: {new Date(normalizedOrder.createdAt).toLocaleDateString('vi-VN')} {new Date(normalizedOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
               </p>
             )}
           </div>
@@ -98,8 +121,8 @@ const OrderCard = ({ order }) => {
 
       {/* Product Items List */}
       <div className="space-y-3.5">
-        {order.items.map((item, index) => (
-          <div key={index} className="flex items-start sm:items-center gap-3.5">
+        {normalizedOrder.items.map((item, index) => (
+          <div key={item.id || index} className="flex items-start sm:items-center gap-3.5">
             {/* Product Image: cố định 64px không bị co méo */}
             <div className="w-16 h-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
               {item.image ? (
@@ -131,11 +154,11 @@ const OrderCard = ({ order }) => {
             {/* Price */}
             <div className="text-right shrink-0 whitespace-nowrap ml-auto">
               <span className="text-[14px] font-bold text-slate-900">
-                {(item.price * item.quantity).toLocaleString('vi-VN')} ₫
+                {item.lineTotal.toLocaleString('vi-VN')} ₫
               </span>
               {item.quantity > 1 && (
                 <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
-                  {item.price.toLocaleString('vi-VN')} ₫ / món
+                  {item.unitPrice.toLocaleString('vi-VN')} ₫ / món
                 </p>
               )}
             </div>
@@ -147,7 +170,7 @@ const OrderCard = ({ order }) => {
       <div className="pt-3.5 border-t border-slate-100 flex items-baseline justify-end gap-2 text-right">
         <span className="text-[13px] text-slate-500 font-medium">Thành tiền:</span>
         <span className="text-[19px] sm:text-[20px] font-black text-taca-sale whitespace-nowrap tracking-tight">
-          {order.totalPrice.toLocaleString('vi-VN')} ₫
+          {normalizedOrder.totalPrice.toLocaleString('vi-VN')} ₫
         </span>
       </div>
 
@@ -159,36 +182,46 @@ const OrderCard = ({ order }) => {
         </div>
 
         <div className="flex items-center gap-2.5 self-end sm:self-center shrink-0">
-          {order.status === 'COMPLETED' || order.status === 'DELIVERED' ? (
+          {isDeliveredStatus(normalizedOrder.status) ? (
             <>
               <button
                 type="button"
+                disabled={reordering || !canReorder}
                 onClick={(e) => handleActionClick(e, handleReorder)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:border-taca-primary hover:text-taca-primary text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:border-taca-primary hover:text-taca-primary disabled:opacity-60 disabled:cursor-not-allowed text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Mua lại</span>
+                <span>{reordering ? 'Đang thêm...' : 'Mua lại'}</span>
               </button>
               <button
                 type="button"
-                onClick={(e) => handleActionClick(e, () => navigate(`/account/reviews?orderId=${encodeURIComponent(order.id)}`))}
+                onClick={(e) => handleActionClick(e, () => navigate(`/account/reviews?orderId=${encodeURIComponent(orderId)}`))}
                 className="px-5 py-2 rounded-xl bg-taca-primary hover:bg-indigo-700 text-white text-[12px] font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
               >
                 Đánh giá
               </button>
             </>
-          ) : order.status === 'SHIPPING' ? (
+          ) : isPendingPaymentStatus(normalizedOrder.status) ? (
+            <>
+              <button
+                type="button"
+                onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${orderId}`))}
+                className="px-4 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap"
+              >
+                Hủy đơn hàng
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${orderId}`))}
+                className="px-5 py-2 rounded-xl bg-taca-primary hover:bg-indigo-700 text-white text-[12px] font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                Thanh toán ngay
+              </button>
+            </>
+          ) : isCancellableOrderStatus(normalizedOrder.status) ? (
             <button
               type="button"
-              onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${order.id}`))}
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              Đã nhận được hàng
-            </button>
-          ) : order.status === 'PENDING' ? (
-            <button
-              type="button"
-              onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${order.id}`))}
+              onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${orderId}`))}
               className="px-4 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap"
             >
               Hủy đơn hàng
@@ -196,11 +229,12 @@ const OrderCard = ({ order }) => {
           ) : (
             <button
               type="button"
+              disabled={reordering || !canReorder}
               onClick={(e) => handleActionClick(e, handleReorder)}
-              className="px-4 py-2 rounded-xl border border-taca-primary text-taca-primary hover:bg-taca-primary/5 text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl border border-taca-primary text-taca-primary hover:bg-taca-primary/5 disabled:opacity-60 disabled:cursor-not-allowed text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Mua lại</span>
+              <span>{reordering ? 'Đang thêm...' : 'Mua lại'}</span>
             </button>
           )}
         </div>
@@ -211,21 +245,25 @@ const OrderCard = ({ order }) => {
 
 OrderCard.propTypes = {
   order: PropTypes.shape({
-    id: PropTypes.string.isRequired,
-    storeName: PropTypes.string.isRequired,
+    id: PropTypes.string,
+    order_id: PropTypes.string,
+    orderNumber: PropTypes.string,
+    order_number: PropTypes.string,
+    storeName: PropTypes.string,
     status: PropTypes.string.isRequired,
-    totalPrice: PropTypes.number.isRequired,
+    totalPrice: PropTypes.number,
     createdAt: PropTypes.string,
     items: PropTypes.arrayOf(
       PropTypes.shape({
         id: PropTypes.string,
-        name: PropTypes.string.isRequired,
+        name: PropTypes.string,
         variant: PropTypes.string,
-        price: PropTypes.number.isRequired,
-        quantity: PropTypes.number.isRequired,
+        unitPrice: PropTypes.number,
+        price: PropTypes.number,
+        quantity: PropTypes.number,
         image: PropTypes.string,
       })
-    ).isRequired,
+    ),
   }).isRequired,
 };
 

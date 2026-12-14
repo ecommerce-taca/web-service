@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, 
@@ -6,9 +6,6 @@ import {
   MapPin, 
   Truck, 
   CreditCard, 
-  Clock, 
-  PackageCheck, 
-  CheckCircle2, 
   AlertCircle, 
   ShieldCheck, 
   MessageSquare, 
@@ -17,16 +14,26 @@ import {
 } from 'lucide-react';
 import { orderApi } from '../services/order.api';
 import { shipmentApi } from '../services/shipment.api';
-import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   getShipmentStatusInfo,
   getCarrierDisplayName,
-  extractShipmentErrorMessage,
 } from '../../../../../../shared/utils/shipment';
-import { Button, Modal, useToast } from '@taca/ui-components';
-import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
-import { getOrderStatusInfo } from '../utils/orderStatus';
+import { AlertBanner, Button, Modal, useToast } from '@taca/ui-components';
+import { hasValidReorderItems } from '../utils/orderAdapter';
+import {
+  cancelOrderDetailFetch,
+  confirmOrderPaidInDetail,
+  startOrderDetailFetch,
+} from '../utils/orderDetailActions';
+import {
+  canPayOrderWithVnpay,
+  getOrderStatusInfo,
+  getPaymentStatusInfo,
+  getOrderTimelineSteps,
+  isCancellableOrderStatus,
+  isDeliveredStatus,
+} from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
 import VnpayQrModal from '../../checkout/components/VnpayQrModal';
 
@@ -40,12 +47,15 @@ const OrderDetailPage = () => {
   const [shipmentError, setShipmentError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [paymentSyncError, setPaymentSyncError] = useState('');
   const [reordering, setReordering] = useState(false);
+  const reorderingRef = useRef(false);
   const [isVnpayModalOpen, setIsVnpayModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('Thay đổi nhu cầu mua hàng');
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const activeDetailControllerRef = useRef(null);
 
   const handleConfirmCancelOrder = async (e) => {
     e.preventDefault();
@@ -70,63 +80,46 @@ const OrderDetailPage = () => {
     }
   };
 
-  const fetchOrderDetail = useCallback(async (signal) => {
-    setLoading(true);
-    setShipmentError('');
-    try {
-      const [orderRes, shipmentRes] = await Promise.allSettled([
-        orderApi.getOrderDetail(id),
-        shipmentApi.getOrderShipment(id, { signal })
-      ]);
-
-      if (orderRes.status === 'fulfilled') {
-        const orderData = unwrapApiResponse(orderRes.value);
-        if (orderData) {
-          setOrder(orderData);
-        } else {
-          throw new Error('Không thể tải chi tiết đơn hàng');
-        }
-      } else {
-        throw orderRes.reason || new Error('ORDER_FETCH_FAILED');
-      }
-
-      if (shipmentRes.status === 'fulfilled') {
-        const shipmentData = unwrapApiResponse(shipmentRes.value);
-        setShipment(shipmentData && !shipmentData.notCreated ? shipmentData : null);
-      } else if (shipmentRes.reason?.name !== 'CanceledError' && shipmentRes.reason?.code !== 'ERR_CANCELED') {
-        setShipment(null);
-        setShipmentError(extractShipmentErrorMessage(shipmentRes.reason));
-      }
-    } catch (err) {
-      if (isCancellation(err)) return;
-      setError(getSafeErrorMessage(err, 'Không thể tải chi tiết đơn hàng'));
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, [id]);
+  const fetchOrderDetail = useCallback(
+    () =>
+      startOrderDetailFetch({
+        controllerRef: activeDetailControllerRef,
+        id,
+        orderApi,
+        shipmentApi,
+        setLoading,
+        setError,
+        setShipmentError,
+        setPaymentSyncError,
+        setOrder,
+        setShipment,
+      }),
+    [id]
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchOrderDetail(controller.signal);
-    return () => controller.abort();
+    fetchOrderDetail();
+    return () => {
+      cancelOrderDetailFetch(activeDetailControllerRef);
+    };
   }, [fetchOrderDetail]);
 
   const handleReorder = async () => {
-    if (!order || !order.order_items) return;
+    if (reorderingRef.current) return;
+    if (!order || !hasValidReorderItems(order.items)) return;
+    reorderingRef.current = true;
     setReordering(true);
     try {
-      for (const item of order.order_items) {
+      for (const item of order.items) {
         const ok = await addToCart(
           {
-            id: item.product_id || item.productId,
-            product_id: item.product_id || item.productId,
-            sku_id: item.sku_id || item.skuId || item.sku,
-            name: item.product_name,
-            price: item.unit_price,
-            image: item.product_image,
-            variant: item.variant_name,
+            id: item.product_id || item.id,
+            product_id: item.product_id || item.id,
+            sku_id: item.sku_id || item.id,
+            name: item.name,
+            price: item.unitPrice,
+            image: item.image,
+            variant: item.variant,
           },
           item.quantity || 1
         );
@@ -141,6 +134,7 @@ const OrderDetailPage = () => {
       console.error('Reorder error:', e);
       toast.error(getSafeErrorMessage(e, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     } finally {
+      reorderingRef.current = false;
       setReordering(false);
     }
   };
@@ -163,13 +157,22 @@ const OrderDetailPage = () => {
         <h3 className="text-[16px] font-bold text-slate-800">
           {error || 'Không tìm thấy thông tin đơn hàng'}
         </h3>
-        <Link 
-          to="/account/orders" 
-          className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-taca-primary text-white rounded-xl text-[13px] font-bold hover:bg-indigo-700 transition-colors no-underline"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Quay lại danh sách đơn hàng</span>
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => fetchOrderDetail()}
+          >
+            Thử lại
+          </Button>
+          <Link
+            to="/account/orders"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-taca-primary text-white rounded-xl text-[13px] font-bold hover:bg-indigo-700 transition-colors no-underline"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Quay lại danh sách đơn hàng</span>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -177,25 +180,42 @@ const OrderDetailPage = () => {
   const statusInfo = getOrderStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
   const isCancelled = order.status === 'CANCELLED';
+  const timelineSteps = getOrderTimelineSteps(order);
 
-  // Timeline steps computation (không hardcode ngày giờ giả khi thiếu timestamp)
-  const timelineSteps = [
-    { title: 'Đặt hàng thành công', time: order.created_at ? new Date(order.created_at).toLocaleString('vi-VN') : '', isPassed: true, icon: Clock },
-    { title: 'Đã xác nhận đơn', time: order.confirmed_at ? new Date(order.confirmed_at).toLocaleString('vi-VN') : '', isPassed: order.status !== 'PENDING' && !isCancelled, icon: PackageCheck },
-    { title: 'Đang vận chuyển', time: order.shipping_at ? new Date(order.shipping_at).toLocaleString('vi-VN') : '', isPassed: order.status === 'SHIPPING' || order.status === 'COMPLETED' || order.status === 'DELIVERED', icon: Truck },
-    { title: isCancelled ? 'Đã hủy đơn' : 'Giao thành công', time: order.completed_at ? new Date(order.completed_at).toLocaleString('vi-VN') : '', isPassed: order.status === 'COMPLETED' || order.status === 'DELIVERED' || isCancelled, icon: isCancelled ? AlertCircle : CheckCircle2 },
-  ];
-
-  const orderItems = order.items || order.order_items || [];
+  const orderItems = order.items || [];
   const totalItemCount = orderItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
-  const subtotal = order.amounts?.subtotal ?? order.subtotal ?? order.total_amount ?? 0;
-  const shippingFee = order.amounts?.shipping_fee ?? order.shipping_fee ?? 0;
-  const discountAmount = order.amounts?.discount ?? order.discount_amount ?? 0;
-  const finalTotal = order.amounts?.grand_total ?? order.grand_total ?? order.total_amount ?? Math.max(0, subtotal + shippingFee - discountAmount);
+  const subtotal = order.amounts?.subtotal ?? 0;
+  const shippingFee = order.amounts?.shippingFee ?? 0;
+  const freeshipDiscount = order.amounts?.freeshipDiscount ?? 0;
+  const discountAmount = order.amounts?.discount ?? 0;
+  const taxAmount = order.amounts?.tax ?? 0;
+  const finalTotal = order.amounts?.grandTotal ?? 0;
+  const displayOrderNumber = order.orderNumber || order.id || id;
+  const paymentStatusInfo = getPaymentStatusInfo(order.payment?.status, order.payment?.method);
+  const hasPayablePaymentId = Boolean(order.payment?.paymentId);
+  const showPendingPaymentAction = canPayOrderWithVnpay(order);
+  const canReorder = hasValidReorderItems(orderItems);
 
   return (
     <div className="flex flex-col h-full bg-white">
       <div className="p-4 sm:p-6 md:p-8 flex-1 w-full mx-auto space-y-6">
+        {paymentSyncError && (
+          <AlertBanner
+            variant="warning"
+            title="Chưa thể xác nhận trạng thái thanh toán"
+            message={paymentSyncError}
+            action={(
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fetchOrderDetail()}
+              >
+                Tải lại đơn hàng
+              </Button>
+            )}
+          />
+        )}
         
         {/* Top Navigation & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -209,12 +229,12 @@ const OrderDetailPage = () => {
             </Link>
             <div className="flex items-center gap-3 pt-1">
               <h1 className="text-[20px] font-extrabold text-slate-900 m-0 uppercase">
-                ĐƠN HÀNG #{order.id}
+                ĐƠN HÀNG {displayOrderNumber ? `#${displayOrderNumber}` : ''}
               </h1>
             </div>
-            {order.created_at && (
+            {order.createdAt && (
               <p className="text-[12px] text-slate-400 m-0">
-                Thời gian đặt: {new Date(order.created_at).toLocaleString('vi-VN')}
+                Thời gian đặt: {new Date(order.createdAt).toLocaleString('vi-VN')}
               </p>
             )}
           </div>
@@ -267,7 +287,7 @@ const OrderDetailPage = () => {
                 <div className="flex items-center gap-2">
                   <Store className="w-4 h-4 text-taca-primary" />
                   <span className="font-bold text-[14px] text-slate-900">
-                    {order.shop?.name || 'Gian hàng Taca'}
+                    {order.storeName}
                   </span>
                   <span className="text-slate-400 text-[12px]">({totalItemCount} sản phẩm)</span>
                 </div>
@@ -283,15 +303,15 @@ const OrderDetailPage = () => {
               </div>
 
               <div className="space-y-4">
-                {(order.order_items || []).map((item, index) => (
-                  <div key={index} className="flex items-start sm:items-center gap-3 sm:gap-4">
+                {orderItems.map((item, index) => (
+                  <div key={item.id || index} className="flex items-start sm:items-center gap-3 sm:gap-4">
                     {/* Fixed dimensions for product image to avoid container blowing up */}
                     <div className="w-20 h-20 min-w-[80px] min-h-[80px] max-w-[80px] max-h-[80px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-                      {item.product_image ? (
-                        <img 
-                          src={item.product_image} 
-                          alt={item.product_name} 
-                          className="w-full h-full object-cover" 
+                      {item.image ? (
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
                         />
                       ) : (
                         <Package className="w-8 h-8 text-slate-300" />
@@ -300,12 +320,12 @@ const OrderDetailPage = () => {
 
                     <div className="flex-1 min-w-0 pr-2">
                       <h4 className="text-[14px] font-bold text-slate-900 mb-1 leading-snug line-clamp-2">
-                        {item.product_name}
+                        {item.name}
                       </h4>
                       <div className="flex items-center gap-2 flex-wrap text-[12px]">
-                        {item.variant_name && (
+                        {item.variant && (
                           <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                            {item.variant_name}
+                            {item.variant}
                           </span>
                         )}
                         <span className="text-slate-400">Số lượng: x{item.quantity}</span>
@@ -314,11 +334,11 @@ const OrderDetailPage = () => {
 
                     <div className="text-right shrink-0 whitespace-nowrap">
                       <span className="text-[15px] font-bold text-slate-900">
-                        {((item.unit_price || 0) * (item.quantity || 1)).toLocaleString('vi-VN')} ₫
+                        {item.lineTotal.toLocaleString('vi-VN')} ₫
                       </span>
                       {item.quantity > 1 && (
                         <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
-                          {(item.unit_price || 0).toLocaleString('vi-VN')} ₫ / món
+                          {item.unitPrice.toLocaleString('vi-VN')} ₫ / món
                         </p>
                       )}
                     </div>
@@ -335,17 +355,25 @@ const OrderDetailPage = () => {
                   <MapPin className="w-4 h-4 text-rose-500" />
                   <span>Địa chỉ nhận hàng</span>
                 </div>
-                <div className="text-[13px] text-slate-600 leading-relaxed">
-                  <p className="font-bold text-slate-900 m-0">
-                    {order.shipping_address?.name || 'Nguyễn Minh Anh'}
+                {order.address?.hasAddress ? (
+                  <div className="text-[13px] text-slate-600 leading-relaxed">
+                    <p className="font-bold text-slate-900 m-0">
+                      {order.address.recipientName || 'Chưa có thông tin người nhận'}
+                    </p>
+                    {order.address.phoneDisplay && (
+                      <p className="text-slate-500 mt-0.5 mb-1">
+                        {order.address.phoneDisplay}
+                      </p>
+                    )}
+                    <p className="text-slate-700 m-0">
+                      {order.address.fullAddress || 'Chưa cập nhật địa chỉ giao hàng'}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[13px] text-slate-400 m-0">
+                    Chưa có thông tin địa chỉ giao hàng
                   </p>
-                  <p className="text-slate-500 mt-0.5 mb-1">
-                    {formatPhoneDisplay(order.shipping_address?.phone) || '0909 123 456'}
-                  </p>
-                  <p className="text-slate-700 m-0">
-                    {order.shipping_address?.detail_address || '28 Nguyễn Huệ, P. Bến Nghé, Quận 1, TP.HCM'}
-                  </p>
-                </div>
+                )}
               </div>
 
               {/* Thông tin vận chuyển & Tracking timeline */}
@@ -470,43 +498,50 @@ const OrderDetailPage = () => {
                     <span className="whitespace-nowrap">-{discountAmount.toLocaleString('vi-VN')} ₫</span>
                   </div>
                 )}
+                {freeshipDiscount > 0 && (
+                  <div className="flex justify-between items-center text-emerald-600 font-medium">
+                    <span>Ưu đãi phí vận chuyển</span>
+                    <span className="whitespace-nowrap">-{freeshipDiscount.toLocaleString('vi-VN')} ₫</span>
+                  </div>
+                )}
               </div>
 
-              <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row xl:flex-col 2xl:flex-row justify-between items-start sm:items-center xl:items-start 2xl:items-center gap-1.5">
-                <span className="text-[13px] font-bold uppercase text-slate-800 whitespace-nowrap">Tổng thanh toán</span>
-                <span className="text-[20px] font-black text-taca-sale whitespace-nowrap tracking-tight">
-                  {finalTotal.toLocaleString('vi-VN')} ₫
-                </span>
+              <div className="pt-4 border-t border-slate-100 space-y-1">
+                <div className="flex flex-col sm:flex-row xl:flex-col 2xl:flex-row justify-between items-start sm:items-center xl:items-start 2xl:items-center gap-1.5">
+                  <span className="text-[13px] font-bold uppercase text-slate-800 whitespace-nowrap">Tổng thanh toán</span>
+                  <span className="text-[20px] font-black text-taca-sale whitespace-nowrap tracking-tight">
+                    {finalTotal.toLocaleString('vi-VN')} ₫
+                  </span>
+                </div>
+                {taxAmount > 0 && (
+                  <p className="text-[11px] text-slate-400 text-right m-0">
+                    Đã bao gồm VAT {taxAmount.toLocaleString('vi-VN')} ₫
+                  </p>
+                )}
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl text-[12px] text-slate-600 flex flex-col gap-1.5 border border-slate-100">
                 <div className="flex items-center justify-between">
                   <span>Phương thức:</span>
                   <strong className="text-slate-900">
-                    {order.payment_method === 'VNPAY' || order.payment_method === 'VNPAY QR' ? 'VNPAY QR' : 'Thanh toán khi nhận hàng (COD)'}
+                    {order.payment?.method === 'VNPAY'
+                      ? 'VNPAY QR'
+                      : order.payment?.method === 'COD'
+                        ? 'Thanh toán khi nhận hàng (COD)'
+                        : order.payment?.method || 'Chưa xác định'}
                   </strong>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>Trạng thái:</span>
-                  {order.payment_status === 'SUCCESS' ? (
-                    <span className="font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-                      Đã thanh toán
-                    </span>
-                  ) : order.status === 'PENDING_PAYMENT' || order.payment_status === 'PENDING' ? (
-                    <span className="font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-[11px]">
-                      Chờ thanh toán
-                    </span>
-                  ) : (
-                    <span className="font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                      {order.payment_status || 'Chưa thanh toán'}
-                    </span>
-                  )}
+                  <span>Trạng thái thanh toán:</span>
+                  <span className={paymentStatusInfo.colorClass}>
+                    {paymentStatusInfo.label}
+                  </span>
                 </div>
               </div>
 
               {/* Actions */}
               <div className="pt-2 space-y-2.5">
-                {(order.status === 'PENDING_PAYMENT' || (order.payment_status === 'PENDING' && order.status !== 'CANCELLED')) && (
+                {showPendingPaymentAction && hasPayablePaymentId && (
                   <Button 
                     variant="primary" 
                     className="w-full !py-2.5 font-bold text-[13px] rounded-xl cursor-pointer bg-[#4F46E5] hover:bg-[#4338CA] flex items-center justify-center gap-2 shadow-xs"
@@ -517,7 +552,13 @@ const OrderDetailPage = () => {
                   </Button>
                 )}
 
-                {(order.status === 'COMPLETED' || order.status === 'DELIVERED') && (
+                {showPendingPaymentAction && !hasPayablePaymentId && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px] leading-relaxed">
+                    Giao dịch thanh toán đang chờ khởi tạo từ hệ thống thanh toán. Vui lòng thử tải lại trang sau ít phút.
+                  </div>
+                )}
+
+                {isDeliveredStatus(order.status) && (
                   <Button 
                     variant="primary" 
                     className="w-full !py-2.5 font-bold text-[13px] rounded-xl cursor-pointer"
@@ -527,7 +568,7 @@ const OrderDetailPage = () => {
                   </Button>
                 )}
                 
-                {['PENDING', 'PENDING_PAYMENT', 'CONFIRMED'].includes(order.status) && (
+                {isCancellableOrderStatus(order.status) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -543,9 +584,9 @@ const OrderDetailPage = () => {
 
                 <button
                   type="button"
-                  disabled={reordering}
+                  disabled={reordering || !canReorder}
                   onClick={handleReorder}
-                  className="w-full py-2.5 rounded-xl border border-taca-primary text-taca-primary hover:bg-taca-primary/5 font-bold text-[13px] transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="w-full py-2.5 rounded-xl border border-taca-primary text-taca-primary hover:bg-taca-primary/5 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-[13px] transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>{reordering ? 'Đang thêm giỏ hàng...' : 'Mua lại đơn hàng này'}</span>
@@ -567,7 +608,7 @@ const OrderDetailPage = () => {
       >
         <form onSubmit={handleConfirmCancelOrder} className="space-y-4">
           <p className="text-[13px] text-slate-600 m-0">
-            Bạn có chắc chắn muốn hủy đơn hàng <strong>#{order.id}</strong>? Thao tác này không thể hoàn tác.
+            Bạn có chắc chắn muốn hủy đơn hàng <strong>#{displayOrderNumber}</strong>? Thao tác này không thể hoàn tác.
           </p>
           {cancelError && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[12px] font-semibold text-rose-700">
@@ -605,26 +646,27 @@ const OrderDetailPage = () => {
       </Modal>
 
       {/* Modal thanh toán lại VNPAY QR */}
-      <VnpayQrModal
-        isOpen={isVnpayModalOpen}
-        onClose={() => setIsVnpayModalOpen(false)}
-        paymentId={order.payment_id || `pay-${order.id}`}
-        orderId={order.id}
-        amount={finalTotal}
-        expiresAt={order.expires_at || order.reservation_expires_at}
-        onPaymentSuccess={async () => {
-          try {
-            await orderApi.markOrderPaid(order.id, order.payment_id || `pay-${order.id}`);
-            setIsVnpayModalOpen(false);
-            fetchOrderDetail();
-          } catch (err) {
-            if (!isCancellation(err)) {
-              setError(getSafeErrorMessage(err, 'Không thể xác nhận trạng thái thanh toán. Vui lòng thử lại.'));
-            }
-            setIsVnpayModalOpen(false);
+      {hasPayablePaymentId && (
+        <VnpayQrModal
+          isOpen={isVnpayModalOpen}
+          onClose={() => setIsVnpayModalOpen(false)}
+          paymentId={order.payment.paymentId}
+          orderId={order.id}
+          amount={finalTotal}
+          expiresAt={order.expiresAt}
+          onPaymentSuccess={() =>
+            confirmOrderPaidInDetail({
+              orderId: order.id,
+              paymentId: order.payment.paymentId,
+              orderApi,
+              setIsVnpayModalOpen,
+              setPaymentSyncError,
+              toast,
+              onConfirmed: () => fetchOrderDetail(),
+            })
           }
-        }}
-      />
+        />
+      )}
     </div>
   );
 };

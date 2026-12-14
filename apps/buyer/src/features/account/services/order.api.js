@@ -1,4 +1,5 @@
 import apiClient, { isMockMode, createResponseEnvelope, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { paymentApi } from '../../payment/services/payment.api';
 
 const STORAGE_KEY = 'taca_user_orders';
 
@@ -29,7 +30,7 @@ const generateIdempotencyKey = () => {
   return `idem-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 };
 
-// Default initial demo orders
+// Default initial demo orders (dữ liệu mẫu dùng trong Mock Mode)
 const INITIAL_DEMO_ORDERS = [
   {
     id: 'TACA2408271',
@@ -41,12 +42,14 @@ const INITIAL_DEMO_ORDERS = [
     created_at: '2026-08-27T10:30:00Z',
     shop: { name: 'Taca Apple Flagship Store' },
     shipping_address: {
-      name: 'Nguyễn Minh Anh',
-      phone: '0909 123 456',
-      detail_address: '28 Nguyễn Huệ, Quận 1, TP.HCM'
+      name: 'Khách hàng Demo (Mock)',
+      phone: '0900 000 001',
+      detail_address: 'Địa chỉ mẫu (Mock Mode)'
     },
     order_items: [
       {
+        product_id: '1',
+        sku_id: 'IP16PM-256-NAT',
         product_name: 'iPhone 16 Pro Max 256GB',
         variant_name: 'Titan tự nhiên - SKU IP16PM-256-NAT',
         unit_price: 29490000,
@@ -65,12 +68,14 @@ const INITIAL_DEMO_ORDERS = [
     created_at: '2026-08-28T14:15:00Z',
     shop: { name: 'Sony Official Store' },
     shipping_address: {
-      name: 'Nguyễn Minh Anh',
-      phone: '0909 123 456',
-      detail_address: '28 Nguyễn Huệ, Quận 1, TP.HCM'
+      name: 'Khách hàng Demo (Mock)',
+      phone: '0900 000 001',
+      detail_address: 'Địa chỉ mẫu (Mock Mode)'
     },
     order_items: [
       {
+        product_id: '2',
+        sku_id: 'SONY-XM5-BLK',
         product_name: 'Tai nghe chụp tai Sony WH-1000XM5',
         variant_name: 'Đen - SKU SONY-XM5-BLK',
         unit_price: 7490000,
@@ -122,10 +127,13 @@ export const orderApi = {
   /**
    * Lấy chi tiết đơn hàng: GET /orders/{orderId}
    * @param {string} orderId - ID của đơn hàng
+   * @param {Object} [options] - { signal }
    */
-  getOrderDetail: async (orderId) => {
+  getOrderDetail: async (orderId, options = {}) => {
     if (!isMockMode()) {
-      const response = await apiClient.get(`/orders/${orderId}`);
+      const response = await apiClient.get(`/orders/${orderId}`, {
+        signal: options.signal,
+      });
       const orderData = unwrapApiResponse(response);
       if (orderData) {
         return createResponseEnvelope(orderData);
@@ -146,10 +154,12 @@ export const orderApi = {
    * Tính toán trước đơn hàng và kiểm tra cảnh báo tồn kho/giá: POST /checkout/preview
    * Hợp đồng order-commerce-service spec §3.4
    * @param {Object} previewPayload - { cart_id, selected_item_ids, address_id, voucher_codes }
+   * @param {Object} [options] - { signal }
    */
-  previewCheckout: async (previewPayload) => {
+  previewCheckout: async (previewPayload, options = {}) => {
     if (!isMockMode()) {
-      const response = await apiClient.post('/checkout/preview', previewPayload);
+      const config = options?.signal ? { signal: options.signal } : undefined;
+      const response = await apiClient.post('/checkout/preview', previewPayload, config);
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data);
     }
@@ -165,10 +175,11 @@ export const orderApi = {
 
   /**
    * Checkout chuẩn Backend: POST /checkout kèm Idempotency-Key bắt buộc
-   * @param {Object} checkoutPayload - { cart_id, selected_item_ids, address_id, payment_method, voucher_codes }
+   * @param {Object} checkoutPayload - { cart_id, selected_item_ids, address_id, payment_method, voucher_ids }
+   * @param {Object} [options] - { idempotencyKey }
    */
-  checkout: async (checkoutPayload) => {
-    const idempotencyKey = generateIdempotencyKey();
+  checkout: async (checkoutPayload, options = {}) => {
+    const idempotencyKey = options.idempotencyKey || generateIdempotencyKey();
 
     if (!isMockMode()) {
       return apiClient.post('/checkout', checkoutPayload, {
@@ -209,8 +220,9 @@ export const orderApi = {
   /**
    * Tạo đơn hàng / Checkout thích ứng (tương thích cả giao diện cũ và backend mới)
    * @param {Object} orderData
+   * @param {Object} [options] - { idempotencyKey }
    */
-  createOrder: async (orderData) => {
+  createOrder: async (orderData, options = {}) => {
     const timestamp = Date.now().toString().slice(-6);
     const orderNum = `TC-${new Date().getFullYear().toString().slice(-2)}${timestamp}`;
     const paymentMethodStandard = orderData.payment_method === 'VNPAY QR' ? 'VNPAY' : (orderData.payment_method || 'COD');
@@ -220,18 +232,35 @@ export const orderApi = {
       ? orderData.voucher_ids
       : (Array.isArray(orderData.voucher_codes) ? orderData.voucher_codes : []);
 
+    const addressId = orderData.address_id || orderData.shipping_address?.id || null;
+    if (!isMockMode() && !addressId) {
+      throw new Error('ADDRESS_ID_REQUIRED');
+    }
+
+    const resolvedCartId =
+      orderData.cart_id ||
+      (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) ||
+      null;
+    if (!isMockMode() && !resolvedCartId) {
+      throw new Error('CART_ID_REQUIRED');
+    }
+
     const checkoutPayload = {
-      cart_id: orderData.cart_id || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || `cart-${Date.now()}`,
-      selected_item_ids: (orderData.items || []).map(item => String(item.id || item.sku_id || item.item_id)),
-      address_id: orderData.address_id || orderData.shipping_address?.id || 'addr-default-01',
+      cart_id: resolvedCartId || 'mock-cart',
+      selected_item_ids: Array.isArray(orderData.selected_item_ids)
+        ? orderData.selected_item_ids.map(String)
+        : (orderData.items || []).map(item => String(item.id || item.sku_id || item.item_id)),
+      address_id: addressId || 'addr-mock',
       payment_method: paymentMethodStandard,
       voucher_ids: voucherIds,
       note: orderData.note || '',
     };
 
     if (!isMockMode()) {
-      // Gọi trực tiếp POST /checkout qua API Gateway kèm Idempotency-Key
-      const res = await orderApi.checkout(checkoutPayload);
+      // Gọi trực tiếp POST /checkout qua API Gateway kèm Idempotency-Key ổn định theo phiên thử
+      const res = await orderApi.checkout(checkoutPayload, {
+        idempotencyKey: options.idempotencyKey,
+      });
       const resData = res?.data?.data || res?.data || {};
       const orders = resData?.orders || (resData?.data ? [resData.data] : []);
       if (orders.length > 0) {
@@ -252,12 +281,10 @@ export const orderApi = {
       discount_amount: orderData.discount_amount || 0,
       payment_method: paymentMethodStandard,
       shop: { name: orderData.shopName || (orderData.items && orderData.items[0]?.shopName) || 'Taca Official Mall' },
-      shipping_address: orderData.shipping_address || {
-        name: 'Khách hàng Taca',
-        phone: '0909 123 456',
-        detail_address: '28 Nguyễn Huệ, Quận 1, TP.HCM'
-      },
+      shipping_address: orderData.shipping_address || null,
       order_items: (orderData.items || []).map(item => ({
+        product_id: item.product_id || item.productId || item.id || '',
+        sku_id: item.sku_id || item.skuId || item.sku || item.id || '',
         product_name: item.name || item.title,
         variant_name: item.variant || item.sku || 'Tiêu chuẩn',
         unit_price: item.price,
@@ -293,21 +320,12 @@ export const orderApi = {
   },
 
   /**
-   * Kiểm tra trạng thái thanh toán từ Backend Payment: GET /payments/{paymentId}/status
+   * Kiểm tra trạng thái thanh toán từ Backend Payment: GET /payments/{paymentId}
+   * Tái sử dụng paymentApi.getPaymentStatus thay vì gọi sai endpoint /status.
    * @param {string} paymentId
    */
   getPaymentStatus: async (paymentId) => {
-    if (!isMockMode()) {
-      return apiClient.get(`/payments/${paymentId}/status`);
-    }
-    return {
-      data: {
-        payment_id: paymentId,
-        status: 'SUCCESS',
-        amount: 0,
-        transaction_id: `vnp-${Date.now()}`
-      }
-    };
+    return paymentApi.getPaymentStatus(paymentId);
   },
 
   /**
@@ -346,17 +364,22 @@ export const orderApi = {
       if (!paymentId) {
         throw new Error('PAYMENT_ID_REQUIRED');
       }
-      const res = await apiClient.get(`/payments/${paymentId}/status`);
+      const res = await paymentApi.getPaymentStatus(paymentId);
       const statusData = unwrapApiResponse(res) || {};
       if (statusData.status === 'SUCCESS') {
         const stored = getStoredOrders();
         const updated = stored.map(o => {
-          if (o.id === orderId || o.order_number === orderId) {
+          if (o.id === orderId || o.order_id === orderId || o.order_number === orderId) {
             return {
               ...o,
               status: 'CONFIRMED',
               payment_status: 'SUCCESS',
               payment_id: paymentId,
+              payment: {
+                ...(o.payment || {}),
+                payment_id: paymentId,
+                status: 'SUCCESS',
+              },
               paid_at: new Date().toISOString()
             };
           }

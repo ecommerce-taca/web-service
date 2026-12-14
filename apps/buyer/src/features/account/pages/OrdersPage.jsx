@@ -4,6 +4,7 @@ import {  Search, X, ShoppingBag } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import OrderCard from '../components/OrderCard';
 import { orderApi } from '../services/order.api';
+import { normalizeOrder } from '../utils/orderAdapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const TABS = [
@@ -29,26 +30,7 @@ const OrdersPage = () => {
     try {
       const response = await orderApi.getOrders({ page: 1, size: 50, status: status || undefined });
       const items = response?.data?.data || response?.data || [];
-      
-      const formattedOrders = items.map(o => ({
-        id: o.order_id || o.id,
-        orderNumber: o.order_number || o.order_id || o.id,
-        storeName: o.shop?.shop_name || o.shop?.name || 'Gian hàng Taca',
-        status: o.status,
-        version: o.version || 1,
-        totalPrice: o.amounts?.grand_total ?? o.grand_total ?? o.total_amount ?? 0,
-        createdAt: o.placed_at || o.created_at,
-        items: (o.items || o.order_items || []).map(i => ({
-          product_id: i.product_id || i.productId,
-          sku_id: i.sku_id || i.skuId,
-          name: i.title_snapshot || i.product_name || i.title || 'Sản phẩm',
-          variant: i.variant_label_snapshot || i.variant_name || i.sku_label_snapshot || '',
-          price: i.unit_price_snapshot ?? i.unit_price ?? 0,
-          quantity: i.quantity || 1,
-          image: i.product_image || i.image_url || ''
-        }))
-      }));
-      setOrders(formattedOrders);
+      setOrders(Array.isArray(items) ? items.map(normalizeOrder) : []);
     } catch (err) {
       if (isCancellation(err)) return;
       console.error('Failed to fetch orders:', err);
@@ -67,7 +49,8 @@ const OrdersPage = () => {
     if (!search.trim()) return orders;
     const query = search.trim().toLowerCase();
     return orders.filter(order => {
-      const matchId = String(order.id).toLowerCase().includes(query);
+      const matchId = String(order.orderNumber || order.id).toLowerCase().includes(query)
+        || String(order.id).toLowerCase().includes(query);
       const matchShop = (order.storeName || '').toLowerCase().includes(query);
       const matchProduct = order.items.some(item => (item.name || '').toLowerCase().includes(query));
       return matchId || matchShop || matchProduct;

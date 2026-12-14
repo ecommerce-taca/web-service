@@ -50,7 +50,7 @@ export default function DeliveryAddressModal({
               {addresses.map((addr) => {
                 const isSelected = selectedAddress && (selectedAddress.id === addr.id);
                 const recipientName = addr.recipient || addr.recipient_name || addr.name || 'Người nhận';
-                const phoneDisplay = formatPhoneDisplay(addr.phone || '0909123456');
+                const phoneDisplay = addr.phone ? formatPhoneDisplay(addr.phone) : 'Chưa có số điện thoại';
                 const fullAddress = [
                   addr.line1 || addr.detail_address || addr.address,
                   addr.line2,
