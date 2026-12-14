@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../../cart/hooks/useCart';
 import { useAuth } from '../../auth/hooks/useAuth';
@@ -19,7 +19,11 @@ import {
   executeCheckoutPreview,
   executeCheckoutSubmit,
   loadAddressesData,
+  resolveCheckoutBreakdown,
 } from '../utils/checkoutSubmission';
+
+const formatCurrency = (value) =>
+  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
@@ -32,8 +36,11 @@ export default function CheckoutPage() {
     ? String(user?.id || user?.user_id || user?.email || 'authenticated')
     : null;
 
-  // Danh sách sản phẩm thanh toán: chỉ lấy các sản phẩm được chọn và còn khả dụng
-  const items = selectedItems.filter((item) => item.available !== false);
+  // Danh sách sản phẩm thanh toán: chỉ lấy các sản phẩm được chọn và còn khả dụng (memoized để tránh re-abort preview)
+  const items = useMemo(
+    () => selectedItems.filter((item) => item.available !== false),
+    [selectedItems]
+  );
 
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const [addresses, setAddresses] = useState([]);
@@ -70,14 +77,16 @@ export default function CheckoutPage() {
     };
   }, []);
 
-  // Tính tiền cơ bản
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const shippingFee = subtotal >= 5000000 || subtotal === 0 ? 0 : 30000;
+  // Tính tạm tính giỏ hàng (server preview sẽ cung cấp breakdown chính thức gồm ship, giảm giá, thuế, tổng)
+  const itemsSubtotal = useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0),
+    [items]
+  );
 
   // Quản lý voucher linh hoạt theo chuẩn 3-slot: SHOP, PLATFORM, FREESHIP
   // Chỉ tự chọn voucher mẫu khi đang ở chế độ Mock (tránh gửi voucher giả lên BE gây 400 CHECKOUT_VOUCHER_INVALID)
   const [selectedShopVoucher, setSelectedShopVoucher] = useState(() => {
-    if (isMockMode() && subtotal >= 10000000) {
+    if (isMockMode() && itemsSubtotal >= 10000000) {
       return {
         id: 'SHOP_DISCOUNT_APPLE300K',
         code: 'APPLE300K',
@@ -90,7 +99,7 @@ export default function CheckoutPage() {
   });
 
   const [selectedTacaVoucher, setSelectedTacaVoucher] = useState(() => {
-    if (isMockMode() && subtotal >= 5000000) {
+    if (isMockMode() && itemsSubtotal >= 5000000) {
       return {
         id: 'TACA_DISCOUNT_TACA200K',
         code: 'TACA200K',
@@ -103,7 +112,7 @@ export default function CheckoutPage() {
   });
 
   const [selectedFreeshipVoucher, setSelectedFreeshipVoucher] = useState(() => {
-    if (isMockMode() && subtotal >= 150000 && shippingFee > 0) {
+    if (isMockMode() && itemsSubtotal >= 150000) {
       return {
         id: 'TACA_FREESHIP_1',
         code: 'FREESHIP50K',
@@ -116,21 +125,27 @@ export default function CheckoutPage() {
     return null;
   });
 
-  // Giảm giá tính động dựa trên voucher đang được chọn thực tế (tối đa 3 slots)
-  const shopDiscount = selectedShopVoucher ? (selectedShopVoucher.discount_amount || 0) : 0;
-  const tacaDiscount = selectedTacaVoucher ? (selectedTacaVoucher.discount_amount || 0) : 0;
-  const freeshipDiscount = selectedFreeshipVoucher
-    ? Math.min(shippingFee, selectedFreeshipVoucher.discount_amount || 0)
-    : 0;
-  const effectiveShippingFee = Math.max(0, shippingFee - freeshipDiscount);
-  const total = Math.max(0, subtotal + effectiveShippingFee - shopDiscount - tacaDiscount);
-
   const [pendingPayment, setPendingPayment] = useState(null);
   const [pendingPaymentNotice, setPendingPaymentNotice] = useState(null);
   const [checkoutError, setCheckoutError] = useState('');
   const [previewWarnings, setPreviewWarnings] = useState([]);
   const [previewSummary, setPreviewSummary] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [previewRetryNonce, setPreviewRetryNonce] = useState(0);
+  const manualPreviewRetryRef = useRef(false);
   const [prevSessionIdentity, setPrevSessionIdentity] = useState(checkoutSessionIdentity);
+
+  const breakdown = useMemo(
+    () =>
+      resolveCheckoutBreakdown({
+        items,
+        previewSummary,
+        previewLoading,
+        previewError,
+      }),
+    [items, previewSummary, previewLoading, previewError]
+  );
 
   // Xóa ngay UI state của tài khoản cũ trong cùng frame render khi đổi session (tránh flash địa chỉ/QR của A cho B)
   if (prevSessionIdentity !== checkoutSessionIdentity) {
@@ -145,6 +160,8 @@ export default function CheckoutPage() {
     setCheckoutError('');
     setPreviewSummary(null);
     setPreviewWarnings([]);
+    setPreviewLoading(false);
+    setPreviewError('');
     setIsSubmitting(false);
     setIsAddressModalOpen(false);
     setIsVoucherModalOpen(false);
@@ -186,6 +203,8 @@ export default function CheckoutPage() {
       setCheckoutError,
       setPreviewSummary,
       setPreviewWarnings,
+      setPreviewLoading,
+      setPreviewError,
       setSelectedShopVoucher,
       setSelectedTacaVoucher,
       setSelectedFreeshipVoucher,
@@ -209,42 +228,81 @@ export default function CheckoutPage() {
     };
   }, [canFetchAccountData, checkoutSessionIdentity]);
 
-  // Tích hợp POST /checkout/preview để backend thẩm định giá và cảnh báo tồn kho trước khi submit (P2)
+  const resolvedCartId =
+    cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || null;
+  const selectedAddressId = selectedAddress?.id ? String(selectedAddress.id) : null;
+  const shopVoucherId = selectedShopVoucher?.voucher_id || selectedShopVoucher?.id || null;
+  const tacaVoucherId = selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id || null;
+  const freeshipVoucherId = selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id || null;
+  const previewVoucherIds = useMemo(
+    () => [shopVoucherId, tacaVoucherId, freeshipVoucherId].filter(Boolean).map(String),
+    [shopVoucherId, tacaVoucherId, freeshipVoucherId]
+  );
+
+  const handleRetryPreview = () => {
+    manualPreviewRetryRef.current = true;
+    setPreviewRetryNonce((n) => n + 1);
+  };
+
+  // Tích hợp POST /checkout/preview khi đủ dữ liệu bắt buộc (cart_id + selected_item_ids + address_id)
   useEffect(() => {
     let previewReq = null;
+    const isImmediateRetry = manualPreviewRetryRef.current;
+    manualPreviewRetryRef.current = false;
+
+    const hasRequiredPreviewData =
+      canFetchAccountData &&
+      items.length > 0 &&
+      (isMockMode() || (Boolean(resolvedCartId) && Boolean(selectedAddressId)));
+
+    if (!hasRequiredPreviewData) {
+      setPreviewLoading(false);
+      setPreviewError('');
+      setPreviewSummary(null);
+      setPreviewWarnings([]);
+      return undefined;
+    }
+
+    // Xóa preview cũ ngay khi dependency thay đổi để không hiển thị tổng tiền stale trong thời gian chờ
+    setPreviewSummary(null);
+    setPreviewWarnings([]);
+    setPreviewError('');
+    setPreviewLoading(true);
+
     const runPreview = () => {
-      if (items.length === 0 || !canFetchAccountData) {
-        setPreviewSummary(null);
-        setPreviewWarnings([]);
-        return;
-      }
       previewReq = getSessionController().beginPreviewRequest();
-      const voucherIds = [
-        selectedShopVoucher?.voucher_id || selectedShopVoucher?.id,
-        selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id,
-        selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id,
-      ].filter(Boolean);
       executeCheckoutPreview({
         orderApi,
-        cartId,
+        cartId: resolvedCartId,
         items,
-        addressId: selectedAddress?.id,
-        voucherIds,
+        addressId: selectedAddressId,
+        voucherIds: previewVoucherIds,
         signal: previewReq.signal,
         formatCheckoutWarnings,
         setPreviewSummary,
         setPreviewWarnings,
+        setPreviewLoading,
+        setPreviewError,
+        isMockModeFn: isMockMode,
         isMounted: () => isMountedRef.current,
         isSessionActive: previewReq.isValid,
       });
     };
 
-    const timer = setTimeout(runPreview, 400);
+    const timer = setTimeout(runPreview, isImmediateRetry ? 0 : 400);
     return () => {
       clearTimeout(timer);
       previewReq?.controller?.abort();
     };
-  }, [canFetchAccountData, checkoutSessionIdentity, cartId, items, selectedAddress, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher, subtotal, shippingFee, shopDiscount, tacaDiscount, freeshipDiscount, total]);
+  }, [
+    canFetchAccountData,
+    checkoutSessionIdentity,
+    resolvedCartId,
+    selectedAddressId,
+    items,
+    previewVoucherIds,
+    previewRetryNonce,
+  ]);
 
   const handlePlaceOrder = () => {
     if (items.length === 0) {
@@ -272,6 +330,8 @@ export default function CheckoutPage() {
         setCheckoutError,
         setPreviewSummary,
         setPreviewWarnings,
+        setPreviewLoading,
+        setPreviewError,
         setSelectedShopVoucher,
         setSelectedTacaVoucher,
         setSelectedFreeshipVoucher,
@@ -296,8 +356,8 @@ export default function CheckoutPage() {
       selectedTacaVoucher,
       selectedFreeshipVoucher,
       paymentMethod,
-      total,
-      effectiveShippingFee,
+      total: breakdown.grandTotal ?? itemsSubtotal,
+      effectiveShippingFee: breakdown.shippingFee ?? 0,
       orderNote,
       idempotencyTracker: idempotencyTrackerRef.current,
       orderApi,
@@ -459,6 +519,27 @@ export default function CheckoutPage() {
           </div>
         )}
 
+        {previewError && !previewLoading && (
+          <div className="mb-6">
+            <AlertBanner
+              variant="warning"
+              title="Không thể tạm tính chi tiết đơn hàng"
+              message={previewError}
+              action={(
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRetryPreview}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Thử lại
+                </Button>
+              )}
+            />
+          </div>
+        )}
+
         {checkoutError && (
           <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 animate-in fade-in">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -588,14 +669,24 @@ export default function CheckoutPage() {
               </div>
 
               <div className="mt-6 pt-4 border-t border-taca-border">
-                <p className="text-[12px] font-bold text-emerald-600 flex items-center gap-1.5">
-                  {shippingFee === 0 ? (
-                    <>
+                <p className="text-[12px] font-bold text-slate-600 flex items-center gap-1.5">
+                  {previewLoading ? (
+                    <span>Đang tính phí vận chuyển từ hệ thống...</span>
+                  ) : previewError ? (
+                    <span className="text-amber-700">Chưa thể xác định phí vận chuyển. Vui lòng thử tạm tính lại.</span>
+                  ) : !breakdown.hasValidPreview ? (
+                    <span>Phí vận chuyển tiêu chuẩn sẽ được tính sau khi chọn địa chỉ nhận hàng.</span>
+                  ) : breakdown.shippingFee === 0 ? (
+                    <span className="text-emerald-600 flex items-center gap-1.5">
                       <Check className="w-3.5 h-3.5" />
-                      <span>Miễn phí vận chuyển tiêu chuẩn toàn quốc</span>
-                    </>
+                      <span>Miễn phí vận chuyển tiêu chuẩn</span>
+                    </span>
+                  ) : breakdown.shippingFee !== null ? (
+                    <span className="text-emerald-700">
+                      Phí vận chuyển dự kiến: {formatCurrency(breakdown.shippingFee)}
+                    </span>
                   ) : (
-                    'Phí vận chuyển tiêu chuẩn: 30.000 ₫'
+                    <span>Phí vận chuyển sẽ được xác nhận theo đơn vị vận chuyển.</span>
                   )}
                 </p>
               </div>
@@ -657,40 +748,45 @@ export default function CheckoutPage() {
               <div className="flex justify-between">
                 <span className="text-taca-text-muted">Tạm tính ({items.length} món)</span>
                 <span className="font-bold text-taca-text-main">
-                  {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(subtotal)}
+                  {formatCurrency(breakdown.subtotal)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-taca-text-muted">Phí vận chuyển</span>
                 <span className="font-bold text-taca-text-main">
-                  {shippingFee === 0 ? (
-                    'Miễn phí'
-                  ) : freeshipDiscount > 0 ? (
-                    <span>
-                      <span className="line-through text-slate-400 mr-1.5">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(shippingFee)}</span>
-                      <span className="text-emerald-600">{effectiveShippingFee === 0 ? 'Miễn phí' : new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(effectiveShippingFee)}</span>
-                    </span>
+                  {previewLoading ? (
+                    <span className="text-slate-500 font-medium">Đang tính...</span>
+                  ) : !breakdown.hasValidPreview || breakdown.shippingFee === null ? (
+                    <span className="text-slate-500 font-medium">Chưa xác định</span>
+                  ) : breakdown.shippingFee === 0 ? (
+                    <span className="text-emerald-600">Miễn phí</span>
                   ) : (
-                    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(shippingFee)
+                    formatCurrency(breakdown.shippingFee)
                   )}
                 </span>
               </div>
-              {shopDiscount > 0 && selectedShopVoucher && (
-                <div className="flex justify-between text-taca-sale">
-                  <span>Shop • {selectedShopVoucher.code}</span>
-                  <span className="font-bold">- {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(shopDiscount)}</span>
+              {breakdown.hasValidPreview && breakdown.discount !== null && (
+                <div className={`flex justify-between ${breakdown.discount > 0 ? 'text-emerald-600' : 'text-taca-text-muted'}`}>
+                  <span>Giảm giá voucher</span>
+                  <span className="font-bold">
+                    {breakdown.discount > 0
+                      ? `- ${formatCurrency(breakdown.discount)}`
+                      : formatCurrency(0)}
+                  </span>
                 </div>
               )}
-              {tacaDiscount > 0 && selectedTacaVoucher && (
-                <div className="flex justify-between text-taca-primary">
-                  <span>Taca • {selectedTacaVoucher.code}</span>
-                  <span className="font-bold">- {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(tacaDiscount)}</span>
+              {!breakdown.hasValidPreview && (selectedShopVoucher || selectedTacaVoucher || selectedFreeshipVoucher) && (
+                <div className="flex justify-between text-taca-text-muted">
+                  <span>Voucher đã chọn</span>
+                  <span className="font-medium text-slate-500">Chờ tạm tính</span>
                 </div>
               )}
-              {freeshipDiscount > 0 && selectedFreeshipVoucher && (
-                <div className="flex justify-between text-emerald-600">
-                  <span>Freeship • {selectedFreeshipVoucher.code}</span>
-                  <span className="font-bold">- {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(freeshipDiscount)}</span>
+              {breakdown.hasValidPreview && breakdown.tax !== null && breakdown.tax > 0 && (
+                <div className="flex justify-between text-taca-text-muted">
+                  <span>Thuế VAT (đã bao gồm)</span>
+                  <span className="font-medium text-taca-text-main">
+                    {formatCurrency(breakdown.tax)}
+                  </span>
                 </div>
               )}
             </div>
@@ -699,11 +795,26 @@ export default function CheckoutPage() {
               <div className="flex justify-between items-center">
                 <span className="text-[14px] font-extrabold text-taca-text-main">Tổng thanh toán</span>
                 <span className="text-[20px] font-extrabold text-taca-sale">
-                  {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
-                    previewSummary?.total ?? previewSummary?.grand_total ?? total
+                  {previewLoading ? (
+                    <span className="text-[15px] font-bold text-slate-500">Đang tạm tính...</span>
+                  ) : breakdown.hasValidPreview ? (
+                    formatCurrency(breakdown.grandTotal)
+                  ) : (
+                    <span className="text-[15px] font-bold text-slate-600">Chưa tạm tính</span>
                   )}
                 </span>
               </div>
+              {!previewLoading && !breakdown.hasValidPreview && (
+                <p className="text-[11px] text-slate-500 mt-1.5 mb-0">
+                  {previewError
+                    ? 'Không thể tải tạm tính từ máy chủ. Nhấn "Thử lại" hoặc kiểm tra lại trước khi đặt hàng.'
+                    : !canFetchAccountData
+                      ? 'Vui lòng đăng nhập để hệ thống tạm tính phí vận chuyển và ưu đãi.'
+                      : !selectedAddressId
+                        ? 'Vui lòng chọn địa chỉ nhận hàng để tạm tính chi tiết.'
+                        : 'Đang chờ đồng bộ giỏ hàng để tạm tính.'}
+                </p>
+              )}
             </div>
 
             <Button 
@@ -746,8 +857,8 @@ export default function CheckoutPage() {
         selectedShopVoucher={selectedShopVoucher}
         selectedTacaVoucher={selectedTacaVoucher}
         selectedFreeshipVoucher={selectedFreeshipVoucher}
-        subtotal={subtotal}
-        shippingFee={shippingFee}
+        subtotal={breakdown.subtotal}
+        shippingFee={breakdown.shippingFee ?? 0}
         onApplyVouchers={({ shopVoucher, tacaVoucher, freeshipVoucher }) => {
           setSelectedShopVoucher(shopVoucher);
           setSelectedTacaVoucher(tacaVoucher);
@@ -763,7 +874,7 @@ export default function CheckoutPage() {
           paymentId={pendingPayment.paymentId}
           orderId={pendingPayment.orderId}
           expiresAt={pendingPayment.expiresAt}
-          amount={pendingPayment.amount || total}
+          amount={pendingPayment.amount ?? breakdown.grandTotal ?? itemsSubtotal}
           onPaymentSuccess={handlePaymentSuccess}
         />
       )}

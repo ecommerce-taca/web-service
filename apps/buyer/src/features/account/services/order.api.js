@@ -1,5 +1,6 @@
 import apiClient, { isMockMode, createResponseEnvelope, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import { paymentApi } from '../../payment/services/payment.api';
+import { getStoredLocalCart } from '../../cart/services/cart.api';
 
 const STORAGE_KEY = 'taca_user_orders';
 
@@ -86,6 +87,156 @@ const INITIAL_DEMO_ORDERS = [
   }
 ];
 
+const MOCK_PREVIEW_SHIPPING_FEE = 30000;
+
+const parseStrictMockNumber = (value, { allowZero = true } = {}) => {
+  let num;
+  if (typeof value === 'number') {
+    num = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    num = Number(trimmed);
+  } else {
+    return null;
+  }
+
+  if (!Number.isFinite(num)) return null;
+  return allowZero ? (num >= 0 ? num : null) : (num > 0 ? num : null);
+};
+
+const resolveStrictMockItemPrice = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  if (Object.prototype.hasOwnProperty.call(item, 'price') && item.price !== undefined) {
+    return parseStrictMockNumber(item.price, { allowZero: true });
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(item, 'unit_price_snapshot') &&
+    item.unit_price_snapshot !== undefined
+  ) {
+    return parseStrictMockNumber(item.unit_price_snapshot, { allowZero: true });
+  }
+  return null;
+};
+
+const resolveStrictMockItemQuantity = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  if (!Object.prototype.hasOwnProperty.call(item, 'quantity') || item.quantity === undefined) {
+    return null;
+  }
+  return parseStrictMockNumber(item.quantity, { allowZero: false });
+};
+
+const getMockItemCandidateIds = (item) => {
+  if (!item || typeof item !== 'object') return [];
+  return [
+    item.item_id,
+    item.itemId,
+    item.id,
+    item.sku_id,
+    item.skuId,
+    item.product_id,
+    item.productId,
+  ]
+    .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+    .map((v) => String(v).trim());
+};
+
+const calculateMockPreviewSummary = (previewPayload = {}) => {
+  const uniqueSelectedIds = Array.isArray(previewPayload?.selected_item_ids)
+    ? Array.from(
+        new Set(
+          previewPayload.selected_item_ids
+            .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+            .map((v) => String(v).trim())
+        )
+      )
+    : [];
+
+  if (uniqueSelectedIds.length === 0) {
+    return {
+      subtotal: 0,
+      shipping_fee: 0,
+      discount: 0,
+      tax: 0,
+      grand_total: 0,
+      currency: 'VND',
+    };
+  }
+
+  const storedItems = getStoredLocalCart();
+  const safeCartItems = Array.isArray(storedItems) ? storedItems : [];
+
+  if (safeCartItems.length === 0) {
+    return null;
+  }
+
+  // Khớp nghiêm ngặt 1-1 cho mọi selected ID duy nhất; từ chối nếu thiếu bất kỳ item nào hoặc cart có duplicate ID
+  const matchedItems = [];
+  const seenItemObjects = new Set();
+
+  for (const selectedId of uniqueSelectedIds) {
+    const matches = safeCartItems.filter((item) =>
+      getMockItemCandidateIds(item).includes(selectedId)
+    );
+    if (matches.length !== 1) {
+      return null;
+    }
+    const matchedItem = matches[0];
+    if (!seenItemObjects.has(matchedItem)) {
+      seenItemObjects.add(matchedItem);
+      matchedItems.push(matchedItem);
+    }
+  }
+
+  let subtotal = 0;
+  for (const item of matchedItems) {
+    const price = resolveStrictMockItemPrice(item);
+    const qty = resolveStrictMockItemQuantity(item);
+    if (price === null || qty === null) {
+      return null;
+    }
+    subtotal += price * qty;
+  }
+
+  // Quy tắc mock cố định: 30.000 ₫/đơn có hàng (khớp INITIAL_DEMO_ORDERS & ApplyVoucherModal default 30000)
+  const shippingFee = subtotal > 0 ? MOCK_PREVIEW_SHIPPING_FEE : 0;
+  const voucherIds = Array.isArray(previewPayload?.voucher_ids)
+    ? previewPayload.voucher_ids.map((v) => String(v).trim().toUpperCase())
+    : [];
+
+  let shopDiscount = 0;
+  let platformDiscount = 0;
+  let freeshipDiscount = 0;
+
+  for (const vKey of voucherIds) {
+    if ((vKey === 'SHOP_DISCOUNT_APPLE300K' || vKey === 'APPLE300K') && subtotal >= 10000000) {
+      shopDiscount = Math.max(shopDiscount, 300000);
+    } else if ((vKey === 'SHOP_DISCOUNT_1' || vKey === 'APPLE500') && subtotal >= 20000000) {
+      shopDiscount = Math.max(shopDiscount, 500000);
+    } else if ((vKey === 'TACA_DISCOUNT_TACA200K' || vKey === 'TACA200K') && subtotal >= 5000000) {
+      platformDiscount = Math.max(platformDiscount, 200000);
+    } else if ((vKey === 'TACA_DISCOUNT_1' || vKey === 'TACA10') && subtotal >= 500000) {
+      platformDiscount = Math.max(platformDiscount, Math.min(Math.floor(subtotal * 0.1), 100000));
+    } else if ((vKey === 'TACA_FREESHIP_1' || vKey === 'FREESHIP50K') && subtotal >= 150000) {
+      freeshipDiscount = Math.max(freeshipDiscount, Math.min(shippingFee, 50000));
+    }
+  }
+
+  const cappedProductDiscount = Math.min(subtotal, shopDiscount + platformDiscount);
+  const totalDiscount = cappedProductDiscount + freeshipDiscount;
+  const grandTotal = Math.max(0, subtotal + shippingFee - totalDiscount);
+
+  return {
+    subtotal,
+    shipping_fee: shippingFee,
+    discount: totalDiscount,
+    tax: 0,
+    grand_total: grandTotal,
+    currency: 'VND',
+  };
+};
+
 export const orderApi = {
   /**
    * Lấy danh sách đơn hàng của Buyer: GET /orders (khớp order-commerce-service spec)
@@ -164,12 +315,15 @@ export const orderApi = {
       return createResponseEnvelope(data);
     }
 
+    const summary = calculateMockPreviewSummary(previewPayload);
+    if (!summary) {
+      throw new Error('MOCK_CART_ITEMS_UNAVAILABLE');
+    }
+
     return createResponseEnvelope({
-      subtotal: previewPayload.subtotal || 0,
-      shipping_fee: previewPayload.shipping_fee || 0,
-      discount: previewPayload.discount || 0,
-      grand_total: previewPayload.total || 0,
-      warnings: []
+      summary,
+      ...summary,
+      warnings: [],
     });
   },
 
@@ -249,7 +403,10 @@ export const orderApi = {
       cart_id: resolvedCartId || 'mock-cart',
       selected_item_ids: Array.isArray(orderData.selected_item_ids)
         ? orderData.selected_item_ids.map(String)
-        : (orderData.items || []).map(item => String(item.id || item.sku_id || item.item_id)),
+        : (orderData.items || [])
+            .map((item) => item?.item_id || item?.itemId || item?.id || item?.sku_id || item?.skuId || item?.product_id)
+            .filter(Boolean)
+            .map(String),
       address_id: addressId || 'addr-mock',
       payment_method: paymentMethodStandard,
       voucher_ids: voucherIds,

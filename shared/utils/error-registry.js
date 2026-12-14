@@ -189,16 +189,138 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     retryable: true,
   }),
 
-  // ORDER & CHECKOUT (docs/api/error-handling.md, CheckoutPage.jsx, admin-voucher.api.js)
+  // ORDER & CHECKOUT (docs/api/error-handling.md, docs/checkout-docs/docs/api/checkout.md, docs/checkout-docs/docs/lld/checkout.md §7)
+  PRICE_CHANGED: createEntry(
+    'Đơn giá sản phẩm trong giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi đặt hàng.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  STOCK_LOW: createEntry(
+    'Một số sản phẩm trong đơn chỉ còn ít hàng trong kho. Vui lòng kiểm tra số lượng trước khi đặt hàng.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  ITEM_UNAVAILABLE: createEntry(
+    'Một hoặc nhiều sản phẩm trong giỏ hiện không còn khả dụng và sẽ bị loại khỏi đơn đặt hàng.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  VOUCHER_NOT_APPLICABLE: createEntry(
+    'Mã giảm giá hiện không áp dụng được cho đơn hàng này. Vui lòng kiểm tra điều kiện áp dụng.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
   ORDER_STOCK_UNAVAILABLE: createEntry('Sản phẩm hoặc biến thể SKU hiện không đủ số lượng tồn kho.', {
     category: 'business',
     retryable: false,
   }),
+  CHECKOUT_INVALID_INPUT: createEntry(
+    'Thông tin đặt hàng không hợp lệ. Vui lòng kiểm tra lại các trường dữ liệu.',
+    {
+      category: 'validation',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_UNAUTHENTICATED: createEntry('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  CHECKOUT_FORBIDDEN: createEntry('Bạn không có quyền thực hiện thao tác đặt hàng với dữ liệu này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  CHECKOUT_CART_EMPTY: createEntry('Không có sản phẩm hợp lệ được chọn trong giỏ hàng để đặt hàng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CHECKOUT_PRODUCT_UNAVAILABLE: createEntry(
+    'Một hoặc nhiều sản phẩm hoặc phân loại trong đơn hiện không còn khả dụng để bán.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_PRICE_CHANGED: createEntry(
+    'Đơn giá sản phẩm vừa thay đổi so với bảng tạm tính. Vui lòng kiểm tra lại giá mới trước khi đặt hàng.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
   CHECKOUT_STOCK_UNAVAILABLE: createEntry(
     'Một hoặc nhiều sản phẩm trong đơn không còn đủ tồn kho khả dụng. Vui lòng kiểm tra lại giỏ hàng.',
     {
       category: 'business',
       retryable: false,
+    }
+  ),
+  CHECKOUT_RESERVATION_EXPIRED: createEntry(
+    'Thời gian giữ hàng đã hết hạn. Vui lòng kiểm tra lại giỏ hàng và thử đặt lại.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
+  CHECKOUT_VOUCHER_INVALID: createEntry(
+    'Mã voucher áp dụng không hợp lệ, chưa tới thời gian áp dụng hoặc đã hết hạn sử dụng.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_VOUCHER_SLOT_CONFLICT: createEntry(
+    'Xung đột loại voucher: mỗi đơn hàng chỉ được dùng tối đa 1 voucher sàn, 1 mã freeship và 1 voucher shop cho mỗi gian hàng.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_VOUCHER_LIMIT_REACHED: createEntry('Mã giảm giá đã hết lượt sử dụng.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  CHECKOUT_ADDRESS_INVALID: createEntry(
+    'Địa chỉ giao hàng không hợp lệ. Vui lòng kiểm tra hoặc chọn địa chỉ khác.',
+    {
+      category: 'validation',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_IN_PROGRESS: createEntry(
+    'Yêu cầu đặt hàng trước đang được xử lý. Vui lòng đợi giây lát rồi thử lại.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
+  CHECKOUT_IDEMPOTENCY_CONFLICT: createEntry(
+    'Yêu cầu đặt hàng bị xung đột thông tin với giao dịch trước đó. Vui lòng tải lại trang và thử lại.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_DEPENDENCY_UNAVAILABLE: createEntry(
+    'Hệ thống xử lý đặt hàng tạm thời gián đoạn. Vui lòng thử lại sau ít phút.',
+    {
+      category: 'server',
+      retryable: true,
+    }
+  ),
+  CHECKOUT_INTERNAL_ERROR: createEntry(
+    'Lỗi hệ thống trong quá trình xử lý đặt hàng. Vui lòng thử lại sau.',
+    {
+      category: 'server',
+      retryable: true,
     }
   ),
   ORDER_PRICE_CHANGED: createEntry('Đơn giá sản phẩm đã thay đổi trong lúc đặt hàng. Vui lòng kiểm tra và xác nhận lại.', {
