@@ -32,6 +32,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../../src/components/ui';
+import { useCart } from '../../src/features/cart/hooks/useCart';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
 import {
   findMatchingSku,
@@ -70,8 +71,9 @@ export default function ProductDetailScreen() {
     mode: 'cart',
   });
   const { isLiked: checkIsLiked, toggleWishlist } = useWishlist();
+  const { addItem, totalBadgeCount } = useCart();
   const [reviewFilter, setReviewFilter] = useState('all');
-  const [actionToast, setActionToast] = useState('');
+  const [actionToast, setActionToast] = useState({ type: 'success', text: '', showCartLink: false });
 
   const {
     data: product,
@@ -145,16 +147,56 @@ export default function ProductDetailScreen() {
   const handleConfirmSku = ({ sku, quantity: qty, mode }) => {
     setSkuSheetState((prev) => ({ ...prev, visible: false }));
     const variantDesc = selectedLabel ? ` (${selectedLabel})` : '';
+    const effectiveSku = sku || matchedSku || defaultSku;
+    const resolvedSkuId = String(
+      effectiveSku?.sku_id || effectiveSku?.id || effectiveSku?.sku_code || ''
+    ).trim();
+
+    if (!resolvedSkuId) {
+      setActionToast({
+        type: 'error',
+        text: 'Sản phẩm chưa có phân loại (SKU) hợp lệ để thêm vào giỏ hàng.',
+        showCartLink: false,
+      });
+      return;
+    }
+
     requireAuth(
-      () => {
-        if (mode === 'buy') {
-          setActionToast(
-            `Đã chọn Mua ngay ${qty}× ${product.name}${variantDesc} — sẵn sàng chuyển sang Giỏ hàng/Thanh toán ở Phase 4.`
-          );
-        } else {
-          setActionToast(
-            `Đã thêm ${qty}× ${product.name}${variantDesc} vào giỏ hàng${sku?.sku_code ? ` [${sku.sku_code}]` : ''}.`
-          );
+      async () => {
+        try {
+          await addItem({
+            productId: product.id,
+            skuId: resolvedSkuId,
+            quantity: qty,
+            meta: {
+              name: product.name,
+              variant: selectedLabel || 'Bản tiêu chuẩn',
+              price: activePrice,
+              image: product.images?.[0] || product.image || '',
+              shopId: product.shop?.id || '',
+              shopName: product.shop?.name || 'Gian hàng Taca',
+            },
+          });
+
+          if (mode === 'buy') {
+            router.push('/(tabs)/cart');
+            return;
+          }
+
+          setActionToast({
+            type: 'success',
+            text: `Đã thêm ${qty}× ${product.name}${variantDesc} vào giỏ hàng.`,
+            showCartLink: true,
+          });
+        } catch (err) {
+          setActionToast({
+            type: 'error',
+            text: getSafeErrorMessage(
+              err,
+              'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'
+            ),
+            showCartLink: false,
+          });
         }
       },
       {
@@ -179,7 +221,11 @@ export default function ProductDetailScreen() {
     if (!product) return;
     requireAuth(
       () => {
-        setActionToast(`Đã gửi yêu cầu kết nối trò chuyện với ${product.shop?.name}.`);
+        setActionToast({
+          type: 'success',
+          text: `Đã gửi yêu cầu kết nối trò chuyện với ${product.shop?.name}.`,
+          showCartLink: false,
+        });
       },
       {
         heading: 'Đăng nhập để nhắn tin với Shop',
@@ -232,9 +278,16 @@ export default function ProductDetailScreen() {
             hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Giỏ hàng"
-            className="h-10 w-10 items-center justify-center rounded-control"
+            className="relative h-10 w-10 items-center justify-center rounded-control"
           >
             <ShoppingCart size={19} color="#0F172A" />
+            {totalBadgeCount > 0 ? (
+              <View className="absolute right-1 top-1 min-w-[16px] items-center justify-center rounded-full bg-taca-sale px-1 py-0.5">
+                <Text className="text-[9px] font-bold text-white">
+                  {totalBadgeCount > 99 ? '99+' : totalBadgeCount}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
         </View>
       </View>
@@ -256,14 +309,54 @@ export default function ProductDetailScreen() {
             className="flex-1"
             contentContainerStyle={{ paddingBottom: 24 }}
           >
-            {actionToast ? (
-              <View className="mx-4 mt-3 flex-row items-start justify-between gap-2 rounded-card border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
-                <CheckCircle2 size={16} color="#10A048" />
-                <Text className="flex-1 text-xs leading-5 text-emerald-800">
-                  {actionToast}
-                </Text>
-                <Pressable onPress={() => setActionToast('')} hitSlop={8}>
-                  <Text className="text-xs font-bold text-emerald-700">Đóng</Text>
+            {actionToast.text ? (
+              <View
+                className={`mx-4 mt-3 flex-row items-start justify-between gap-2 rounded-card border px-3.5 py-2.5 ${
+                  actionToast.type === 'error'
+                    ? 'border-rose-200 bg-rose-50'
+                    : 'border-emerald-200 bg-emerald-50'
+                }`}
+              >
+                <CheckCircle2
+                  size={16}
+                  color={actionToast.type === 'error' ? '#E11D48' : '#10A048'}
+                />
+                <View className="flex-1">
+                  <Text
+                    className={`text-xs leading-5 ${
+                      actionToast.type === 'error'
+                        ? 'text-taca-sale'
+                        : 'text-emerald-800'
+                    }`}
+                  >
+                    {actionToast.text}
+                  </Text>
+                  {actionToast.showCartLink ? (
+                    <Pressable
+                      onPress={() => router.push('/(tabs)/cart')}
+                      className="mt-1 self-start"
+                    >
+                      <Text className="text-xs font-bold text-taca-buyer underline">
+                        Xem giỏ hàng ngay
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Pressable
+                  onPress={() =>
+                    setActionToast({ type: 'success', text: '', showCartLink: false })
+                  }
+                  hitSlop={8}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      actionToast.type === 'error'
+                        ? 'text-taca-sale'
+                        : 'text-emerald-700'
+                    }`}
+                  >
+                    Đóng
+                  </Text>
                 </Pressable>
               </View>
             ) : null}

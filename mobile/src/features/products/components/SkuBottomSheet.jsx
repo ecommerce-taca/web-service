@@ -10,14 +10,18 @@ import { formatPriceVnd } from '../../../lib/format';
  */
 export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
   if (!Array.isArray(skus) || skus.length === 0) return null;
-  return (
-    skus.find((sku) => {
-      const attrs = sku.attributes || {};
-      const keys = Object.keys(attrs);
-      if (keys.length === 0) return false;
-      return keys.every((k) => selectedAttrs[k] === attrs[k]);
-    }) || null
+  const exact = skus.find((sku) => {
+    const attrs = sku.attributes || {};
+    const keys = Object.keys(attrs);
+    if (keys.length === 0) return false;
+    return keys.every((k) => selectedAttrs[k] === attrs[k]);
+  });
+  if (exact) return exact;
+  // Sản phẩm đơn biến thể (không có thuộc tính phân loại)
+  const singleDefault = skus.find(
+    (sku) => Object.keys(sku.attributes || {}).length === 0
   );
+  return singleDefault || (skus.length === 1 ? skus[0] : null);
 };
 
 /**

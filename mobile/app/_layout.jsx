@@ -57,6 +57,12 @@ export default function RootLayout() {
               <Stack.Screen name="search" options={{ headerShown: false }} />
               <Stack.Screen name="product/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="shop/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="notifications" options={{ headerShown: false }} />
+              <Stack.Screen name="account/profile" options={{ headerShown: false }} />
+              <Stack.Screen name="account/addresses" options={{ headerShown: false }} />
+              <Stack.Screen name="account/wishlist" options={{ headerShown: false }} />
+              <Stack.Screen name="account/following" options={{ headerShown: false }} />
+              <Stack.Screen name="account/reviews" options={{ headerShown: false }} />
             </Stack>
           </AuthProvider>
         </QueryClientProvider>

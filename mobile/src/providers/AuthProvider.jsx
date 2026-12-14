@@ -136,6 +136,19 @@ export function AuthProvider({ children }) {
     await appStorage.remove(STORAGE_KEYS.LAST_ACCOUNT);
   }, []);
 
+  const updateUser = useCallback(async (patch) => {
+    if (!patch || typeof patch !== 'object') return null;
+    let mergedUser = null;
+    setUser((prev) => {
+      mergedUser = prev ? { ...prev, ...patch } : patch;
+      return mergedUser;
+    });
+    if (mergedUser) {
+      await tokenStorage.setUser(mergedUser);
+    }
+    return mergedUser;
+  }, []);
+
   const requireAuth = useCallback(
     (action, context = null) => {
       const decision = evaluateAuthGate({ user, isHydrating, action });
@@ -166,6 +179,7 @@ export function AuthProvider({ children }) {
       register,
       logout,
       clearLastAccount,
+      updateUser,
       requireAuth,
     }),
     [
@@ -177,6 +191,7 @@ export function AuthProvider({ children }) {
       register,
       logout,
       clearLastAccount,
+      updateUser,
       requireAuth,
     ]
   );

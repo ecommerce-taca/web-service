@@ -1,0 +1,531 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  Edit3,
+  MapPin,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react-native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+} from '../../src/components/ui';
+import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
+import { addressApi } from '../../src/features/account/services/address.api';
+import { getSafeErrorMessage } from '../../src/lib/api';
+
+const EMPTY_FORM = {
+  id: null,
+  recipient: '',
+  phone: '',
+  line1: '',
+  line2: '',
+  province_code: '',
+  province_name: '',
+  ward_code: '',
+  ward_name: '',
+  is_default: false,
+};
+
+export default function AddressesScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [formVisible, setFormVisible] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
+  const [pickerType, setPickerType] = useState(null); // 'province' | 'ward' | null
+  const [pickerSearch, setPickerSearch] = useState('');
+
+  const {
+    data: addresses = [],
+    isLoading,
+    isRefetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['account', 'addresses'],
+    queryFn: () => addressApi.getAddresses(),
+  });
+
+  const { data: provinces = [] } = useQuery({
+    queryKey: ['locations', 'provinces'],
+    queryFn: () => addressApi.getProvinces(),
+    staleTime: 24 * 60 * 60 * 1000,
+  });
+
+  const { data: wards = [] } = useQuery({
+    queryKey: ['locations', 'wards', form.province_code],
+    queryFn: () => addressApi.getWards(form.province_code),
+    enabled: Boolean(form.province_code),
+    staleTime: 24 * 60 * 60 * 1000,
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (payload) =>
+      payload.id
+        ? addressApi.updateAddress(payload.id, payload)
+        : addressApi.addAddress(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account', 'addresses'] });
+      setFormVisible(false);
+      setForm(EMPTY_FORM);
+      setFormError('');
+    },
+    onError: (err) => {
+      setFormError(getSafeErrorMessage(err, 'Không thể lưu địa chỉ. Vui lòng thử lại.'));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id) => addressApi.deleteAddress(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account', 'addresses'] });
+    },
+  });
+
+  const openCreateForm = () => {
+    setFormError('');
+    setForm({ ...EMPTY_FORM, is_default: addresses.length === 0 });
+    setFormVisible(true);
+  };
+
+  const openEditForm = (addr) => {
+    setFormError('');
+    setForm({
+      id: addr.id,
+      recipient: addr.recipient || '',
+      phone: addr.phone || '',
+      line1: addr.line1 || '',
+      line2: addr.line2 || '',
+      province_code: addr.province_code || '',
+      province_name: addr.province || '',
+      ward_code: addr.ward_code || '',
+      ward_name: addr.ward || '',
+      is_default: Boolean(addr.is_default),
+    });
+    setFormVisible(true);
+  };
+
+  const handleDelete = (addr) => {
+    Alert.alert(
+      'Xóa địa chỉ nhận hàng',
+      `Bạn chắc chắn muốn xóa địa chỉ của ${addr.recipient}?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: () => deleteMutation.mutate(addr.id),
+        },
+      ]
+    );
+  };
+
+  const handleSubmitForm = () => {
+    setFormError('');
+    if (!form.recipient.trim()) {
+      setFormError('Vui lòng nhập tên người nhận.');
+      return;
+    }
+    if (!form.phone.trim()) {
+      setFormError('Vui lòng nhập số điện thoại nhận hàng.');
+      return;
+    }
+    if (!form.province_code) {
+      setFormError('Vui lòng chọn Tỉnh / Thành phố.');
+      return;
+    }
+    if (!form.ward_code) {
+      setFormError('Vui lòng chọn Phường / Xã.');
+      return;
+    }
+    if (!form.line1.trim()) {
+      setFormError('Vui lòng nhập số nhà, tên đường.');
+      return;
+    }
+    saveMutation.mutate(form);
+  };
+
+  const pickerOptions = useMemo(() => {
+    const source = pickerType === 'province' ? provinces : wards;
+    const q = pickerSearch.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter((item) => item.name.toLowerCase().includes(q));
+  }, [pickerType, provinces, wards, pickerSearch]);
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      {/* Header */}
+      <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          className="h-11 w-11 items-center justify-center rounded-control"
+        >
+          <ChevronLeft size={22} color="#0F172A" />
+        </Pressable>
+        <Text className="text-base font-bold text-taca-text-main">
+          Sổ địa chỉ nhận hàng
+        </Text>
+        <Pressable
+          onPress={openCreateForm}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Thêm địa chỉ mới"
+          className="h-11 w-11 items-center justify-center rounded-control"
+        >
+          <Plus size={22} color="#0068A0" />
+        </Pressable>
+      </View>
+
+      {isLoading ? (
+        <LoadingState message="Đang tải sổ địa chỉ..." />
+      ) : isError ? (
+        <ErrorState
+          title="Không thể tải sổ địa chỉ"
+          message={getSafeErrorMessage(error, 'Vui lòng thử lại sau.')}
+          onRetry={refetch}
+        />
+      ) : addresses.length === 0 ? (
+        <EmptyState
+          icon={<MapPin size={26} color="#0068A0" />}
+          title="Chưa có địa chỉ nhận hàng"
+          description="Thêm địa chỉ mặc định để đặt hàng và tính phí vận chuyển nhanh hơn."
+          actionLabel="+ Thêm địa chỉ mới"
+          onAction={openCreateForm}
+        />
+      ) : (
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              tintColor="#0068A0"
+              colors={['#0068A0']}
+            />
+          }
+        >
+          {addresses.map((addr) => (
+            <View
+              key={addr.id}
+              className="rounded-card border border-taca-border bg-white p-4"
+            >
+              <View className="flex-row items-start justify-between gap-2">
+                <View className="flex-1">
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Text className="text-sm font-bold text-taca-text-main">
+                      {addr.recipient}
+                    </Text>
+                    <Text className="text-xs text-taca-text-muted">|</Text>
+                    <Text className="text-xs font-medium text-taca-text-muted">
+                      {addr.phone}
+                    </Text>
+                  </View>
+                  {addr.is_default ? (
+                    <View className="mt-1.5">
+                      <Badge label="Mặc định" variant="info" />
+                    </View>
+                  ) : null}
+                </View>
+
+                <View className="flex-row items-center gap-1">
+                  <Pressable
+                    onPress={() => openEditForm(addr)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Sửa địa chỉ"
+                    className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
+                  >
+                    <Edit3 size={16} color="#0068A0" />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => handleDelete(addr)}
+                    disabled={deleteMutation.isPending}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xóa địa chỉ"
+                    className="h-9 w-9 items-center justify-center rounded-control bg-rose-50"
+                  >
+                    <Trash2 size={16} color="#E11D48" />
+                  </Pressable>
+                </View>
+              </View>
+
+              <Text className="mt-2.5 text-xs leading-5 text-taca-text-muted">
+                {formatAddressSummary(addr)}
+              </Text>
+            </View>
+          ))}
+
+          <Button
+            title="Thêm địa chỉ mới"
+            variant="outline"
+            icon={<Plus size={16} color="#0068A0" />}
+            textClassName="text-taca-buyer"
+            onPress={openCreateForm}
+          />
+        </ScrollView>
+      )}
+
+      {/* Modal Form Thêm / Sửa địa chỉ */}
+      <Modal
+        visible={formVisible}
+        animationType="slide"
+        onRequestClose={() => setFormVisible(false)}
+      >
+        <SafeAreaView className="flex-1 bg-white">
+          <View className="h-14 flex-row items-center justify-between border-b border-taca-border px-4">
+            <Text className="text-base font-bold text-taca-text-main">
+              {form.id ? 'Cập nhật địa chỉ' : 'Thêm địa chỉ mới'}
+            </Text>
+            <Pressable
+              onPress={() => setFormVisible(false)}
+              hitSlop={8}
+              className="h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
+            >
+              <X size={19} color="#475569" />
+            </Pressable>
+          </View>
+
+          <KeyboardAvoidingView
+            className="flex-1"
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <ScrollView
+              className="flex-1"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
+            >
+              {formError ? (
+                <View className="flex-row items-start gap-2 rounded-card border border-rose-200 bg-rose-50 p-3">
+                  <AlertCircle size={17} color="#E11D48" />
+                  <Text className="flex-1 text-xs leading-5 text-taca-sale">
+                    {formError}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Input
+                label="Tên người nhận"
+                value={form.recipient}
+                onChangeText={(val) => setForm((prev) => ({ ...prev, recipient: val }))}
+                placeholder="Nguyễn Minh Anh"
+                leftIcon={<User size={17} color="#64748B" />}
+              />
+
+              <Input
+                label="Số điện thoại"
+                value={form.phone}
+                onChangeText={(val) => setForm((prev) => ({ ...prev, phone: val }))}
+                placeholder="0909 123 456"
+                keyboardType="phone-pad"
+                leftIcon={<Phone size={17} color="#64748B" />}
+              />
+
+              {/* Chọn Tỉnh / Thành phố */}
+              <View>
+                <Text className="mb-1.5 text-xs font-semibold text-taca-text-main">
+                  Tỉnh / Thành phố
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setPickerSearch('');
+                    setPickerType('province');
+                  }}
+                  className="h-12 flex-row items-center justify-between rounded-control border border-taca-border bg-white px-3.5"
+                >
+                  <Text
+                    className={`text-sm ${
+                      form.province_name ? 'text-taca-text-main' : 'text-slate-400'
+                    }`}
+                  >
+                    {form.province_name || 'Chọn Tỉnh / Thành phố'}
+                  </Text>
+                  <ChevronDown size={18} color="#64748B" />
+                </Pressable>
+              </View>
+
+              {/* Chọn Phường / Xã */}
+              <View>
+                <Text className="mb-1.5 text-xs font-semibold text-taca-text-main">
+                  Phường / Xã
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    if (!form.province_code) {
+                      setFormError('Vui lòng chọn Tỉnh / Thành phố trước.');
+                      return;
+                    }
+                    setPickerSearch('');
+                    setPickerType('ward');
+                  }}
+                  className={`h-12 flex-row items-center justify-between rounded-control border border-taca-border px-3.5 ${
+                    form.province_code ? 'bg-white' : 'bg-slate-50'
+                  }`}
+                >
+                  <Text
+                    className={`text-sm ${
+                      form.ward_name ? 'text-taca-text-main' : 'text-slate-400'
+                    }`}
+                  >
+                    {form.ward_name || 'Chọn Phường / Xã'}
+                  </Text>
+                  <ChevronDown size={18} color="#64748B" />
+                </Pressable>
+              </View>
+
+              <Input
+                label="Địa chỉ chi tiết (Số nhà, tên đường)"
+                value={form.line1}
+                onChangeText={(val) => setForm((prev) => ({ ...prev, line1: val }))}
+                placeholder="268 Lý Thường Kiệt"
+                leftIcon={<MapPin size={17} color="#64748B" />}
+              />
+
+              <Input
+                label="Ghi chú tòa nhà / căn hộ (tùy chọn)"
+                value={form.line2}
+                onChangeText={(val) => setForm((prev) => ({ ...prev, line2: val }))}
+                placeholder="Tầng 12, Block A..."
+              />
+
+              <Pressable
+                onPress={() =>
+                  setForm((prev) => ({ ...prev, is_default: !prev.is_default }))
+                }
+                className="flex-row items-center gap-2.5 py-1"
+              >
+                <View
+                  className={`h-5 w-5 items-center justify-center rounded border ${
+                    form.is_default
+                      ? 'border-taca-buyer bg-taca-buyer'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  {form.is_default ? (
+                    <Check size={13} color="#FFFFFF" strokeWidth={3} />
+                  ) : null}
+                </View>
+                <Text className="text-sm font-medium text-taca-text-main">
+                  Đặt làm địa chỉ nhận hàng mặc định
+                </Text>
+              </Pressable>
+
+              <View className="pt-2">
+                <Button
+                  title={form.id ? 'Lưu thay đổi' : 'Thêm địa chỉ'}
+                  loading={saveMutation.isPending}
+                  onPress={handleSubmitForm}
+                />
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+
+          {/* Picker Modal cho Tỉnh / Phường */}
+          <Modal
+            visible={Boolean(pickerType)}
+            animationType="fade"
+            transparent
+            onRequestClose={() => setPickerType(null)}
+          >
+            <View className="flex-1 justify-end bg-black/40">
+              <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-3">
+                <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
+                  <Text className="text-base font-bold text-taca-text-main">
+                    {pickerType === 'province'
+                      ? 'Chọn Tỉnh / Thành phố'
+                      : 'Chọn Phường / Xã'}
+                  </Text>
+                  <Pressable
+                    onPress={() => setPickerType(null)}
+                    hitSlop={8}
+                    className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
+                  >
+                    <X size={18} color="#475569" />
+                  </Pressable>
+                </View>
+
+                <View className="px-4 py-2.5">
+                  <View className="h-10 flex-row items-center gap-2 rounded-control border border-taca-border bg-taca-surface px-3">
+                    <Search size={16} color="#64748B" />
+                    <TextInput
+                      value={pickerSearch}
+                      onChangeText={setPickerSearch}
+                      placeholder="Tìm nhanh..."
+                      placeholderTextColor="#94A3B8"
+                      className="flex-1 text-sm text-taca-text-main"
+                    />
+                  </View>
+                </View>
+
+                <FlatList
+                  data={pickerOptions}
+                  keyExtractor={(item) => item.code}
+                  keyboardShouldPersistTaps="handled"
+                  renderItem={({ item }) => (
+                    <Pressable
+                      onPress={() => {
+                        if (pickerType === 'province') {
+                          setForm((prev) => ({
+                            ...prev,
+                            province_code: item.code,
+                            province_name: item.name,
+                            ward_code: '',
+                            ward_name: '',
+                          }));
+                        } else {
+                          setForm((prev) => ({
+                            ...prev,
+                            ward_code: item.code,
+                            ward_name: item.name,
+                          }));
+                        }
+                        setPickerType(null);
+                      }}
+                      className="border-b border-slate-100 px-4 py-3"
+                    >
+                      <Text className="text-sm text-taca-text-main">{item.name}</Text>
+                    </Pressable>
+                  )}
+                />
+              </View>
+            </View>
+          </Modal>
+        </SafeAreaView>
+      </Modal>
+    </SafeAreaView>
+  );
+}

@@ -1,7 +1,12 @@
 import { Tabs } from 'expo-router';
 import { Home, Package, ShoppingCart, User, Zap } from 'lucide-react-native';
+import { useCart } from '../../src/features/cart/hooks/useCart';
 
 export default function TabsLayout() {
+  const { totalBadgeCount } = useCart();
+  const cartBadge =
+    totalBadgeCount > 0 ? (totalBadgeCount > 99 ? '99+' : totalBadgeCount) : undefined;
+
   return (
     <Tabs
       screenOptions={{
@@ -39,6 +44,13 @@ export default function TabsLayout() {
         name="cart"
         options={{
           title: 'Giỏ hàng',
+          tabBarBadge: cartBadge,
+          tabBarBadgeStyle: {
+            backgroundColor: '#E11D48',
+            color: '#FFFFFF',
+            fontSize: 10,
+            fontFamily: 'PlusJakartaSans_700Bold',
+          },
           tabBarIcon: ({ color, size }) => <ShoppingCart size={size} color={color} />,
         }}
       />
