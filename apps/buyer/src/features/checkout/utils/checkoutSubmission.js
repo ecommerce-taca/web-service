@@ -3,7 +3,129 @@ import {
   isCancellation,
   normalizeError,
 } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import { shouldPreserveIdempotencyKey } from './checkoutIdempotency';
+
+const parseFiniteMoney = (value) => {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+  return null;
+};
+
+/**
+ * Trích xuất ID dòng hàng giỏ hàng thống nhất giữa Preview và Submit:
+ * ưu tiên item_id / itemId (contract BE POST /checkout & /checkout/preview), fallback id -> sku_id -> product_id.
+ */
+export const resolveCartLineItemId = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  const candidate =
+    item.item_id ||
+    item.itemId ||
+    item.id ||
+    item.sku_id ||
+    item.skuId ||
+    item.product_id ||
+    item.productId ||
+    null;
+  if (candidate === null || candidate === undefined) return null;
+  const trimmed = String(candidate).trim();
+  return trimmed ? trimmed : null;
+};
+
+/**
+ * Chuẩn hóa response POST /checkout/preview theo hợp đồng checkout.md §3.2.
+ * Trả null nếu payload không hợp lệ hoặc thiếu grand_total/total hợp lệ (không tự suy diễn công thức ở FE).
+ */
+export const normalizePreviewSummary = (previewData) => {
+  if (!previewData || typeof previewData !== 'object' || Array.isArray(previewData)) {
+    return null;
+  }
+  const summarySource =
+    previewData.summary !== undefined ? previewData.summary : previewData;
+  if (!summarySource || typeof summarySource !== 'object' || Array.isArray(summarySource)) {
+    return null;
+  }
+
+  const grandTotal = parseFiniteMoney(summarySource.grand_total ?? summarySource.total);
+  if (grandTotal === null) {
+    return null;
+  }
+
+  return {
+    subtotal: parseFiniteMoney(summarySource.subtotal),
+    shipping_fee: parseFiniteMoney(summarySource.shipping_fee ?? summarySource.shippingFee),
+    discount: parseFiniteMoney(summarySource.discount ?? summarySource.discount_amount),
+    tax: parseFiniteMoney(summarySource.tax),
+    grand_total: grandTotal,
+    currency: typeof summarySource.currency === 'string' && summarySource.currency.trim()
+      ? summarySource.currency.trim()
+      : 'VND',
+    expires_at: typeof previewData.expires_at === 'string' ? previewData.expires_at : null,
+    shops: Array.isArray(previewData.shops) ? previewData.shops : null,
+  };
+};
+
+/**
+ * Tổng hợp breakdown hiển thị từ server preview làm nguồn chân lý duy nhất.
+ * Khi preview chưa sẵn sàng hoặc lỗi, không dùng công thức client hay shipping quote để ghi đè hoặc giả lập tổng tiền.
+ */
+export const resolveCheckoutBreakdown = ({
+  items = [],
+  previewSummary = null,
+  previewLoading = false,
+  previewError = '',
+  shippingQuote = null,
+} = {}) => {
+  const safeItems = Array.isArray(items) ? items : [];
+  const itemsSubtotal = safeItems.reduce((sum, item) => {
+    const unitPrice = parseFiniteMoney(item?.price) ?? 0;
+    const rawQty = Number(item?.quantity ?? 0);
+    const qty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 0;
+    return sum + unitPrice * qty;
+  }, 0);
+
+  const normalizedSummary =
+    !previewError && previewSummary ? normalizePreviewSummary(previewSummary) : null;
+
+  if (normalizedSummary) {
+    const hasPreviewShipping = normalizedSummary.shipping_fee !== null;
+    const quotedShipping = parseFiniteMoney(shippingQuote?.shipping_fee);
+    return {
+      source: 'preview',
+      hasValidPreview: true,
+      subtotal: normalizedSummary.subtotal !== null ? normalizedSummary.subtotal : itemsSubtotal,
+      subtotalFromServer: normalizedSummary.subtotal !== null,
+      shippingFee: hasPreviewShipping ? normalizedSummary.shipping_fee : quotedShipping,
+      shippingFromServer: hasPreviewShipping,
+      discount: normalizedSummary.discount,
+      tax: normalizedSummary.tax,
+      grandTotal: normalizedSummary.grand_total,
+      currency: normalizedSummary.currency,
+      expiresAt: normalizedSummary.expires_at,
+    };
+  }
+
+  return {
+    source: previewError ? 'error' : previewLoading ? 'loading' : 'pending',
+    hasValidPreview: false,
+    subtotal: itemsSubtotal,
+    subtotalFromServer: false,
+    shippingFee: parseFiniteMoney(shippingQuote?.shipping_fee),
+    shippingFromServer: false,
+    discount: null,
+    tax: null,
+    grandTotal: null,
+    currency: 'VND',
+    expiresAt: null,
+  };
+};
 
 const normalizeSessionKey = (sessionId) => (sessionId ? String(sessionId) : null);
 
@@ -61,6 +183,8 @@ export const createCheckoutSessionController = ({ isMounted = () => true } = {})
       setCheckoutError,
       setPreviewSummary,
       setPreviewWarnings,
+      setPreviewLoading,
+      setPreviewError,
       setSelectedShopVoucher,
       setSelectedTacaVoucher,
       setSelectedFreeshipVoucher,
@@ -87,6 +211,8 @@ export const createCheckoutSessionController = ({ isMounted = () => true } = {})
     setCheckoutError?.('');
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
+    setPreviewLoading?.(false);
+    setPreviewError?.('');
     setSelectedShopVoucher?.(null);
     setSelectedTacaVoucher?.(null);
     setSelectedFreeshipVoucher?.(null);
@@ -229,11 +355,14 @@ export const executeCheckoutPreview = async ({
   cartId,
   items,
   addressId,
-  voucherIds,
+  voucherIds = [],
   signal,
   formatCheckoutWarnings,
   setPreviewSummary,
   setPreviewWarnings,
+  setPreviewLoading,
+  setPreviewError,
+  isMockModeFn,
   isMounted = () => true,
   isSessionActive = () => true,
 }) => {
@@ -243,41 +372,106 @@ export const executeCheckoutPreview = async ({
   if (!isStillValid()) return { canceled: true };
 
   if (!Array.isArray(items) || items.length === 0) {
+    setPreviewLoading?.(false);
+    setPreviewError?.('');
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
-    return { ok: true };
+    return { ok: true, skipped: true, reason: 'empty_items' };
   }
 
+  const mockActive = Boolean(isMockModeFn?.());
+  const activeCartId =
+    cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || null;
+  const selectedItemIds = items
+    .map(resolveCartLineItemId)
+    .filter(Boolean);
+
+  if (
+    selectedItemIds.length === 0 ||
+    (!mockActive && (!activeCartId || !addressId))
+  ) {
+    setPreviewLoading?.(false);
+    setPreviewError?.('');
+    setPreviewSummary?.(null);
+    setPreviewWarnings?.([]);
+    return {
+      ok: false,
+      skipped: true,
+      reason: selectedItemIds.length === 0
+        ? 'missing_selected_items'
+        : !activeCartId
+          ? 'missing_cart_id'
+          : 'missing_address_id',
+    };
+  }
+
+  setPreviewLoading?.(true);
+  setPreviewError?.('');
+  setPreviewSummary?.(null);
+  setPreviewWarnings?.([]);
+
+  const itemsById = new Map(
+    items
+      .map((item) => {
+        const key = resolveCartLineItemId(item);
+        return key ? [key, item] : null;
+      })
+      .filter(Boolean)
+  );
+
   try {
-    const activeCartId =
-      cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null);
+    const normalizedVoucherIds = Array.isArray(voucherIds)
+      ? voucherIds.filter(Boolean).map(String)
+      : [];
     const res = await orderApi.previewCheckout(
       {
         ...(activeCartId ? { cart_id: activeCartId } : {}),
-        selected_item_ids: items.map((i) => i.item_id || i.id || i.product_id),
-        address_id: addressId,
-        voucher_ids: voucherIds,
+        selected_item_ids: selectedItemIds,
+        ...(addressId ? { address_id: addressId } : {}),
+        voucher_ids: normalizedVoucherIds,
       },
       { signal }
     );
     if (!isStillValid()) return { canceled: true };
-    const previewData = res?.data?.data || res?.data;
-    if (previewData && typeof previewData === 'object') {
-      setPreviewSummary?.(previewData.summary || previewData);
+
+    const previewData = res?.data?.data !== undefined ? res.data.data : res?.data;
+    const normalizedSummary = normalizePreviewSummary(previewData);
+    if (!normalizedSummary) {
+      setPreviewSummary?.(null);
+      setPreviewWarnings?.([]);
+      setPreviewError?.(
+        'Dữ liệu tạm tính từ máy chủ chưa hợp lệ. Vui lòng thử lại để kiểm tra chi tiết đơn hàng.'
+      );
+      return { ok: false, invalid: true };
     }
-    if (previewData?.warnings && previewData.warnings.length > 0) {
-      setPreviewWarnings?.(formatCheckoutWarnings(previewData.warnings));
+
+    setPreviewSummary?.(normalizedSummary);
+    setPreviewError?.('');
+    if (Array.isArray(previewData?.warnings) && previewData.warnings.length > 0) {
+      setPreviewWarnings?.(formatCheckoutWarnings(previewData.warnings, { itemsById }));
     } else {
       setPreviewWarnings?.([]);
     }
-    return { ok: true };
+    return { ok: true, summary: normalizedSummary };
   } catch (err) {
     if (!isStillValid() || isCancellation(err)) {
       return { canceled: true };
     }
-    // Không ghi đè checkoutError của submit nếu preview thất bại
+    // Không ghi đè checkoutError của submit nếu preview thất bại, nhưng phải xóa preview cũ để tránh hiển thị số stale
     console.warn('Checkout preview error', err);
+    setPreviewSummary?.(null);
+    setPreviewWarnings?.([]);
+    setPreviewError?.(
+      getSafeErrorMessage(
+        err,
+        'Không thể tạm tính chi tiết đơn hàng lúc này. Vui lòng thử lại hoặc kiểm tra trước khi đặt hàng.'
+      )
+    );
     return { ok: false, error: err };
+  } finally {
+    if (isStillValid()) {
+      setPreviewLoading?.(false);
+    }
   }
 };
 
@@ -389,9 +583,9 @@ export const executeCheckoutSubmit = async ({
 
     const standardPaymentMethod = paymentMethod === 'VNPAY QR' ? 'VNPAY' : 'COD';
     const effectiveCartId = resolvedCartId || 'mock-cart';
-    const selectedItemIds = items.map((item) => String(item.id || item.sku_id || item.item_id));
+    const selectedItemIds = items.map(resolveCartLineItemId).filter(Boolean);
     const itemsDigest = items.map((item) => ({
-      id: String(item.id || item.sku_id || item.item_id),
+      id: resolveCartLineItemId(item) || '',
       quantity: Number(item.quantity || 1),
       price: Number(item.price || 0),
     }));
@@ -522,26 +716,36 @@ export const executeCheckoutSubmit = async ({
     }
 
     const errCode = normalized.code || e?.response?.data?.error?.code || e?.response?.data?.code;
+    const verifiedEntry = errCode ? lookupBusinessError(errCode) : null;
     let errorMessage;
     if (errCode === 'CHECKOUT_IN_PROGRESS') {
-      errorMessage = 'Yêu cầu đặt hàng trước đang được xử lý. Vui lòng đợi giây lát rồi thử lại.';
+      errorMessage =
+        verifiedEntry?.message ||
+        'Yêu cầu đặt hàng trước đang được xử lý. Vui lòng đợi giây lát rồi thử lại.';
     } else if (
       errCode === 'CHECKOUT_VOUCHER_SLOT_CONFLICT' ||
       errCode === 'ORDER_VOUCHER_SLOT_CONFLICT'
     ) {
       errorMessage =
+        verifiedEntry?.message ||
         'Xung đột loại voucher: Mỗi đơn hàng chỉ được dùng tối đa 1 voucher sàn, 1 voucher shop và 1 mã freeship.';
     } else if (errCode === 'CHECKOUT_VOUCHER_INVALID' || errCode === 'ORDER_VOUCHER_INVALID') {
-      errorMessage = 'Mã voucher áp dụng không hợp lệ hoặc đã hết hạn sử dụng.';
+      errorMessage =
+        verifiedEntry?.message ||
+        'Mã voucher áp dụng không hợp lệ hoặc đã hết hạn sử dụng.';
     } else if (
       errCode === 'CHECKOUT_STOCK_UNAVAILABLE' ||
       errCode === 'INVENTORY_STOCK_INSUFFICIENT'
     ) {
       errorMessage =
+        verifiedEntry?.message ||
         'Một hoặc nhiều sản phẩm trong đơn không còn đủ tồn kho khả dụng. Vui lòng quay lại giỏ hàng để kiểm tra và cập nhật số lượng.';
     } else if (errCode === 'INVENTORY_SKU_DISABLED' || errCode === 'INVENTORY_SKU_NOT_FOUND') {
       errorMessage =
+        verifiedEntry?.message ||
         'Phân loại sản phẩm (SKU) hiện đã ngừng kinh doanh hoặc chưa sẵn sàng bán. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+    } else if (verifiedEntry?.message) {
+      errorMessage = verifiedEntry.message;
     } else if (e?.response?.status === 409) {
       errorMessage =
         'Giá sản phẩm hoặc tồn kho đã thay đổi trong giỏ hàng. Vui lòng kiểm tra lại đơn hàng.';
