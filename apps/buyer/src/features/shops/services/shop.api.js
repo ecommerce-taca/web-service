@@ -1,6 +1,114 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const STORAGE_KEY_FOLLOWING = 'taca_user_following_shops';
+const SHOP_SLUG_CACHE_KEY = 'taca_shop_slug_cache';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const memoryShopSlugCache = new Map();
+
+const getCachedShopIdBySlug = (slug) => {
+  const key = String(slug || '').trim().toLowerCase();
+  if (!key) return null;
+  if (memoryShopSlugCache.has(key)) {
+    return memoryShopSlugCache.get(key);
+  }
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage?.getItem(SHOP_SLUG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const hit = parsed && typeof parsed === 'object' ? parsed[key] : null;
+    if (typeof hit === 'string' && UUID_REGEX.test(hit)) {
+      memoryShopSlugCache.set(key, hit);
+      return hit;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+};
+
+const cacheShopSlugMapping = (slug, shopId) => {
+  const key = String(slug || '').trim().toLowerCase();
+  const id = String(shopId || '').trim();
+  if (!key || !UUID_REGEX.test(id)) return;
+  memoryShopSlugCache.set(key, id);
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.sessionStorage?.getItem(SHOP_SLUG_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const next = parsed && typeof parsed === 'object' ? parsed : {};
+    next[key] = id;
+    window.sessionStorage?.setItem(SHOP_SLUG_CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const evictCachedShopSlug = (slug) => {
+  const key = String(slug || '').trim().toLowerCase();
+  if (!key) return;
+  memoryShopSlugCache.delete(key);
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.sessionStorage?.getItem(SHOP_SLUG_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && key in parsed) {
+      delete parsed[key];
+      window.sessionStorage?.setItem(SHOP_SLUG_CACHE_KEY, JSON.stringify(parsed));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const resolveShopIdBySlugFromCatalog = async (slug) => {
+  const target = String(slug || '').trim().toLowerCase();
+  if (!target) return null;
+
+  const maxPages = 5;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const res = await apiClient.get('/products', {
+      params: { page, size: 100 },
+    });
+    const list = Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.data?.items)
+        ? res.data.items
+        : Array.isArray(res)
+          ? res
+          : [];
+
+    for (const product of list) {
+      const shop = product?.shop;
+      const candidateSlug = String(shop?.slug || '').trim().toLowerCase();
+      const candidateId = String(shop?.shop_id || shop?.id || '').trim();
+      if (candidateSlug && UUID_REGEX.test(candidateId)) {
+        cacheShopSlugMapping(candidateSlug, candidateId);
+        if (candidateSlug === target) {
+          return candidateId;
+        }
+      }
+    }
+
+    const totalPages = Number(res?.meta?.total_pages ?? 1);
+    if (!Number.isFinite(totalPages) || page >= totalPages || list.length === 0) {
+      break;
+    }
+  }
+  return null;
+};
+
+export const clearShopSlugCache = () => {
+  memoryShopSlugCache.clear();
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage?.removeItem(SHOP_SLUG_CACHE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+};
 
 const DEFAULT_DEMO_SHOPS = {
   '01912f31-7a1b-7c12-9c55-8b1c34a6d921': {
@@ -241,8 +349,49 @@ export const shopApi = {
         },
       };
     }
-    const response = await apiClient.get(`/shops/${shopIdOrSlug}`);
-    return response;
+    const identifier = String(shopIdOrSlug || '').trim();
+    const isUuid = UUID_REGEX.test(identifier);
+
+    if (!isUuid) {
+      const cachedId = getCachedShopIdBySlug(identifier);
+      if (cachedId) {
+        try {
+          return await apiClient.get(`/shops/${encodeURIComponent(cachedId)}`);
+        } catch (cachedErr) {
+          if (cachedErr?.response?.status === 404) {
+            evictCachedShopSlug(identifier);
+          } else {
+            throw cachedErr;
+          }
+        }
+      }
+    }
+
+    try {
+      const response = await apiClient.get(`/shops/${encodeURIComponent(identifier)}`);
+      const payload = response?.data || response;
+      if (payload?.slug && payload?.id) {
+        cacheShopSlugMapping(payload.slug, payload.id);
+      }
+      return response;
+    } catch (err) {
+      const status = err?.response?.status ?? err?.status;
+      if (!isUuid && status === 400) {
+        const resolvedId = await resolveShopIdBySlugFromCatalog(identifier);
+        if (resolvedId) {
+          return apiClient.get(`/shops/${encodeURIComponent(resolvedId)}`);
+        }
+        const notFoundErr = new Error('Không tìm thấy gian hàng.');
+        notFoundErr.status = 404;
+        notFoundErr.code = 'SHOP_NOT_FOUND';
+        notFoundErr.response = {
+          status: 404,
+          data: { error: { code: 'SHOP_NOT_FOUND', message: 'Không tìm thấy gian hàng.' } },
+        };
+        throw notFoundErr;
+      }
+      throw err;
+    }
   },
 
   /**
@@ -250,6 +399,20 @@ export const shopApi = {
    */
   getShopDetail: async (shopIdOrSlug) => {
     return shopApi.getShopProfile(shopIdOrSlug);
+  },
+
+  /**
+   * Lấy danh sách shop Mall đã được xác minh từ Backend.
+   * Hiện Backend (user-service / product-catalog / search-service) chưa có endpoint danh sách shop Mall
+   * và chưa trả trường mall_status / is_mall / mall_type, nên trả supported: false và danh sách rỗng
+   * (không sử dụng dữ liệu demo hay suy luận Mall từ tên/KYC).
+   */
+  getMallShops: async () => {
+    return {
+      supported: false,
+      shops: [],
+      reason: 'BACKEND_MALL_API_UNAVAILABLE',
+    };
   },
 };
 

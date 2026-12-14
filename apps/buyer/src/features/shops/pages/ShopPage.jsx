@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ShopHero from '../components/ShopHero';
 import ShopVouchers from '../components/ShopVouchers';
-import ShopProductFilter from '../components/ShopProductFilter';
 import ShopProductList from '../components/ShopProductList';
 
 const DEFAULT_SHOP_ID = '01912f31-7a1b-7c12-9c55-8b1c34a6d921';
@@ -85,7 +84,6 @@ const ShopPage = () => {
 
         {/* Content Area */}
         <div className="bg-white p-4 sm:p-6 border border-taca-border rounded-card shadow-brand">
-          <ShopProductFilter />
           <ShopProductList
             shopId={resolvedShopId}
             profileLoading={profileLoading}

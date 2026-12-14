@@ -5,8 +5,11 @@ import { AuthContext } from '../../auth/contexts/AuthContext';
 import {
   cartApi,
   createCartIdempotencyKey,
+  extractProductImageUrl,
   getStoredCartId,
+  getStoredGuestCart,
   getStoredLocalCart,
+  saveStoredGuestCart,
   saveStoredLocalCart,
   saveItemMeta,
   savePendingBuyNow,
@@ -16,6 +19,10 @@ import {
   deriveCartAuthIdentity,
   PENDING_BUY_NOW_STATUS,
 } from '../utils/guestCartSync';
+import {
+  CHECKOUT_INTENT_MODES,
+  saveCheckoutIntent,
+} from '../../checkout/utils/checkoutIntent';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -59,7 +66,38 @@ const DEMO_MOCK_ITEMS = [
 const hasAccessToken = () =>
   typeof window !== 'undefined' && Boolean(localStorage.getItem('taca_access_token'));
 
+const mapGuestStoredItemToUiItem = (entry) => {
+  const productId = entry.product_id;
+  const skuId = entry.sku_id;
+  const localItemId = `${productId}-${skuId}`;
+  const price = Number(entry.price || 0);
+  const qty = Math.max(1, Math.min(999, Number(entry.quantity || 1)));
+  return {
+    id: localItemId,
+    itemId: localItemId,
+    productId,
+    skuId,
+    sku: skuId,
+    shopId: entry.shopId || null,
+    name: entry.name || 'Sản phẩm',
+    variant: entry.variant || '',
+    price,
+    lineTotal: price * qty,
+    quantity: qty,
+    available: true,
+    availabilityStatus: 'AVAILABLE',
+    image: entry.image || '',
+    shopName: entry.shopName || '',
+  };
+};
+
 const getInitialCart = () => {
+  if (!isMockMode() && !hasAccessToken()) {
+    const guestStored = getStoredGuestCart();
+    if (Array.isArray(guestStored) && guestStored.length > 0) {
+      return guestStored.map(mapGuestStoredItemToUiItem);
+    }
+  }
   const stored = getStoredLocalCart();
   if (stored !== null) {
     return stored;
@@ -232,7 +270,7 @@ export const CartProvider = ({ children }) => {
       (options?.selectedAttributes && Object.values(options.selectedAttributes).filter(Boolean).join(' · ')) ||
       (skuId ? `SKU: ${skuId}` : 'Tiêu chuẩn');
     const unitPrice = Number(product?.price ?? 0);
-    const image = product?.image || (Array.isArray(product?.images) ? product.images[0] : '') || '';
+    const image = extractProductImageUrl(product);
     const shopName = product?.shop?.name || product?.shopName || '';
     const shopId = String(product?.shop?.id || product?.shop_id || product?.shopId || '');
 
@@ -307,7 +345,29 @@ export const CartProvider = ({ children }) => {
           ];
         });
 
-        setSelectedIds((prev) => (prev.includes(realItemId) ? prev : [...prev, realItemId]));
+        if (options?.buyNow) {
+          saveCheckoutIntent({
+            mode: CHECKOUT_INTENT_MODES.BUY_NOW,
+            items: [
+              {
+                itemId: realItemId,
+                productId,
+                skuId,
+                shopId,
+                quantity: qty,
+                name: product?.name || product?.title || 'Sản phẩm',
+                variant,
+                price: realQty > 0 ? Math.round(realLineTotal / realQty) : unitPrice,
+                image,
+                shopName,
+              },
+            ],
+            ownerKey: requestOwner,
+          });
+          setSelectedIds([realItemId]);
+        } else {
+          setSelectedIds((prev) => (prev.includes(realItemId) ? prev : [...prev, realItemId]));
+        }
         return true;
       } catch (err) {
         if (!isSameSession()) return false;
@@ -323,22 +383,67 @@ export const CartProvider = ({ children }) => {
 
     // Guest / Mock mode local cart
     const localItemId = `${productId}-${skuId}`;
-    if (options?.buyNow && !isMockMode() && !hasAccessToken()) {
-      savePendingBuyNow({
-        status: PENDING_BUY_NOW_STATUS.PENDING_ADD,
-        ownerKey: null,
-        product_id: productId,
-        sku_id: skuId,
-        quantity: qty,
-        name: product?.name || product?.title || 'Sản phẩm',
-        variant,
-        price: unitPrice,
-        image,
-        shopName,
-        syncedCartId: null,
-        syncedItemId: null,
-        idempotencyKey: createCartIdempotencyKey(),
-      });
+    if (!isMockMode() && !hasAccessToken()) {
+      const guestItems = getStoredGuestCart();
+      const existingGuestIdx = guestItems.findIndex(
+        (entry) => entry.product_id === productId && entry.sku_id === skuId
+      );
+      if (existingGuestIdx > -1) {
+        const nextGuest = [...guestItems];
+        const nextQty = Math.min(999, Number(nextGuest[existingGuestIdx].quantity || 0) + qty);
+        nextGuest[existingGuestIdx] = {
+          ...nextGuest[existingGuestIdx],
+          quantity: nextQty,
+          price: unitPrice,
+          name: product?.name || product?.title || nextGuest[existingGuestIdx].name || 'Sản phẩm',
+          variant: variant || nextGuest[existingGuestIdx].variant || '',
+          image: image || nextGuest[existingGuestIdx].image || '',
+          shopName: shopName || nextGuest[existingGuestIdx].shopName || '',
+          shopId: shopId || nextGuest[existingGuestIdx].shopId || null,
+          status: 'PENDING_ADD',
+          ownerKey: null,
+          syncedItemId: null,
+          idempotencyKey: createCartIdempotencyKey(),
+        };
+        saveStoredGuestCart(nextGuest);
+      } else if (guestItems.length < 100) {
+        saveStoredGuestCart([
+          ...guestItems,
+          {
+            product_id: productId,
+            sku_id: skuId,
+            quantity: qty,
+            price: unitPrice,
+            name: product?.name || product?.title || 'Sản phẩm',
+            variant,
+            image,
+            shopName,
+            shopId,
+            status: 'PENDING_ADD',
+            ownerKey: null,
+            syncedItemId: null,
+            idempotencyKey: createCartIdempotencyKey(),
+          },
+        ]);
+      }
+
+      if (options?.buyNow) {
+        savePendingBuyNow({
+          status: PENDING_BUY_NOW_STATUS.PENDING_ADD,
+          ownerKey: null,
+          product_id: productId,
+          sku_id: skuId,
+          quantity: qty,
+          name: product?.name || product?.title || 'Sản phẩm',
+          variant,
+          price: unitPrice,
+          image,
+          shopName,
+          syncedCartId: null,
+          syncedItemId: null,
+          idempotencyKey: createCartIdempotencyKey(),
+        });
+      }
     }
     setItems((prevItems) => {
       const existingIndex = prevItems.findIndex((i) => i.id === localItemId);
@@ -380,7 +485,29 @@ export const CartProvider = ({ children }) => {
       ];
     });
 
-    setSelectedIds((prev) => (prev.includes(localItemId) ? prev : [...prev, localItemId]));
+    if (options?.buyNow) {
+      saveCheckoutIntent({
+        mode: CHECKOUT_INTENT_MODES.BUY_NOW,
+        items: [
+          {
+            itemId: localItemId,
+            productId,
+            skuId,
+            shopId,
+            quantity: qty,
+            name: product?.name || product?.title || 'Sản phẩm',
+            variant,
+            price: unitPrice,
+            image,
+            shopName,
+          },
+        ],
+        ownerKey: null,
+      });
+      setSelectedIds([localItemId]);
+    } else {
+      setSelectedIds((prev) => (prev.includes(localItemId) ? prev : [...prev, localItemId]));
+    }
     return true;
   }, [getCoordinator, refreshCart]);
 
@@ -405,6 +532,13 @@ export const CartProvider = ({ children }) => {
           setError(getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'));
           refreshCart(requestEpoch, requestOwner);
         }
+      }
+    } else if (!isMockMode()) {
+      const guestItems = getStoredGuestCart();
+      if (guestItems.length > 0) {
+        saveStoredGuestCart(
+          guestItems.filter((entry) => `${entry.product_id}-${entry.sku_id}` !== itemId)
+        );
       }
     }
   }, [getCoordinator, refreshCart]);
@@ -472,6 +606,24 @@ export const CartProvider = ({ children }) => {
           }
         }
       }, 350);
+    } else if (!isMockMode()) {
+      const guestItems = getStoredGuestCart();
+      if (guestItems.length > 0) {
+        saveStoredGuestCart(
+          guestItems.map((entry) =>
+            `${entry.product_id}-${entry.sku_id}` === itemId
+              ? {
+                  ...entry,
+                  quantity: clampedQty,
+                  status: 'PENDING_ADD',
+                  ownerKey: null,
+                  syncedItemId: null,
+                  idempotencyKey: createCartIdempotencyKey(),
+                }
+              : entry
+          )
+        );
+      }
     }
   }, [items, removeFromCart, refreshCart, getCoordinator]);
 

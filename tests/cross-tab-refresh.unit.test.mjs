@@ -675,4 +675,79 @@ describe('Batch 2 – Cross-Tab Refresh Token Synchronization', () => {
     assert.equal(refreshCalls, 0);
     assert.equal(token, 'fresh-token-while-waiting');
   });
+
+  it('14) logout while refresh is in-flight does not resurrect cleared session', async () => {
+    storage.setItem('taca_access_token', 'expired-access-1');
+    storage.setItem('taca_refresh_token', 'refresh-1');
+    storage.setItem('taca_user', JSON.stringify({ id: 'u1' }));
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { locks: createInMemoryLocks() },
+      configurable: true,
+      writable: true,
+    });
+
+    axios.post = async () => {
+      // Simulate user logging out while /auth/refresh is in flight
+      storage.removeItem('taca_access_token');
+      storage.removeItem('taca_refresh_token');
+      storage.removeItem('taca_user');
+      return {
+        data: {
+          data: {
+            tokens: {
+              access_token: 'resurrected-access',
+              refresh_token: 'resurrected-refresh',
+            },
+          },
+        },
+      };
+    };
+
+    apiClient.defaults.adapter = async (config) => {
+      throw make401(config);
+    };
+
+    await assert.rejects(() => apiClient.get('/orders'), (err) => err?.response?.status === 401);
+    assert.equal(storage.getItem('taca_access_token'), null);
+    assert.equal(storage.getItem('taca_refresh_token'), null);
+    assert.equal(storage.getItem('taca_user'), null);
+  });
+
+  it('15) account switch A -> B while request A is in-flight never reuses B token or refreshes with B token', async () => {
+    const makeJwt = (sub) => {
+      const hdr = Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url');
+      const pld = Buffer.from(JSON.stringify({ sub })).toString('base64url');
+      return `${hdr}.${pld}.sig`;
+    };
+    const tokenA = makeJwt('user-A');
+    const tokenB = makeJwt('user-B');
+
+    storage.setItem('taca_access_token', tokenA);
+    storage.setItem('taca_refresh_token', 'refresh-A');
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { locks: createInMemoryLocks() },
+      configurable: true,
+      writable: true,
+    });
+
+    let refreshCalls = 0;
+    axios.post = async () => {
+      refreshCalls += 1;
+      throw new Error('Must not refresh using Account B refresh token for Account A request');
+    };
+
+    apiClient.defaults.adapter = async (config) => {
+      // Simulate user switching to Account B before Account A 401 finishes handling
+      storage.setItem('taca_access_token', tokenB);
+      storage.setItem('taca_refresh_token', 'refresh-B');
+      throw make401(config);
+    };
+
+    await assert.rejects(() => apiClient.get('/users/me'), (err) => err?.response?.status === 401);
+    assert.equal(refreshCalls, 0);
+    assert.equal(storage.getItem('taca_access_token'), tokenB);
+    assert.equal(storage.getItem('taca_refresh_token'), 'refresh-B');
+  });
 });

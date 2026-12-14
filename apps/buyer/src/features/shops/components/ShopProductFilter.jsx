@@ -1,22 +1,82 @@
-const ShopProductFilter = () => {
-  const categories = ["Tất cả", "iPhone", "Mac", "iPad", "Apple Watch", "Phụ kiện"];
+import PropTypes from 'prop-types';
+
+const ShopProductFilter = ({
+  categories = [],
+  totalCount = 0,
+  selectedCategoryId = 'ALL',
+  onSelectCategory,
+  loading = false,
+}) => {
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 mb-5 overflow-x-auto pb-2 scrollbar-hide">
+        {[1, 2, 3].map((idx) => (
+          <div
+            key={idx}
+            className="h-9 w-24 rounded-pill bg-slate-100 border border-taca-border animate-pulse shrink-0"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (!Array.isArray(categories) || categories.length === 0) {
+    return null;
+  }
+
+  const options = [
+    { id: 'ALL', name: 'Tất cả', count: totalCount },
+    ...categories,
+  ];
 
   return (
-    <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
-      {categories.map((cat, index) => (
-        <button
-          key={cat}
-          className={`flex-shrink-0 px-4 sm:px-5 py-2 rounded-pill text-[13px] sm:text-[14px] font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 ${
-            index === 0
-              ? 'bg-taca-primary text-white border-taca-primary'
-              : 'bg-white text-taca-text-main border-taca-border hover:border-taca-primary hover:text-taca-primary'
-          }`}
-        >
-          {cat}
-        </button>
-      ))}
+    <div
+      className="flex items-center gap-2 mb-5 overflow-x-auto pb-2 scrollbar-hide"
+      role="tablist"
+      aria-label="Lọc sản phẩm theo danh mục"
+    >
+      {options.map((cat) => {
+        const isSelected = String(selectedCategoryId) === String(cat.id);
+        return (
+          <button
+            key={cat.id}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            onClick={() => onSelectCategory?.(cat.id)}
+            className={`flex-shrink-0 px-4 sm:px-5 py-2 rounded-pill text-[13px] sm:text-[14px] font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 flex items-center gap-1.5 ${
+              isSelected
+                ? 'bg-taca-primary text-white border-taca-primary'
+                : 'bg-white text-taca-text-main border-taca-border hover:border-taca-primary hover:text-taca-primary'
+            }`}
+          >
+            <span>{cat.name}</span>
+            <span
+              className={`text-[11px] font-semibold ${
+                isSelected ? 'text-white/85' : 'text-taca-text-muted'
+              }`}
+            >
+              ({cat.count})
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
+};
+
+ShopProductFilter.propTypes = {
+  categories: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.string.isRequired,
+      name: PropTypes.string.isRequired,
+      count: PropTypes.number.isRequired,
+    })
+  ),
+  totalCount: PropTypes.number,
+  selectedCategoryId: PropTypes.string,
+  onSelectCategory: PropTypes.func,
+  loading: PropTypes.bool,
 };
 
 export default ShopProductFilter;
