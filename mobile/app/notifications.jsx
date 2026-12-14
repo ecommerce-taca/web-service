@@ -1,0 +1,376 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import {
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  Bell,
+  CheckCheck,
+  ChevronLeft,
+  CreditCard,
+  Lock,
+  Package,
+  Settings,
+  ShieldCheck,
+  Tag,
+  Truck,
+  X,
+} from 'lucide-react-native';
+import {
+  Badge,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../src/components/ui';
+import {
+  NOTIFICATION_CATEGORY_LABELS,
+  NOTIFICATION_CHANNEL_LABELS,
+} from '../src/features/account/services/account-mapper';
+import { NOTIFICATIONS_UNREAD_KEY } from '../src/features/notifications/hooks/useNotifications';
+import { notificationApi } from '../src/features/notifications/services/notification.api';
+import { getSafeErrorMessage } from '../src/lib/api';
+import { formatDateVi } from '../src/lib/format';
+
+const CATEGORY_TABS = [
+  'ALL',
+  'ORDER',
+  'PAYMENT',
+  'SHIPMENT',
+  'REVIEW',
+  'SHOP',
+  'SECURITY',
+  'MARKETING',
+];
+
+const getCategoryIcon = (category) => {
+  switch (category) {
+    case 'ORDER':
+      return { Icon: Package, color: '#0068A0', bg: 'bg-sky-50' };
+    case 'PAYMENT':
+      return { Icon: CreditCard, color: '#10A048', bg: 'bg-emerald-50' };
+    case 'SHIPMENT':
+      return { Icon: Truck, color: '#4038C8', bg: 'bg-indigo-50' };
+    case 'SECURITY':
+      return { Icon: ShieldCheck, color: '#D97706', bg: 'bg-amber-50' };
+    case 'MARKETING':
+      return { Icon: Tag, color: '#E11D48', bg: 'bg-rose-50' };
+    default:
+      return { Icon: Bell, color: '#475569', bg: 'bg-slate-100' };
+  }
+};
+
+export default function NotificationsScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [category, setCategory] = useState('ALL');
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [prefsVisible, setPrefsVisible] = useState(false);
+
+  const {
+    data,
+    isLoading,
+    isRefetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['notifications', 'list', category, onlyUnread],
+    queryFn: () =>
+      notificationApi.getNotifications({
+        category,
+        readStatus: onlyUnread ? 'UNREAD' : 'ALL',
+      }),
+  });
+
+  const { data: preferences = [], isLoading: isLoadingPrefs } = useQuery({
+    queryKey: ['notifications', 'preferences'],
+    queryFn: () => notificationApi.getPreferences(),
+    enabled: prefsVisible,
+  });
+
+  const items = data?.items || [];
+  const unreadCount = Number(data?.unreadCount || 0);
+
+  const markReadMutation = useMutation({
+    mutationFn: (id) => notificationApi.markRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
+    },
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: () => notificationApi.markAllRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
+    },
+  });
+
+  const updatePrefMutation = useMutation({
+    mutationFn: (payload) => notificationApi.updatePreference(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
+    },
+  });
+
+  const handlePressItem = (item) => {
+    if (!item.read) {
+      markReadMutation.mutate(item.id);
+    }
+    if (item.reference?.type === 'ORDER') {
+      router.push('/(tabs)/orders');
+    }
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      {/* Header */}
+      <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          className="h-11 w-11 items-center justify-center rounded-control"
+        >
+          <ChevronLeft size={22} color="#0F172A" />
+        </Pressable>
+
+        <View className="flex-row items-center gap-1.5">
+          <Text className="text-base font-bold text-taca-text-main">Thông báo</Text>
+          {unreadCount > 0 ? <Badge label={`${unreadCount}`} variant="danger" /> : null}
+        </View>
+
+        <View className="flex-row items-center gap-1">
+          {unreadCount > 0 ? (
+            <Pressable
+              onPress={() => markAllMutation.mutate()}
+              disabled={markAllMutation.isPending}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Đánh dấu tất cả đã đọc"
+              className="h-10 w-10 items-center justify-center rounded-control"
+            >
+              <CheckCheck size={19} color="#0068A0" />
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => setPrefsVisible(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Cài đặt thông báo"
+            className="h-10 w-10 items-center justify-center rounded-control"
+          >
+            <Settings size={19} color="#475569" />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Filter Bar */}
+      <View className="border-b border-taca-border bg-white px-3 py-2.5">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, alignItems: 'center' }}
+        >
+          <Pressable
+            onPress={() => setOnlyUnread((prev) => !prev)}
+            className={`rounded-pill border px-3 py-1.5 ${
+              onlyUnread
+                ? 'border-taca-sale bg-rose-50'
+                : 'border-taca-border bg-taca-surface'
+            }`}
+          >
+            <Text
+              className={`text-xs font-semibold ${
+                onlyUnread ? 'text-taca-sale' : 'text-taca-text-muted'
+              }`}
+            >
+              Chưa đọc
+            </Text>
+          </Pressable>
+
+          {CATEGORY_TABS.map((cat) => {
+            const active = category === cat;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => setCategory(cat)}
+                className={`rounded-pill border px-3 py-1.5 ${
+                  active
+                    ? 'border-taca-buyer bg-taca-buyer-light'
+                    : 'border-taca-border bg-white'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                  }`}
+                >
+                  {NOTIFICATION_CATEGORY_LABELS[cat] || cat}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {isLoading ? (
+        <LoadingState message="Đang tải thông báo..." />
+      ) : isError ? (
+        <ErrorState
+          title="Không thể tải thông báo"
+          message={getSafeErrorMessage(error, 'Vui lòng thử lại sau.')}
+          onRetry={refetch}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={<Bell size={26} color="#0068A0" />}
+          title="Chưa có thông báo nào"
+          description={
+            onlyUnread
+              ? 'Bạn đã đọc hết tất cả thông báo.'
+              : 'Các cập nhật về đơn hàng, thanh toán và bảo mật sẽ hiển thị tại đây.'
+          }
+          actionLabel={onlyUnread ? 'Xem tất cả' : 'Tải lại'}
+          onAction={() => (onlyUnread ? setOnlyUnread(false) : refetch())}
+        />
+      ) : (
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              tintColor="#0068A0"
+              colors={['#0068A0']}
+            />
+          }
+        >
+          {items.map((item) => {
+            const { Icon, color, bg } = getCategoryIcon(item.category);
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => handlePressItem(item)}
+                className={`flex-row items-start gap-3 rounded-card border p-3.5 ${
+                  item.read
+                    ? 'border-taca-border bg-white'
+                    : 'border-sky-200 bg-sky-50/50'
+                }`}
+              >
+                <View
+                  className={`h-10 w-10 items-center justify-center rounded-control ${bg}`}
+                >
+                  <Icon size={18} color={color} />
+                </View>
+                <View className="flex-1">
+                  <View className="flex-row items-start justify-between gap-2">
+                    <Text className="flex-1 text-[13px] font-bold text-taca-text-main">
+                      {item.title}
+                    </Text>
+                    {!item.read ? (
+                      <View className="mt-1 h-2 w-2 rounded-full bg-taca-buyer" />
+                    ) : null}
+                  </View>
+                  <Text className="mt-1 text-xs leading-5 text-taca-text-muted">
+                    {item.body}
+                  </Text>
+                  <View className="mt-2 flex-row items-center justify-between">
+                    <Text className="text-[11px] font-medium text-taca-buyer">
+                      {NOTIFICATION_CATEGORY_LABELS[item.category] || item.category}
+                    </Text>
+                    <Text className="text-[11px] text-slate-400">
+                      {formatDateVi(item.created_at)}
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      {/* Modal Cài đặt nhận thông báo */}
+      <Modal
+        visible={prefsVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPrefsVisible(false)}
+      >
+        <View className="flex-1 justify-end bg-black/40">
+          <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-4">
+            <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
+              <Text className="text-base font-bold text-taca-text-main">
+                Cài đặt nhận thông báo
+              </Text>
+              <Pressable
+                onPress={() => setPrefsVisible(false)}
+                hitSlop={8}
+                className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
+              >
+                <X size={18} color="#475569" />
+              </Pressable>
+            </View>
+
+            {isLoadingPrefs ? (
+              <View className="py-10">
+                <LoadingState message="Đang tải cấu hình..." />
+              </View>
+            ) : (
+              <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
+                {preferences.map((pref) => {
+                  const enabled = pref.status === 'ENABLED';
+                  return (
+                    <View
+                      key={`${pref.category}-${pref.channel}`}
+                      className="flex-row items-center justify-between rounded-card border border-taca-border bg-white px-3.5 py-3"
+                    >
+                      <View className="flex-1 pr-3">
+                        <View className="flex-row items-center gap-1.5">
+                          <Text className="text-sm font-semibold text-taca-text-main">
+                            {NOTIFICATION_CATEGORY_LABELS[pref.category] ||
+                              pref.category}
+                          </Text>
+                          {pref.locked ? <Lock size={13} color="#64748B" /> : null}
+                        </View>
+                        <Text className="mt-0.5 text-xs text-taca-text-muted">
+                          Kênh:{' '}
+                          {NOTIFICATION_CHANNEL_LABELS[pref.channel] || pref.channel}
+                          {pref.locked ? ' (Bắt buộc bảo mật)' : ''}
+                        </Text>
+                      </View>
+                      <Switch
+                        value={enabled}
+                        disabled={pref.locked || updatePrefMutation.isPending}
+                        trackColor={{ false: '#CBD5E1', true: '#0068A0' }}
+                        onValueChange={(nextVal) =>
+                          updatePrefMutation.mutate({
+                            channel: pref.channel,
+                            category: pref.category,
+                            status: nextVal ? 'ENABLED' : 'DISABLED',
+                          })
+                        }
+                      />
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}

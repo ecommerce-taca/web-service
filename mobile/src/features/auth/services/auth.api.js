@@ -73,6 +73,10 @@ export const authApi = {
     const session = extractSessionFromResponse(response);
 
     if (session.user && session.user.email_verified === false) {
+      // Lưu access_token tạm để người dùng có thể gọi POST /auth/email/resend (yêu cầu Bearer JWT)
+      if (session.accessToken) {
+        await tokenStorage.setTokens({ accessToken: session.accessToken });
+      }
       const err = new Error(
         'Tài khoản chưa được xác minh email. Vui lòng kiểm tra hộp thư để kích hoạt.'
       );
@@ -228,6 +232,121 @@ export const authApi = {
     const response = await apiClient.post('/auth/password/reset', {
       token: String(token || '').trim(),
       new_password: newPassword,
+    });
+    return unwrapApiResponse(response);
+  },
+
+  /**
+   * Cập nhật hồ sơ người dùng: PUT /users/me
+   * Chỉ gửi các trường hợp lệ: full_name, phone, date_of_birth
+   */
+  updateProfile: async ({ full_name, phone, date_of_birth } = {}) => {
+    const cleanPayload = {};
+    if (full_name !== undefined && String(full_name).trim()) {
+      cleanPayload.full_name = String(full_name).trim();
+    }
+    if (phone !== undefined && String(phone).trim()) {
+      cleanPayload.phone = toBackendPhone(String(phone).trim());
+    }
+    if (date_of_birth !== undefined) {
+      cleanPayload.date_of_birth = date_of_birth ? String(date_of_birth).trim() : null;
+    }
+
+    if (isMockMode()) {
+      await mockDelay(350);
+      const saved = (await tokenStorage.getUser()) || MOCK_BUYER_USER;
+      const updated = { ...saved, ...cleanPayload };
+      await tokenStorage.setUser(updated);
+      return updated;
+    }
+
+    const response = await apiClient.put('/users/me', cleanPayload);
+    const payload = unwrapApiResponse(response);
+    const updated = payload?.user || payload || cleanPayload;
+    if (updated && typeof updated === 'object') {
+      const saved = await tokenStorage.getUser();
+      await tokenStorage.setUser(saved ? { ...saved, ...updated } : updated);
+    }
+    return updated;
+  },
+
+  /**
+   * Đổi mật khẩu tài khoản: POST /auth/password/change
+   * Contract BE: { current_password, new_password } (12-72 ký tự)
+   */
+  changePassword: async ({ currentPassword, newPassword, allSessions = false }) => {
+    const cleanCurrent = String(currentPassword || '').trim();
+    const cleanNew = String(newPassword || '').trim();
+
+    if (isMockMode()) {
+      await mockDelay(400);
+      if (!cleanCurrent || cleanCurrent.length < 6) {
+        const err = new Error('Mật khẩu hiện tại không chính xác.');
+        err.response = {
+          status: 400,
+          data: {
+            error: {
+              code: 'AUTH_INVALID_CREDENTIALS',
+              message: err.message,
+            },
+          },
+        };
+        throw err;
+      }
+      return { success: true };
+    }
+
+    const response = await apiClient.post('/auth/password/change', {
+      current_password: cleanCurrent,
+      new_password: cleanNew,
+      all_sessions: Boolean(allSessions),
+    });
+    const session = extractSessionFromResponse(response);
+    if (session.accessToken || session.refreshToken) {
+      await tokenStorage.setTokens({
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+      });
+    }
+    return unwrapApiResponse(response) || { success: true };
+  },
+
+  /**
+   * Gửi OTP xác thực số điện thoại: POST /auth/phone/request-otp
+   */
+  requestPhoneOtp: async (phone) => {
+    const normalizedPhone = toBackendPhone(String(phone || '').trim());
+    if (isMockMode()) {
+      await mockDelay(350);
+      return { challenge_id: `mock-otp-${Date.now()}` };
+    }
+    const response = await apiClient.post('/auth/phone/request-otp', {
+      phone: normalizedPhone,
+    });
+    return unwrapApiResponse(response);
+  },
+
+  /**
+   * Xác thực OTP số điện thoại: POST /auth/phone/verify-otp
+   */
+  verifyPhoneOtp: async ({ challengeId, otp }) => {
+    if (isMockMode()) {
+      await mockDelay(350);
+      if (String(otp || '').trim() !== '123456') {
+        const err = new Error('Mã OTP không đúng (dùng 123456 trong chế độ Mock).');
+        err.response = {
+          status: 400,
+          data: { error: { code: 'AUTH_INVALID_OTP', message: err.message } },
+        };
+        throw err;
+      }
+      const saved = (await tokenStorage.getUser()) || MOCK_BUYER_USER;
+      await tokenStorage.setUser({ ...saved, phone_verified: true });
+      return { success: true };
+    }
+    const response = await apiClient.post('/auth/phone/verify-otp', {
+      challenge_id: String(challengeId || '').trim(),
+      otp: String(otp || '').trim(),
     });
     return unwrapApiResponse(response);
   },

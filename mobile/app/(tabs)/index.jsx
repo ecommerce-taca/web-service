@@ -24,6 +24,7 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { useUnreadNotificationCount } from '../../src/features/notifications/hooks/useNotifications';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -38,6 +39,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { requireAuth } = useAuth();
   const { isLiked, toggleWishlist } = useWishlist();
+  const { unreadCount } = useUnreadNotificationCount();
   const [headerNotice, setHeaderNotice] = useState('');
 
   const { data: categories = [] } = useQuery({
@@ -88,7 +90,7 @@ export default function HomeScreen() {
   const handleOpenNotifications = () => {
     requireAuth(
       () => {
-        setHeaderNotice('Trung tâm thông báo đơn hàng & ưu đãi sẽ được mở ở Phase 6.');
+        router.push('/notifications');
       },
       {
         heading: 'Đăng nhập để xem Thông báo',
@@ -126,9 +128,16 @@ export default function HomeScreen() {
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Thông báo"
-              className="h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
+              className="relative h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
             >
               <Bell size={19} color="#0F172A" />
+              {unreadCount > 0 ? (
+                <View className="absolute right-1 top-1 min-w-[16px] items-center justify-center rounded-full bg-taca-sale px-1 py-0.5">
+                  <Text className="text-[9px] font-bold text-white">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
           </View>
         </View>

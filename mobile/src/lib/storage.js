@@ -8,9 +8,15 @@ export const STORAGE_KEYS = Object.freeze({
   USER: 'taca_user',
   LAST_ACCOUNT: 'taca_last_account',
   GUEST_CART: 'taca_guest_cart',
+  CART_ID: 'taca_cart_id',
+  CART_ITEM_META: 'taca_cart_item_meta',
   SEARCH_HISTORY: 'taca_search_history',
   FOLLOWING_SHOPS: 'taca_following_shops',
   FAVORITES: 'taca_favorite_products',
+  MOCK_ADDRESSES: 'taca_mock_addresses',
+  SUBMITTED_REVIEWS: 'taca_buyer_submitted_reviews',
+  MOCK_NOTIFICATIONS: 'taca_mock_notifications',
+  MOCK_NOTIFICATION_PREFS: 'taca_mock_notification_prefs',
 });
 
 const isWebPlatform = Platform.OS === 'web';

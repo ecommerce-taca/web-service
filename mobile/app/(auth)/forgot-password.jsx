@@ -196,7 +196,7 @@ export default function ForgotPasswordScreen() {
                     label="Mật khẩu mới"
                     value={newPassword}
                     onChangeText={setNewPassword}
-                    placeholder="Tối thiểu 8 ký tự gồm chữ & số"
+                    placeholder="Tối thiểu 12 ký tự gồm chữ & số"
                     secureTextEntry
                     showPasswordToggle
                     leftIcon={<Lock size={18} color="#64748B" />}

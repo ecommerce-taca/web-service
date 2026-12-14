@@ -1,0 +1,417 @@
+import { useState } from 'react';
+import { useRouter } from 'expo-router';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  KeyRound,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  User,
+} from 'lucide-react-native';
+import { isValidVietnamesePhone } from '../../../shared/utils/phone';
+import { Badge, Button, Input } from '../../src/components/ui';
+import { authApi } from '../../src/features/auth/services/auth.api';
+import { getSafeErrorMessage } from '../../src/lib/api';
+import { useAuth } from '../../src/providers/AuthProvider';
+
+export default function ProfileSecurityScreen() {
+  const router = useRouter();
+  const { user, updateUser } = useAuth();
+
+  const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'password'
+
+  // Profile state
+  const [fullName, setFullName] = useState(user?.full_name || user?.name || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [dateOfBirth, setDateOfBirth] = useState(user?.date_of_birth || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Phone OTP verification state
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
+
+  // Change password state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  const handleSaveProfile = async () => {
+    setFeedback({ type: '', text: '' });
+    if (!fullName.trim()) {
+      setFeedback({ type: 'error', text: 'Vui lòng nhập họ và tên.' });
+      return;
+    }
+    if (dateOfBirth.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim())) {
+      setFeedback({
+        type: 'error',
+        text: 'Ngày sinh cần đúng định dạng YYYY-MM-DD (ví dụ: 1999-09-27).',
+      });
+      return;
+    }
+
+    try {
+      setSavingProfile(true);
+      const updated = await authApi.updateProfile({
+        full_name: fullName.trim(),
+        phone: phone.trim() || undefined,
+        date_of_birth: dateOfBirth.trim() || null,
+      });
+      await updateUser({
+        full_name: updated?.full_name || fullName.trim(),
+        phone: updated?.phone ?? (phone.trim() || null),
+        date_of_birth: updated?.date_of_birth ?? (dateOfBirth.trim() || null),
+        ...(updated?.phone_verified !== undefined
+          ? { phone_verified: Boolean(updated.phone_verified) }
+          : {}),
+      });
+      setFeedback({
+        type: 'success',
+        text: updated?.phone_verification_required
+          ? 'Đã cập nhật hồ sơ. Số điện thoại mới cần xác thực OTP.'
+          : 'Đã cập nhật thông tin hồ sơ thành công.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Không thể cập nhật hồ sơ. Vui lòng thử lại.'),
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleRequestPhoneOtp = async () => {
+    setFeedback({ type: '', text: '' });
+    if (!isValidVietnamesePhone(phone.trim())) {
+      setFeedback({
+        type: 'error',
+        text: 'Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).',
+      });
+      return;
+    }
+    try {
+      setOtpLoading(true);
+      const res = await authApi.requestPhoneOtp(phone.trim());
+      if (!res?.challenge_id) {
+        setFeedback({
+          type: 'error',
+          text: 'Máy chủ không trả về mã phiên xác thực OTP. Vui lòng thử lại.',
+        });
+        return;
+      }
+      setOtpChallengeId(String(res.challenge_id));
+      setFeedback({
+        type: 'success',
+        text: `Đã gửi mã OTP xác thực tới ${res.masked_phone || 'số điện thoại của bạn'}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Không thể gửi mã OTP lúc này.'),
+      });
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    setFeedback({ type: '', text: '' });
+    const cleanOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setFeedback({ type: 'error', text: 'Mã OTP phải gồm đúng 6 chữ số.' });
+      return;
+    }
+    try {
+      setOtpLoading(true);
+      await authApi.verifyPhoneOtp({
+        challengeId: otpChallengeId,
+        otp: otpCode.trim(),
+      });
+      await updateUser({ phone_verified: true });
+      setOtpChallengeId('');
+      setOtpCode('');
+      setFeedback({
+        type: 'success',
+        text: 'Đã xác thực số điện thoại thành công.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Mã OTP không chính xác hoặc đã hết hạn.'),
+      });
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setFeedback({ type: '', text: '' });
+    if (!currentPassword) {
+      setFeedback({ type: 'error', text: 'Vui lòng nhập mật khẩu hiện tại.' });
+      return;
+    }
+    if (newPassword.length < 12 || newPassword.length > 72) {
+      setFeedback({
+        type: 'error',
+        text: 'Mật khẩu mới phải có độ dài từ 12 đến 72 ký tự theo chuẩn bảo mật.',
+      });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFeedback({ type: 'error', text: 'Mật khẩu xác nhận không khớp.' });
+      return;
+    }
+
+    try {
+      setSavingPassword(true);
+      await authApi.changePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({
+        type: 'success',
+        text: 'Đổi mật khẩu thành công. Phiên đăng nhập của bạn đã được cập nhật.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.'),
+      });
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      {/* Header */}
+      <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          className="h-11 w-11 items-center justify-center rounded-control"
+        >
+          <ChevronLeft size={22} color="#0F172A" />
+        </Pressable>
+        <Text className="text-base font-bold text-taca-text-main">
+          Hồ sơ & Bảo mật
+        </Text>
+        <View className="w-11" />
+      </View>
+
+      {/* Tabs */}
+      <View className="flex-row border-b border-taca-border bg-white px-4 pt-2">
+        {[
+          { id: 'profile', label: 'Thông tin cá nhân' },
+          { id: 'password', label: 'Đổi mật khẩu' },
+        ].map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => {
+                setActiveTab(tab.id);
+                setFeedback({ type: '', text: '' });
+              }}
+              className={`mr-6 border-b-2 pb-2.5 ${
+                active ? 'border-taca-buyer' : 'border-transparent'
+              }`}
+            >
+              <Text
+                className={`text-sm font-semibold ${
+                  active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                }`}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
+        >
+          {feedback.text ? (
+            <View
+              className={`flex-row items-start gap-2 rounded-card border p-3 ${
+                feedback.type === 'error'
+                  ? 'border-rose-200 bg-rose-50'
+                  : 'border-emerald-200 bg-emerald-50'
+              }`}
+            >
+              {feedback.type === 'error' ? (
+                <AlertCircle size={18} color="#E11D48" />
+              ) : (
+                <CheckCircle2 size={18} color="#10A048" />
+              )}
+              <Text
+                className={`flex-1 text-xs leading-5 ${
+                  feedback.type === 'error' ? 'text-taca-sale' : 'text-emerald-800'
+                }`}
+              >
+                {feedback.text}
+              </Text>
+            </View>
+          ) : null}
+
+          {activeTab === 'profile' ? (
+            <>
+              <View className="gap-4 rounded-card border border-taca-border bg-white p-4">
+                <Input
+                  label="Email đăng nhập"
+                  value={user?.email || ''}
+                  editable={false}
+                  leftIcon={<Mail size={17} color="#94A3B8" />}
+                />
+
+                <Input
+                  label="Họ và tên"
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder="Nguyễn Minh Anh"
+                  leftIcon={<User size={17} color="#64748B" />}
+                />
+
+                <View>
+                  <Input
+                    label="Số điện thoại"
+                    value={phone}
+                    onChangeText={setPhone}
+                    placeholder="0909 123 456"
+                    keyboardType="phone-pad"
+                    leftIcon={<Phone size={17} color="#64748B" />}
+                  />
+                  <View className="mt-2 flex-row items-center justify-between">
+                    <Badge
+                      label={
+                        user?.phone_verified
+                          ? 'SĐT đã xác thực'
+                          : 'SĐT chưa xác thực'
+                      }
+                      variant={user?.phone_verified ? 'success' : 'warning'}
+                    />
+                    {!user?.phone_verified ? (
+                      <Pressable
+                        onPress={handleRequestPhoneOtp}
+                        disabled={otpLoading}
+                        hitSlop={8}
+                      >
+                        <Text className="text-xs font-bold text-taca-buyer">
+                          Gửi OTP xác thực
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+
+                {otpChallengeId ? (
+                  <View className="gap-3 rounded-control border border-sky-200 bg-sky-50/70 p-3">
+                    <Input
+                      label="Mã OTP xác thực SĐT"
+                      value={otpCode}
+                      onChangeText={setOtpCode}
+                      placeholder="Nhập mã 6 chữ số"
+                      keyboardType="number-pad"
+                      leftIcon={<KeyRound size={17} color="#0068A0" />}
+                    />
+                    <Button
+                      title="Xác thực OTP"
+                      size="sm"
+                      loading={otpLoading}
+                      onPress={handleVerifyPhoneOtp}
+                    />
+                  </View>
+                ) : null}
+
+                <Input
+                  label="Ngày sinh (YYYY-MM-DD)"
+                  value={dateOfBirth}
+                  onChangeText={setDateOfBirth}
+                  placeholder="1999-09-27"
+                  leftIcon={<Calendar size={17} color="#64748B" />}
+                />
+
+                <Button
+                  title="Lưu thay đổi"
+                  loading={savingProfile}
+                  onPress={handleSaveProfile}
+                />
+              </View>
+            </>
+          ) : (
+            <View className="gap-4 rounded-card border border-taca-border bg-white p-4">
+              <View className="flex-row items-center gap-2 rounded-control bg-taca-surface px-3 py-2.5">
+                <ShieldCheck size={18} color="#0068A0" />
+                <Text className="flex-1 text-xs leading-4 text-taca-text-muted">
+                  Mật khẩu mới phải từ 12 đến 72 ký tự để bảo vệ tài khoản Taca của bạn.
+                </Text>
+              </View>
+
+              <Input
+                label="Mật khẩu hiện tại"
+                value={currentPassword}
+                onChangeText={setCurrentPassword}
+                placeholder="Nhập mật khẩu hiện tại"
+                secureTextEntry
+                showPasswordToggle
+                leftIcon={<Lock size={17} color="#64748B" />}
+              />
+
+              <Input
+                label="Mật khẩu mới"
+                value={newPassword}
+                onChangeText={setNewPassword}
+                placeholder="Tối thiểu 12 ký tự gồm chữ & số"
+                secureTextEntry
+                showPasswordToggle
+                leftIcon={<Lock size={17} color="#64748B" />}
+              />
+
+              <Input
+                label="Xác nhận mật khẩu mới"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                placeholder="Nhập lại mật khẩu mới"
+                secureTextEntry
+                showPasswordToggle
+                leftIcon={<Lock size={17} color="#64748B" />}
+              />
+
+              <Button
+                title="Cập nhật mật khẩu"
+                loading={savingPassword}
+                onPress={handleChangePassword}
+              />
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
