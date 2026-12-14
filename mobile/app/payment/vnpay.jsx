@@ -1,0 +1,234 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AlertCircle,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react-native';
+import { Badge, Button, ErrorState, LoadingState } from '../../src/components/ui';
+import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrders';
+import { orderApi } from '../../src/features/orders/services/order.api';
+import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { formatPriceVnd } from '../../src/lib/format';
+
+const formatSeconds = (sec) => {
+  const safe = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(safe / 60)).padStart(2, '0');
+  const ss = String(safe % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+};
+
+export default function VnpayPaymentScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const queryClient = useQueryClient();
+
+  const paymentId = typeof params.paymentId === 'string' ? params.paymentId : '';
+  const orderId = typeof params.orderId === 'string' ? params.orderId : '';
+  const fallbackAmount = Number(params.amount || 0);
+  const initialPaymentUrl = typeof params.paymentUrl === 'string' ? params.paymentUrl : '';
+  const initialExpiresAt = typeof params.expiresAt === 'string' ? params.expiresAt : '';
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [browserError, setBrowserError] = useState('');
+
+  const {
+    data: payment,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['payment', 'status', paymentId],
+    queryFn: () => orderApi.getPaymentStatus(paymentId),
+    enabled: Boolean(paymentId),
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const st = query.state.data?.status;
+      return !st || st === 'PENDING' ? 4000 : false;
+    },
+  });
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Tự động chuyển sang màn Payment Result & xóa VNPAY khỏi Back Stack (SPEC-01 #9)
+  useEffect(() => {
+    if (!payment?.status || payment.status === 'PENDING') return;
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
+    queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+    router.replace({
+      pathname: '/payment/result',
+      params: {
+        status: payment.status,
+        method: 'VNPAY',
+        orderId: payment.orderId || orderId,
+        paymentId: payment.paymentId || paymentId,
+        amount: String(payment.amount || fallbackAmount),
+        ref: payment.providerRefMasked || '',
+      },
+    });
+  }, [payment, orderId, paymentId, fallbackAmount, router, queryClient]);
+
+  const mockConfirmMutation = useMutation({
+    mutationFn: () => orderApi.confirmMockPaymentSuccess(paymentId),
+    onSuccess: () => {
+      refetch();
+    },
+  });
+
+  const effectiveExpiresAt = payment?.expiresAt || initialExpiresAt || null;
+  const expiresMs = effectiveExpiresAt ? new Date(effectiveExpiresAt).getTime() : 0;
+  const remainingSeconds = expiresMs > 0 ? Math.max(0, Math.floor((expiresMs - nowMs) / 1000)) : 0;
+  const displayAmount = payment?.amount || fallbackAmount;
+  const effectivePaymentUrl = payment?.paymentUrl || initialPaymentUrl || '';
+
+  const handleOpenVnpayGateway = async () => {
+    setBrowserError('');
+    if (!effectivePaymentUrl) {
+      setBrowserError('Đường dẫn cổng VNPAY chưa sẵn sàng từ máy chủ. Bạn có thể bấm "Kiểm tra trạng thái thanh toán".');
+      return;
+    }
+    try {
+      await WebBrowser.openBrowserAsync(effectivePaymentUrl);
+      refetch();
+    } catch (err) {
+      setBrowserError(getSafeErrorMessage(err, 'Không thể mở trình duyệt thanh toán VNPAY.'));
+    }
+  };
+
+  const handleClosePending = () => {
+    router.replace({
+      pathname: '/payment/result',
+      params: {
+        status: 'PENDING',
+        method: 'VNPAY',
+        orderId: payment?.orderId || orderId,
+        paymentId,
+        amount: String(displayAmount),
+      },
+    });
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-4">
+        <View className="flex-row items-center gap-2">
+          <CreditCard size={19} color="#0068A0" />
+          <Text className="text-base font-bold text-taca-text-main">
+            Thanh toán VNPAY
+          </Text>
+        </View>
+        <Pressable
+          onPress={handleClosePending}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng màn thanh toán"
+          className="h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
+        >
+          <X size={19} color="#475569" />
+        </Pressable>
+      </View>
+
+      {isLoading ? (
+        <LoadingState message="Đang khởi tạo phiên thanh toán VNPAY..." />
+      ) : isError ? (
+        <ErrorState
+          title="Không thể kết nối cổng thanh toán"
+          message={getSafeErrorMessage(
+            error,
+            'Chưa thể kiểm tra trạng thái giao dịch VNPAY từ máy chủ. Vui lòng thử lại.'
+          )}
+          onRetry={refetch}
+        />
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
+          <View className="items-center rounded-card border border-taca-border bg-white p-5">
+            <Badge label="VNPAY QR / Gateway" variant="info" />
+            <Text className="mt-3 text-xs text-taca-text-muted">Số tiền cần thanh toán</Text>
+            <Text className="mt-1 text-2xl font-bold text-taca-sale">
+              {formatPriceVnd(displayAmount)}
+            </Text>
+
+            {expiresMs > 0 ? (
+              <View className="mt-3 flex-row items-center gap-1.5 rounded-pill bg-amber-50 px-3 py-1">
+                <Clock size={13} color="#D97706" />
+                <Text className="text-xs font-bold text-amber-700">
+                  Hết hạn sau {formatSeconds(remainingSeconds)}
+                </Text>
+              </View>
+            ) : null}
+
+            <View className="mt-5 h-44 w-44 items-center justify-center rounded-2xl border-2 border-dashed border-taca-buyer/40 bg-taca-surface">
+              <QrCode size={88} color="#0068A0" />
+              <Text className="mt-2 text-[11px] font-semibold text-taca-text-muted">
+                Mã GD: {paymentId}
+              </Text>
+            </View>
+
+            <View className="mt-4 flex-row items-center gap-1.5">
+              <ShieldCheck size={15} color="#10A048" />
+              <Text className="text-xs text-taca-text-muted">
+                Trạng thái được xác nhận tự động qua máy chủ Taca
+              </Text>
+            </View>
+          </View>
+
+          {browserError ? (
+            <View className="flex-row items-start gap-2 rounded-card border border-rose-200 bg-rose-50 p-3">
+              <AlertCircle size={17} color="#E11D48" />
+              <Text className="flex-1 text-xs leading-5 text-taca-sale">
+                {browserError}
+              </Text>
+            </View>
+          ) : null}
+
+          <View className="gap-3">
+            {effectivePaymentUrl ? (
+              <Button
+                title="Mở cổng thanh toán VNPAY"
+                icon={<ExternalLink size={16} color="#FFFFFF" />}
+                onPress={handleOpenVnpayGateway}
+              />
+            ) : (
+              <View className="rounded-card border border-amber-200 bg-amber-50 p-3">
+                <Text className="text-xs leading-5 text-amber-800">
+                  Phiên thanh toán đã được ghi nhận (mã {paymentId}). Hệ thống đang tự động đồng bộ kết quả từ cổng VNPAY.
+                </Text>
+              </View>
+            )}
+
+            <Button
+              title={isFetching ? 'Đang kiểm tra trạng thái...' : 'Kiểm tra trạng thái thanh toán'}
+              variant="outline"
+              icon={<RefreshCw size={15} color="#0068A0" />}
+              textClassName="text-taca-buyer"
+              onPress={() => refetch()}
+            />
+
+            {isMockMode() ? (
+              <Button
+                title="Giả lập thanh toán thành công (Mock Mode)"
+                variant="secondary"
+                loading={mockConfirmMutation.isPending}
+                onPress={() => mockConfirmMutation.mutate()}
+              />
+            ) : null}
+          </View>
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}

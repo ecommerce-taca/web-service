@@ -1,25 +1,295 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Package } from 'lucide-react-native';
-import { EmptyState } from '../../src/components/ui';
+import {
+  ChevronRight,
+  CreditCard,
+  LogIn,
+  Package,
+  Star,
+  Store,
+} from 'lucide-react-native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../../src/components/ui';
+import { orderApi } from '../../src/features/orders/services/order.api';
+import {
+  canPayOrderWithVnpay,
+  getOrderStatusMeta,
+  isDeliveredStatus,
+  ORDER_STATUS_TABS,
+} from '../../src/features/orders/services/order-mapper';
+import { getSafeErrorMessage } from '../../src/lib/api';
+import { formatDateVi, formatPriceVnd } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function OrdersScreen() {
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
+  const [activeStatus, setActiveStatus] = useState('ALL');
+
+  const {
+    data,
+    isLoading,
+    isRefetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['orders', 'list', activeStatus],
+    queryFn: () => orderApi.getOrders({ status: activeStatus, size: 30 }),
+    enabled: isAuthenticated,
+  });
+
+  const orders = data?.items || [];
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="border-b border-taca-border bg-white px-4 py-3.5">
+          <Text className="text-lg font-bold text-taca-text-main">
+            Đơn hàng của tôi
+          </Text>
+        </View>
+        <EmptyState
+          icon={<LogIn size={26} color="#0068A0" />}
+          title="Đăng nhập để theo dõi đơn hàng"
+          description="Xem trạng thái đơn hàng, hành trình vận chuyển và thanh toán VNPAY trực tiếp trên ứng dụng."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       <View className="border-b border-taca-border bg-white px-4 py-3.5">
-        <Text className="text-lg font-bold text-taca-text-main">Đơn hàng của tôi</Text>
+        <Text className="text-lg font-bold text-taca-text-main">
+          Đơn hàng của tôi
+        </Text>
       </View>
 
-      <EmptyState
-        icon={<Package size={26} color="#0A68FF" />}
-        title="Chưa có đơn hàng nào"
-        description="Đăng nhập và đặt đơn hàng đầu tiên để theo dõi trạng thái vận chuyển và thanh toán VNPAY."
-        actionLabel="Mua sắm ngay"
-        onAction={() => router.replace('/(tabs)')}
-      />
+      {/* Status Tabs (ORD-01) */}
+      <View className="border-b border-taca-border bg-white px-3 py-2.5">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {ORDER_STATUS_TABS.map((tab) => {
+            const active = activeStatus === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => setActiveStatus(tab.id)}
+                className={`rounded-pill border px-3.5 py-1.5 ${
+                  active
+                    ? 'border-taca-buyer bg-taca-buyer-light'
+                    : 'border-taca-border bg-white'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {isLoading ? (
+        <LoadingState message="Đang tải danh sách đơn hàng..." />
+      ) : isError ? (
+        <ErrorState
+          title="Không thể tải đơn hàng"
+          message={getSafeErrorMessage(
+            error,
+            'Dịch vụ đơn hàng tạm thời chưa phản hồi. Vui lòng thử lại sau.'
+          )}
+          onRetry={refetch}
+        />
+      ) : orders.length === 0 ? (
+        <EmptyState
+          icon={<Package size={26} color="#0068A0" />}
+          title="Chưa có đơn hàng nào"
+          description={
+            activeStatus === 'ALL'
+              ? 'Khám phá sản phẩm nổi bật và đặt đơn hàng đầu tiên ngay hôm nay.'
+              : 'Không có đơn hàng nào ở trạng thái này.'
+          }
+          actionLabel={activeStatus === 'ALL' ? 'Mua sắm ngay' : 'Xem tất cả đơn'}
+          onAction={() =>
+            activeStatus === 'ALL'
+              ? router.replace('/(tabs)')
+              : setActiveStatus('ALL')
+          }
+        />
+      ) : (
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              tintColor="#0068A0"
+              colors={['#0068A0']}
+            />
+          }
+        >
+          {orders.map((order) => {
+            const statusMeta = getOrderStatusMeta(order.status);
+            const firstItem = order.items[0];
+            const extraCount = Math.max(0, order.items.length - 1);
+            const showPayVnpay =
+              canPayOrderWithVnpay(order) && Boolean(order.payment?.paymentId);
+            const showReview = isDeliveredStatus(order.status) && Boolean(firstItem);
+
+            return (
+              <Pressable
+                key={order.id}
+                onPress={() => router.push(`/account/order/${order.id}`)}
+                className="overflow-hidden rounded-card border border-taca-border bg-white p-4"
+              >
+                {/* Top Shop + Status */}
+                <View className="flex-row items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <View className="flex-1 flex-row items-center gap-1.5">
+                    <Store size={14} color="#0068A0" />
+                    <Text
+                      numberOfLines={1}
+                      className="text-xs font-bold text-taca-text-main"
+                    >
+                      {order.shopName}
+                    </Text>
+                  </View>
+                  <Badge label={statusMeta.label} variant={statusMeta.variant} />
+                </View>
+
+                {/* First Item Preview */}
+                {firstItem ? (
+                  <View className="mt-3 flex-row items-center gap-3">
+                    <View className="h-16 w-16 items-center justify-center overflow-hidden rounded-control border border-slate-100 bg-taca-surface">
+                      {firstItem.image ? (
+                        <Image
+                          source={{ uri: firstItem.image }}
+                          contentFit="cover"
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      ) : (
+                        <Package size={20} color="#94A3B8" />
+                      )}
+                    </View>
+                    <View className="flex-1">
+                      <Text
+                        numberOfLines={2}
+                        className="text-xs font-semibold leading-4 text-taca-text-main"
+                      >
+                        {firstItem.name}
+                      </Text>
+                      {firstItem.variant ? (
+                        <Text className="mt-0.5 text-[11px] text-taca-text-muted">
+                          {firstItem.variant}
+                        </Text>
+                      ) : null}
+                      <View className="mt-1 flex-row items-center justify-between">
+                        <Text className="text-xs font-bold text-taca-text-main">
+                          {formatPriceVnd(firstItem.unitPrice)}
+                        </Text>
+                        <Text className="text-xs text-taca-text-muted">
+                          ×{firstItem.quantity}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+
+                {extraCount > 0 ? (
+                  <Text className="mt-2 text-[11px] text-taca-text-muted">
+                    + {extraCount} sản phẩm khác trong đơn
+                  </Text>
+                ) : null}
+
+                {/* Footer Total & Actions */}
+                <View className="mt-3 flex-row items-center justify-between border-t border-slate-100 pt-2.5">
+                  <View>
+                    <Text className="text-[11px] text-taca-text-muted">
+                      #{order.orderNumber} · {formatDateVi(order.createdAt)}
+                    </Text>
+                    <Text className="mt-0.5 text-sm font-bold text-taca-sale">
+                      {formatPriceVnd(order.amounts.grandTotal)}
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center gap-2">
+                    {showPayVnpay ? (
+                      <Button
+                        title="Thanh toán"
+                        size="sm"
+                        icon={<CreditCard size={13} color="#FFFFFF" />}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/payment/vnpay',
+                            params: {
+                              paymentId: order.payment.paymentId,
+                              orderId: order.id,
+                              amount: String(order.amounts.grandTotal),
+                            },
+                          })
+                        }
+                      />
+                    ) : showReview ? (
+                      <Button
+                        title="Đánh giá"
+                        size="sm"
+                        variant="outline"
+                        icon={<Star size={13} color="#D97706" />}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/account/write-review',
+                            params: {
+                              orderId: order.id,
+                              productId: firstItem.productId,
+                              skuId: firstItem.skuId,
+                              productName: firstItem.name,
+                              variantLabel: firstItem.variant,
+                              shopName: order.shopName,
+                            },
+                          })
+                        }
+                      />
+                    ) : (
+                      <View className="flex-row items-center gap-0.5">
+                        <Text className="text-xs font-semibold text-taca-buyer">
+                          Chi tiết
+                        </Text>
+                        <ChevronRight size={15} color="#0068A0" />
+                      </View>
+                    )}
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

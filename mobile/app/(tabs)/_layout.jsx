@@ -1,11 +1,19 @@
 import { Tabs } from 'expo-router';
 import { Home, Package, ShoppingCart, User, Zap } from 'lucide-react-native';
 import { useCart } from '../../src/features/cart/hooks/useCart';
+import { usePendingPaymentOrderCount } from '../../src/features/orders/hooks/useOrders';
 
 export default function TabsLayout() {
   const { totalBadgeCount } = useCart();
+  const { pendingPaymentCount } = usePendingPaymentOrderCount();
   const cartBadge =
     totalBadgeCount > 0 ? (totalBadgeCount > 99 ? '99+' : totalBadgeCount) : undefined;
+  const orderBadge =
+    pendingPaymentCount > 0
+      ? pendingPaymentCount > 99
+        ? '99+'
+        : pendingPaymentCount
+      : undefined;
 
   return (
     <Tabs
@@ -58,6 +66,13 @@ export default function TabsLayout() {
         name="orders"
         options={{
           title: 'Đơn hàng',
+          tabBarBadge: orderBadge,
+          tabBarBadgeStyle: {
+            backgroundColor: '#D97706',
+            color: '#FFFFFF',
+            fontSize: 10,
+            fontFamily: 'PlusJakartaSans_700Bold',
+          },
           tabBarIcon: ({ color, size }) => <Package size={size} color={color} />,
         }}
       />

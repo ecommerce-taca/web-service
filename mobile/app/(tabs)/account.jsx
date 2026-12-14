@@ -26,7 +26,7 @@ const MENU_ITEMS = [
   { icon: Store, color: '#4038C8', title: 'Shop đang theo dõi', subtitle: 'Cập nhật sản phẩm & ưu đãi mới', route: '/account/following' },
   { icon: Star, color: '#D97706', title: 'Đánh giá của tôi', subtitle: 'Quản lý nhận xét trong vòng 30 ngày', route: '/account/reviews' },
   { icon: ShieldCheck, color: '#10A048', title: 'Hồ sơ & Bảo mật mật khẩu', subtitle: 'Thông tin cá nhân và đổi mật khẩu', route: '/account/profile' },
-  { icon: Ticket, color: '#E11D48', title: 'Kho Voucher của tôi', subtitle: 'Mã giảm giá và miễn phí vận chuyển (Phase 5)', route: null },
+  { icon: Ticket, color: '#E11D48', title: 'Kho Voucher của tôi', subtitle: 'Mã giảm giá và miễn phí vận chuyển', route: '/account/vouchers' },
 ];
 
 const getInitials = (name, email) => {
