@@ -45,10 +45,10 @@ export const SELLER_MOCK_DATA = {
       ]
     },
     recentOrders: [
-      { id: '#TACA2408271', customer: 'Nguyễn Minh Anh', product: 'iPhone 16 Pro Max (256GB / Titan Tự Nhiên)', amount: '29.490.000 ₫', status: 'Chờ xác nhận', statusType: 'pending', time: '10 phút trước' },
-      { id: '#TACA2408270', customer: 'Lê Phương Thảo', product: 'Sony WH-1000XM5 (Đen)', amount: '7.490.000 ₫', status: 'Chuẩn bị hàng', statusType: 'preparing', time: '25 phút trước' },
-      { id: '#TACA2408269', customer: 'Hoàng Tuấn Khang', product: 'MacBook Air M3 (16GB / 512GB)', amount: '32.490.000 ₫', status: 'Chuẩn bị hàng', statusType: 'preparing', time: '40 phút trước' },
-      { id: '#TACA2408268', customer: 'Trần Hồng Nhung', product: 'MacBook Air M3 2024 (8GB / 256GB)', amount: '27.990.000 ₫', status: 'Đang giao', statusType: 'shipping', time: '2 giờ trước' }
+      { id: 'TACA2408271', order_number: 'TACA2408271', customer: 'Nguyễn Minh Anh', product: 'iPhone 16 Pro Max (256GB / Titan Tự Nhiên)', amount: '29.490.000 ₫', status: 'Chờ xác nhận', statusType: 'pending', time: '10 phút trước' },
+      { id: 'TACA2408270', order_number: 'TACA2408270', customer: 'Lê Phương Thảo', product: 'Sony WH-1000XM5 (Đen)', amount: '7.490.000 ₫', status: 'Chuẩn bị hàng', statusType: 'preparing', time: '25 phút trước' },
+      { id: 'TACA2408269', order_number: 'TACA2408269', customer: 'Hoàng Tuấn Khang', product: 'MacBook Air M3 (16GB / 512GB)', amount: '32.490.000 ₫', status: 'Chuẩn bị hàng', statusType: 'preparing', time: '40 phút trước' },
+      { id: 'TACA2408268', order_number: 'TACA2408268', customer: 'Trần Hồng Nhung', product: 'MacBook Air M3 2024 (8GB / 256GB)', amount: '27.990.000 ₫', status: 'Đang giao', statusType: 'shipping', time: '2 giờ trước' }
     ]
   },
 
@@ -136,7 +136,8 @@ export const SELLER_MOCK_DATA = {
     ],
     items: [
       {
-        id: '#TACA2408271',
+        id: 'TACA2408271',
+        order_number: 'TACA2408271',
         customer: 'Nguyễn Minh Anh',
         phone: '0909123456',
         address: '123 Nguyễn Huệ, Phường Bến Nghé, TP.HCM',
@@ -144,13 +145,26 @@ export const SELLER_MOCK_DATA = {
         sku: 'SKU IP16PM-256-NAT',
         quantity: 1,
         cod_amount: '29.490.000 ₫',
+        items: [
+          {
+            order_item_id: 'oi-mock-1',
+            product_id: 'SPU-IP16PM',
+            sku_id: 'IP16PM-256-NAT',
+            title_snapshot: 'iPhone 16 Pro Max',
+            variant_label_snapshot: '256GB / Titan Tự Nhiên',
+            unit_price_snapshot: 29490000,
+            quantity: 1,
+            line_total: 29490000,
+          },
+        ],
         carrier: 'GHN Express',
         sla: '01:42:18',
         status: 'Chờ xác nhận',
         status_type: 'pending'
       },
       {
-        id: '#TACA2408270',
+        id: 'TACA2408270',
+        order_number: 'TACA2408270',
         customer: 'Lê Phương Thảo',
         phone: '0912345678',
         address: '45 Lê Duẩn, Phường Bến Nghé, TP.HCM',
@@ -158,13 +172,26 @@ export const SELLER_MOCK_DATA = {
         sku: 'SKU SONY-XM5-BLK',
         quantity: 1,
         cod_amount: '7.490.000 ₫',
+        items: [
+          {
+            order_item_id: 'oi-mock-2',
+            product_id: 'SPU-SONY-XM5',
+            sku_id: 'SONY-XM5-BLK',
+            title_snapshot: 'Sony WH-1000XM5',
+            variant_label_snapshot: 'Đen',
+            unit_price_snapshot: 7490000,
+            quantity: 1,
+            line_total: 7490000,
+          },
+        ],
         carrier: 'J&T Express',
         sla: '03:18:44',
         status: 'Chuẩn bị hàng',
         status_type: 'preparing'
       },
       {
-        id: '#TACA2408269',
+        id: 'TACA2408269',
+        order_number: 'TACA2408269',
         customer: 'Hoàng Tuấn Khang',
         phone: '0938889999',
         address: '88 Hai Bà Trưng, Phường Bến Nghé, TP.HCM',
@@ -172,13 +199,26 @@ export const SELLER_MOCK_DATA = {
         sku: 'SKU MBA-M3-16-512',
         quantity: 1,
         cod_amount: '32.490.000 ₫',
+        items: [
+          {
+            order_item_id: 'oi-mock-3',
+            product_id: 'SPU-MBA-M3',
+            sku_id: 'MBA-M3-16-512',
+            title_snapshot: 'MacBook Air M3',
+            variant_label_snapshot: '16GB / 512GB',
+            unit_price_snapshot: 32490000,
+            quantity: 1,
+            line_total: 32490000,
+          },
+        ],
         carrier: 'SPX Express',
         sla: '05:24:16',
         status: 'Chuẩn bị hàng',
         status_type: 'preparing'
       },
       {
-        id: '#TACA2408268',
+        id: 'TACA2408268',
+        order_number: 'TACA2408268',
         customer: 'Trần Hồng Nhung',
         phone: '0988776655',
         address: '12 Tôn Đức Thắng, Phường Bến Nghé, TP.HCM',
@@ -186,6 +226,18 @@ export const SELLER_MOCK_DATA = {
         sku: 'SKU MBA-M3-8-256',
         quantity: 1,
         cod_amount: '27.990.000 ₫',
+        items: [
+          {
+            order_item_id: 'oi-mock-4',
+            product_id: 'SPU-MBA-M3-24',
+            sku_id: 'MBA-M3-8-256',
+            title_snapshot: 'MacBook Air M3 2024',
+            variant_label_snapshot: '8GB / 256GB',
+            unit_price_snapshot: 27990000,
+            quantity: 1,
+            line_total: 27990000,
+          },
+        ],
         carrier: 'GHTK Express',
         sla: 'Đang giao',
         status: 'Đang giao',

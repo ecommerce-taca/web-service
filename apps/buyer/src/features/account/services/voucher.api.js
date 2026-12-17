@@ -1,6 +1,126 @@
-import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import apiClient, { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const toFiniteNumber = (value, fallback = 0) => {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const formatVndSimple = (value) =>
+  `${Math.round(Math.max(0, toFiniteNumber(value, 0))).toLocaleString('vi-VN')} ₫`;
+
+/**
+ * Chuẩn hóa đối tượng voucher từ BE (voucher.md §3.1/§3.2) hoặc mock legacy về 1 shape thống nhất
+ * giữ đủ cả field canonical BE lẫn alias UI cũ để không gãy các màn/test đang dùng.
+ */
+export const normalizeVoucher = (raw = {}) => {
+  const id = String(raw.voucher_id || raw.id || raw.code || '').trim();
+  const code = String(raw.code || id).trim();
+
+  const rawScope = String(raw.scope || '').trim().toUpperCase();
+  const rawType = String(raw.type || '').trim().toUpperCase();
+  const rawDiscountType = String(raw.discount_type || '').trim().toUpperCase();
+  const rawProvider = String(raw.provider || '').trim().toUpperCase();
+
+  let scope = 'PLATFORM';
+  if (rawScope === 'FREESHIP' || rawType === 'SHIPPING' || rawDiscountType === 'FREESHIP') {
+    scope = 'FREESHIP';
+  } else if (rawScope === 'SHOP' || rawProvider === 'SHOP' || Boolean(raw.shop_id)) {
+    scope = 'SHOP';
+  }
+
+  let discountType = 'FIXED';
+  if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
+    discountType = 'FREESHIP';
+  } else if (
+    rawDiscountType === 'PERCENT' ||
+    rawDiscountType === 'PERCENTAGE' ||
+    (raw.discount_percent !== undefined && raw.discount_percent !== null)
+  ) {
+    discountType = 'PERCENT';
+  }
+
+  const value = Math.max(
+    0,
+    toFiniteNumber(
+      raw.value ?? raw.discount_value ?? raw.discount_percent ?? raw.discount_amount,
+      0
+    )
+  );
+  const rawMax = raw.max_discount ?? raw.max_discount_amount;
+  const maxDiscount =
+    rawMax !== undefined && rawMax !== null && toFiniteNumber(rawMax, 0) > 0
+      ? toFiniteNumber(rawMax, 0)
+      : null;
+  const minOrder = Math.max(
+    0,
+    toFiniteNumber(raw.min_order ?? raw.min_order_value ?? raw.minOrderValue, 0)
+  );
+  const shopId = raw.shop_id ? String(raw.shop_id) : null;
+  const expiresAt = raw.expires_at || raw.valid_until || null;
+
+  let title = raw.title ? String(raw.title).trim() : '';
+  if (!title) {
+    if (scope === 'FREESHIP') {
+      const cap = maxDiscount ?? value;
+      title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+    } else if (discountType === 'PERCENT') {
+      title =
+        maxDiscount !== null
+          ? `Giảm ${value}% tối đa ${formatVndSimple(maxDiscount)}`
+          : `Giảm ${value}% đơn hàng`;
+    } else {
+      title = `Giảm ${formatVndSimple(value)}`;
+    }
+  }
+
+  const scopeLabel =
+    scope === 'FREESHIP'
+      ? 'Mã vận chuyển'
+      : scope === 'SHOP'
+        ? raw.shop_name || 'Voucher Cửa hàng'
+        : 'Voucher Toàn sàn';
+
+  const subtitle =
+    raw.subtitle ||
+    raw.description ||
+    (minOrder > 0 ? `Đơn tối thiểu ${formatVndSimple(minOrder)} · ${scopeLabel}` : scopeLabel);
+
+  const serverDiscountAmount =
+    raw.discount_amount !== undefined && raw.discount_amount !== null
+      ? Math.max(0, toFiniteNumber(raw.discount_amount, 0))
+      : null;
+
+  return {
+    ...raw,
+    id,
+    voucher_id: id,
+    code,
+    scope,
+    provider: scope === 'SHOP' ? 'SHOP' : 'TACA',
+    type: scope === 'FREESHIP' ? 'SHIPPING' : 'DISCOUNT',
+    discount_type: discountType,
+    value,
+    max_discount: maxDiscount,
+    min_order: minOrder,
+    min_order_value: minOrder,
+    shop_id: shopId,
+    slotKey: scope === 'SHOP' ? `SHOP:${shopId || 'DEFAULT'}` : scope,
+    title,
+    subtitle,
+    description: subtitle,
+    expires_at: expiresAt,
+    valid_until: expiresAt,
+    discount_amount: serverDiscountAmount ?? (discountType === 'PERCENT' ? (maxDiscount ?? 0) : value),
+    server_discount_amount: serverDiscountAmount,
+    eligible: typeof raw.eligible === 'boolean' ? raw.eligible : null,
+    ineligible_reason: raw.ineligible_reason
+      ? String(raw.ineligible_reason).trim().toUpperCase()
+      : null,
+  };
+};
 
 const MOCK_VOUCHERS = [
   {
@@ -116,34 +236,57 @@ export const voucherApi = {
    * Spec: order-commerce-docs §3.2a
    * @param {Object} params - { scope, shop_id, product_id, cart_id, status, page, size }
    */
-  getVouchers: async (params = {}) => {
+  getVouchers: async (params = {}, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/vouchers', { params });
-        const items = response?.data?.data || response?.data || [];
-        return {
-          data: {
-            data: Array.isArray(items) ? items : [],
-            total: response?.meta?.total || (Array.isArray(items) ? items.length : 0),
-            page: response?.meta?.page || params.page || 1,
-            size: response?.meta?.size || params.size || 20
-          },
-          meta: response?.meta
-        };
-      } catch (err) {
-        console.error('API Gateway GET /vouchers failed:', err);
-        throw err;
+      const apiParams = { ...params };
+      if (apiParams.status === 'ACTIVE') {
+        apiParams.status = 'AVAILABLE';
       }
+      if (!apiParams.scope && apiParams.provider) {
+        apiParams.scope = apiParams.provider === 'SHOP' ? 'SHOP' : 'PLATFORM';
+      }
+      delete apiParams.provider;
+      if (Array.isArray(apiParams.item_ids)) {
+        apiParams.item_ids = apiParams.item_ids.map(String).filter(Boolean).join(',');
+        if (!apiParams.item_ids) delete apiParams.item_ids;
+      }
+
+      const response = await apiClient.get('/vouchers', {
+        params: apiParams,
+        signal: options?.signal,
+      });
+      const rawPayload = unwrapApiResponse(response);
+      const rawList = Array.isArray(rawPayload)
+        ? rawPayload
+        : Array.isArray(rawPayload?.items)
+          ? rawPayload.items
+          : [];
+      const items = rawList.map(normalizeVoucher);
+      const metaObj = response?.meta || rawPayload?.meta || {};
+      return {
+        data: {
+          data: items,
+          total: metaObj.total || items.length,
+          page: metaObj.page || apiParams.page || 1,
+          size: metaObj.size || apiParams.size || 20,
+        },
+        meta: metaObj,
+      };
     }
 
     await delay(300);
-    let data = [...MOCK_VOUCHERS];
+    let data = MOCK_VOUCHERS.map(normalizeVoucher);
     
     if (params.provider) {
       data = data.filter(v => v.provider === params.provider);
     }
-    if (params.status) {
+    if (params.scope) {
+      data = data.filter(v => v.scope === String(params.scope).toUpperCase());
+    }
+    if (params.status && params.status !== 'AVAILABLE' && params.status !== 'ACTIVE') {
       data = data.filter(v => v.status === params.status);
+    } else if (params.status === 'ACTIVE' || params.status === 'AVAILABLE') {
+      data = data.filter(v => v.status === 'ACTIVE');
     }
 
     return {
@@ -157,28 +300,49 @@ export const voucherApi = {
   },
 
   /**
-   * Kiểm tra tính hợp lệ của voucher: GET /vouchers/validate?code=&cart_id=
-   * Spec: order-commerce-docs §3.2
+   * Kiểm tra tính hợp lệ của voucher: GET /vouchers/validate?code=&cart_id=&shop_id=&item_ids=
+   * Spec: checkout-docs/docs/api/voucher.md §3.1
    * @param {string} code - Mã voucher cần kiểm tra
-   * @param {string} cartId - ID giỏ hàng hiện tại của người mua
+   * @param {string|Object} cartIdOrOptions - cartId hoặc { cartId, itemIds, shopId, signal }
    */
-  validateVoucher: async (code, cartId = '') => {
+  validateVoucher: async (code, cartIdOrOptions = '', extraOptions = {}) => {
     const normalizedCode = String(code || '').trim().toUpperCase();
+    const opts =
+      typeof cartIdOrOptions === 'object' && cartIdOrOptions !== null
+        ? cartIdOrOptions
+        : { cartId: cartIdOrOptions, ...(extraOptions || {}) };
+    const cleanCartId = opts.cartId ? String(opts.cartId).trim() : '';
+    const cleanShopId = opts.shopId ? String(opts.shopId).trim() : '';
+    const cleanItemIds = Array.isArray(opts.itemIds)
+      ? opts.itemIds.map(String).filter(Boolean).join(',')
+      : typeof opts.itemIds === 'string'
+        ? opts.itemIds.trim()
+        : '';
 
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/vouchers/validate', {
-          params: { code: normalizedCode, cart_id: cartId || 'cart-default' }
-        });
-        return response?.data || response;
-      } catch (err) {
-        console.error('API Gateway GET /vouchers/validate failed:', err);
-        throw err;
+      const queryParams = { code: normalizedCode };
+      if (cleanCartId) queryParams.cart_id = cleanCartId;
+      if (cleanShopId) queryParams.shop_id = cleanShopId;
+      if (cleanItemIds) queryParams.item_ids = cleanItemIds;
+
+      const response = await apiClient.get('/vouchers/validate', {
+        params: queryParams,
+        signal: opts.signal,
+      });
+      const payload = unwrapApiResponse(response) || {};
+      if (payload.valid) {
+        return {
+          data: {
+            ...payload,
+            voucher: normalizeVoucher(payload),
+          },
+        };
       }
+      return { data: payload };
     }
 
     // Mock validation logic
-    await delay(400);
+    await delay(300);
     const found = MOCK_VOUCHERS.find(v => v.code.toUpperCase() === normalizedCode);
     if (!found) {
       return {
@@ -202,18 +366,22 @@ export const voucherApi = {
       };
     }
 
+    const normalized = normalizeVoucher(found);
     return {
       data: {
         valid: true,
-        code: found.code,
-        scope: found.provider === 'SHOP' ? 'SHOP' : 'PLATFORM',
-        shop_id: found.provider === 'SHOP' ? 'shop-01912f31' : null,
-        discount_type: found.discount_percent ? 'PERCENT' : 'FIXED',
-        value: found.discount_percent || found.discount_amount,
-        discount_amount: found.discount_amount || 50000,
-        min_order: found.min_order_value || 0,
-        expires_at: found.valid_until,
-        warnings: []
+        voucher_id: normalized.voucher_id,
+        code: normalized.code,
+        scope: normalized.scope,
+        shop_id: normalized.shop_id,
+        discount_type: normalized.discount_type,
+        value: normalized.value,
+        max_discount: normalized.max_discount,
+        discount_amount: normalized.discount_amount || 50000,
+        min_order: normalized.min_order,
+        expires_at: normalized.expires_at,
+        warnings: [],
+        voucher: normalized,
       }
     };
   },
@@ -223,24 +391,28 @@ export const voucherApi = {
    * Spec: order-commerce-docs §3.2b
    * @param {Object} params - { page, size, from, to }
    */
-  getVoucherRedemptions: async (params = {}) => {
+  getVoucherRedemptions: async (params = {}, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/vouchers/redemptions', { params });
-        const items = response?.data?.data || response?.data || [];
-        return {
-          data: {
-            data: Array.isArray(items) ? items : [],
-            total: response?.meta?.total || (Array.isArray(items) ? items.length : 0),
-            page: response?.meta?.page || params.page || 1,
-            size: response?.meta?.size || params.size || 20
-          },
-          meta: response?.meta || { total_saved: 0, currency: 'VND' }
-        };
-      } catch (err) {
-        console.error('API Gateway GET /vouchers/redemptions failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/vouchers/redemptions', {
+        params,
+        signal: options?.signal,
+      });
+      const rawPayload = unwrapApiResponse(response);
+      const items = Array.isArray(rawPayload)
+        ? rawPayload
+        : Array.isArray(rawPayload?.items)
+          ? rawPayload.items
+          : [];
+      const metaObj = response?.meta || rawPayload?.meta || {};
+      return {
+        data: {
+          data: items,
+          total: metaObj.total || items.length,
+          page: metaObj.page || params.page || 1,
+          size: metaObj.size || params.size || 20
+        },
+        meta: metaObj.total_saved !== undefined ? metaObj : { ...metaObj, total_saved: 0, currency: 'VND' }
+      };
     }
 
     await delay(300);

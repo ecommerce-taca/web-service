@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 
 export const ORDER_STATUS_VALUES = Object.freeze([
+  'PENDING_INVENTORY',
   'PENDING_PAYMENT',
   'CONFIRMED',
   'PROCESSING',
@@ -31,8 +32,11 @@ export const isDeliveredStatus = (status) =>
 export const isShippedStatus = (status) =>
   status === 'SHIPPED' || status === 'SHIPPING';
 
-export const isCancellableOrderStatus = (status) =>
-  status === 'PENDING_PAYMENT' || status === 'CONFIRMED' || status === 'PENDING';
+export const isCancellableOrderStatus = (status) => {
+  const s = String(status || '').trim().toUpperCase();
+  if (!s) return false;
+  return s !== 'CANCELLED' && s !== 'SHIPPED' && s !== 'DELIVERED' && s !== 'COMPLETED';
+};
 
 /**
  * Chỉ cho phép thao tác thanh toán QR khi đơn không hủy, đang ở trạng thái PENDING_PAYMENT
@@ -52,6 +56,12 @@ export const canPayOrderWithVnpay = (order) => {
  */
 export const getOrderStatusInfo = (status) => {
   switch (status) {
+    case 'PENDING_INVENTORY':
+      return {
+        label: 'Đang kiểm tra tồn kho',
+        colorClass: 'bg-amber-50 text-amber-700 border-amber-200/80',
+        icon: Clock,
+      };
     case 'PENDING_PAYMENT':
       return {
         label: 'Chờ thanh toán',
@@ -148,6 +158,11 @@ export const getPaymentStatusInfo = (paymentStatus, paymentMethod) => {
         label: 'Hết hạn thanh toán',
         colorClass: 'font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
       };
+    case 'PARTIALLY_REFUNDED':
+      return {
+        label: 'Hoàn tiền một phần',
+        colorClass: 'font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]',
+      };
     case 'REFUNDED':
       return {
         label: 'Đã hoàn tiền',
@@ -188,6 +203,7 @@ export const getOrderTimelineSteps = (order = {}) => {
   const confirmedTime =
     formatTimelineTimestamp(order.confirmedAt || order.confirmed_at) ||
     findTimelineTime('CONFIRMED');
+  const processingTime = findTimelineTime('PROCESSING');
   const shippedTime =
     formatTimelineTimestamp(order.shippedAt || order.shipped_at || order.shipping_at) ||
     findTimelineTime('SHIPPED');
@@ -198,17 +214,21 @@ export const getOrderTimelineSteps = (order = {}) => {
 
   return [
     {
-      title: 'Đặt hàng thành công',
+      title:
+        status === 'PENDING_INVENTORY'
+          ? 'Đang kiểm tra tồn kho'
+          : 'Đặt hàng thành công',
       time:
         formatTimelineTimestamp(order.createdAt || order.placed_at || order.created_at) ||
+        findTimelineTime('PENDING_INVENTORY') ||
         findTimelineTime('PENDING_PAYMENT'),
       isPassed: true,
       icon: Clock,
     },
     {
       title: status === 'PROCESSING' ? 'Đang chuẩn bị hàng' : 'Đã xác nhận đơn',
-      time: confirmedTime || (status === 'PROCESSING' ? findTimelineTime('PROCESSING') : ''),
-      isPassed: isCancelled ? Boolean(confirmedTime) : confirmedStages.has(status),
+      time: status === 'PROCESSING' ? processingTime || confirmedTime : confirmedTime,
+      isPassed: isCancelled ? Boolean(confirmedTime || processingTime) : confirmedStages.has(status),
       icon: status === 'PROCESSING' ? Package : PackageCheck,
     },
     {

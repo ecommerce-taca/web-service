@@ -321,10 +321,12 @@ export const cartApi = {
    * Lấy giỏ hàng: GET /api/v1/cart
    * BE response: { data: { cart_id, items, item_count, updated_at }, meta: { request_id } }
    */
-  getCart: async () => {
+  getCart: async (options = {}) => {
     if (!isMockMode() && hasAccessToken()) {
       try {
-        const res = await apiClient.get('/cart');
+        const res = await apiClient.get('/cart', {
+          signal: options?.signal,
+        });
         const payload = res?.data || res || {};
         const cartId = payload?.cart_id || null;
         const rawItems = Array.isArray(payload?.items) ? payload.items : [];

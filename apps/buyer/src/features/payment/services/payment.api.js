@@ -31,13 +31,15 @@ export const paymentApi = {
    * @param {string} paymentId - ID của giao dịch thanh toán
    * @returns {Promise<{ data: { payment_id, order_id, method, amount, status, payment_url, qr_payload, expires_at } }>}
    */
-  getPaymentStatus: async (paymentId) => {
+  getPaymentStatus: async (paymentId, options = {}) => {
     if (!paymentId) {
       throw new Error('paymentId is required');
     }
 
     if (!isMockMode()) {
-      const response = await apiClient.get(`/payments/${paymentId}`);
+      const response = await apiClient.get(`/payments/${encodeURIComponent(paymentId)}`, {
+        signal: options?.signal,
+      });
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data);
     }

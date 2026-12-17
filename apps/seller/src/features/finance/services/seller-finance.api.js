@@ -155,8 +155,8 @@ export const sellerFinanceApi = {
    * @param {Object} payoutData - { amount, bank_account_id, reason }
    * @param {string} [stepUpToken] - Mã xác thực 2FA/OTP (X-MFA-Step-Up)
    */
-  requestPayout: async (payoutData, stepUpToken = '') => {
-    const idempotencyKey = generateIdempotencyKey();
+  requestPayout: async (payoutData, stepUpToken = '', options = {}) => {
+    const idempotencyKey = options.idempotencyKey || generateIdempotencyKey();
     const headers = {
       'Idempotency-Key': idempotencyKey
     };
@@ -166,7 +166,10 @@ export const sellerFinanceApi = {
 
     if (!isMockMode()) {
       try {
-        const response = await apiClient.post('/seller/payouts', payoutData, { headers });
+        const response = await apiClient.post('/seller/payouts', payoutData, {
+          headers,
+          signal: options.signal,
+        });
         return response?.data ?? response;
       } catch (err) {
         // ADR-003 Policy: Backend chưa mở rút tiền thủ công -> ghi nhận chu kỳ đối soát tự động T+2 (không hardcode thông tin ngân hàng giả)
@@ -307,29 +310,26 @@ export const sellerFinanceApi = {
    * Hợp đồng payment-wallet-service §2 (endpoint 9)
    * @param {Object} params - { page, size, status }
    */
-  getPayouts: async (params = { page: 1, size: 20 }) => {
+  getPayouts: async (params = { page: 1, size: 20 }, options = {}) => {
     if (!isMockMode()) {
       try {
-        const response = await apiClient.get('/seller/payouts', { params });
+        const response = await apiClient.get('/seller/payouts', {
+          params,
+          signal: options.signal,
+        });
         const data = unwrapApiResponse(response);
         return createResponseEnvelope(data || [], response?.meta);
       } catch (err) {
         if (err?.response?.status === 404) {
-          console.info('[ADR-003 Policy] Endpoint /seller/payouts gated. Hiển thị lịch sử quyết toán định kỳ T+2.');
-          return createResponseEnvelope([
-            {
-              id: 'SET-20260825-01',
-              created_at: '25/08/2026 02:00',
-              account: 'Vietcombank · •••• 4838',
-              amount: '5.000.000 ₫',
-              fee: '0 ₫',
-              status: 'COMPLETED',
-              status_label: 'Đã quyết toán',
-              status_type: 'success'
-            }
-          ], { page: 1, size: 20, total: 1, total_pages: 1 });
+          // ADR-003 Policy: Không tự bịa giao dịch ngân hàng giả khi endpoint chưa mở ở Live mode
+          return createResponseEnvelope([], {
+            page: Number(params?.page) || 1,
+            size: Number(params?.size) || 20,
+            total: 0,
+            total_pages: 1,
+            adr003_gated: true,
+          });
         }
-        console.error('API Gateway GET /seller/payouts failed:', err);
         throw err;
       }
     }

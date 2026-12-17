@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import {  Search, X, ShoppingBag } from 'lucide-react';
+import { Search, X, ShoppingBag, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import OrderCard from '../components/OrderCard';
 import { orderApi } from '../services/order.api';
@@ -9,6 +9,7 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 
 const TABS = [
   { label: 'Tất cả', value: '' },
+  { label: 'Đang giữ kho', value: 'PENDING_INVENTORY' },
   { label: 'Chờ thanh toán', value: 'PENDING_PAYMENT' },
   { label: 'Đã xác nhận', value: 'CONFIRMED' },
   { label: 'Đang chuẩn bị', value: 'PROCESSING' },
@@ -19,41 +20,72 @@ const TABS = [
 
 const OrdersPage = () => {
   const [activeTab, setActiveTab] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const abortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
-  const fetchOrders = useCallback(async (status) => {
+  const fetchOrders = useCallback(async (status, targetPage = 1) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     try {
-      const response = await orderApi.getOrders({ page: 1, size: 50, status: status || undefined });
+      const response = await orderApi.getOrders(
+        { page: targetPage, size: 20, status: status || undefined },
+        { signal: controller.signal }
+      );
+      if (!isMountedRef.current || controller.signal.aborted) return;
       const items = response?.data?.data || response?.data || [];
+      const meta = response?.meta || {};
+      const resolvedTotal = Number(meta.total ?? items.length) || 0;
+      const resolvedSize = Number(meta.size || 20) || 20;
+      const resolvedTotalPages = Math.max(
+        1,
+        Number(meta.total_pages) || Math.ceil(resolvedTotal / resolvedSize) || 1
+      );
       setOrders(Array.isArray(items) ? items.map(normalizeOrder) : []);
+      setPagination({
+        page: Number(meta.page) || targetPage,
+        totalPages: resolvedTotalPages,
+        total: resolvedTotal,
+      });
     } catch (err) {
-      if (isCancellation(err)) return;
-      console.error('Failed to fetch orders:', err);
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && abortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchOrders(activeTab);
-  }, [activeTab, fetchOrders]);
+    isMountedRef.current = true;
+    fetchOrders(activeTab, page);
+    return () => {
+      isMountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, [activeTab, page, fetchOrders]);
 
-  // Lọc theo từ khóa tìm kiếm (Mã đơn hoặc tên sản phẩm)
+  // Lọc nhanh trên danh sách đang hiển thị (Mã đơn, thanh toán, sản phẩm nếu có)
   const filteredOrders = useMemo(() => {
     if (!search.trim()) return orders;
     const query = search.trim().toLowerCase();
     return orders.filter(order => {
       const matchId = String(order.orderNumber || order.id).toLowerCase().includes(query)
         || String(order.id).toLowerCase().includes(query);
-      const matchShop = (order.storeName || '').toLowerCase().includes(query);
-      const matchProduct = order.items.some(item => (item.name || '').toLowerCase().includes(query));
-      return matchId || matchShop || matchProduct;
+      const matchShop = order.hasShopName && (order.storeName || '').toLowerCase().includes(query);
+      const matchPayment = (order.payment?.method || '').toLowerCase().includes(query);
+      const matchProduct = (order.items || []).some(item => (item.name || '').toLowerCase().includes(query));
+      return matchId || matchShop || matchPayment || matchProduct;
     });
   }, [orders, search]);
 
@@ -76,7 +108,7 @@ const OrdersPage = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm theo Mã đơn, Tên sản phẩm, Shop..."
+              placeholder="Tìm nhanh theo Mã đơn hoặc phương thức..."
               className="pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[13px] outline-none focus:border-taca-primary focus:bg-white w-full sm:w-[320px] transition-all"
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -99,7 +131,10 @@ const OrdersPage = () => {
             return (
               <button
                 key={tab.value}
-                onClick={() => setActiveTab(tab.value)}
+                onClick={() => {
+                  setActiveTab(tab.value);
+                  setPage(1);
+                }}
                 className={`pb-3 px-2 text-[14px] font-bold cursor-pointer border-b-2 transition-all whitespace-nowrap bg-transparent flex items-center gap-2 ${
                   isActive
                     ? 'border-taca-primary text-taca-primary'
@@ -142,16 +177,48 @@ const OrdersPage = () => {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => fetchOrders(activeTab)}
+                  onClick={() => fetchOrders(activeTab, page)}
                 >
                   Thử lại
                 </Button>
               )}
             />
           ) : filteredOrders.length > 0 ? (
-            filteredOrders.map(order => (
-              <OrderCard key={order.id} order={order} />
-            ))
+            <>
+              {filteredOrders.map(order => (
+                <OrderCard key={order.id} order={order} />
+              ))}
+              {pagination.totalPages > 1 && (
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100 text-[13px] text-slate-600">
+                  <span>
+                    Trang <strong>{pagination.page}</strong> / {pagination.totalPages} · Tổng{' '}
+                    <strong>{pagination.total}</strong> đơn hàng
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={pagination.page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="w-4 h-4 mr-1" />
+                      Trang trước
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={pagination.page >= pagination.totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      Trang sau
+                      <ChevronRight className="w-4 h-4 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <div className="text-center py-16 bg-slate-50/70 rounded-2xl border border-dashed border-slate-200 flex flex-col items-center">
               <div className="w-16 h-16 bg-indigo-50 text-taca-primary rounded-2xl flex items-center justify-center mb-3.5 shadow-xs">

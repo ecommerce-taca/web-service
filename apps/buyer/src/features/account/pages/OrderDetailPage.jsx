@@ -10,7 +10,10 @@ import {
   ShieldCheck, 
   MessageSquare, 
   Package, 
-  RotateCcw
+  RotateCcw,
+  FileText,
+  Download,
+  Tag
 } from 'lucide-react';
 import { orderApi } from '../services/order.api';
 import { shipmentApi } from '../services/shipment.api';
@@ -37,6 +40,11 @@ import {
 import { useCart } from '../../cart/hooks/useCart';
 import VnpayQrModal from '../../checkout/components/VnpayQrModal';
 
+const createCancelAttemptKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `cancel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 const OrderDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -55,7 +63,18 @@ const OrderDetailPage = () => {
   const [cancelReason, setCancelReason] = useState('Thay đổi nhu cầu mua hàng');
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const [invoice, setInvoice] = useState(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoiceError, setInvoiceError] = useState('');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const cancelIdempotencyKeyRef = useRef('');
   const activeDetailControllerRef = useRef(null);
+
+  const openCancelModal = () => {
+    cancelIdempotencyKeyRef.current = createCancelAttemptKey();
+    setCancelError('');
+    setIsCancelModalOpen(true);
+  };
 
   const handleConfirmCancelOrder = async (e) => {
     e.preventDefault();
@@ -67,16 +86,82 @@ const OrderDetailPage = () => {
     setCancelling(true);
     setCancelError('');
     try {
-      await orderApi.cancelOrder(order.order_id || order.id, order.version || 1, cancelReason.trim());
+      await orderApi.cancelOrder(
+        order.order_id || order.id,
+        order.version ?? 1,
+        cancelReason.trim(),
+        { idempotencyKey: cancelIdempotencyKeyRef.current }
+      );
       toast.success('Đã hủy đơn hàng thành công.');
       setIsCancelModalOpen(false);
       fetchOrderDetail();
     } catch (err) {
       if (!isCancellation(err)) {
-        setCancelError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
+        const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+        if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+          cancelIdempotencyKeyRef.current = createCancelAttemptKey();
+          setCancelError(
+            'Trạng thái đơn hàng vừa được cập nhật. Hệ thống đang đồng bộ lại phiên bản mới nhất, vui lòng kiểm tra và xác nhận lại.'
+          );
+          fetchOrderDetail();
+        } else {
+          setCancelError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
+        }
       }
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleLoadInvoice = async () => {
+    if (!order || invoiceLoading) return;
+    setInvoiceLoading(true);
+    setInvoiceError('');
+    try {
+      const inv = await orderApi.getOrderInvoice(order.order_id || order.id);
+      setInvoice(inv);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        const code = err?.response?.data?.error?.code;
+        if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+          setInvoiceError(
+            'Hóa đơn điện tử chưa phát hành. Hệ thống sẽ phát hành sau khi đơn xác nhận và hoàn tất thanh toán.'
+          );
+        } else {
+          setInvoiceError(
+            getSafeErrorMessage(err, 'Không thể tải thông tin hóa đơn lúc này. Vui lòng thử lại.')
+          );
+        }
+      }
+    } finally {
+      setInvoiceLoading(false);
+    }
+  };
+
+  const handleDownloadInvoicePdf = async () => {
+    if (!order || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await orderApi.downloadOrderInvoicePdf(order.order_id || order.id);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename || `invoice-${order.id}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      if (!isCancellation(err)) {
+        toast.error(
+          getSafeErrorMessage(
+            err,
+            'Hóa đơn PDF chưa sẵn sàng hoặc tạm thời không tải được.'
+          )
+        );
+      }
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -98,11 +183,29 @@ const OrderDetailPage = () => {
   );
 
   useEffect(() => {
+    setInvoice(null);
+    setInvoiceError('');
+    setCancelError('');
+    setIsCancelModalOpen(false);
+    setIsVnpayModalOpen(false);
     fetchOrderDetail();
     return () => {
       cancelOrderDetailFetch(activeDetailControllerRef);
     };
   }, [fetchOrderDetail]);
+
+  const handleVnpayPaymentSuccess = useCallback(() => {
+    if (!order) return;
+    confirmOrderPaidInDetail({
+      orderId: order.id,
+      paymentId: order.payment?.paymentId,
+      orderApi,
+      setIsVnpayModalOpen,
+      setPaymentSyncError,
+      toast,
+      onConfirmed: () => fetchOrderDetail(),
+    });
+  }, [order, toast, fetchOrderDetail]);
 
   const handleReorder = async () => {
     if (reorderingRef.current) return;
@@ -504,6 +607,21 @@ const OrderDetailPage = () => {
                     <span className="whitespace-nowrap">-{freeshipDiscount.toLocaleString('vi-VN')} ₫</span>
                   </div>
                 )}
+                {Array.isArray(order.appliedVouchers) && order.appliedVouchers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {order.appliedVouchers.map((v, idx) => (
+                      <span
+                        key={`${v.code}-${idx}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-semibold border border-indigo-100"
+                      >
+                        <Tag className="w-3 h-3" aria-hidden="true" />
+                        <span>
+                          {v.code} (−{Number(v.discountAmount || 0).toLocaleString('vi-VN')} ₫)
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="pt-4 border-t border-slate-100 space-y-1">
@@ -571,10 +689,7 @@ const OrderDetailPage = () => {
                 {isCancellableOrderStatus(order.status) && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setCancelError('');
-                      setIsCancelModalOpen(true);
-                    }}
+                    onClick={openCancelModal}
                     className="w-full py-2.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold text-[13px] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <AlertCircle className="w-4 h-4" aria-hidden="true" />
@@ -592,6 +707,77 @@ const OrderDetailPage = () => {
                   <span>{reordering ? 'Đang thêm giỏ hàng...' : 'Mua lại đơn hàng này'}</span>
                 </button>
               </div>
+            </div>
+
+            {/* Hóa đơn điện tử VAT */}
+            <div className="border border-slate-200/90 rounded-2xl p-6 bg-white space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[14px] font-bold text-slate-900 uppercase m-0 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-taca-primary" />
+                  <span>Hóa đơn điện tử</span>
+                </h3>
+                {invoice?.status === 'ISSUED' && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                    Đã phát hành
+                  </span>
+                )}
+              </div>
+
+              {invoiceError ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[12px] space-y-2">
+                  <p className="m-0 leading-relaxed">{invoiceError}</p>
+                  <button
+                    type="button"
+                    onClick={handleLoadInvoice}
+                    className="text-[11px] font-bold text-amber-800 underline cursor-pointer bg-transparent border-0 p-0"
+                  >
+                    Kiểm tra lại
+                  </button>
+                </div>
+              ) : invoice ? (
+                <div className="space-y-2.5 text-[12px] text-slate-600">
+                  <div className="flex justify-between">
+                    <span>Số hóa đơn:</span>
+                    <strong className="text-slate-900 font-mono">{invoice.invoice_number}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Tổng hóa đơn:</span>
+                    <strong className="text-slate-900">
+                      {Number(invoice.total_amount || finalTotal).toLocaleString('vi-VN')} ₫
+                    </strong>
+                  </div>
+                  {invoice.issued_at && (
+                    <div className="flex justify-between">
+                      <span>Ngày phát hành:</span>
+                      <span>{new Date(invoice.issued_at).toLocaleString('vi-VN')}</span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={handleDownloadInvoicePdf}
+                    className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-[12px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{downloadingPdf ? 'Đang tải PDF...' : 'Tải hóa đơn PDF'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <p className="text-[12px] text-slate-500 m-0 leading-relaxed">
+                    Kiểm tra và tải bản PDF hóa đơn VAT sau khi đơn hàng được xác nhận thanh toán.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={invoiceLoading}
+                    onClick={handleLoadInvoice}
+                    className="w-full py-2.5 rounded-xl border border-slate-200 hover:border-taca-primary hover:text-taca-primary text-slate-700 font-bold text-[12px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>{invoiceLoading ? 'Đang kiểm tra...' : 'Xem thông tin hóa đơn'}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
           </div>
@@ -654,17 +840,9 @@ const OrderDetailPage = () => {
           orderId={order.id}
           amount={finalTotal}
           expiresAt={order.expiresAt}
-          onPaymentSuccess={() =>
-            confirmOrderPaidInDetail({
-              orderId: order.id,
-              paymentId: order.payment.paymentId,
-              orderApi,
-              setIsVnpayModalOpen,
-              setPaymentSyncError,
-              toast,
-              onConfirmed: () => fetchOrderDetail(),
-            })
-          }
+          qrPayload={order.payment?.qrPayload}
+          paymentUrl={order.payment?.paymentUrl}
+          onPaymentSuccess={handleVnpayPaymentSuccess}
         />
       )}
     </div>

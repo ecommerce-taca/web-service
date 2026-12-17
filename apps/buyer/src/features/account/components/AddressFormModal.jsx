@@ -4,6 +4,7 @@ import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
 import { addressApi } from '../services/address.api';
+import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { locationApi } from '../services/location.api';
 import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
@@ -197,12 +198,15 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
     };
 
     try {
+      let savedAddress = null;
       if (isEdit && addressData?.id) {
-        await addressApi.updateAddress(addressData.id, payload);
+        const res = await addressApi.updateAddress(addressData.id, payload);
+        savedAddress = unwrapApiResponse(res);
       } else {
-        await addressApi.addAddress(payload);
+        const res = await addressApi.addAddress(payload);
+        savedAddress = unwrapApiResponse(res);
       }
-      onSuccess?.();
+      onSuccess?.(savedAddress);
       onClose();
     } catch (err) {
       if (isCancellation(err)) return;

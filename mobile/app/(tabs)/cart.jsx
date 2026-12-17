@@ -72,8 +72,17 @@ export default function CartScreen() {
   } = useCart();
 
   const [deselectedIds, setDeselectedIds] = useState(() => new Set());
-  const [busyItemId, setBusyItemId] = useState(null);
+  const [busyItemIds, setBusyItemIds] = useState(() => new Set());
   const [banner, setBanner] = useState({ type: '', text: '' });
+
+  const markItemBusy = (itemKey, busy) => {
+    setBusyItemIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(itemKey);
+      else next.delete(itemKey);
+      return next;
+    });
+  };
 
   const selectableItems = useMemo(
     () => items.filter((item) => item.available),
@@ -145,7 +154,7 @@ export default function CartScreen() {
     }
     if (nextQty > 999) return;
     try {
-      setBusyItemId(item.id);
+      markItemBusy(item.id, true);
       await updateQuantity({ itemId: item.itemId, quantity: nextQty });
     } catch (err) {
       setBanner({
@@ -153,7 +162,7 @@ export default function CartScreen() {
         text: getSafeErrorMessage(err, 'Không thể cập nhật số lượng sản phẩm.'),
       });
     } finally {
-      setBusyItemId(null);
+      markItemBusy(item.id, false);
     }
   };
 
@@ -169,7 +178,7 @@ export default function CartScreen() {
           onPress: async () => {
             setBanner({ type: '', text: '' });
             try {
-              setBusyItemId(item.id);
+              markItemBusy(item.id, true);
               await removeItem(item.itemId);
               setDeselectedIds((prev) => {
                 const next = new Set(prev);
@@ -182,7 +191,7 @@ export default function CartScreen() {
                 text: getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'),
               });
             } finally {
-              setBusyItemId(null);
+              markItemBusy(item.id, false);
             }
           },
         },
@@ -346,7 +355,7 @@ export default function CartScreen() {
 
                   {/* Cart Items */}
                   {group.items.map((item, idx) => {
-                    const isBusy = busyItemId === item.id;
+                    const isBusy = busyItemIds.has(item.id);
                     const checked = selectedIds.has(item.id);
                     return (
                       <View

@@ -28,9 +28,12 @@ export const loadOrderDetailData = async ({
   setPaymentSyncError?.('');
 
   try {
-    const [orderRes, shipmentRes] = await Promise.allSettled([
+    const [orderRes, shipmentRes, statusRes] = await Promise.allSettled([
       orderApi.getOrderDetail(id, { signal }),
       shipmentApi.getOrderShipment(id, { signal }),
+      typeof orderApi.getOrderStatusTimeline === 'function'
+        ? orderApi.getOrderStatusTimeline(id, { signal })
+        : Promise.resolve(null),
     ]);
 
     if (signal?.aborted) {
@@ -43,7 +46,39 @@ export const loadOrderDetailData = async ({
         return { ok: false, canceled: true };
       }
       if (orderData) {
-        setOrder?.(normalizeOrder(orderData));
+        const statusData =
+          statusRes.status === 'fulfilled' ? unwrapApiResponse(statusRes.value) : null;
+        const mergedRaw =
+          statusData && Array.isArray(statusData.timeline)
+            ? { ...orderData, timeline: statusData.timeline }
+            : orderData;
+        const normalizedOrder = normalizeOrder(mergedRaw);
+        setOrder?.(normalizedOrder);
+
+        // Bổ sung ảnh bìa từ Product Catalog Service (non-blocking)
+        const missingProductIds = (normalizedOrder.items || [])
+          .filter((item) => !item.image && item.product_id)
+          .map((item) => item.product_id);
+        if (missingProductIds.length > 0 && typeof orderApi.getProductCoverMap === 'function') {
+          orderApi
+            .getProductCoverMap(missingProductIds, { signal })
+            .then((coverMap) => {
+              if (signal?.aborted || !coverMap) return;
+              const hasAnyCover = normalizedOrder.items.some(
+                (it) => !it.image && it.product_id && coverMap[it.product_id]
+              );
+              if (!hasAnyCover) return;
+              setOrder?.({
+                ...normalizedOrder,
+                items: normalizedOrder.items.map((it) =>
+                  !it.image && it.product_id && coverMap[it.product_id]
+                    ? { ...it, image: coverMap[it.product_id] }
+                    : it
+                ),
+              });
+            })
+            .catch(() => {});
+        }
       } else {
         throw new Error('Không thể tải chi tiết đơn hàng');
       }

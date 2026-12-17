@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Plus,
   Edit2,
@@ -8,6 +8,7 @@ import {
   Search,
   RefreshCw,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -22,41 +23,69 @@ export default function AdminFeesTaxesPage() {
   const [fees, setFees] = useState([]);
   const [taxes, setTaxes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const [feeSearch, setFeeSearch] = useState('');
   const [feeStatusFilter, setFeeStatusFilter] = useState('ALL');
   const [feeScopeFilter, setFeeScopeFilter] = useState('ALL');
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [selectedFeeTemplate, setSelectedFeeTemplate] = useState(null);
   const [isTaxModalOpen, setIsTaxModalOpen] = useState(false);
   const [selectedTax, setSelectedTax] = useState(null);
   const [ruleToApprove, setRuleToApprove] = useState(null);
   const [isMfaOpen, setIsMfaOpen] = useState(false);
+  const loadAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     try {
       setLoading(true);
+      setLoadError('');
       const [feeRes, taxRes] = await Promise.allSettled([
-        adminFinanceApi.getFees(),
-        adminFinanceApi.getTaxes(),
+        adminFinanceApi.getFees({ signal: controller.signal }),
+        adminFinanceApi.getTaxes({ signal: controller.signal }),
       ]);
+      if (!isMountedRef.current || controller.signal.aborted) return;
+
+      const failedMessages = [];
       if (feeRes.status === 'fulfilled' && feeRes.value?.data) {
         setFees(Array.isArray(feeRes.value.data) ? feeRes.value.data : []);
+      } else if (feeRes.status === 'rejected' && !isCancellation(feeRes.reason)) {
+        failedMessages.push(getSafeErrorMessage(feeRes.reason, 'Không thể tải danh sách biểu phí.'));
       }
+
       if (taxRes.status === 'fulfilled' && taxRes.value?.data) {
         setTaxes(Array.isArray(taxRes.value.data) ? taxRes.value.data : []);
+      } else if (taxRes.status === 'rejected' && !isCancellation(taxRes.reason)) {
+        failedMessages.push(getSafeErrorMessage(taxRes.reason, 'Không thể tải cấu hình thuế.'));
+      }
+
+      if (failedMessages.length > 0) {
+        setLoadError(failedMessages.join(' '));
       }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && loadAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const timer = setTimeout(() => {
       loadData();
     }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      isMountedRef.current = false;
+      clearTimeout(timer);
+      loadAbortRef.current?.abort();
+    };
+  }, [loadData]);
 
   const filteredFees = useMemo(() => {
     const q = feeSearch.trim().toLowerCase();
@@ -79,9 +108,11 @@ export default function AdminFeesTaxesPage() {
     () => fees.filter((r) => r.status === 'PENDING').length,
     [fees]
   );
-  const currentTaxRate = (taxes[0]?.rate_bps ?? taxes[0]?.tax_rate_bps) != null
-    ? `${((taxes[0].rate_bps ?? taxes[0].tax_rate_bps) / 100).toFixed(1)}%`
-    : '—';
+  const rawTaxRate = taxes[0]?.rate_bps ?? taxes[0]?.tax_rate_bps;
+  const currentTaxRate =
+    rawTaxRate != null && Number.isFinite(Number(rawTaxRate))
+      ? `${(Number(rawTaxRate) / 100).toFixed(1)}%`
+      : '—';
 
   const handleOpenApproveMfa = (rule) => {
     setRuleToApprove(rule);
@@ -93,7 +124,12 @@ export default function AdminFeesTaxesPage() {
     try {
       await adminFinanceApi.updateFees(
         {
-          ...ruleToApprove,
+          version_id: ruleToApprove.version_id,
+          scope: ruleToApprove.scope || 'PLATFORM',
+          category_id: ruleToApprove.category_id || null,
+          rate_bps: Number(ruleToApprove.rate_bps) || 0,
+          effective_from: ruleToApprove.effective_from || new Date().toISOString(),
+          note: ruleToApprove.note || `Phê duyệt biểu phí ${ruleToApprove.name || ''}`.trim(),
           status: 'ACTIVE',
         },
         stepUpToken
@@ -159,13 +195,36 @@ export default function AdminFeesTaxesPage() {
         </button>
         <button
           type="button"
-          onClick={() => setIsCreateModalOpen(true)}
+          onClick={() => {
+            setSelectedFeeTemplate(null);
+            setIsCreateModalOpen(true);
+          }}
           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Tạo biểu phí</span>
         </button>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-[12px] font-semibold flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={loading}
+            className="px-3 py-1 bg-white border border-rose-300 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 hover:bg-rose-100/50"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* Real Computed Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -292,7 +351,15 @@ export default function AdminFeesTaxesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {filteredFees.length === 0 ? (
+              {loading && filteredFees.length === 0 ? (
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <tr key={`fee-skel-${idx}`} className="animate-pulse">
+                    <td colSpan="8" className="py-4 px-6">
+                      <div className="h-4 bg-slate-100 rounded w-full" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredFees.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
                     Không có quy tắc biểu phí phù hợp bộ lọc.
@@ -316,13 +383,19 @@ export default function AdminFeesTaxesPage() {
                         </span>
                       </td>
                       <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600">
-                        {(rule.rate_bps / 100).toFixed(1)}%
+                        {Number.isFinite(Number(rule.rate_bps))
+                          ? `${(Number(rule.rate_bps) / 100).toFixed(1)}%`
+                          : '—'}
                       </td>
                       <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {((rule.payment_rate_bps || 0) / 100).toFixed(1)}%
+                        {Number.isFinite(Number(rule.payment_rate_bps ?? 0))
+                          ? `${(Number(rule.payment_rate_bps || 0) / 100).toFixed(1)}%`
+                          : '—'}
                       </td>
                       <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {((rule.vat_rate_bps || 0) / 100).toFixed(0)}%
+                        {Number.isFinite(Number(rule.vat_rate_bps ?? 0))
+                          ? `${(Number(rule.vat_rate_bps || 0) / 100).toFixed(0)}%`
+                          : '—'}
                       </td>
                       <td className="py-3.5 px-6 text-center text-slate-600 font-medium">
                         {rule.effective_range ||
@@ -357,7 +430,10 @@ export default function AdminFeesTaxesPage() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setIsCreateModalOpen(true)}
+                            onClick={() => {
+                              setSelectedFeeTemplate(rule);
+                              setIsCreateModalOpen(true);
+                            }}
                             className="px-2.5 py-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
                           >
                             <Edit2 className="w-3 h-3" aria-hidden="true" />
@@ -413,23 +489,35 @@ export default function AdminFeesTaxesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {taxes.length === 0 ? (
+              {loading && taxes.length === 0 ? (
+                Array.from({ length: 2 }).map((_, idx) => (
+                  <tr key={`tax-skel-${idx}`} className="animate-pulse">
+                    <td colSpan="6" className="py-4 px-6">
+                      <div className="h-4 bg-slate-100 rounded w-full" />
+                    </td>
+                  </tr>
+                ))
+              ) : taxes.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-6 text-center text-slate-400">
                     Chưa có cấu hình thuế nào.
                   </td>
                 </tr>
               ) : (
-                taxes.map((t) => (
+                taxes.map((t) => {
+                  const rawBps = t.tax_rate_bps ?? t.rate_bps;
+                  const bpsNum = Number(rawBps);
+                  const hasValidBps = rawBps != null && Number.isFinite(bpsNum);
+                  return (
                   <tr key={t.version_id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3.5 px-6 font-mono font-bold text-slate-900">
                       {t.version_id}
                     </td>
                     <td className="py-3.5 px-6 text-center font-black text-rose-600 text-[15px]">
-                      {(t.tax_rate_bps / 100).toFixed(1)}%
+                      {hasValidBps ? `${(bpsNum / 100).toFixed(1)}%` : '—'}
                     </td>
                     <td className="py-3.5 px-6 text-center font-mono font-bold text-slate-700">
-                      {t.tax_rate_bps} bps
+                      {hasValidBps ? `${bpsNum} bps` : '—'}
                     </td>
                     <td className="py-3.5 px-6 text-slate-700 font-medium">
                       {t.effective_from
@@ -450,7 +538,8 @@ export default function AdminFeesTaxesPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -459,7 +548,11 @@ export default function AdminFeesTaxesPage() {
 
       <CreateFeeRuleModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        initialRule={selectedFeeTemplate}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          setSelectedFeeTemplate(null);
+        }}
         onSuccess={() => {
           loadData();
           toast.success('Đã tạo thành công quy tắc biểu phí mới.');

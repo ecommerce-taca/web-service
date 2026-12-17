@@ -1,7 +1,20 @@
 import apiClient, { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { extractProductCoverUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import { SELLER_MOCK_DATA } from '../../../services/seller.mock';
+import {
+  formatExportDateToUtcIso,
+  mapSellerTabToBeStatus,
+  normalizeSellerOrder,
+  parseInvoiceTaxBreakdown,
+} from '../utils/sellerOrderAdapter';
 
 const STORAGE_KEY_SELLER_ORDERS = 'taca_seller_orders_data';
+const productCoverCache = new Map();
+
+const generateIdempotencyKey = (prefix = 'ord') =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const getStoredMockOrders = () => {
   try {
@@ -24,14 +37,25 @@ const saveStoredMockOrders = (ordersData) => {
 };
 
 /**
- * Lấy danh sách đơn hàng cho người bán
- * @param {Object} params - { status, page, size, search }
+ * Lấy danh sách đơn hàng cho người bán: GET /api/v1/seller/orders
+ * Chỉ gửi các query params mà BE `OrderReadController` thực sự hỗ trợ: shop_id, status, page, size.
  */
 export const getSellerOrders = async (params = {}) => {
+  const beStatus = mapSellerTabToBeStatus(params.status);
+
   if (!isMockMode()) {
-    const res = await apiClient.get('/seller/orders', { params });
+    const queryParams = {
+      page: params.page || 1,
+      size: params.size || 20,
+      ...(beStatus ? { status: beStatus } : {}),
+      ...(params.shop_id ? { shop_id: params.shop_id } : {}),
+    };
+    const res = await apiClient.get('/seller/orders', {
+      params: queryParams,
+      ...(params.signal ? { signal: params.signal } : {}),
+    });
     const raw = res?.data || res || {};
-    const items = Array.isArray(raw)
+    const rawItems = Array.isArray(raw)
       ? raw
       : Array.isArray(raw.items)
       ? raw.items
@@ -40,10 +64,18 @@ export const getSellerOrders = async (params = {}) => {
       : Array.isArray(raw.data)
       ? raw.data
       : [];
-    const total = Number(raw.total ?? raw.meta?.total ?? items.length) || 0;
-    const size = Number(raw.size ?? raw.meta?.size ?? params.size ?? 20) || 20;
-    const page = Number(raw.page ?? raw.meta?.page ?? params.page ?? 1) || 1;
-    const totalPages = Math.max(1, Number(raw.total_pages ?? raw.meta?.total_pages) || Math.ceil(total / size) || 1);
+
+    const items = rawItems.map(normalizeSellerOrder);
+    const total = Number(raw.total ?? res?.meta?.total ?? raw.meta?.total ?? items.length) || 0;
+    const size = Number(raw.size ?? res?.meta?.size ?? raw.meta?.size ?? queryParams.size) || 20;
+    const page = Number(raw.page ?? res?.meta?.page ?? raw.meta?.page ?? queryParams.page) || 1;
+    const totalPages = Math.max(
+      1,
+      Number(raw.total_pages ?? res?.meta?.total_pages ?? raw.meta?.total_pages) ||
+        Math.ceil(total / size) ||
+        1
+    );
+
     return {
       metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
       items,
@@ -51,19 +83,19 @@ export const getSellerOrders = async (params = {}) => {
       page,
       size,
       total_pages: totalPages,
+      meta: res?.meta || raw.meta || { page, size, total, total_pages: totalPages },
     };
   }
 
-  // Giả lập độ trễ mạng trong môi trường Mock
   await new Promise((r) => setTimeout(r, 200));
 
   const currentOrders = getStoredMockOrders();
-  const { status, search, sort = 'newest', page = 1, size = 20 } = params;
+  const { search, sort = 'newest', page = 1, size = 20 } = params;
 
-  let items = [...currentOrders.items];
+  let items = (currentOrders.items || []).map(normalizeSellerOrder);
 
-  if (status && status !== 'all') {
-    items = items.filter((item) => item.status_type === status);
+  if (beStatus) {
+    items = items.filter((item) => item.status === beStatus);
   }
 
   if (search) {
@@ -71,16 +103,16 @@ export const getSellerOrders = async (params = {}) => {
     items = items.filter(
       (item) =>
         (item.id || '').toLowerCase().includes(q) ||
-        (item.customer || '').toLowerCase().includes(q) ||
+        (item.orderNumber || '').toLowerCase().includes(q) ||
+        (item.buyerNameMasked || '').toLowerCase().includes(q) ||
         (item.product || '').toLowerCase().includes(q)
     );
   }
 
-  const parseAmountVal = (o) => Number(String(o.cod_amount || o.amount || '0').replace(/\D/g, '')) || 0;
   if (sort === 'amount_desc') {
-    items.sort((a, b) => parseAmountVal(b) - parseAmountVal(a));
+    items.sort((a, b) => b.grandTotal - a.grandTotal);
   } else if (sort === 'amount_asc') {
-    items.sort((a, b) => parseAmountVal(a) - parseAmountVal(b));
+    items.sort((a, b) => a.grandTotal - b.grandTotal);
   } else if (sort === 'oldest') {
     items.reverse();
   }
@@ -92,7 +124,7 @@ export const getSellerOrders = async (params = {}) => {
   const paged = items.slice(start, start + sizeNum);
 
   return {
-    metrics: currentOrders.metrics,
+    metrics: currentOrders.metrics || [],
     items: paged,
     total,
     page: pageNum,
@@ -102,45 +134,182 @@ export const getSellerOrders = async (params = {}) => {
 };
 
 /**
- * Lấy chi tiết đơn hàng
- * @param {string} orderId
+ * Lấy số lượng đơn thực tế theo từng trạng thái cho 4 thẻ tổng quan từ meta.total của GET /seller/orders.
  */
-export const getSellerOrderById = async (orderId) => {
-  if (!isMockMode()) {
-    const res = await apiClient.get(`/seller/orders/${orderId}`);
-    return res?.data || res;
+export const getSellerOrderStatusCounts = async (shopId) => {
+  const targetStatuses = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
+
+  if (isMockMode()) {
+    const currentOrders = getStoredMockOrders();
+    const normalized = (currentOrders.items || []).map(normalizeSellerOrder);
+    return targetStatuses.reduce((acc, st) => {
+      acc[st] = normalized.filter((o) => o.status === st).length;
+      return acc;
+    }, {});
   }
 
-  const currentOrders = getStoredMockOrders();
-  const found = currentOrders.items.find((item) => item.id === orderId);
-  if (!found) {
-    throw new Error(`Không tìm thấy đơn hàng ${orderId}`);
-  }
-  return found;
+  const settled = await Promise.allSettled(
+    targetStatuses.map((status) =>
+      getSellerOrders({ status, page: 1, size: 1, ...(shopId ? { shop_id: shopId } : {}) })
+    )
+  );
+
+  return targetStatuses.reduce((acc, st, idx) => {
+    const entry = settled[idx];
+    acc[st] = entry.status === 'fulfilled' ? Number(entry.value?.total ?? 0) : null;
+    return acc;
+  }, {});
 };
 
 /**
- * Xử lý hoặc bàn giao vận chuyển đơn hàng (SLA Fulfill)
- * @param {string} orderId
- * @param {Object} payload - { action: 'ACCEPT'|'SHIP', carrier, version }
+ * Lấy chi tiết đơn hàng: GET /api/v1/seller/orders/{orderId}
  */
-export const fulfillSellerOrder = async (orderId, { action = 'ACCEPT', carrier, version = 1 } = {}) => {
+export const getSellerOrderById = async (orderId, options = {}) => {
+  if (!isMockMode()) {
+    const res = await apiClient.get(`/seller/orders/${encodeURIComponent(orderId)}`, {
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    const detail = unwrapApiResponse(res);
+    return detail ? normalizeSellerOrder(detail) : null;
+  }
+
+  const currentOrders = getStoredMockOrders();
+  const found = currentOrders.items.find((item) => item.id === orderId || item.order_number === orderId);
+  if (!found) {
+    throw new Error(`Không tìm thấy đơn hàng ${orderId}`);
+  }
+  return normalizeSellerOrder(found);
+};
+
+/**
+ * Lấy thông tin hóa đơn điện tử phía người bán: GET /api/v1/seller/orders/{orderId}/invoice
+ * Lưu ý: InvoiceDownloadController `/orders/{id}/invoice/pdf` hiện chỉ cấp quyền Buyer;
+ * Seller chỉ đọc JSON metadata từ endpoint này.
+ */
+export const getSellerOrderInvoice = async (orderId, options = {}) => {
+  if (!isMockMode()) {
+    const res = await apiClient.get(`/seller/orders/${encodeURIComponent(orderId)}/invoice`, {
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    const data = unwrapApiResponse(res);
+    if (!data) return null;
+    return {
+      ...data,
+      taxBreakdownParsed: parseInvoiceTaxBreakdown(data.tax_breakdown),
+    };
+  }
+
+  await new Promise((r) => setTimeout(r, 150));
+  const detail = await getSellerOrderById(orderId);
+  if (['PENDING_INVENTORY', 'PENDING_PAYMENT', 'CANCELLED'].includes(detail.status)) {
+    const err = new Error('Hóa đơn chưa phát hành');
+    err.response = {
+      status: 409,
+      data: { error: { code: 'ORDER_INVOICE_NOT_READY', message: 'Hóa đơn chưa phát hành' } },
+    };
+    throw err;
+  }
+  return {
+    invoice_id: `inv-${orderId}`,
+    order_id: detail.id,
+    status: 'ISSUED',
+    invoice_number: `INV-${String(detail.orderNumber || orderId).replace(/[^A-Z0-9]/gi, '').slice(-8)}`,
+    total_amount: detail.grandTotal,
+    tax_breakdown: JSON.stringify({ vat_rate: '8%', tax_amount: detail.amounts.tax || 0 }),
+    taxBreakdownParsed: { vat_rate: '8%', tax_amount: detail.amounts.tax || 0 },
+    pdf_url: `/api/v1/orders/${detail.id}/invoice/pdf`,
+    issued_at: detail.createdAt || new Date().toISOString(),
+  };
+};
+
+/**
+ * Lấy ảnh cover sản phẩm bổ sung từ Product Catalog Service (`GET /api/v1/products/{productId}`).
+ * Không làm lỗi chi tiết đơn hàng nếu sản phẩm đã bị ẩn/xóa hoặc mạng chậm.
+ */
+export const getProductCoverMap = async (productIds = [], options = {}) => {
+  const uniqueIds = Array.from(
+    new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return {};
+
+  const result = {};
+  const missingIds = [];
+
+  for (const id of uniqueIds) {
+    if (productCoverCache.has(id)) {
+      result[id] = productCoverCache.get(id);
+    } else {
+      missingIds.push(id);
+    }
+  }
+
+  if (missingIds.length === 0) return result;
+
+  if (isMockMode()) {
+    const mockProducts = SELLER_MOCK_DATA.products?.items || [];
+    for (const id of missingIds) {
+      const matched = mockProducts.find((p) => p.id === id || p.code === id);
+      const url = matched?.image || '';
+      if (url) productCoverCache.set(id, url);
+      result[id] = url;
+    }
+    return result;
+  }
+
+  const settled = await Promise.allSettled(
+    missingIds.map((id) =>
+      apiClient.get(`/products/${encodeURIComponent(id)}`, {
+        ...(options.signal ? { signal: options.signal } : {}),
+      })
+    )
+  );
+
+  missingIds.forEach((id, idx) => {
+    const entry = settled[idx];
+    if (entry.status === 'fulfilled') {
+      const cover = extractProductCoverUrl(entry.value);
+      if (cover) {
+        productCoverCache.set(id, cover);
+      }
+      result[id] = cover || '';
+    } else {
+      result[id] = '';
+    }
+  });
+
+  return result;
+};
+
+/**
+ * Xử lý hoặc bàn giao vận chuyển đơn hàng: PATCH /api/v1/seller/orders/{orderId}/fulfill
+ * - ACCEPT: CONFIRMED -> PROCESSING
+ * - SHIP: PROCESSING -> SHIPPED (HTTP 200) hoặc PENDING_RECONCILIATION (HTTP 202)
+ */
+export const fulfillSellerOrder = async (
+  orderId,
+  { action = 'ACCEPT', carrier, version = 1, idempotencyKey } = {}
+) => {
+  const cleanAction = String(action || 'ACCEPT').trim().toUpperCase();
+  const body =
+    cleanAction === 'SHIP'
+      ? { action: 'SHIP', carrier, version }
+      : { action: 'ACCEPT', version };
+
   if (!isMockMode()) {
     try {
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `fulfill-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const resolvedKey = idempotencyKey || generateIdempotencyKey('fulfill');
       const res = await apiClient.patch(
-        `/seller/orders/${orderId}/fulfill`,
-        {
-          action,
-          carrier,
-          version,
-        },
-        { headers: { 'Idempotency-Key': idempotencyKey } }
+        `/seller/orders/${encodeURIComponent(orderId)}/fulfill`,
+        body,
+        { headers: { 'Idempotency-Key': resolvedKey } }
       );
-      return res?.data || res;
+      const payload = unwrapApiResponse(res) || res;
+      const isPendingReconciliation = payload?.status === 'PENDING_RECONCILIATION';
+      return {
+        ...payload,
+        isPendingReconciliation,
+        idempotencyKey: resolvedKey,
+      };
     } catch (err) {
       console.warn(`Lỗi gọi PATCH /seller/orders/${orderId}/fulfill:`, err);
       throw err;
@@ -151,47 +320,62 @@ export const fulfillSellerOrder = async (orderId, { action = 'ACCEPT', carrier, 
   const currentOrders = getStoredMockOrders();
   const updatedItems = currentOrders.items.map((item) => {
     if (item.id === orderId) {
-      if (action === 'SHIP') {
+      if (cleanAction === 'SHIP') {
         return {
           ...item,
-          status: 'Đang giao',
+          status: 'SHIPPED',
           status_type: 'shipping',
           carrier: carrier || item.carrier,
-          sla: 'Đang giao',
+          version: (item.version || 1) + 1,
         };
       }
       return {
         ...item,
-        status: 'Chuẩn bị hàng',
+        status: 'PROCESSING',
         status_type: 'preparing',
         carrier: carrier || item.carrier,
+        version: (item.version || 1) + 1,
       };
     }
     return item;
   });
 
-  const updatedOrders = {
-    ...currentOrders,
-    items: updatedItems,
+  saveStoredMockOrders({ ...currentOrders, items: updatedItems });
+  return {
+    order_id: orderId,
+    status: cleanAction === 'SHIP' ? 'SHIPPED' : 'PROCESSING',
+    version: version + 1,
+    isPendingReconciliation: false,
   };
-  saveStoredMockOrders(updatedOrders);
-  return { success: true, orderId, action, carrier };
 };
 
 /**
- * Xác nhận đơn hàng hàng loạt
- * @param {Array<string>} orderIds
+ * Xác nhận đơn hàng hàng loạt: POST /api/v1/seller/orders/bulk-accept
  */
-export const bulkAcceptSellerOrders = async (orderIds = []) => {
+export const bulkAcceptSellerOrders = async (orderIds = [], { idempotencyKey } = {}) => {
   if (!isMockMode()) {
     try {
-      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+      const resolvedKey = idempotencyKey || generateIdempotencyKey('bulk');
       const res = await apiClient.post(
         '/seller/orders/bulk-accept',
         { order_ids: orderIds },
-        { headers: { 'Idempotency-Key': idempotencyKey } }
+        { headers: { 'Idempotency-Key': resolvedKey } }
       );
-      return res?.data || res;
+      const inner = res?.data && typeof res.data === 'object' ? res.data : res;
+      const succeeded = Array.isArray(inner?.succeeded) ? inner.succeeded : [];
+      const failed = Array.isArray(inner?.failed) ? inner.failed : [];
+      const meta = res?.meta || {
+        requested: orderIds.length,
+        succeeded_count: succeeded.length,
+        failed_count: failed.length,
+      };
+      return {
+        ...res,
+        succeeded,
+        failed,
+        meta,
+        idempotencyKey: resolvedKey,
+      };
     } catch (err) {
       console.warn('Lỗi gọi API /seller/orders/bulk-accept:', err);
       throw err;
@@ -200,35 +384,37 @@ export const bulkAcceptSellerOrders = async (orderIds = []) => {
 
   await new Promise((r) => setTimeout(r, 400));
   const currentOrders = getStoredMockOrders();
+  const succeeded = [];
   const updatedItems = currentOrders.items.map((item) => {
     if (orderIds.includes(item.id)) {
+      succeeded.push({ order_id: item.id, status: 'PROCESSING', version: (item.version || 1) + 1 });
       return {
         ...item,
-        status: 'Chuẩn bị hàng',
+        status: 'PROCESSING',
         status_type: 'preparing',
+        version: (item.version || 1) + 1,
       };
     }
     return item;
   });
 
-  const updatedOrders = {
-    ...currentOrders,
-    items: updatedItems,
+  saveStoredMockOrders({ ...currentOrders, items: updatedItems });
+  return {
+    data: { succeeded, failed: [] },
+    succeeded,
+    failed: [],
+    meta: { requested: orderIds.length, succeeded_count: succeeded.length, failed_count: 0 },
   };
-  saveStoredMockOrders(updatedOrders);
-  return { success: true, count: orderIds.length };
 };
 
 /**
  * Lấy thông tin vận đơn của đơn hàng phía Seller: GET /api/v1/seller/orders/{orderId}/shipment
- * @param {string} orderId
- * @param {Object} options - { signal }
  */
 export const getSellerOrderShipment = async (orderId, options = {}) => {
   if (!orderId) return null;
   if (!isMockMode()) {
     try {
-      const res = await apiClient.get(`/seller/orders/${orderId}/shipment`, {
+      const res = await apiClient.get(`/seller/orders/${encodeURIComponent(orderId)}/shipment`, {
         signal: options.signal,
       });
       return unwrapApiResponse(res) || null;
@@ -276,13 +462,15 @@ export const getSellerOrderShipment = async (orderId, options = {}) => {
 };
 
 /**
- * Lấy danh sách hãng vận chuyển và so sánh biểu phí trước khi giao hàng (MISS-003)
- * @param {string} orderId
+ * Lấy danh sách hãng vận chuyển và biểu phí: GET /api/v1/seller/orders/{orderId}/shipment/carriers
  */
-export const getShipmentCarriers = async (orderId) => {
+export const getShipmentCarriers = async (orderId, options = {}) => {
   if (!isMockMode()) {
-    const res = await apiClient.get(`/seller/orders/${orderId}/shipment/carriers`);
-    return res?.data || res;
+    const res = await apiClient.get(
+      `/seller/orders/${encodeURIComponent(orderId)}/shipment/carriers`,
+      ...(options.signal ? [{ signal: options.signal }] : [])
+    );
+    return unwrapApiResponse(res) || res;
   }
 
   await new Promise((r) => setTimeout(r, 250));
@@ -320,26 +508,31 @@ export const getShipmentCarriers = async (orderId) => {
 };
 
 /**
- * Xuất danh sách đơn hàng ra file Excel hoặc CSV (MISS-006)
- * @param {Object} params - { status, from, to, format }
+ * Xuất danh sách đơn hàng ra file Excel hoặc CSV: GET /api/v1/seller/orders/export
  */
 export const exportSellerOrders = async (params = {}) => {
-  const exportFormat = params.format || 'xlsx';
+  const exportFormat = String(params.format || 'xlsx').toLowerCase() === 'csv' ? 'csv' : 'xlsx';
+  const beStatus = mapSellerTabToBeStatus(params.status);
+  const fromIso = formatExportDateToUtcIso(params.from, false);
+  const toIso = formatExportDateToUtcIso(params.to, true);
+
   if (!isMockMode()) {
     const res = await apiClient.get('/seller/orders/export', {
       params: {
-        ...params,
+        ...(params.shop_id ? { shop_id: params.shop_id } : {}),
+        ...(beStatus ? { status: beStatus } : {}),
+        ...(fromIso ? { from: fromIso } : {}),
+        ...(toIso ? { to: toIso } : {}),
         format: exportFormat,
       },
     });
-    return res?.data || res;
+    return unwrapApiResponse(res) || res;
   }
 
   await new Promise((r) => setTimeout(r, 500));
   const currentOrders = getStoredMockOrders();
   const count = currentOrders?.items?.length || 0;
 
-  // Tạo mock signed download URL
   return {
     export_url: `https://storage.example/signed-download/orders-export-${Date.now()}.${exportFormat}`,
     format: exportFormat,
@@ -350,20 +543,24 @@ export const exportSellerOrders = async (params = {}) => {
 };
 
 /**
- * Hủy đơn hàng phía người bán theo quy định (MISS-007)
- * @param {string} orderId
- * @param {Object} payload - { reason, version }
+ * Hủy đơn hàng phía người bán: POST /api/v1/seller/orders/{orderId}/cancel
+ * Strict payload: { reason, version } kèm Idempotency-Key.
  */
-export const cancelSellerOrder = async (orderId, { reason = 'SELLER_REQUEST', version = 1 } = {}) => {
+export const cancelSellerOrder = async (
+  orderId,
+  { reason = 'SELLER_REQUEST', version = 1, idempotencyKey } = {}
+) => {
+  const cleanReason = String(reason || 'SELLER_REQUEST').trim().slice(0, 500) || 'SELLER_REQUEST';
+
   if (!isMockMode()) {
     try {
-      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+      const resolvedKey = idempotencyKey || generateIdempotencyKey('cancel');
       const res = await apiClient.post(
-        `/seller/orders/${orderId}/cancel`,
-        { reason, version },
-        { headers: { 'Idempotency-Key': idempotencyKey } }
+        `/seller/orders/${encodeURIComponent(orderId)}/cancel`,
+        { reason: cleanReason, version },
+        { headers: { 'Idempotency-Key': resolvedKey } }
       );
-      return res?.data || res;
+      return unwrapApiResponse(res) || res;
     } catch (err) {
       console.warn(`Lỗi gọi POST /seller/orders/${orderId}/cancel:`, err);
       throw err;
@@ -376,24 +573,20 @@ export const cancelSellerOrder = async (orderId, { reason = 'SELLER_REQUEST', ve
     if (item.id === orderId) {
       return {
         ...item,
-        status: 'Đã hủy',
+        status: 'CANCELLED',
         status_type: 'cancelled',
-        cancel_reason: reason,
+        cancel_reason: cleanReason,
         version: (item.version || 1) + 1,
       };
     }
     return item;
   });
 
-  const updatedOrders = {
-    ...currentOrders,
-    items: updatedItems,
-  };
-  saveStoredMockOrders(updatedOrders);
+  saveStoredMockOrders({ ...currentOrders, items: updatedItems });
   return {
     order_id: orderId,
     status: 'CANCELLED',
-    reason,
+    reason: 'SELLER_REQUEST',
     version: version + 1,
   };
 };

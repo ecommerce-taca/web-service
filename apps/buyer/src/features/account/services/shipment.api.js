@@ -9,7 +9,7 @@ export const shipmentApi = {
   getOrderShipment: async (orderId, options = {}) => {
     if (!isMockMode()) {
       try {
-        const response = await apiClient.get(`/orders/${orderId}/shipment`, {
+        const response = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/shipment`, {
           signal: options.signal,
         });
         const data = unwrapApiResponse(response);
@@ -22,7 +22,6 @@ export const shipmentApi = {
         if (err?.response?.status === 404) {
           return createResponseEnvelope(null);
         }
-        console.error(`API Gateway GET /orders/${orderId}/shipment failed:`, err);
         throw err;
       }
     }

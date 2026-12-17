@@ -29,17 +29,20 @@ import { orderApi } from '../../src/features/orders/services/order.api';
 import {
   canPayOrderWithVnpay,
   getOrderStatusMeta,
+  getPaymentStatusMeta,
   isDeliveredStatus,
   ORDER_STATUS_TABS,
 } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
-import { formatDateVi, formatPriceVnd } from '../../src/lib/format';
+import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function OrdersScreen() {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
   const [activeStatus, setActiveStatus] = useState('ALL');
+  const [pageSize, setPageSize] = useState(30);
 
   const {
     data,
@@ -49,12 +52,14 @@ export default function OrdersScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['orders', 'list', activeStatus],
-    queryFn: () => orderApi.getOrders({ status: activeStatus, size: 30 }),
+    queryKey: ['orders', 'list', userScopeKey, activeStatus, pageSize],
+    queryFn: () => orderApi.getOrders({ status: activeStatus, size: pageSize }),
     enabled: isAuthenticated,
   });
 
   const orders = data?.items || [];
+  const totalOrders = Number(data?.total ?? orders.length);
+  const hasMoreOrders = orders.length < totalOrders;
 
   if (!isAuthenticated) {
     return (
@@ -95,7 +100,10 @@ export default function OrdersScreen() {
             return (
               <Pressable
                 key={tab.id}
-                onPress={() => setActiveStatus(tab.id)}
+                onPress={() => {
+                  setActiveStatus(tab.id);
+                  setPageSize(30);
+                }}
                 className={`rounded-pill border px-3.5 py-1.5 ${
                   active
                     ? 'border-taca-buyer bg-taca-buyer-light'
@@ -157,8 +165,10 @@ export default function OrdersScreen() {
         >
           {orders.map((order) => {
             const statusMeta = getOrderStatusMeta(order.status);
+            const paymentMeta = getPaymentStatusMeta(order.payment?.status, order.payment?.method);
             const firstItem = order.items[0];
             const extraCount = Math.max(0, order.items.length - 1);
+            const showSummaryLayout = order.isSummaryOnly || order.items.length === 0;
             const showPayVnpay =
               canPayOrderWithVnpay(order) && Boolean(order.payment?.paymentId);
             const showReview = isDeliveredStatus(order.status) && Boolean(firstItem);
@@ -169,22 +179,42 @@ export default function OrdersScreen() {
                 onPress={() => router.push(`/account/order/${order.id}`)}
                 className="overflow-hidden rounded-card border border-taca-border bg-white p-4"
               >
-                {/* Top Shop + Status */}
+                {/* Top Header + Status */}
                 <View className="flex-row items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <View className="flex-1 flex-row items-center gap-1.5">
-                    <Store size={14} color="#0068A0" />
+                    {order.hasShopName ? (
+                      <Store size={14} color="#0068A0" />
+                    ) : (
+                      <Package size={14} color="#0068A0" />
+                    )}
                     <Text
                       numberOfLines={1}
                       className="text-xs font-bold text-taca-text-main"
                     >
-                      {order.shopName}
+                      {order.hasShopName
+                        ? order.shopName
+                        : `Đơn #${order.orderNumber}`}
                     </Text>
                   </View>
                   <Badge label={statusMeta.label} variant={statusMeta.variant} />
                 </View>
 
-                {/* First Item Preview */}
-                {firstItem ? (
+                {/* Summary or First Item Preview */}
+                {showSummaryLayout ? (
+                  <View className="mt-3 flex-row items-center justify-between gap-2 rounded-control bg-taca-surface p-3">
+                    <View className="flex-1 gap-1">
+                      <Text className="text-xs font-semibold text-taca-text-main">
+                        {order.payment?.method === 'VNPAY'
+                          ? 'Thanh toán VNPAY QR'
+                          : 'Thanh toán khi nhận hàng (COD)'}
+                      </Text>
+                      <Text className="text-[11px] text-taca-text-muted">
+                        Chạm để xem chi tiết sản phẩm & vận đơn
+                      </Text>
+                    </View>
+                    <Badge label={paymentMeta.label} variant={paymentMeta.variant} />
+                  </View>
+                ) : (
                   <View className="mt-3 flex-row items-center gap-3">
                     <View className="h-16 w-16 items-center justify-center overflow-hidden rounded-control border border-slate-100 bg-taca-surface">
                       {firstItem.image ? (
@@ -219,7 +249,7 @@ export default function OrdersScreen() {
                       </View>
                     </View>
                   </View>
-                ) : null}
+                )}
 
                 {extraCount > 0 ? (
                   <Text className="mt-2 text-[11px] text-taca-text-muted">
@@ -234,7 +264,7 @@ export default function OrdersScreen() {
                       #{order.orderNumber} · {formatDateVi(order.createdAt)}
                     </Text>
                     <Text className="mt-0.5 text-sm font-bold text-taca-sale">
-                      {formatPriceVnd(order.amounts.grandTotal)}
+                      {formatCurrencyVnd(order.amounts.grandTotal)}
                     </Text>
                   </View>
 
@@ -288,6 +318,14 @@ export default function OrdersScreen() {
               </Pressable>
             );
           })}
+          {hasMoreOrders ? (
+            <Button
+              title={`Xem thêm đơn hàng (${orders.length}/${totalOrders})`}
+              variant="outline"
+              loading={isRefetching}
+              onPress={() => setPageSize((s) => s + 30)}
+            />
+          ) : null}
         </ScrollView>
       )}
     </SafeAreaView>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -15,7 +15,9 @@ import {
   AlertCircle,
   Check,
   ChevronLeft,
+  Clock,
   CreditCard,
+  FileText,
   MapPin,
   Package,
   RotateCcw,
@@ -40,6 +42,7 @@ import { orderApi } from '../../../src/features/orders/services/order.api';
 import {
   CANCEL_ORDER_REASONS,
   canPayOrderWithVnpay,
+  createCheckoutIdempotencyKey,
   getOrderStatusMeta,
   getPaymentStatusMeta,
   hasValidReorderItems,
@@ -47,18 +50,25 @@ import {
   isDeliveredStatus,
 } from '../../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../../src/lib/api';
-import { formatDateVi, formatPriceVnd } from '../../../src/lib/format';
+import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../../src/lib/format';
 
 export default function OrderDetailScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams();
   const orderId = Array.isArray(params.id) ? params.id[0] : params.id;
+  return <OrderDetailContent key={orderId || 'none'} orderId={orderId} />;
+}
+
+function OrderDetailContent({ orderId }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { addItem } = useCart();
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState(CANCEL_ORDER_REASONS[0].code);
   const [actionNotice, setActionNotice] = useState({ type: '', text: '' });
+  const [invoiceData, setInvoiceData] = useState(null);
+  const [invoiceNotice, setInvoiceNotice] = useState('');
+  const cancelKeyRef = useRef(createCheckoutIdempotencyKey());
 
   const {
     data: order,
@@ -73,10 +83,54 @@ export default function OrderDetailScreen() {
     enabled: Boolean(orderId),
   });
 
-  const { data: shipment } = useQuery({
+  const { data: shipment, refetch: refetchShipment } = useQuery({
     queryKey: ['orders', 'shipment', orderId],
     queryFn: () => orderApi.getOrderShipment(orderId),
     enabled: Boolean(orderId),
+  });
+
+  const { data: statusTimeline, refetch: refetchTimeline } = useQuery({
+    queryKey: ['orders', 'status-timeline', orderId],
+    queryFn: () => orderApi.getOrderStatusTimeline(orderId),
+    enabled: Boolean(orderId),
+  });
+
+  const handleRefreshAll = () => {
+    refetch();
+    refetchShipment();
+    refetchTimeline();
+  };
+
+  const missingProductIds = (order?.items || [])
+    .filter((it) => !it.image && it.productId)
+    .map((it) => it.productId);
+
+  const { data: coverMap } = useQuery({
+    queryKey: ['orders', 'product-covers', orderId, missingProductIds.join(',')],
+    queryFn: () => orderApi.getProductCoverMap(missingProductIds),
+    enabled: Boolean(orderId && missingProductIds.length > 0),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const invoiceMutation = useMutation({
+    mutationFn: () => orderApi.getOrderInvoice(orderId),
+    onSuccess: (inv) => {
+      setInvoiceNotice('');
+      setInvoiceData(inv);
+    },
+    onError: (err) => {
+      setInvoiceData(null);
+      const code = err?.response?.data?.error?.code;
+      if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+        setInvoiceNotice(
+          'Hóa đơn điện tử chưa phát hành. Hệ thống sẽ phát hành sau khi đơn được xác nhận và thanh toán.'
+        );
+      } else {
+        setInvoiceNotice(
+          getSafeErrorMessage(err, 'Không thể kiểm tra hóa đơn điện tử lúc này.')
+        );
+      }
+    },
   });
 
   const cancelMutation = useMutation({
@@ -84,6 +138,7 @@ export default function OrderDetailScreen() {
       orderApi.cancelOrder(order.id, {
         version: order.version,
         reason: selectedReason,
+        idempotencyKey: cancelKeyRef.current,
       }),
     onSuccess: () => {
       setCancelModalVisible(false);
@@ -178,7 +233,7 @@ export default function OrderDetailScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
-              onRefresh={refetch}
+              onRefresh={handleRefreshAll}
               tintColor="#0068A0"
               colors={['#0068A0']}
             />
@@ -225,6 +280,35 @@ export default function OrderDetailScreen() {
               ) : null}
             </View>
           </View>
+
+          {/* Lịch sử trạng thái đơn hàng (GET /orders/{id}/status) */}
+          {Array.isArray(statusTimeline) && statusTimeline.length > 0 ? (
+            <View className="rounded-card border border-taca-border bg-white p-4">
+              <View className="flex-row items-center gap-2">
+                <Clock size={16} color="#0068A0" />
+                <Text className="text-sm font-bold text-taca-text-main">
+                  Tiến trình đơn hàng
+                </Text>
+              </View>
+              <View className="mt-2.5 gap-2">
+                {statusTimeline.map((entry, idx) => (
+                  <View
+                    key={`${entry.status}-${idx}`}
+                    className="flex-row items-center justify-between"
+                  >
+                    <Text className="text-xs font-semibold text-taca-text-main">
+                      {entry.label}
+                    </Text>
+                    {entry.occurredAt ? (
+                      <Text className="text-[11px] text-taca-text-muted">
+                        {formatDateVi(entry.occurredAt)}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           {/* Shipment Tracking Timeline (shipment-service) */}
           {shipment ? (
@@ -330,16 +414,18 @@ export default function OrderDetailScreen() {
               </Text>
             </View>
 
-            {order.items.map((item, idx) => (
+            {order.items.map((item, idx) => {
+              const thumbUrl = item.image || coverMap?.[item.productId];
+              return (
               <View
                 key={`${item.id}-${idx}`}
                 className={`px-4 py-3 ${idx > 0 ? 'border-t border-slate-100' : ''}`}
               >
                 <View className="flex-row items-center gap-3">
                   <View className="h-16 w-16 items-center justify-center overflow-hidden rounded-control border border-slate-100 bg-taca-surface">
-                    {item.image ? (
+                    {thumbUrl ? (
                       <Image
-                        source={{ uri: item.image }}
+                        source={{ uri: thumbUrl }}
                         contentFit="cover"
                         style={{ width: '100%', height: '100%' }}
                       />
@@ -394,7 +480,8 @@ export default function OrderDetailScreen() {
                   </View>
                 ) : null}
               </View>
-            ))}
+              );
+            })}
           </View>
 
           {/* Tổng tiền */}
@@ -402,20 +489,20 @@ export default function OrderDetailScreen() {
             <View className="flex-row justify-between">
               <Text className="text-xs text-taca-text-muted">Tạm tính</Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatPriceVnd(order.amounts.subtotal)}
+                {formatCurrencyVnd(order.amounts.subtotal)}
               </Text>
             </View>
             <View className="flex-row justify-between">
               <Text className="text-xs text-taca-text-muted">Phí vận chuyển</Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatPriceVnd(order.amounts.shippingFee)}
+                {formatCurrencyVnd(order.amounts.shippingFee)}
               </Text>
             </View>
             {order.amounts.freeshipDiscount > 0 ? (
               <View className="flex-row justify-between">
                 <Text className="text-xs text-taca-text-muted">Giảm vận chuyển</Text>
                 <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatPriceVnd(order.amounts.freeshipDiscount)}
+                  -{formatCurrencyVnd(order.amounts.freeshipDiscount)}
                 </Text>
               </View>
             ) : null}
@@ -423,7 +510,7 @@ export default function OrderDetailScreen() {
               <View className="flex-row justify-between">
                 <Text className="text-xs text-taca-text-muted">Giảm giá Voucher</Text>
                 <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatPriceVnd(order.amounts.discount)}
+                  -{formatCurrencyVnd(order.amounts.discount)}
                 </Text>
               </View>
             ) : null}
@@ -432,7 +519,7 @@ export default function OrderDetailScreen() {
                 {order.appliedVouchers.map((av, idx) => (
                   <Badge
                     key={`${av.voucherId || av.code}-${idx}`}
-                    label={`${av.code} (-${formatPriceVnd(av.discountAmount)})`}
+                    label={`${av.code} (-${formatCurrencyVnd(av.discountAmount)})`}
                     variant={av.scope === 'FREESHIP' ? 'success' : 'info'}
                   />
                 ))}
@@ -443,14 +530,60 @@ export default function OrderDetailScreen() {
                 Tổng thanh toán
               </Text>
               <Text className="text-base font-bold text-taca-sale">
-                {formatPriceVnd(order.amounts.grandTotal)}
+                {formatCurrencyVnd(order.amounts.grandTotal)}
               </Text>
             </View>
             {order.amounts.tax > 0 ? (
               <Text className="text-right text-[11px] text-slate-400">
-                Đã bao gồm VAT ({formatPriceVnd(order.amounts.tax)})
+                Đã bao gồm VAT ({formatCurrencyVnd(order.amounts.tax)})
               </Text>
             ) : null}
+          </View>
+
+          {/* Hóa đơn điện tử (GET /orders/{id}/invoice) */}
+          <View className="gap-2.5 rounded-card border border-taca-border bg-white p-4">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center gap-2">
+                <FileText size={16} color="#0068A0" />
+                <Text className="text-sm font-bold text-taca-text-main">
+                  Hóa đơn điện tử
+                </Text>
+              </View>
+              {invoiceData?.status === 'ISSUED' ? (
+                <Badge label="Đã phát hành" variant="success" />
+              ) : null}
+            </View>
+
+            {invoiceNotice ? (
+              <Text className="text-xs leading-5 text-amber-800">
+                {invoiceNotice}
+              </Text>
+            ) : null}
+
+            {invoiceData ? (
+              <View className="gap-1 rounded-control bg-taca-surface p-3">
+                <Text className="text-xs font-semibold text-taca-text-main">
+                  Số hóa đơn: {invoiceData.invoiceNumber || '—'}
+                </Text>
+                <Text className="text-xs text-taca-text-muted">
+                  Tổng tiền: {formatCurrencyVnd(invoiceData.totalAmount)}
+                </Text>
+                {invoiceData.issuedAt ? (
+                  <Text className="text-[11px] text-slate-400">
+                    Ngày phát hành: {formatDateVi(invoiceData.issuedAt)}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <Button
+                title="Kiểm tra thông tin hóa đơn"
+                variant="outline"
+                size="sm"
+                loading={invoiceMutation.isPending}
+                icon={<FileText size={14} color="#0068A0" />}
+                onPress={() => invoiceMutation.mutate()}
+              />
+            )}
           </View>
 
           {/* Actions */}
@@ -487,7 +620,10 @@ export default function OrderDetailScreen() {
                 title="Hủy đơn hàng"
                 variant="outline"
                 textClassName="text-taca-sale"
-                onPress={() => setCancelModalVisible(true)}
+                onPress={() => {
+                  cancelKeyRef.current = createCheckoutIdempotencyKey();
+                  setCancelModalVisible(true);
+                }}
               />
             ) : null}
           </View>
@@ -518,7 +654,10 @@ export default function OrderDetailScreen() {
                 return (
                   <Pressable
                     key={r.code}
-                    onPress={() => setSelectedReason(r.code)}
+                    onPress={() => {
+                      cancelKeyRef.current = createCheckoutIdempotencyKey();
+                      setSelectedReason(r.code);
+                    }}
                     className={`flex-row items-center justify-between rounded-control border p-3 ${
                       active
                         ? 'border-taca-buyer bg-taca-buyer-light/40'

@@ -208,7 +208,12 @@ export const normalizeError = (error, options = {}) => {
   const rawStatus = response?.status ?? error?.status;
   const status = typeof rawStatus === 'number' && Number.isFinite(rawStatus) ? rawStatus : null;
 
-  const data = response?.data && typeof response.data === 'object' ? response.data : null;
+  const rawData = response?.data;
+  const isBlobData =
+    rawData &&
+    typeof rawData === 'object' &&
+    ((typeof Blob !== 'undefined' && rawData instanceof Blob) || typeof rawData.text === 'function');
+  const data = rawData && typeof rawData === 'object' && !isBlobData ? rawData : null;
   const errorEnvelope = data?.error && typeof data.error === 'object' ? data.error : null;
 
   const rawCode =

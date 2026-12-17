@@ -9,10 +9,19 @@ const {
   CHECKOUT_INTENT_MODES,
   saveCheckoutIntent,
   getCheckoutIntent,
+  readCheckoutIntentRaw,
+  parseCheckoutIntentRaw,
   clearCheckoutIntent,
   promoteCheckoutIntentOwner,
   resolveCheckoutItemsFromIntent,
 } = await import('../apps/buyer/src/features/checkout/utils/checkoutIntent.js');
+
+const { executeCheckoutSubmit } = await import(
+  '../apps/buyer/src/features/checkout/utils/checkoutSubmission.js'
+);
+const { createCheckoutAttemptTracker } = await import(
+  '../apps/buyer/src/features/checkout/utils/checkoutIdempotency.js'
+);
 
 const {
   cartApi,
@@ -622,5 +631,95 @@ describe('BUY_NOW Reload & Single-POST Idempotency Regression', () => {
     });
     assert.equal(resolved.mode, CHECKOUT_INTENT_MODES.CART_CHECKOUT);
     assert.deepEqual(resolved.items.map((i) => i.id), ['i-1']);
+  });
+
+  it('8. parseCheckoutIntentRaw produces deterministic intent without redundant storage reads', () => {
+    saveCheckoutIntent({
+      mode: CHECKOUT_INTENT_MODES.BUY_NOW,
+      items: [{ productId: 'prod-1', skuId: 'sku-1', quantity: 2, price: 150000 }],
+      ownerKey: 'user:u1',
+      now: 1000,
+      ttlMs: 60000,
+    });
+    const raw = readCheckoutIntentRaw();
+    assert.equal(typeof raw, 'string');
+    const parsed = parseCheckoutIntentRaw(raw, { ownerKey: 'user:u1', now: 2000 });
+    assert.equal(parsed.valid, true);
+    assert.equal(parsed.intent.items[0].quantity, 2);
+
+    const missing = parseCheckoutIntentRaw(null);
+    assert.deepEqual(missing, { valid: false, intent: null, reason: 'MISSING' });
+  });
+
+  it('9. executeCheckoutSubmit preserves checkoutIntent on 4xx/409 error and clears it only on success', async () => {
+    saveCheckoutIntent({
+      mode: CHECKOUT_INTENT_MODES.CART_CHECKOUT,
+      items: [{ itemId: 'ci-1', productId: 'prod-1', skuId: 'sku-1', quantity: 1, price: 200000 }],
+      ownerKey: 'user:u1',
+    });
+
+    const tracker = createCheckoutAttemptTracker();
+    let shouldFail = true;
+    let checkoutErrorMsg = '';
+    const mockOrderApi = {
+      createOrder: async () => {
+        if (shouldFail) {
+          const err = new Error('Voucher invalid');
+          err.response = {
+            status: 400,
+            data: { error: { code: 'CHECKOUT_VOUCHER_INVALID', message: 'Invalid' } },
+          };
+          throw err;
+        }
+        return {
+          data: {
+            orders: [{ order_id: 'ord-1', order_number: 'TC-1' }],
+            payment_next_action: { type: 'NONE' },
+          },
+        };
+      },
+    };
+
+    const failRes = await executeCheckoutSubmit({
+      submittingRef: { current: false },
+      items: [{ itemId: 'ci-1', productId: 'prod-1', skuId: 'sku-1', quantity: 1, price: 200000 }],
+      canFetchAccountData: true,
+      sessionId: 'user:u1',
+      selectedAddress: { id: 'addr-1' },
+      isMockModeFn: () => false,
+      cartId: 'cart-1',
+      paymentMethod: 'COD',
+      total: 230000,
+      effectiveShippingFee: 30000,
+      orderNote: '',
+      idempotencyTracker: tracker,
+      orderApi: mockOrderApi,
+      setCheckoutError: (msg) => { checkoutErrorMsg = msg; },
+    });
+
+    assert.equal(failRes.status, 'error');
+    assert.match(checkoutErrorMsg, /voucher/i);
+    // Recoverable 400 error MUST NOT wipe buyer's selected checkout items
+    assert.equal(getCheckoutIntent({ ownerKey: 'user:u1' }).valid, true);
+
+    shouldFail = false;
+    const okRes = await executeCheckoutSubmit({
+      submittingRef: { current: false },
+      items: [{ itemId: 'ci-1', productId: 'prod-1', skuId: 'sku-1', quantity: 1, price: 200000 }],
+      canFetchAccountData: true,
+      sessionId: 'user:u1',
+      selectedAddress: { id: 'addr-1' },
+      isMockModeFn: () => false,
+      cartId: 'cart-1',
+      paymentMethod: 'COD',
+      total: 230000,
+      effectiveShippingFee: 30000,
+      orderNote: '',
+      idempotencyTracker: tracker,
+      orderApi: mockOrderApi,
+    });
+
+    assert.equal(okRes.status, 'COD_CREATED');
+    assert.equal(getCheckoutIntent({ ownerKey: 'user:u1' }).valid, false);
   });
 });

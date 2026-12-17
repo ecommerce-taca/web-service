@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, ShieldCheck } from 'lucide-react';
@@ -6,27 +6,76 @@ import { adminFinanceApi } from '../../../services/admin-finance.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
-  const [name, setName] = useState('');
-  const [scope, setScope] = useState('CATEGORY');
-  const [scopeLabel, setScopeLabel] = useState('');
-  const [commissionPercent, setCommissionPercent] = useState('5.0');
-  const [paymentPercent, setPaymentPercent] = useState('1.5');
-  const [vatPercent, setVatPercent] = useState('10');
+function CreateFeeRuleForm({ onClose, onSuccess, initialRule }) {
+  const initComm =
+    initialRule?.rate_bps != null && Number.isFinite(Number(initialRule.rate_bps))
+      ? (Number(initialRule.rate_bps) / 100).toFixed(1)
+      : '5.0';
+  const initPay =
+    initialRule?.payment_rate_bps != null && Number.isFinite(Number(initialRule.payment_rate_bps))
+      ? (Number(initialRule.payment_rate_bps) / 100).toFixed(1)
+      : '1.5';
+  const initVat =
+    initialRule?.vat_rate_bps != null && Number.isFinite(Number(initialRule.vat_rate_bps))
+      ? String(Math.round(Number(initialRule.vat_rate_bps) / 100))
+      : '10';
+
+  const [name, setName] = useState(initialRule?.name ? `${initialRule.name} (v2)` : '');
+  const [scope, setScope] = useState(initialRule?.scope || 'CATEGORY');
+  const [categoryId, setCategoryId] = useState(initialRule?.category_id || '');
+  const [scopeLabel, setScopeLabel] = useState(initialRule?.scope_label || '');
+  const [commissionPercent, setCommissionPercent] = useState(initComm);
+  const [paymentPercent, setPaymentPercent] = useState(initPay);
+  const [vatPercent, setVatPercent] = useState(initVat);
   const [effectiveFrom, setEffectiveFrom] = useState('2026-11-01');
   const [effectiveTo, setEffectiveTo] = useState('2026-12-31');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(initialRule?.note || '');
   const [isMfaOpen, setIsMfaOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isMfaOpen && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, isMfaOpen, isSubmitting]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Vui lòng nhập tên quy tắc biểu phí');
       return;
+    }
+    const commNum = parseFloat(commissionPercent);
+    const payNum = parseFloat(paymentPercent);
+    const vatNum = parseFloat(vatPercent);
+    if (!Number.isFinite(commNum) || commNum < 0 || commNum > 100) {
+      setError('Tỷ lệ Commission phải nằm trong khoảng 0% – 100%.');
+      return;
+    }
+    if (!Number.isFinite(payNum) || payNum < 0 || payNum > 100) {
+      setError('Tỷ lệ phí Payment phải nằm trong khoảng 0% – 100%.');
+      return;
+    }
+    if (!Number.isFinite(vatNum) || vatNum < 0 || vatNum > 100) {
+      setError('Thuế suất VAT phải nằm trong khoảng 0% – 100%.');
+      return;
+    }
+    const parsedFrom = Date.parse(effectiveFrom);
+    if (!effectiveFrom || !Number.isFinite(parsedFrom)) {
+      setError('Vui lòng chọn ngày bắt đầu hiệu lực hợp lệ.');
+      return;
+    }
+    if (effectiveTo) {
+      const parsedTo = Date.parse(effectiveTo);
+      if (!Number.isFinite(parsedTo) || parsedTo < parsedFrom) {
+        setError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.');
+        return;
+      }
     }
     setError('');
     setIsMfaOpen(true);
@@ -38,15 +87,22 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
       setError('');
 
       const rateBps = Math.round(parseFloat(commissionPercent) * 100);
-      const normalizedScope = scope === 'CATEGORY' ? 'CATEGORY' : 'GLOBAL';
+      const paymentRateBps = Math.round(parseFloat(paymentPercent) * 100);
+      const vatRateBps = Math.round(parseFloat(vatPercent) * 100);
+      const normalizedScope = scope === 'CATEGORY' ? 'CATEGORY' : scope || 'PLATFORM';
 
       await adminFinanceApi.updateFees(
         {
+          name: name.trim(),
           scope: normalizedScope,
-          category_id: normalizedScope === 'CATEGORY' ? (scopeLabel.trim() || null) : null,
+          scope_label: scopeLabel.trim() || null,
+          category_id: normalizedScope === 'CATEGORY' ? (categoryId.trim() || null) : null,
           rate_bps: rateBps,
+          payment_rate_bps: paymentRateBps,
+          vat_rate_bps: vatRateBps,
           effective_from: new Date(effectiveFrom).toISOString(),
-          note: note.trim() || `Tạo biểu phí ${name.trim()}`
+          ...(effectiveTo ? { effective_to: new Date(effectiveTo).toISOString() } : {}),
+          note: note.trim() || `Tạo biểu phí ${name.trim()}`,
         },
         verifiedStepUpToken
       );
@@ -57,8 +113,12 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
       onClose();
     } catch (err) {
       if (!isCancellation(err)) {
-        console.error('Lỗi tạo biểu phí:', err);
-        setError(getSafeErrorMessage(err, 'Không thể tạo biểu phí. Vui lòng kiểm tra lại thông tin và mã xác thực 2FA.'));
+        setError(
+          getSafeErrorMessage(
+            err,
+            'Không thể tạo biểu phí. Vui lòng kiểm tra lại thông tin và mã xác thực 2FA.'
+          )
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -67,12 +127,17 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-fee-rule-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
+    >
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header - Khớp Penpot Taca Admin / Fees / Taxes */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
           <div>
-            <h2 className="text-[18px] font-bold text-slate-900 tracking-tight">
+            <h2 id="create-fee-rule-title" className="text-[18px] font-bold text-slate-900 tracking-tight">
               Tạo Biểu phí & Thuế Mới
             </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
@@ -112,7 +177,7 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
             />
           </div>
 
-          {/* Scope and Scope Label */}
+          {/* Scope, Category ID & Scope Label */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -148,6 +213,21 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
               />
             </div>
           </div>
+
+          {scope === 'CATEGORY' && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Mã danh mục (category_id)
+              </label>
+              <input
+                type="text"
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                placeholder="VD: cat-01912f20 (để trống nếu áp dụng chung)"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600 font-mono text-[12px]"
+              />
+            </div>
+          )}
 
           {/* Rates breakdown: Commission, Payment, VAT */}
           <div className="grid grid-cols-3 gap-3">
@@ -287,8 +367,28 @@ export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess }) {
   );
 }
 
+CreateFeeRuleForm.propTypes = {
+  onClose: PropTypes.func.isRequired,
+  onSuccess: PropTypes.func,
+  initialRule: PropTypes.object,
+};
+
+export default function CreateFeeRuleModal({ isOpen, onClose, onSuccess, initialRule = null }) {
+  if (!isOpen) return null;
+  const formKey = initialRule?.version_id || 'new';
+  return (
+    <CreateFeeRuleForm
+      key={formKey}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      initialRule={initialRule}
+    />
+  );
+}
+
 CreateFeeRuleModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
-  onSuccess: PropTypes.func
+  onSuccess: PropTypes.func,
+  initialRule: PropTypes.object,
 };

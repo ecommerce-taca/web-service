@@ -358,6 +358,60 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
+  ORDER_INVALID_INPUT: createEntry('Dữ liệu yêu cầu đơn hàng không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  ORDER_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để thực hiện thao tác với đơn hàng.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  ORDER_NOT_FOUND: createEntry('Không tìm thấy đơn hàng yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_VERSION_CONFLICT: createEntry('Trạng thái đơn hàng vừa được cập nhật. Vui lòng tải lại dữ liệu mới nhất.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  ORDER_IDEMPOTENCY_CONFLICT: createEntry('Yêu cầu bị xung đột khóa giao dịch trước đó. Vui lòng tải lại đơn hàng.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  ORDER_CANCEL_NOT_ALLOWED: createEntry('Trạng thái hiện tại của đơn hàng không cho phép hủy.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_STATE_INVALID: createEntry('Trạng thái hiện tại của đơn hàng không hợp lệ cho thao tác này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ORDER_INVOICE_NOT_READY: createEntry(
+    'Hóa đơn điện tử chưa được phát hành. Vui lòng thử lại sau khi đơn được xác nhận và thanh toán.',
+    {
+      category: 'business',
+      retryable: true,
+    }
+  ),
+  ORDER_EXPORT_TOO_LARGE: createEntry(
+    'Số lượng đơn hàng xuất vượt quá giới hạn 10.000 đơn. Vui lòng thu hẹp khoảng thời gian hoặc lọc theo trạng thái.',
+    {
+      category: 'validation',
+      retryable: false,
+    }
+  ),
+  ORDER_DEPENDENCY_UNAVAILABLE: createEntry(
+    'Dịch vụ liên quan (vận chuyển hoặc lưu trữ) tạm thời gián đoạn. Vui lòng thử lại sau.',
+    {
+      category: 'server',
+      retryable: true,
+    }
+  ),
+  ORDER_INTERNAL_ERROR: createEntry('Hệ thống xử lý đơn hàng đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
 
   // PAYMENT & WALLET (docs/api/error-handling.md)
   PAYMENT_EXPIRED: createEntry('Phiên thanh toán VNPAY QR đã hết hạn. Vui lòng tạo lại mã QR.', {

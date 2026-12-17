@@ -1,20 +1,49 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, RotateCcw, ShieldCheck, AlertCircle } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
-import { isMockMode } from '../../../../../../shared/utils/api-client';
+import { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
-  const [paymentId, setPaymentId] = useState(initialPayment?.payment_id || (isMockMode() ? 'payment-01912fa1' : ''));
-  const [orderId, setOrderId] = useState(initialPayment?.order_id || (isMockMode() ? 'ord-01912fa0' : ''));
-  const [amount, setAmount] = useState(initialPayment?.amount ? String(initialPayment.amount) : (isMockMode() ? '1094000' : ''));
+const newIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `ref-idem-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId, defaultAmount }) {
+  const resolvedInitialPaymentId =
+    initialPayment?.payment_id || defaultPaymentId || (isMockMode() ? 'payment-01912fa1' : '');
+  const resolvedInitialOrderId =
+    initialPayment?.order_id || (isMockMode() ? 'ord-01912fa0' : '');
+  const rawDefaultAmt = initialPayment?.amount ?? defaultAmount;
+  const resolvedInitialAmount =
+    rawDefaultAmt != null && rawDefaultAmt !== ''
+      ? String(rawDefaultAmt)
+      : isMockMode()
+        ? '1094000'
+        : '';
+
+  const [paymentId, setPaymentId] = useState(resolvedInitialPaymentId);
+  const [orderId, setOrderId] = useState(resolvedInitialOrderId);
+  const [amount, setAmount] = useState(resolvedInitialAmount);
   const [reason, setReason] = useState('Khách hàng hủy đơn / đối soát hoàn hàng');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [isMfaOpen, setIsMfaOpen] = useState(false);
+  const idempotencyKeyRef = useRef(newIdempotencyKey());
+  const lastFingerprintRef = useRef('');
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isMfaOpen && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, isMfaOpen, isSubmitting]);
 
   const numericAmount = Number(String(amount).replace(/[^0-9]/g, '')) || 0;
   const formattedDisplayAmount = new Intl.NumberFormat('vi-VN', {
@@ -32,6 +61,15 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
       setError('Số tiền hoàn trả phải lớn hơn 0 ₫');
       return;
     }
+    if (reason.trim().length > 500) {
+      setError('Lý do hoàn tiền không được vượt quá 500 ký tự.');
+      return;
+    }
+    const fingerprint = `${paymentId.trim()}|${numericAmount}|${reason.trim()}`;
+    if (lastFingerprintRef.current !== fingerprint) {
+      idempotencyKeyRef.current = newIdempotencyKey();
+      lastFingerprintRef.current = fingerprint;
+    }
     setError('');
     setIsMfaOpen(true);
   };
@@ -41,23 +79,30 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
       setIsSubmitting(true);
       setError('');
 
-      await adminFinanceApi.createRefund(
+      const res = await adminFinanceApi.createRefund(
         paymentId.trim(),
         {
-          order_id: orderId.trim(),
           amount: numericAmount,
-          reason: reason.trim() || 'Hoàn tiền đối soát hoàn đơn hàng'
+          reason: (reason.trim() || 'Hoàn tiền đối soát hoàn đơn hàng').slice(0, 500),
         },
-        stepUpToken
+        stepUpToken,
+        { idempotencyKey: idempotencyKeyRef.current }
       );
+      const resData = unwrapApiResponse(res);
+
+      idempotencyKeyRef.current = newIdempotencyKey();
+      lastFingerprintRef.current = '';
 
       if (onSuccess) {
-        onSuccess({ paymentId, amount: numericAmount });
+        onSuccess({
+          refund_id: resData?.refund_id || resData?.id || null,
+          paymentId: paymentId.trim(),
+          amount: numericAmount,
+        });
       }
       onClose();
     } catch (err) {
       if (!isCancellation(err)) {
-        console.error('Lỗi khi thực hiện hoàn tiền:', err);
         setError(
           getSafeErrorMessage(err, 'Không thể xử lý yêu cầu hoàn tiền. Vui lòng kiểm tra lại mã 2FA.')
         );
@@ -69,7 +114,12 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-refund-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
+    >
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
@@ -78,7 +128,7 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-[17px] font-black text-slate-900 tracking-tight">
+              <h2 id="create-refund-title" className="text-[17px] font-black text-slate-900 tracking-tight">
                 Tạo Lệnh Hoàn Tiền (Refund)
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">
@@ -212,14 +262,32 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment }) {
 CreateRefundForm.propTypes = {
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func,
-  initialPayment: PropTypes.object
+  initialPayment: PropTypes.object,
+  defaultPaymentId: PropTypes.string,
+  defaultAmount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
 };
 
-export default function CreateRefundModal({ isOpen, onClose, onSuccess, initialPayment }) {
+export default function CreateRefundModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  initialPayment = null,
+  paymentId = '',
+  defaultAmount = '',
+}) {
   if (!isOpen) return null;
 
+  const formKey = `${initialPayment?.payment_id || paymentId || 'manual'}-${defaultAmount ?? ''}`;
+
   return createPortal(
-    <CreateRefundForm onClose={onClose} onSuccess={onSuccess} initialPayment={initialPayment} />,
+    <CreateRefundForm
+      key={formKey}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      initialPayment={initialPayment}
+      defaultPaymentId={paymentId}
+      defaultAmount={defaultAmount}
+    />,
     document.body
   );
 }
@@ -228,5 +296,7 @@ CreateRefundModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func,
-  initialPayment: PropTypes.object
+  initialPayment: PropTypes.object,
+  paymentId: PropTypes.string,
+  defaultAmount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
 };

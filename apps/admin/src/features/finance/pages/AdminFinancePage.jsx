@@ -31,6 +31,9 @@ export default function AdminFinancePage() {
   const [exportFormat, setExportFormat] = useState('xlsx');
   const [notice, setNotice] = useState(null);
   const noticeTimerRef = useRef(null);
+  const loadAbortRef = useRef(null);
+  const detailAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const showNotice = useCallback((nextNotice, durationMs = 4000) => {
     if (noticeTimerRef.current) {
@@ -47,7 +50,11 @@ export default function AdminFinancePage() {
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      loadAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
       if (noticeTimerRef.current) {
         clearTimeout(noticeTimerRef.current);
       }
@@ -105,15 +112,20 @@ export default function AdminFinancePage() {
 
   const loadData = useCallback(
     async (customParams = null) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+
       try {
         setLoadingSummary(true);
         setLoadError('');
         const summaryParams = customParams || { from: fromDate, to: toDate };
         const [sumRes, reconRes, setRes] = await Promise.allSettled([
-          adminFinanceApi.getFinanceSummary(summaryParams),
-          adminFinanceApi.getPaymentReconciliation(),
-          adminFinanceApi.getSettlements(),
+          adminFinanceApi.getFinanceSummary(summaryParams, { signal: controller.signal }),
+          adminFinanceApi.getPaymentReconciliation(undefined, { signal: controller.signal }),
+          adminFinanceApi.getSettlements(undefined, { signal: controller.signal }),
         ]);
+        if (!isMountedRef.current || controller.signal.aborted) return;
 
         const evaluated = evaluateAdminFinanceSettledResults({ sumRes, reconRes, setRes });
         if (evaluated.summary !== undefined) {
@@ -129,12 +141,14 @@ export default function AdminFinancePage() {
         setLoadStatus(evaluated.status);
         setLoadError(evaluated.errorMessage);
       } catch (err) {
-        if (!isCancellation(err)) {
+        if (!isCancellation(err) && isMountedRef.current && !controller.signal.aborted) {
           setLoadStatus('error');
           setLoadError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tài chính. Vui lòng thử lại.'));
         }
       } finally {
-        setLoadingSummary(false);
+        if (isMountedRef.current && loadAbortRef.current === controller) {
+          setLoadingSummary(false);
+        }
       }
     },
     [fromDate, toDate]
@@ -234,11 +248,10 @@ export default function AdminFinancePage() {
       showNotice({ type: 'success', text: `Đã xuất báo cáo tài chính (.${exportFormat}).` }, 4000);
     } catch (err) {
       if (!isCancellation(err)) {
-        console.error('Export admin finance failed:', err);
-        setNotice({
+        showNotice({
           type: 'error',
           text: getSafeErrorMessage(err, 'Không thể xuất báo cáo tài chính lúc này. Vui lòng thử lại.'),
-        });
+        }, 5000);
       }
     } finally {
       setIsExporting(false);
@@ -246,22 +259,25 @@ export default function AdminFinancePage() {
   };
 
   const handleViewBatchDetail = async (batchId) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     try {
-      const res = await adminFinanceApi.getSettlementDetail(batchId);
+      const res = await adminFinanceApi.getSettlementDetail(batchId, { signal: controller.signal });
+      if (!isMountedRef.current || controller.signal.aborted) return;
       const detail = unwrapApiResponse(res);
       if (detail) {
         setSelectedBatchDetail(detail);
         setIsDetailModalOpen(true);
       } else {
-        setNotice({ type: 'error', text: 'Không tìm thấy chi tiết đợt quyết toán.' });
+        showNotice({ type: 'error', text: 'Không tìm thấy chi tiết đợt quyết toán.' }, 4000);
       }
     } catch (err) {
-      if (!isCancellation(err)) {
-        console.error('Load settlement detail failed:', err);
-        setNotice({
+      if (!isCancellation(err) && isMountedRef.current && !controller.signal.aborted) {
+        showNotice({
           type: 'error',
           text: getSafeErrorMessage(err, 'Không thể tải chi tiết đợt quyết toán. Vui lòng thử lại.'),
-        });
+        }, 5000);
       }
     }
   };
@@ -283,10 +299,10 @@ export default function AdminFinancePage() {
       if (isDetailModalOpen) setIsDetailModalOpen(false);
     } catch (err) {
       if (!isCancellation(err)) {
-        setNotice({
+        showNotice({
           type: 'error',
           text: getSafeErrorMessage(err, 'Không thể thử lại lô quyết toán. Vui lòng kiểm tra mã 2FA.'),
-        });
+        }, 5000);
       }
     } finally {
       setRetryBatchId(null);
@@ -295,8 +311,13 @@ export default function AdminFinancePage() {
   };
 
   const formatMoneySummary = (val) => {
-    if (val === undefined || val === null) return '—';
-    return `${(Number(val) / 1_000_000_000).toFixed(2)} tỷ ₫`;
+    if (val === undefined || val === null || val === '') return '—';
+    const numeric = Number(val);
+    if (!Number.isFinite(numeric)) return '—';
+    if (Math.abs(numeric) >= 1_000_000_000) {
+      return `${(numeric / 1_000_000_000).toFixed(2)} tỷ ₫`;
+    }
+    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(numeric);
   };
 
   return (
@@ -737,34 +758,56 @@ export default function AdminFinancePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {filteredReconciliation.length === 0 ? (
+              {loadingSummary && filteredReconciliation.length === 0 ? (
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <tr key={`recon-skel-${idx}`} className="animate-pulse">
+                    <td colSpan="8" className="py-4 px-6">
+                      <div className="h-4 bg-slate-100 rounded w-full" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredReconciliation.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
                     Không có giao dịch đối soát nào phù hợp bộ lọc.
                   </td>
                 </tr>
               ) : (
-                filteredReconciliation.map((r, i) => (
+                filteredReconciliation.map((r, i) => {
+                  const getStatusBadgeStyle = (st) => {
+                    const upper = String(st || '').toUpperCase();
+                    if (upper === 'SUCCESS' || upper === 'COMPLETED') {
+                      return 'bg-emerald-50 text-emerald-700';
+                    }
+                    if (upper === 'FAILED' || upper === 'ERROR' || upper === 'EXPIRED') {
+                      return 'bg-rose-50 text-rose-700';
+                    }
+                    return 'bg-amber-50 text-amber-700';
+                  };
+                  const numericAmt = Number(r.amount);
+                  return (
                   <tr key={r.payment_id || i} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3.5 px-6 font-mono font-bold text-slate-900">
                       {r.payment_id}
                     </td>
                     <td className="py-3.5 px-6 font-semibold text-slate-700">{r.provider}</td>
                     <td className="py-3.5 px-6">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700">
-                        {r.local_status}
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${getStatusBadgeStyle(r.local_status)}`}>
+                        {r.local_status || '—'}
                       </span>
                     </td>
                     <td className="py-3.5 px-6">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 uppercase">
-                        {r.provider_status}
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${getStatusBadgeStyle(r.provider_status)}`}>
+                        {r.provider_status || '—'}
                       </span>
                     </td>
                     <td className="py-3.5 px-6 text-right font-extrabold text-slate-900">
-                      {new Intl.NumberFormat('vi-VN', {
-                        style: 'currency',
-                        currency: 'VND',
-                      }).format(r.amount || 0)}
+                      {Number.isFinite(numericAmt)
+                        ? new Intl.NumberFormat('vi-VN', {
+                            style: 'currency',
+                            currency: 'VND',
+                          }).format(numericAmt)
+                        : '—'}
                     </td>
                     <td className="py-3.5 px-6 text-center">
                       {r.match ? (
@@ -796,7 +839,8 @@ export default function AdminFinancePage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

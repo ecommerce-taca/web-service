@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -18,7 +18,7 @@ import { Badge, Button, ErrorState, LoadingState } from '../../src/components/ui
 import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrders';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
-import { formatPriceVnd } from '../../src/lib/format';
+import { formatCurrencyVnd } from '../../src/lib/format';
 
 const formatSeconds = (sec) => {
   const safe = Math.max(0, Math.floor(sec));
@@ -40,6 +40,7 @@ export default function VnpayPaymentScreen() {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [browserError, setBrowserError] = useState('');
+  const navigatedRef = useRef(false);
 
   const {
     data: payment,
@@ -50,7 +51,7 @@ export default function VnpayPaymentScreen() {
     refetch,
   } = useQuery({
     queryKey: ['payment', 'status', paymentId],
-    queryFn: () => orderApi.getPaymentStatus(paymentId),
+    queryFn: ({ signal }) => orderApi.getPaymentStatus(paymentId, { signal }),
     enabled: Boolean(paymentId),
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
@@ -59,14 +60,25 @@ export default function VnpayPaymentScreen() {
     },
   });
 
+  const effectiveExpiresAt = payment?.expiresAt || initialExpiresAt || null;
+  const parsedExpiresMs = effectiveExpiresAt ? new Date(effectiveExpiresAt).getTime() : 0;
+  const expiresMs = Number.isFinite(parsedExpiresMs) ? parsedExpiresMs : 0;
+  const remainingSeconds = expiresMs > 0 ? Math.max(0, Math.floor((expiresMs - nowMs) / 1000)) : 0;
+  const isLocallyExpired = expiresMs > 0 && remainingSeconds <= 0;
+  const isTerminalState =
+    Boolean(payment?.status && payment.status !== 'PENDING') || isLocallyExpired;
+
   useEffect(() => {
+    if (isTerminalState) return undefined;
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isTerminalState]);
 
   // Tự động chuyển sang màn Payment Result & xóa VNPAY khỏi Back Stack (SPEC-01 #9)
   useEffect(() => {
+    if (navigatedRef.current) return;
     if (!payment?.status || payment.status === 'PENDING') return;
+    navigatedRef.current = true;
     queryClient.invalidateQueries({ queryKey: ['orders'] });
     queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
     router.replace({
@@ -89,9 +101,6 @@ export default function VnpayPaymentScreen() {
     },
   });
 
-  const effectiveExpiresAt = payment?.expiresAt || initialExpiresAt || null;
-  const expiresMs = effectiveExpiresAt ? new Date(effectiveExpiresAt).getTime() : 0;
-  const remainingSeconds = expiresMs > 0 ? Math.max(0, Math.floor((expiresMs - nowMs) / 1000)) : 0;
   const displayAmount = payment?.amount || fallbackAmount;
   const effectivePaymentUrl = payment?.paymentUrl || initialPaymentUrl || '';
 
@@ -159,14 +168,16 @@ export default function VnpayPaymentScreen() {
             <Badge label="VNPAY QR / Gateway" variant="info" />
             <Text className="mt-3 text-xs text-taca-text-muted">Số tiền cần thanh toán</Text>
             <Text className="mt-1 text-2xl font-bold text-taca-sale">
-              {formatPriceVnd(displayAmount)}
+              {formatCurrencyVnd(displayAmount)}
             </Text>
 
             {expiresMs > 0 ? (
-              <View className="mt-3 flex-row items-center gap-1.5 rounded-pill bg-amber-50 px-3 py-1">
-                <Clock size={13} color="#D97706" />
-                <Text className="text-xs font-bold text-amber-700">
-                  Hết hạn sau {formatSeconds(remainingSeconds)}
+              <View className={`mt-3 flex-row items-center gap-1.5 rounded-pill px-3 py-1 ${isLocallyExpired ? 'bg-rose-50' : 'bg-amber-50'}`}>
+                <Clock size={13} color={isLocallyExpired ? '#E11D48' : '#D97706'} />
+                <Text className={`text-xs font-bold ${isLocallyExpired ? 'text-rose-700' : 'text-amber-700'}`}>
+                  {isLocallyExpired
+                    ? 'Mã thanh toán đã hết hạn'
+                    : `Hết hạn sau ${formatSeconds(remainingSeconds)}`}
                 </Text>
               </View>
             ) : null}
@@ -196,12 +207,18 @@ export default function VnpayPaymentScreen() {
           ) : null}
 
           <View className="gap-3">
-            {effectivePaymentUrl ? (
+            {effectivePaymentUrl && !isLocallyExpired ? (
               <Button
                 title="Mở cổng thanh toán VNPAY"
                 icon={<ExternalLink size={16} color="#FFFFFF" />}
                 onPress={handleOpenVnpayGateway}
               />
+            ) : isLocallyExpired ? (
+              <View className="rounded-card border border-rose-200 bg-rose-50 p-3">
+                <Text className="text-xs leading-5 text-rose-700">
+                  Phiên QR VNPAY đã hết hạn hiệu lực. Vui lòng quay lại chi tiết đơn hàng để khởi tạo giao dịch mới nếu cần.
+                </Text>
+              </View>
             ) : (
               <View className="rounded-card border border-amber-200 bg-amber-50 p-3">
                 <Text className="text-xs leading-5 text-amber-800">
@@ -218,7 +235,7 @@ export default function VnpayPaymentScreen() {
               onPress={() => refetch()}
             />
 
-            {isMockMode() ? (
+            {isMockMode() && !isLocallyExpired ? (
               <Button
                 title="Giả lập thanh toán thành công (Mock Mode)"
                 variant="secondary"

@@ -159,19 +159,20 @@ export const validateCheckoutIntent = (
   };
 };
 
-export const getCheckoutIntent = ({ now = Date.now(), ownerKey = null } = {}) => {
+export const readCheckoutIntentRaw = () => {
   const storage = getIntentStorage();
-  if (!storage) {
-    return { valid: false, intent: null, reason: 'MISSING' };
-  }
-
-  let rawText;
+  if (!storage) return null;
   try {
-    rawText = storage.getItem(CHECKOUT_INTENT_KEY);
+    return storage.getItem(CHECKOUT_INTENT_KEY) || null;
   } catch {
-    return { valid: false, intent: null, reason: 'MISSING' };
+    return null;
   }
+};
 
+export const parseCheckoutIntentRaw = (
+  rawText,
+  { now = Date.now(), ownerKey = null } = {}
+) => {
   if (!rawText) {
     return { valid: false, intent: null, reason: 'MISSING' };
   }
@@ -183,6 +184,9 @@ export const getCheckoutIntent = ({ now = Date.now(), ownerKey = null } = {}) =>
     return { valid: false, intent: null, reason: 'INVALID_FORMAT' };
   }
 };
+
+export const getCheckoutIntent = ({ now = Date.now(), ownerKey = null } = {}) =>
+  parseCheckoutIntentRaw(readCheckoutIntentRaw(), { now, ownerKey });
 
 export const clearCheckoutIntent = () => {
   const storage = getIntentStorage();

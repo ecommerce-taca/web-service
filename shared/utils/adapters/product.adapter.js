@@ -23,6 +23,27 @@ export const PRODUCT_STATUS_LABELS = {
 };
 
 /**
+ * Trích xuất URL ảnh bìa thật từ response GET /products/{productId} (không fallback placeholder giả).
+ * @param {Object} raw
+ * @returns {string}
+ */
+export const extractProductCoverUrl = (raw) => {
+  if (!raw || typeof raw !== 'object') return '';
+  const target =
+    raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data : raw;
+  const mediaList = Array.isArray(target.media) ? target.media : [];
+  return (
+    target.cover_media?.url ||
+    mediaList.find((m) => m?.is_cover)?.url ||
+    mediaList[0]?.url ||
+    target.image_url ||
+    target.image ||
+    (Array.isArray(target.images) ? target.images[0] : '') ||
+    ''
+  );
+};
+
+/**
  * Chuẩn hóa một sản phẩm đơn lẻ
  * @param {Object} raw - Dữ liệu thô từ BE hoặc Mock
  * @returns {Object} Product object chuẩn hóa

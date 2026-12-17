@@ -63,3 +63,24 @@
     @apply bg-white border-t border-taca-border px-4 sm:px-6 lg:px-12 py-5 text-caption text-taca-text-muted text-center;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #seller-order-print-area,
+  #seller-order-print-area * {
+    visibility: visible;
+  }
+  #seller-order-print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
