@@ -27,6 +27,27 @@ export const shipmentApi = {
     }
 
     // Mock Mode / Staging Fallback — khớp ShipmentCommandService.view()
+    // Đơn chưa bàn giao vận chuyển (PENDING_INVENTORY / PENDING_PAYMENT / CONFIRMED / PROCESSING / CANCELLED) chưa có vận đơn
+    if (typeof window !== 'undefined') {
+      try {
+        const storedRaw = localStorage.getItem('taca_user_orders');
+        const storedOrders = storedRaw ? JSON.parse(storedRaw) : [];
+        if (Array.isArray(storedOrders)) {
+          const matchedOrder = storedOrders.find(
+            (o) => String(o?.id || o?.order_id || o?.order_number) === String(orderId)
+          );
+          if (matchedOrder) {
+            const st = String(matchedOrder.status || '').toUpperCase();
+            if (!['SHIPPED', 'SHIPPING', 'DELIVERED', 'COMPLETED'].includes(st)) {
+              return createResponseEnvelope(null);
+            }
+          }
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    }
+
     const mockShipment = {
       shipment_id: `shp-${orderId}`,
       order_id: String(orderId),

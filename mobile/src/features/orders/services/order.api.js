@@ -706,10 +706,12 @@ export const orderApi = {
       await mockDelay(160);
       const orders = await readMockOrders();
       const order = orders.find((o) => String(o.order_id || o.id) === String(orderId));
-      if (!order || order.status === 'PENDING_PAYMENT' || order.status === 'CANCELLED') {
+      const orderStatus = String(order?.status || '').toUpperCase();
+      const shippedStatuses = new Set(['SHIPPED', 'SHIPPING', 'DELIVERED', 'COMPLETED']);
+      if (!order || !shippedStatuses.has(orderStatus)) {
         return null;
       }
-      const isDelivered = order.status === 'DELIVERED' || order.status === 'COMPLETED';
+      const isDelivered = orderStatus === 'DELIVERED' || orderStatus === 'COMPLETED';
       return normalizeShipment({
         shipment_id: `shp-${orderId}`,
         order_id: String(orderId),

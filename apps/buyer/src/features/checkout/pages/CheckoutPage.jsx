@@ -316,12 +316,19 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
   const resolvedCartId =
     cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || null;
   const selectedAddressId = selectedAddress?.id ? String(selectedAddress.id) : null;
-  const shopVoucherIds = selectedShopVouchers.map((v) => v?.voucher_id || v?.id).filter(Boolean);
   const tacaVoucherId = selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id || null;
   const freeshipVoucherId = selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id || null;
+  const previewVoucherKey = [
+    ...selectedShopVouchers.map((v) => v?.voucher_id || v?.id),
+    tacaVoucherId,
+    freeshipVoucherId,
+  ]
+    .filter(Boolean)
+    .map(String)
+    .join('|');
   const previewVoucherIds = useMemo(
-    () => [...shopVoucherIds, tacaVoucherId, freeshipVoucherId].filter(Boolean).map(String),
-    [shopVoucherIds, tacaVoucherId, freeshipVoucherId]
+    () => (previewVoucherKey ? previewVoucherKey.split('|') : []),
+    [previewVoucherKey]
   );
 
   const handleRetryPreview = () => {
@@ -344,13 +351,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       setPreviewLoading(false);
       setPreviewError('');
       setPreviewSummary(null);
-      setPreviewWarnings([]);
+      setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
       return undefined;
     }
 
     // Xóa preview cũ ngay khi dependency thay đổi để không hiển thị tổng tiền stale trong thời gian chờ
     setPreviewSummary(null);
-    setPreviewWarnings([]);
+    setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
     setPreviewError('');
     setPreviewLoading(true);
 

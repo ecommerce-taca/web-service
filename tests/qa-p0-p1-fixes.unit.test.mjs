@@ -343,5 +343,19 @@ describe('QA P0 & P1 Regression Suite', () => {
       'utf8'
     );
     assert.match(mobileDetailSrc, /order\.items\.length === 0/);
+
+    const checkoutPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/checkout/pages/CheckoutPage.jsx'),
+      'utf8'
+    );
+    assert.match(checkoutPageSrc, /const previewVoucherKey\s*=/);
+    assert.match(checkoutPageSrc, /\[previewVoucherKey\]/);
+    assert.doesNotMatch(checkoutPageSrc, /\[shopVoucherIds,\s*tacaVoucherId/);
+
+    const mobileOrderApiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/src/features/orders/services/order.api.js'),
+      'utf8'
+    );
+    assert.match(mobileOrderApiSrc, /shippedStatuses\.has\(orderStatus\)/);
   });
 });
