@@ -9,7 +9,7 @@ export const shipmentApi = {
   getOrderShipment: async (orderId, options = {}) => {
     if (!isMockMode()) {
       try {
-        const response = await apiClient.get(`/orders/${orderId}/shipment`, {
+        const response = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/shipment`, {
           signal: options.signal,
         });
         const data = unwrapApiResponse(response);
@@ -22,12 +22,32 @@ export const shipmentApi = {
         if (err?.response?.status === 404) {
           return createResponseEnvelope(null);
         }
-        console.error(`API Gateway GET /orders/${orderId}/shipment failed:`, err);
         throw err;
       }
     }
 
     // Mock Mode / Staging Fallback — khớp ShipmentCommandService.view()
+    // Đơn chưa bàn giao vận chuyển (PENDING_INVENTORY / PENDING_PAYMENT / CONFIRMED / PROCESSING / CANCELLED) chưa có vận đơn
+    if (typeof window !== 'undefined') {
+      try {
+        const storedRaw = localStorage.getItem('taca_user_orders');
+        const storedOrders = storedRaw ? JSON.parse(storedRaw) : [];
+        if (Array.isArray(storedOrders)) {
+          const matchedOrder = storedOrders.find(
+            (o) => String(o?.id || o?.order_id || o?.order_number) === String(orderId)
+          );
+          if (matchedOrder) {
+            const st = String(matchedOrder.status || '').toUpperCase();
+            if (!['SHIPPED', 'SHIPPING', 'DELIVERED', 'COMPLETED'].includes(st)) {
+              return createResponseEnvelope(null);
+            }
+          }
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    }
+
     const mockShipment = {
       shipment_id: `shp-${orderId}`,
       order_id: String(orderId),

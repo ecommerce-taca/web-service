@@ -13,21 +13,28 @@ import {
   Badge,
   Button,
   EmptyState,
+  ErrorState,
   LoadingState,
 } from '../../src/components/ui';
 import { orderApi } from '../../src/features/orders/services/order.api';
+import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatDateVi } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function MyVouchersScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
 
   const {
     data: vouchers = [],
     isLoading,
     isRefetching,
+    isError,
+    error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'vouchers'],
+    queryKey: ['account', 'vouchers', userScopeKey],
     queryFn: () => orderApi.getAvailableVouchers(),
   });
 
@@ -51,6 +58,12 @@ export default function MyVouchersScreen() {
 
       {isLoading ? (
         <LoadingState message="Đang tải kho voucher..." />
+      ) : isError ? (
+        <ErrorState
+          title="Không thể tải kho voucher"
+          message={getSafeErrorMessage(error, 'Không thể kết nối máy chủ voucher. Vui lòng thử lại.')}
+          onRetry={refetch}
+        />
       ) : vouchers.length === 0 ? (
         <EmptyState
           icon={<Ticket size={26} color="#E11D48" />}

@@ -336,7 +336,6 @@ export const loadAddressesData = async ({
     if (signal?.aborted || isCancellation(e) || !isSessionActive()) {
       return { ok: false, canceled: true };
     }
-    console.error('Failed to load saved addresses', e);
     setAddressesError?.(
       getSafeErrorMessage(e, 'Không thể tải danh sách địa chỉ giao hàng. Vui lòng thử lại.')
     );
@@ -459,7 +458,6 @@ export const executeCheckoutPreview = async ({
       return { canceled: true };
     }
     // Không ghi đè checkoutError của submit nếu preview thất bại, nhưng phải xóa preview cũ để tránh hiển thị số stale
-    console.warn('Checkout preview error', err);
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
     setPreviewError?.(
@@ -494,6 +492,7 @@ export const executeCheckoutSubmit = async ({
   retryCartSync,
   refreshCart,
   selectedShopVoucher,
+  selectedShopVouchers,
   selectedTacaVoucher,
   selectedFreeshipVoucher,
   paymentMethod,
@@ -571,15 +570,20 @@ export const executeCheckoutSubmit = async ({
   setPendingPaymentNotice?.(null);
 
   try {
+    const resolvedShopVouchers = Array.isArray(selectedShopVouchers) && selectedShopVouchers.length > 0
+      ? selectedShopVouchers
+      : selectedShopVoucher
+        ? [selectedShopVoucher]
+        : [];
     const voucherCodes = [
-      selectedShopVoucher?.code,
+      ...resolvedShopVouchers.map((v) => v?.code),
       selectedTacaVoucher?.code,
       selectedFreeshipVoucher?.code,
     ].filter(Boolean);
     const voucherIds = [
-      selectedShopVoucher?.id || selectedShopVoucher?.voucher_id,
-      selectedTacaVoucher?.id || selectedTacaVoucher?.voucher_id,
-      selectedFreeshipVoucher?.id || selectedFreeshipVoucher?.voucher_id,
+      ...resolvedShopVouchers.map((v) => v?.voucher_id || v?.id),
+      selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id,
+      selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id,
     ].filter(Boolean);
 
     const standardPaymentMethod = paymentMethod === 'VNPAY QR' ? 'VNPAY' : 'COD';
@@ -608,7 +612,10 @@ export const executeCheckoutSubmit = async ({
       return { status: 'stale', stale: true };
     }
 
-    const shopDiscount = selectedShopVoucher ? selectedShopVoucher.discount_amount || 0 : 0;
+    const shopDiscount = resolvedShopVouchers.reduce(
+      (sum, v) => sum + (v?.discount_amount || 0),
+      0
+    );
     const tacaDiscount = selectedTacaVoucher ? selectedTacaVoucher.discount_amount || 0 : 0;
     const freeshipDiscount = selectedFreeshipVoucher
       ? selectedFreeshipVoucher.discount_amount || 0
@@ -688,12 +695,17 @@ export const executeCheckoutSubmit = async ({
         return { status: 'MISSING_PAYMENT_ID', orderId };
       }
 
-      const expiresAt = responseData?.reservation_expires_at || null;
+      const expiresAt = nextAction?.expires_at || responseData?.reservation_expires_at || null;
+      const qrPayload = nextAction?.qr_payload || '';
+      const paymentUrl = nextAction?.payment_url || '';
       setPendingPayment?.({
         paymentId,
         orderId,
+        orderNumber,
         amount: total,
         expiresAt,
+        qrPayload,
+        paymentUrl,
       });
       setIsVnpayModalOpen?.(true);
       return { status: 'VNPAY_QR', orderId, paymentId };
@@ -708,10 +720,8 @@ export const executeCheckoutSubmit = async ({
     if (!checkAttemptValid()) {
       return { status: 'stale', stale: true };
     }
-    console.error('Failed to create order', e);
     if (!shouldPreserveIdempotencyKey(e)) {
       idempotencyTracker.clear();
-    clearCheckoutIntent();
     }
     const normalized = e?.normalizedError || normalizeError(e);
     if (normalized.category === 'cancellation') {

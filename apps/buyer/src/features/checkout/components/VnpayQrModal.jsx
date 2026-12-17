@@ -3,7 +3,8 @@ import PropTypes from 'prop-types';
 import { Modal, Button } from '@taca/ui-components';
 import { paymentApi } from '../../payment/services/payment.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { CheckCircle2, AlertCircle, Clock, Loader2, ExternalLink, QrCode } from 'lucide-react';
+import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { CheckCircle2, AlertCircle, Clock, Loader2, ExternalLink, QrCode, Copy, Check } from 'lucide-react';
 
 export default function VnpayQrModal({
   isOpen,
@@ -16,29 +17,74 @@ export default function VnpayQrModal({
   paymentUrl = '',
   onPaymentSuccess
 }) {
-  const [timeLeft, setTimeLeft] = useState(15 * 60); // 15 phút mặc định (giây)
+  const [timeLeft, setTimeLeft] = useState(15 * 60);
   const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | SUCCESS | EXPIRED | FAILED
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState('');
-  const pollingRef = useRef(null);
+  const [liveQrPayload, setLiveQrPayload] = useState(qrPayload || '');
+  const [livePaymentUrl, setLivePaymentUrl] = useState(paymentUrl || '');
+  const [copiedPayload, setCopiedPayload] = useState(false);
 
-  // Tính toán thời gian hết hạn dựa trên expiresAt
+  const pollingRef = useRef(null);
+  const successTimeoutRef = useRef(null);
+  const copyTimeoutRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const hasNotifiedSuccessRef = useRef(false);
+  const hasInitialQrRef = useRef(Boolean(qrPayload || paymentUrl));
+  const onPaymentSuccessRef = useRef(onPaymentSuccess);
+
   useEffect(() => {
-    if (!isOpen) return;
+    onPaymentSuccessRef.current = onPaymentSuccess;
+  }, [onPaymentSuccess]);
+
+  useEffect(() => {
+    hasInitialQrRef.current = Boolean(qrPayload || paymentUrl);
+  }, [qrPayload, paymentUrl]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (pollingRef.current) clearTimeout(pollingRef.current);
+      if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // Khởi tạo / reset trạng thái khi mở modal hoặc đổi giao dịch
+  useEffect(() => {
+    if (!isOpen) {
+      if (pollingRef.current) clearTimeout(pollingRef.current);
+      if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
+      abortControllerRef.current?.abort();
+      return;
+    }
+
+    hasNotifiedSuccessRef.current = false;
+    setLiveQrPayload(qrPayload || '');
+    setLivePaymentUrl(paymentUrl || '');
+    setCopiedPayload(false);
 
     if (expiresAt) {
       const expireTime = new Date(expiresAt).getTime();
-      const now = Date.now();
-      const remainingSeconds = Math.max(0, Math.floor((expireTime - now) / 1000));
-      setTimeLeft(remainingSeconds);
+      if (Number.isFinite(expireTime)) {
+        const remainingSeconds = Math.max(0, Math.floor((expireTime - Date.now()) / 1000));
+        setTimeLeft(remainingSeconds);
+        setPaymentStatus(remainingSeconds <= 0 ? 'EXPIRED' : 'PENDING');
+      } else {
+        setTimeLeft(15 * 60);
+        setPaymentStatus('PENDING');
+      }
     } else {
       setTimeLeft(15 * 60);
+      setPaymentStatus('PENDING');
     }
 
-    setPaymentStatus('PENDING');
     setIsVerifying(false);
     setVerifyMessage('');
-  }, [isOpen, expiresAt]);
+  }, [isOpen, expiresAt, paymentId, qrPayload, paymentUrl]);
 
   // Bộ đếm ngược thời gian hiệu lực
   useEffect(() => {
@@ -60,7 +106,13 @@ export default function VnpayQrModal({
 
   // Kiểm tra trạng thái thanh toán từ backend
   const checkStatus = useCallback(async (manual = false) => {
-    if (!paymentId || paymentStatus === 'SUCCESS') return;
+    if (!paymentId || hasNotifiedSuccessRef.current || paymentStatus !== 'PENDING') return;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     if (manual) {
       setIsVerifying(true);
@@ -69,24 +121,30 @@ export default function VnpayQrModal({
 
     try {
       if (manual && isMockMode()) {
-        // Trong chế độ phát triển/mock, việc bấm xác nhận sẽ kích hoạt chuyển trạng thái thành công
         await paymentApi.confirmMockPaymentSuccess(paymentId);
       }
 
-      const res = await paymentApi.getPaymentStatus(paymentId);
-      const data = res?.data?.data || res?.data;
-      const currentStatus = data?.status;
+      const res = await paymentApi.getPaymentStatus(paymentId, { signal: controller.signal });
+      if (!isMountedRef.current || controller.signal.aborted) return;
+
+      const data = res?.data?.data || res?.data || {};
+      if (data.qr_payload) setLiveQrPayload(data.qr_payload);
+      if (data.payment_url) setLivePaymentUrl(data.payment_url);
+
+      const currentStatus = String(data?.status || '').toUpperCase();
 
       if (currentStatus === 'SUCCESS') {
         setPaymentStatus('SUCCESS');
         setVerifyMessage('Xác nhận thanh toán thành công!');
         if (pollingRef.current) clearTimeout(pollingRef.current);
 
-        setTimeout(() => {
-          if (onPaymentSuccess) {
-            onPaymentSuccess({ paymentId, orderId, data });
-          }
-        }, 1200);
+        if (!hasNotifiedSuccessRef.current) {
+          hasNotifiedSuccessRef.current = true;
+          successTimeoutRef.current = setTimeout(() => {
+            if (!isMountedRef.current) return;
+            onPaymentSuccessRef.current?.({ paymentId, orderId, data });
+          }, 1200);
+        }
       } else if (currentStatus === 'EXPIRED') {
         setPaymentStatus('EXPIRED');
         setVerifyMessage('Mã QR đã hết hạn hiệu lực.');
@@ -97,16 +155,16 @@ export default function VnpayQrModal({
         setVerifyMessage('Chưa nhận được giao dịch từ ngân hàng. Vui lòng hoàn tất thanh toán trên ứng dụng ngân hàng.');
       }
     } catch (err) {
-      console.warn('Lỗi kiểm tra trạng thái thanh toán VNPAY:', err);
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       if (manual) {
-        setVerifyMessage('Không thể kết nối đến máy chủ thanh toán. Đang thử lại...');
+        setVerifyMessage('Không thể kết nối đến máy chủ thanh toán. Vui lòng thử lại.');
       }
     } finally {
-      if (manual) {
+      if (manual && isMountedRef.current && abortControllerRef.current === controller) {
         setIsVerifying(false);
       }
     }
-  }, [paymentId, orderId, paymentStatus, onPaymentSuccess]);
+  }, [paymentId, orderId, paymentStatus]);
 
   // Tự động Polling có Exponential Backoff: 2.5s (2 phút đầu), 5s (phút 2-5), 10s (sau 5 phút)
   useEffect(() => {
@@ -123,30 +181,36 @@ export default function VnpayQrModal({
       pollingRef.current = setTimeout(async () => {
         if (cancelled) return;
         await checkStatus(false);
-        scheduleNext();
+        if (!cancelled) scheduleNext();
       }, intervalMs);
     };
 
+    // Lấy qr_payload / payment_url ngay nếu mở modal chưa có sẵn
+    if (!hasInitialQrRef.current) {
+      checkStatus(false);
+    }
     scheduleNext();
 
     return () => {
       cancelled = true;
       if (pollingRef.current) {
         clearTimeout(pollingRef.current);
-        clearInterval(pollingRef.current);
       }
     };
   }, [isOpen, paymentId, paymentStatus, checkStatus]);
 
-  // Hỗ trợ phím tắt Enter để kiểm tra thanh toán nhanh (BUG-LOW-008)
+  // Hỗ trợ phím tắt Enter để kiểm tra thanh toán (tránh cướp Enter khi focus nằm trên button/link/input)
   useEffect(() => {
     if (!isOpen || paymentStatus !== 'PENDING') return;
 
     const handleKeyDown = (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        checkStatus(true);
+      if (e.key !== 'Enter') return;
+      const tag = e.target?.tagName;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return;
       }
+      e.preventDefault();
+      checkStatus(true);
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -155,20 +219,40 @@ export default function VnpayQrModal({
 
   if (!isOpen) return null;
 
-  // Format phút:giây
-  const minutes = Math.floor(timeLeft / 60);
-  const seconds = timeLeft % 60;
+  const safeTimeLeft = Number.isFinite(timeLeft) && timeLeft >= 0 ? timeLeft : 0;
+  const minutes = Math.floor(safeTimeLeft / 60);
+  const seconds = safeTimeLeft % 60;
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+  const safeAmount = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  const activeUrl = livePaymentUrl || (liveQrPayload && /^https?:\/\//i.test(liveQrPayload) ? liveQrPayload : '');
+  const isImageQr = Boolean(
+    liveQrPayload && /^data:image\/|^https?:\/\/.+\.(png|jpg|jpeg|svg|webp)(\?|$)/i.test(liveQrPayload)
+  );
+
+  const handleCopyPayload = async () => {
+    if (!liveQrPayload || typeof navigator?.clipboard?.writeText !== 'function') return;
+    try {
+      await navigator.clipboard.writeText(liveQrPayload);
+      setCopiedPayload(true);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => {
+        if (isMountedRef.current) setCopiedPayload(false);
+      }, 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="THANH TOÁN VNPAY QR">
-      <div className="p-6 flex flex-col items-center max-w-sm mx-auto text-center">
+      <div className="p-5 sm:p-6 flex flex-col items-center max-w-sm mx-auto text-center">
         <p className="text-[11px] text-[#475569] mb-4 w-full font-medium">
-          Quét mã bằng ứng dụng ngân hàng hoặc ví VNPAY
+          Quét mã bằng ứng dụng ngân hàng hoặc mở cổng VNPAY để thanh toán
         </p>
 
-        {/* Khung QR Code - Kích thước chuẩn Penpot 270x270 */}
-        <div className="w-[270px] h-[270px] bg-slate-900 p-3.5 rounded-2xl flex items-center justify-center mb-4 shadow-md relative overflow-hidden">
+        {/* Khung QR Code */}
+        <div className="w-[240px] sm:w-[270px] h-[240px] sm:h-[270px] bg-slate-900 p-3.5 rounded-2xl flex items-center justify-center mb-4 shadow-md relative overflow-hidden">
           {paymentStatus === 'SUCCESS' ? (
             <div className="w-full h-full bg-emerald-50 rounded-xl flex flex-col items-center justify-center p-4 animate-in zoom-in-95">
               <CheckCircle2 className="w-16 h-16 text-emerald-600 mb-2 animate-bounce" />
@@ -179,18 +263,24 @@ export default function VnpayQrModal({
             <div className="w-full h-full bg-amber-50 rounded-xl flex flex-col items-center justify-center p-4">
               <AlertCircle className="w-14 h-14 text-amber-500 mb-2" />
               <span className="text-amber-800 font-extrabold text-[13px]">Mã QR đã hết hạn</span>
-              <span className="text-amber-600 text-[11px] mt-1">Vui lòng đóng modal và tạo lại đơn hàng</span>
+              <span className="text-amber-700 text-[11px] mt-1">Vui lòng đóng modal và thanh toán lại trong Chi tiết đơn hàng</span>
+            </div>
+          ) : paymentStatus === 'FAILED' ? (
+            <div className="w-full h-full bg-rose-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <AlertCircle className="w-14 h-14 text-rose-500 mb-2" />
+              <span className="text-rose-800 font-extrabold text-[13px]">Thanh toán thất bại</span>
+              <span className="text-rose-700 text-[11px] mt-1">Giao dịch bị từ chối hoặc gián đoạn. Vui lòng thử thanh toán lại từ Chi tiết đơn hàng.</span>
             </div>
           ) : (
             <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative text-center">
-              {qrPayload && /^data:image\/|^https?:\/\/.+\.(png|jpg|jpeg|svg|webp)(\?|$)/i.test(qrPayload) ? (
+              {isImageQr ? (
                 <img
-                  src={qrPayload}
+                  src={liveQrPayload}
                   alt="Mã QR thanh toán VNPAY"
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center gap-2 p-2">
+                <div className="flex flex-col items-center justify-center gap-2 p-2 w-full">
                   <QrCode className="w-16 h-16 text-[#0A68FF]" aria-hidden="true" />
                   <span className="text-[11px] font-bold text-slate-800">
                     {isMockMode() ? 'VNPAY QR (Chế độ Mock)' : 'Cổng thanh toán VNPAY'}
@@ -200,15 +290,25 @@ export default function VnpayQrModal({
                       Mã GD: {paymentId}
                     </span>
                   )}
+                  {liveQrPayload && !/^https?:\/\//i.test(liveQrPayload) && (
+                    <button
+                      type="button"
+                      onClick={handleCopyPayload}
+                      className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#0A68FF] bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded border border-blue-200 cursor-pointer"
+                    >
+                      {copiedPayload ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedPayload ? 'Đã sao chép mã QR' : 'Sao chép chuỗi QR'}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {(paymentUrl || (qrPayload && /^https?:\/\//i.test(qrPayload))) && paymentStatus === 'PENDING' && (
+        {activeUrl && paymentStatus === 'PENDING' && (
           <a
-            href={paymentUrl || qrPayload}
+            href={activeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full mb-3 py-2.5 px-4 rounded-lg bg-[#0A68FF] hover:bg-[#0855D2] text-white font-bold text-[12px] flex items-center justify-center gap-1.5 no-underline transition-colors"
@@ -222,15 +322,17 @@ export default function VnpayQrModal({
         <div className="flex justify-between items-center w-full mb-3 px-3 py-2.5 bg-slate-50 rounded-lg text-sm border border-taca-border">
           <span className="text-taca-text-muted font-medium text-[12px]">Số tiền thanh toán:</span>
           <span className="font-extrabold text-[#e11d48] text-[18px]">
-            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)}
+            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(safeAmount)}
           </span>
         </div>
 
-        {/* Thanh đếm ngược chuẩn Penpot: background #eef2ff, text #4f46e5 */}
-        <div className="w-full bg-[#eef2ff] text-[#4f46e5] font-semibold text-[12px] py-2.5 px-3 rounded-lg mb-4 flex items-center justify-center gap-1.5 border border-indigo-100">
-          <Clock className="w-4 h-4 text-[#4f46e5]" />
-          <span>Mã còn hiệu lực trong <strong className="font-extrabold">{timeFormatted}</strong></span>
-        </div>
+        {/* Thanh đếm ngược chỉ hiển thị khi giao dịch đang chờ */}
+        {paymentStatus === 'PENDING' && (
+          <div className="w-full bg-[#eef2ff] text-[#4f46e5] font-semibold text-[12px] py-2.5 px-3 rounded-lg mb-4 flex items-center justify-center gap-1.5 border border-indigo-100">
+            <Clock className="w-4 h-4 text-[#4f46e5]" />
+            <span>Mã còn hiệu lực trong <strong className="font-extrabold">{timeFormatted}</strong></span>
+          </div>
+        )}
 
         {/* Thông báo tiến trình xác thực */}
         {verifyMessage && (
@@ -251,7 +353,7 @@ export default function VnpayQrModal({
             </Button>
             <Button
               variant="primary"
-              disabled={isVerifying || paymentStatus === 'EXPIRED'}
+              disabled={isVerifying || paymentStatus !== 'PENDING'}
               onClick={() => checkStatus(true)}
               className="flex-1 h-11 text-xs font-bold bg-[#4F46E5] hover:bg-[#4338CA] flex items-center justify-center gap-1.5"
             >

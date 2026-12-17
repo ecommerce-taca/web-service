@@ -1,24 +1,50 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { cancelSellerOrder } from '../services/seller-order.api';
+import { formatSellerCancelReason } from '../utils/sellerOrderAdapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const CANCEL_REASONS = [
   { value: 'OUT_OF_STOCK', label: 'Hết hàng trong kho' },
   { value: 'CUSTOMER_REQUEST', label: 'Khách hàng liên hệ yêu cầu hủy đơn' },
-  { value: 'UNDELIVERABLE_AREA', label: 'Địa chỉ giao hàng ngoài vùng phủ sóng vận chuyển' },
+  { value: 'UNDELIVERABLE_AREA', label: 'Địa chỉ giao hàng ngoài vùng hỗ trợ vận chuyển' },
   { value: 'SELLER_REQUEST', label: 'Lý do vận hành khác từ phía người bán' },
 ];
 
-export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) {
+const createAttemptKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `cancel-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
   const [reason, setReason] = useState('OUT_OF_STOCK');
   const [customNote, setCustomNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const idempotencyKeyRef = useRef(createAttemptKey());
 
-  if (!isOpen || !order) return null;
+  useEffect(() => {
+    idempotencyKeyRef.current = createAttemptKey();
+  }, [order?.id, order?.version, reason, customNote]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [submitting, onClose]);
+
+  const selectedReasonLabel =
+    CANCEL_REASONS.find((r) => r.value === reason)?.label || reason;
+  const formattedReason = formatSellerCancelReason(selectedReasonLabel, customNote);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -26,28 +52,44 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
     setError(null);
 
     try {
-      const orderVersion = order.version || 1;
+      const orderVersion = order.version ?? 1;
       const result = await cancelSellerOrder(order.id, {
-        reason,
-        note: customNote.trim() || undefined,
+        reason: formattedReason,
         version: orderVersion,
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
       if (onSuccess) {
-        onSuccess(result || { order_id: order.id, reason });
+        onSuccess(result || { order_id: order.id, reason: formattedReason });
       }
       onClose();
     } catch (err) {
       if (isCancellation(err)) return;
-      console.warn('Lỗi khi hủy đơn hàng:', err);
-      setError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+        idempotencyKeyRef.current = createAttemptKey();
+        setError(
+          'Phiên bản đơn hàng vừa thay đổi trên hệ thống. Đã đồng bộ lại dữ liệu mới, vui lòng kiểm tra và xác nhận hủy lại nếu cần.'
+        );
+        onRefreshOrder?.();
+      } else {
+        setError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="seller-cancel-order-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+    >
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[520px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-rose-50/60 shrink-0">
@@ -56,11 +98,11 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
               <ShieldAlert className="w-5 h-5 text-rose-600" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-[17px] font-bold text-slate-900 tracking-tight">
+              <h2 id="seller-cancel-order-title" className="text-[17px] font-bold text-slate-900 tracking-tight">
                 XÁC NHẬN HỦY ĐƠN HÀNG
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">
-                Mã đơn: <span className="font-semibold text-slate-800">{order.id}</span>
+                Mã đơn: <span className="font-semibold text-slate-800">{order.orderNumber || order.id}</span>
               </p>
             </div>
           </div>
@@ -69,7 +111,7 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
             onClick={onClose}
             disabled={submitting}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -78,21 +120,21 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto flex flex-col">
           <div className="p-6 space-y-5 text-[13px]">
-            {/* Warning policy box */}
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-[12px] text-amber-900 leading-relaxed">
-                <strong>Chính sách người bán:</strong> Việc hủy đơn do hết hàng có thể ảnh hưởng đến tỷ lệ hoàn thành đơn của gian hàng. Kho hàng sẽ tự động hoàn lại số lượng tồn nếu đơn đã giữ chỗ.
+                <strong>Lưu ý vận hành:</strong> Chỉ hủy được đơn ở trạng thái{' '}
+                <strong>Chờ xác nhận (CONFIRMED)</strong> hoặc{' '}
+                <strong>Đang chuẩn bị (PROCESSING)</strong> trước khi bàn giao vận chuyển. Tồn kho và khoản thanh toán sẽ được hoàn tự động.
               </div>
             </div>
 
             {error && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[12px]">
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[12px] font-medium">
                 {error}
               </div>
             )}
 
-            {/* Reason code selection */}
             <div>
               <label htmlFor="cancel-reason-select" className="block text-[11px] font-bold text-slate-700 uppercase mb-2">
                 LÝ DO HỦY ĐƠN (BẮT BUỘC)
@@ -111,23 +153,27 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
               </select>
             </div>
 
-            {/* Custom note */}
             <div>
-              <label htmlFor="cancel-note-input" className="block text-[11px] font-bold text-slate-700 uppercase mb-2">
-                GHI CHÚ BỔ SUNG (TÙY CHỌN)
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label htmlFor="cancel-note-input" className="block text-[11px] font-bold text-slate-700 uppercase">
+                  CHI TIẾT LÝ DO (TÙY CHỌN)
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  {formattedReason.length}/500 ký tự
+                </span>
+              </div>
               <textarea
                 id="cancel-note-input"
                 rows={3}
+                maxLength={420}
                 value={customNote}
                 onChange={(e) => setCustomNote(e.target.value)}
-                placeholder="Nhập thông tin chi tiết giải trình lý do hủy để thông báo đến khách hàng..."
+                placeholder="Ghi chú cụ thể sẽ được gộp vào lý do hủy gửi về hệ thống..."
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 text-[12px] focus:outline-none focus:border-[#4F46E5] focus:bg-white resize-none"
               />
             </div>
           </div>
 
-          {/* Footer */}
           <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0 mt-auto">
             <button
               type="button"
@@ -159,9 +205,30 @@ export default function CancelOrderModal({ order, isOpen, onClose, onSuccess }) 
   );
 }
 
+CancelOrderForm.propTypes = {
+  order: PropTypes.object.isRequired,
+  onClose: PropTypes.func.isRequired,
+  onSuccess: PropTypes.func,
+  onRefreshOrder: PropTypes.func,
+};
+
+export default function CancelOrderModal({ order, isOpen, onClose, onSuccess, onRefreshOrder }) {
+  if (!isOpen || !order) return null;
+  return (
+    <CancelOrderForm
+      key={order.id || 'cancel'}
+      order={order}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      onRefreshOrder={onRefreshOrder}
+    />
+  );
+}
+
 CancelOrderModal.propTypes = {
   order: PropTypes.object,
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func,
+  onRefreshOrder: PropTypes.func,
 };

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, useContext } from 'react';
 import PropTypes from 'prop-types';
 import { CartContext } from './CartContext';
+import { clearCheckoutIntent } from '../../checkout/utils/checkoutIntent';
 import { AuthContext } from '../../auth/contexts/AuthContext';
 import {
   cartApi,
@@ -635,6 +636,7 @@ export const CartProvider = ({ children }) => {
     setCartId(null);
     setError(null);
     setCartSyncError(null);
+    clearCheckoutIntent();
     cartApi.clearCart().catch(() => {});
   }, []);
 
@@ -661,10 +663,13 @@ export const CartProvider = ({ children }) => {
   }, [items, selectedIds]);
 
   const selectedSubtotal = useMemo(() => {
-    return selectedItems.reduce(
-      (sum, item) => sum + (Number(item.lineTotal) || item.price * item.quantity),
-      0
-    );
+    return selectedItems.reduce((sum, item) => {
+      const line = Number(item.lineTotal);
+      if (Number.isFinite(line) && line >= 0) return sum + line;
+      const price = Number(item.price) || 0;
+      const qty = Number(item.quantity) || 0;
+      return sum + price * qty;
+    }, 0);
   }, [selectedItems]);
 
   const value = useMemo(() => ({

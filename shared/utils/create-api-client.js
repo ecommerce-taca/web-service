@@ -3,6 +3,30 @@ import { normalizeError } from './error-normalizer.js';
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 15000;
 
+const isBlobLike = (value) =>
+  Boolean(
+    value &&
+    typeof value === 'object' &&
+    ((typeof Blob !== 'undefined' && value instanceof Blob) || typeof value.text === 'function')
+  );
+
+const hydrateBlobErrorData = async (error) => {
+  const data = error?.response?.data;
+  if (!isBlobLike(data)) return;
+  const contentType = String(data.type || '').toLowerCase();
+  const size = Number(data.size ?? 0);
+  if (size > 65536) return;
+  if (contentType && !contentType.includes('json') && !contentType.includes('text')) return;
+  try {
+    const rawText = await data.text();
+    if (typeof rawText === 'string' && rawText.trim().startsWith('{')) {
+      error.response.data = JSON.parse(rawText);
+    }
+  } catch {
+    // Keep original Blob if response is not JSON text
+  }
+};
+
 /**
  * Contract-verified HTTP 401 error codes that indicate the user's access JWT
  * is expired, invalid, or missing at the gateway/auth boundary and may be
@@ -286,6 +310,8 @@ export function createApiClient({
       if (axiosLib.isCancel(error)) {
         return Promise.reject(attachNormalizedError(error));
       }
+
+      await hydrateBlobErrorData(error);
 
       const originalRequest = error.config;
 

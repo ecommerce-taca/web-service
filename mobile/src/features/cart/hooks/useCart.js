@@ -8,10 +8,12 @@ export const CART_QUERY_KEY = ['cart'];
 
 export function useCart() {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
+  const scopedCartQueryKey = useMemo(() => [...CART_QUERY_KEY, userScopeKey], [userScopeKey]);
 
   const cartQuery = useQuery({
-    queryKey: CART_QUERY_KEY,
+    queryKey: scopedCartQueryKey,
     queryFn: () => cartApi.getCart(),
     enabled: isAuthenticated,
     staleTime: 30 * 1000,
@@ -30,7 +32,10 @@ export function useCart() {
   );
 
   const addItemMutation = useMutation({
-    mutationFn: (payload) => cartApi.addItem(payload),
+    mutationFn: (payload) => {
+      const { _idempotencyKey, ...body } = payload || {};
+      return cartApi.addItem(body, { idempotencyKey: _idempotencyKey });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
@@ -41,12 +46,22 @@ export function useCart() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
+    onError: (err) => {
+      if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      }
+    },
   });
 
   const removeItemMutation = useMutation({
     mutationFn: (itemId) => cartApi.removeItem(itemId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+    },
+    onError: (err) => {
+      if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      }
     },
   });
 

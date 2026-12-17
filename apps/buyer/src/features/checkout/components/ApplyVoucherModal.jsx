@@ -1,165 +1,331 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { AlertBanner, Modal, Button } from '@taca/ui-components';
 import { Check, Ticket, AlertCircle, Truck } from 'lucide-react';
-import { voucherApi } from '../../account/services/voucher.api';
+import { voucherApi, normalizeVoucher } from '../../account/services/voucher.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+
+const VOUCHER_REASON_LABELS = {
+  EXPIRED: 'Mã giảm giá đã hết hạn sử dụng',
+  MIN_ORDER_NOT_MET: 'Đơn hàng chưa đạt giá trị tối thiểu',
+  USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng',
+  SCOPE_MISMATCH: 'Không áp dụng cho cửa hàng hoặc sản phẩm trong đơn này',
+  ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó',
+  NOT_FOUND: 'Mã voucher không tồn tại trong hệ thống',
+  AMBIGUOUS_CODE: 'Có nhiều shop dùng trùng mã này. Vui lòng chọn trực tiếp từ danh sách bên dưới.',
+};
+
+const computeEstimatedDiscount = (voucher, { subtotal = 0, shippingFee = 0, shopSubtotals = null } = {}) => {
+  if (!voucher) return 0;
+  if (voucher.server_discount_amount !== null && voucher.server_discount_amount !== undefined && voucher.eligible === true) {
+    return voucher.scope === 'FREESHIP'
+      ? Math.min(shippingFee, Number(voucher.server_discount_amount) || 0)
+      : Math.min(subtotal, Number(voucher.server_discount_amount) || 0);
+  }
+  const baseSubtotal =
+    voucher.scope === 'SHOP' && shopSubtotals && voucher.shop_id && shopSubtotals[voucher.shop_id] !== undefined
+      ? Math.max(0, Number(shopSubtotals[voucher.shop_id]) || 0)
+      : Math.max(0, Number(subtotal) || 0);
+
+  if (voucher.scope === 'FREESHIP') {
+    const cap = voucher.max_discount ?? (voucher.value > 0 ? voucher.value : shippingFee);
+    return Math.min(Math.max(0, Number(shippingFee) || 0), Math.max(0, Number(cap) || 0));
+  }
+  if (voucher.discount_type === 'PERCENT') {
+    const raw = Math.round((baseSubtotal * (Number(voucher.value) || 0)) / 100);
+    return Math.min(baseSubtotal, voucher.max_discount ? Math.min(raw, Number(voucher.max_discount)) : raw);
+  }
+  return Math.min(baseSubtotal, Math.max(0, Number(voucher.value ?? voucher.discount_amount) || 0));
+};
+
+const evaluateEligibility = (voucher, { subtotal = 0, shopSubtotals = null } = {}) => {
+  if (!voucher) return { eligible: false, reasonText: '' };
+  if (voucher.eligible === false) {
+    return {
+      eligible: false,
+      reasonText:
+        VOUCHER_REASON_LABELS[voucher.ineligible_reason] || 'Mã giảm giá không đủ điều kiện áp dụng',
+    };
+  }
+  if (voucher.expires_at && new Date(voucher.expires_at).getTime() < Date.now()) {
+    return { eligible: false, reasonText: VOUCHER_REASON_LABELS.EXPIRED };
+  }
+  if (voucher.scope === 'SHOP' && shopSubtotals && voucher.shop_id) {
+    const shopSub = shopSubtotals[voucher.shop_id];
+    if (shopSub === undefined) {
+      return { eligible: false, reasonText: VOUCHER_REASON_LABELS.SCOPE_MISMATCH };
+    }
+    if (voucher.min_order > 0 && shopSub < voucher.min_order) {
+      return {
+        eligible: false,
+        reasonText: `Đơn shop tối thiểu ${new Intl.NumberFormat('vi-VN').format(voucher.min_order)} ₫`,
+      };
+    }
+  } else if (voucher.min_order > 0 && subtotal < voucher.min_order) {
+    return {
+      eligible: false,
+      reasonText: `Chưa đủ đơn tối thiểu ${new Intl.NumberFormat('vi-VN').format(voucher.min_order)} ₫`,
+    };
+  }
+  return { eligible: true, reasonText: '' };
+};
+
+const formatVoucherBadgeValue = (v) => {
+  if (v.discount_type === 'PERCENT') {
+    return `${v.value}%`;
+  }
+  if (v.scope === 'FREESHIP') {
+    const cap = v.max_discount ?? v.value ?? v.discount_amount ?? 0;
+    return cap > 0 ? `${new Intl.NumberFormat('vi-VN').format(cap)} ₫` : 'FREE';
+  }
+  return `${new Intl.NumberFormat('vi-VN').format(v.value ?? v.discount_amount ?? 0)} ₫`;
+};
 
 export default function ApplyVoucherModal({ 
   isOpen, 
   onClose, 
-  selectedShopVoucher = null, 
+  selectedShopVoucher = null,
+  selectedShopVouchers = null,
   selectedTacaVoucher = null,
   selectedFreeshipVoucher = null,
   onApplyVouchers,
   subtotal = 0,
-  shippingFee = 30000
+  shippingFee = 30000,
+  cartId = null,
+  itemIds = [],
+  shopSubtotals = null,
 }) {
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [inputCode, setInputCode] = useState('');
+  const [validatingCode, setValidatingCode] = useState(false);
   const [codeMessage, setCodeMessage] = useState(null);
+  const listAbortRef = useRef(null);
+  const validateAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
-  // Trạng thái tạm thời khi người dùng đang chọn trong modal
-  const [tempShopVoucher, setTempShopVoucher] = useState(selectedShopVoucher);
+  const buildInitialShopMap = useCallback(() => {
+    const list = Array.isArray(selectedShopVouchers) && selectedShopVouchers.length > 0
+      ? selectedShopVouchers
+      : selectedShopVoucher
+        ? [selectedShopVoucher]
+        : [];
+    const next = {};
+    list.forEach((raw) => {
+      if (!raw) return;
+      const v = normalizeVoucher(raw);
+      next[v.slotKey] = v;
+    });
+    return next;
+  }, [selectedShopVoucher, selectedShopVouchers]);
+
+  // Trạng thái tạm thời khi người dùng đang chọn trong modal (1 SHOP mỗi shop_id, 1 PLATFORM, 1 FREESHIP)
+  const [tempShopVouchersMap, setTempShopVouchersMap] = useState(buildInitialShopMap);
   const [tempTacaVoucher, setTempTacaVoucher] = useState(selectedTacaVoucher);
   const [tempFreeshipVoucher, setTempFreeshipVoucher] = useState(selectedFreeshipVoucher);
 
   const loadActiveVouchers = useCallback(async () => {
+    if (listAbortRef.current) {
+      listAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
     setLoading(true);
     setFetchError('');
     try {
-      const res = await voucherApi.getVouchers({ status: 'ACTIVE' });
+      const cleanItemIds = Array.isArray(itemIds)
+        ? itemIds.map(String).filter(Boolean)
+        : [];
+      const res = await voucherApi.getVouchers(
+        {
+          status: 'AVAILABLE',
+          size: 50,
+          ...(cartId ? { cart_id: String(cartId) } : {}),
+          ...(cleanItemIds.length > 0 ? { item_ids: cleanItemIds } : {}),
+        },
+        { signal: controller.signal }
+      );
+      if (!isMountedRef.current || controller.signal.aborted) return;
       const list = res.data?.data || res.data || [];
-      setVouchers(Array.isArray(list) ? list : []);
+      setVouchers(Array.isArray(list) ? list.map(normalizeVoucher) : []);
     } catch (err) {
-      if (isCancellation(err)) return;
-      console.error('Lỗi tải voucher:', err);
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       setFetchError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && listAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
+  }, [cartId, itemIds]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      listAbortRef.current?.abort();
+      validateAbortRef.current?.abort();
+    };
   }, []);
 
   // Đồng bộ lại lựa chọn khi mở modal
   useEffect(() => {
     if (isOpen) {
-      setTempShopVoucher(selectedShopVoucher);
-      setTempTacaVoucher(selectedTacaVoucher);
-      setTempFreeshipVoucher(selectedFreeshipVoucher);
+      setTempShopVouchersMap(buildInitialShopMap());
+      setTempTacaVoucher(selectedTacaVoucher ? normalizeVoucher(selectedTacaVoucher) : null);
+      setTempFreeshipVoucher(selectedFreeshipVoucher ? normalizeVoucher(selectedFreeshipVoucher) : null);
       setInputCode('');
       setCodeMessage(null);
 
       // Tải danh sách voucher khả dụng từ API
       loadActiveVouchers();
-    }
-  }, [isOpen, selectedShopVoucher, selectedTacaVoucher, selectedFreeshipVoucher, loadActiveVouchers]);
-
-  // Phân loại voucher theo 3 slots chuẩn Backend: SHOP, PLATFORM, FREESHIP
-  const shopVouchers = useMemo(() => {
-    return vouchers.filter(v => v.provider === 'SHOP' || v.scope === 'SHOP');
-  }, [vouchers]);
-
-  const tacaVouchers = useMemo(() => {
-    return vouchers.filter(v => 
-      (v.provider === 'TACA' || v.scope === 'PLATFORM') && 
-      v.type !== 'SHIPPING' && 
-      v.scope !== 'FREESHIP'
-    );
-  }, [vouchers]);
-
-  const freeshipVouchers = useMemo(() => {
-    return vouchers.filter(v => 
-      v.type === 'SHIPPING' || 
-      v.scope === 'FREESHIP' || 
-      v.code?.toUpperCase().includes('FREESHIP')
-    );
-  }, [vouchers]);
-
-  // Toggle chọn hoặc BỎ CHỌN (bấm xóa đi dấu tick) voucher cửa hàng
-  const handleToggleShopVoucher = (voucher) => {
-    if (tempShopVoucher && (tempShopVoucher.id === voucher.id || tempShopVoucher.code === voucher.code)) {
-      setTempShopVoucher(null); // Bỏ tick chọn
     } else {
-      setTempShopVoucher(voucher); // Đánh dấu tick
+      listAbortRef.current?.abort();
+      validateAbortRef.current?.abort();
     }
+  }, [isOpen, buildInitialShopMap, selectedTacaVoucher, selectedFreeshipVoucher, loadActiveVouchers]);
+
+  // Phân loại voucher theo 3 slots chuẩn Backend: SHOP, PLATFORM, FREESHIP (không dựa vào chuỗi "FREESHIP" trong code)
+  const shopVouchers = useMemo(
+    () => vouchers.filter((v) => v.scope === 'SHOP'),
+    [vouchers]
+  );
+
+  const tacaVouchers = useMemo(
+    () => vouchers.filter((v) => v.scope === 'PLATFORM'),
+    [vouchers]
+  );
+
+  const freeshipVouchers = useMemo(
+    () => vouchers.filter((v) => v.scope === 'FREESHIP'),
+    [vouchers]
+  );
+
+  // Toggle chọn hoặc BỎ CHỌN voucher cửa hàng theo từng shop_id (slotKey)
+  const handleToggleShopVoucher = (voucher) => {
+    const slotKey = voucher.slotKey || `SHOP:${voucher.shop_id || 'DEFAULT'}`;
+    setTempShopVouchersMap((prev) => {
+      const current = prev[slotKey];
+      const next = { ...prev };
+      if (current && (current.id === voucher.id || current.code === voucher.code)) {
+        delete next[slotKey];
+      } else {
+        next[slotKey] = voucher;
+      }
+      return next;
+    });
   };
 
-  // Toggle chọn hoặc BỎ CHỌN (bấm xóa đi dấu tick) voucher Taca sàn
+  // Toggle chọn hoặc BỎ CHỌN voucher Taca sàn
   const handleToggleTacaVoucher = (voucher) => {
     if (tempTacaVoucher && (tempTacaVoucher.id === voucher.id || tempTacaVoucher.code === voucher.code)) {
-      setTempTacaVoucher(null); // Bỏ tick chọn
+      setTempTacaVoucher(null);
     } else {
-      setTempTacaVoucher(voucher); // Đánh dấu tick
+      setTempTacaVoucher(voucher);
     }
   };
 
   // Toggle chọn hoặc BỎ CHỌN voucher miễn phí vận chuyển
   const handleToggleFreeshipVoucher = (voucher) => {
     if (tempFreeshipVoucher && (tempFreeshipVoucher.id === voucher.id || tempFreeshipVoucher.code === voucher.code)) {
-      setTempFreeshipVoucher(null); // Bỏ tick chọn
+      setTempFreeshipVoucher(null);
     } else {
-      setTempFreeshipVoucher(voucher); // Đánh dấu tick
+      setTempFreeshipVoucher(voucher);
     }
   };
 
-  // Xử lý nhập mã voucher thủ công
-  const handleApplyInputCode = () => {
-    if (!inputCode.trim()) return;
+  // Xử lý nhập mã voucher thủ công thông qua GET /vouchers/validate (voucher.md §3.1)
+  const handleApplyInputCode = async () => {
     const cleanCode = inputCode.trim().toUpperCase();
-    const found = vouchers.find(v => v.code?.toUpperCase() === cleanCode);
+    if (!cleanCode || validatingCode) return;
 
-    if (!found) {
-      setCodeMessage({ type: 'error', text: 'Mã voucher không tồn tại hoặc đã hết hạn.' });
-      return;
+    if (validateAbortRef.current) {
+      validateAbortRef.current.abort();
     }
+    const controller = new AbortController();
+    validateAbortRef.current = controller;
 
-    if (found.min_order_value && subtotal < found.min_order_value) {
-      setCodeMessage({ 
-        type: 'error', 
-        text: `Đơn hàng chưa đạt giá trị tối thiểu ${new Intl.NumberFormat('vi-VN').format(found.min_order_value)} ₫ để dùng mã này.` 
+    setValidatingCode(true);
+    setCodeMessage(null);
+    try {
+      const res = await voucherApi.validateVoucher(cleanCode, {
+        cartId: cartId || undefined,
+        itemIds,
+        signal: controller.signal,
       });
-      return;
-    }
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
-    const isShipping = found.type === 'SHIPPING' || found.scope === 'FREESHIP' || found.code?.toUpperCase().includes('FREESHIP');
-    if (isShipping) {
-      setTempFreeshipVoucher(found);
-      setCodeMessage({ type: 'success', text: `Đã áp dụng mã miễn phí vận chuyển ${found.code}!` });
-    } else if (found.provider === 'SHOP' || found.scope === 'SHOP') {
-      setTempShopVoucher(found);
-      setCodeMessage({ type: 'success', text: `Đã áp dụng mã giảm giá cửa hàng ${found.code}!` });
-    } else {
-      setTempTacaVoucher(found);
-      setCodeMessage({ type: 'success', text: `Đã áp dụng mã giảm giá Taca ${found.code}!` });
+      const data = res?.data || res || {};
+      if (!data.valid) {
+        const reasonText =
+          VOUCHER_REASON_LABELS[data.reason] ||
+          data.message ||
+          'Mã voucher không hợp lệ hoặc chưa đủ điều kiện áp dụng.';
+        setCodeMessage({ type: 'error', text: reasonText });
+        return;
+      }
+
+      const found = normalizeVoucher(data.voucher || data);
+      const eligibility = evaluateEligibility(found, { subtotal, shopSubtotals });
+      if (!eligibility.eligible) {
+        setCodeMessage({ type: 'error', text: eligibility.reasonText });
+        return;
+      }
+
+      if (found.scope === 'FREESHIP') {
+        setTempFreeshipVoucher(found);
+        setCodeMessage({ type: 'success', text: `Đã áp dụng mã miễn phí vận chuyển ${found.code}!` });
+      } else if (found.scope === 'SHOP') {
+        const slotKey = found.slotKey || `SHOP:${found.shop_id || 'DEFAULT'}`;
+        setTempShopVouchersMap((prev) => ({ ...prev, [slotKey]: found }));
+        setCodeMessage({ type: 'success', text: `Đã áp dụng mã giảm giá cửa hàng ${found.code}!` });
+      } else {
+        setTempTacaVoucher(found);
+        setCodeMessage({ type: 'success', text: `Đã áp dụng mã giảm giá Taca ${found.code}!` });
+      }
+    } catch (err) {
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
+      setCodeMessage({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Không thể kiểm tra mã voucher lúc này. Vui lòng thử lại.'),
+      });
+    } finally {
+      if (isMountedRef.current && validateAbortRef.current === controller) {
+        setValidatingCode(false);
+      }
     }
   };
 
-  // Tính tổng số tiền tiết kiệm trên cả 3 slots
+  const tempShopVouchersList = useMemo(
+    () => Object.values(tempShopVouchersMap).filter(Boolean),
+    [tempShopVouchersMap]
+  );
+
+  // Tính tổng số tiền tiết kiệm trên cả 3 slots (Shop có thể gồm nhiều shop khác nhau)
   const totalSavings = useMemo(() => {
     let savings = 0;
-    if (tempShopVoucher) {
-      savings += tempShopVoucher.discount_amount || 0;
-    }
+    tempShopVouchersList.forEach((v) => {
+      savings += computeEstimatedDiscount(v, { subtotal, shippingFee, shopSubtotals });
+    });
     if (tempTacaVoucher) {
-      savings += tempTacaVoucher.discount_amount || 0;
+      savings += computeEstimatedDiscount(tempTacaVoucher, { subtotal, shippingFee, shopSubtotals });
     }
     if (tempFreeshipVoucher) {
-      const freeshipDiscount = tempFreeshipVoucher.discount_amount || 0;
-      savings += Math.min(shippingFee, freeshipDiscount);
+      savings += computeEstimatedDiscount(tempFreeshipVoucher, { subtotal, shippingFee, shopSubtotals });
     }
     return savings;
-  }, [tempShopVoucher, tempTacaVoucher, tempFreeshipVoucher, shippingFee]);
+  }, [tempShopVouchersList, tempTacaVoucher, tempFreeshipVoucher, subtotal, shippingFee, shopSubtotals]);
 
-  const selectedCount = (tempShopVoucher ? 1 : 0) + (tempTacaVoucher ? 1 : 0) + (tempFreeshipVoucher ? 1 : 0);
+  const selectedCount = tempShopVouchersList.length + (tempTacaVoucher ? 1 : 0) + (tempFreeshipVoucher ? 1 : 0);
 
   const handleConfirm = () => {
     if (onApplyVouchers) {
       onApplyVouchers({
-        shopVoucher: tempShopVoucher,
+        shopVoucher: tempShopVouchersList[0] || null,
+        shopVouchers: tempShopVouchersList,
         tacaVoucher: tempTacaVoucher,
-        freeshipVoucher: tempFreeshipVoucher
+        freeshipVoucher: tempFreeshipVoucher,
       });
     }
     onClose();
@@ -192,10 +358,11 @@ export default function ApplyVoucherModal({
             <Button 
               type="button"
               variant="primary" 
+              disabled={validatingCode || !inputCode.trim()}
               onClick={handleApplyInputCode}
-              className="h-10 px-5 text-[13px] font-bold rounded-lg"
+              className="h-10 px-5 text-[13px] font-bold rounded-lg shrink-0"
             >
-              Áp dụng
+              {validatingCode ? 'Đang kiểm...' : 'Áp dụng'}
             </Button>
           </div>
           {codeMessage && (
@@ -229,12 +396,12 @@ export default function ApplyVoucherModal({
             <div className="flex items-center justify-between mb-2.5">
               <h4 className="font-bold text-taca-text-main text-[13px] uppercase tracking-wide flex items-center gap-1.5">
                 <Ticket size={15} className="text-taca-sale" />
-                VOUCHER CỬA HÀNG (TỐI ĐA 1)
+                VOUCHER CỬA HÀNG (TỐI ĐA 1 / SHOP)
               </h4>
-              {tempShopVoucher && (
+              {tempShopVouchersList.length > 0 && (
                 <button 
                   type="button"
-                  onClick={() => setTempShopVoucher(null)}
+                  onClick={() => setTempShopVouchersMap({})}
                   className="text-[11px] font-semibold text-taca-sale hover:underline cursor-pointer bg-transparent"
                 >
                   Bỏ chọn voucher shop
@@ -249,33 +416,37 @@ export default function ApplyVoucherModal({
             ) : (
               <div className="space-y-3">
                 {shopVouchers.map(v => {
-                  const isChecked = tempShopVoucher?.id === v.id || tempShopVoucher?.code === v.code;
-                  const isEligible = !v.min_order_value || subtotal >= v.min_order_value;
+                  const slotKey = v.slotKey || `SHOP:${v.shop_id || 'DEFAULT'}`;
+                  const activeForSlot = tempShopVouchersMap[slotKey];
+                  const isChecked = activeForSlot?.id === v.id || activeForSlot?.code === v.code;
+                  const { eligible: isEligible, reasonText } = evaluateEligibility(v, { subtotal, shopSubtotals });
 
                   return (
-                    <div 
-                      key={v.id} 
+                    <button
+                      type="button"
+                      key={v.id}
+                      disabled={!isEligible}
                       onClick={() => isEligible && handleToggleShopVoucher(v)}
-                      className={`flex border rounded-xl overflow-hidden transition-all cursor-pointer select-none ${
+                      className={`w-full text-left flex border rounded-xl overflow-hidden transition-all select-none ${
                         !isEligible 
                           ? 'opacity-50 bg-slate-50 border-slate-200 cursor-not-allowed'
                           : isChecked
-                            ? 'border-taca-sale bg-rose-50/30 shadow-xs'
-                            : 'border-taca-border bg-white hover:border-slate-400'
+                            ? 'border-taca-sale bg-rose-50/30 shadow-xs cursor-pointer'
+                            : 'border-taca-border bg-white hover:border-slate-400 cursor-pointer'
                       }`}
                     >
-                      <div className="w-28 bg-[#FFF5F5] border-r border-dashed border-red-200 flex flex-col items-center justify-center p-3 text-center shrink-0">
-                        <span className="font-extrabold text-[16px] text-taca-sale leading-tight">
-                          {new Intl.NumberFormat('vi-VN').format(v.discount_amount || 0)} ₫
+                      <div className="w-24 sm:w-28 bg-[#FFF5F5] border-r border-dashed border-red-200 flex flex-col items-center justify-center p-2.5 sm:p-3 text-center shrink-0">
+                        <span className="font-extrabold text-[15px] sm:text-[16px] text-taca-sale leading-tight">
+                          {formatVoucherBadgeValue(v)}
                         </span>
                         <span className="text-[10px] font-bold text-taca-sale mt-0.5">SHOP</span>
                       </div>
                       
-                      <div className="flex-1 p-3 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-taca-text-main text-[13px]">{v.title}</p>
-                          <p className="text-[11px] text-taca-text-muted mt-0.5">{v.description}</p>
-                          <div className="flex items-center gap-2 mt-1">
+                      <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-taca-text-main text-[13px] break-words">{v.title}</p>
+                          <p className="text-[11px] text-taca-text-muted mt-0.5 break-words">{v.subtitle || v.description}</p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
                             <span className="text-[11px] font-extrabold text-taca-sale bg-rose-100/60 px-1.5 py-0.5 rounded">
                               {v.code}
                             </span>
@@ -284,23 +455,22 @@ export default function ApplyVoucherModal({
                                 <Check className="w-3 h-3" /> Đủ điều kiện
                               </span>
                             ) : (
-                              <span className="text-[11px] text-taca-sale font-medium">Chưa đủ đơn tối thiểu</span>
+                              <span className="text-[11px] text-taca-sale font-medium">{reasonText || 'Chưa đủ điều kiện'}</span>
                             )}
                           </div>
                         </div>
 
-                        {/* Checkbox toggle: bấm xóa hoặc chọn lại dấu tick */}
                         <div 
                           className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                             isChecked 
                               ? 'border-taca-sale bg-taca-sale text-white' 
-                              : 'border-slate-300 bg-white hover:border-slate-400'
+                              : 'border-slate-300 bg-white'
                           }`}
                         >
                           {isChecked && <Check size={13} strokeWidth={3} />}
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -333,32 +503,34 @@ export default function ApplyVoucherModal({
               <div className="space-y-3">
                 {tacaVouchers.map(v => {
                   const isChecked = tempTacaVoucher?.id === v.id || tempTacaVoucher?.code === v.code;
-                  const isEligible = !v.min_order_value || subtotal >= v.min_order_value;
+                  const { eligible: isEligible, reasonText } = evaluateEligibility(v, { subtotal, shopSubtotals });
 
                   return (
-                    <div 
-                      key={v.id} 
+                    <button
+                      type="button"
+                      key={v.id}
+                      disabled={!isEligible}
                       onClick={() => isEligible && handleToggleTacaVoucher(v)}
-                      className={`flex border rounded-xl overflow-hidden transition-all cursor-pointer select-none ${
+                      className={`w-full text-left flex border rounded-xl overflow-hidden transition-all select-none ${
                         !isEligible 
                           ? 'opacity-50 bg-slate-50 border-slate-200 cursor-not-allowed'
                           : isChecked
-                            ? 'border-taca-primary bg-indigo-50/40 shadow-xs'
-                            : 'border-taca-border bg-white hover:border-slate-400'
+                            ? 'border-taca-primary bg-indigo-50/40 shadow-xs cursor-pointer'
+                            : 'border-taca-border bg-white hover:border-slate-400 cursor-pointer'
                       }`}
                     >
-                      <div className="w-28 bg-[#F5F3FF] border-r border-dashed border-indigo-200 flex flex-col items-center justify-center p-3 text-center shrink-0">
-                        <span className="font-extrabold text-[16px] text-taca-primary leading-tight">
-                          {new Intl.NumberFormat('vi-VN').format(v.discount_amount || 0)} ₫
+                      <div className="w-24 sm:w-28 bg-[#F5F3FF] border-r border-dashed border-indigo-200 flex flex-col items-center justify-center p-2.5 sm:p-3 text-center shrink-0">
+                        <span className="font-extrabold text-[15px] sm:text-[16px] text-taca-primary leading-tight">
+                          {formatVoucherBadgeValue(v)}
                         </span>
                         <span className="text-[10px] font-bold text-taca-primary mt-0.5">TACA</span>
                       </div>
                       
-                      <div className="flex-1 p-3 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-taca-text-main text-[13px]">{v.title}</p>
-                          <p className="text-[11px] text-taca-text-muted mt-0.5">{v.description}</p>
-                          <div className="flex items-center gap-2 mt-1">
+                      <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-taca-text-main text-[13px] break-words">{v.title}</p>
+                          <p className="text-[11px] text-taca-text-muted mt-0.5 break-words">{v.subtitle || v.description}</p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
                             <span className="text-[11px] font-extrabold text-taca-primary bg-indigo-100/70 px-1.5 py-0.5 rounded">
                               {v.code}
                             </span>
@@ -367,23 +539,22 @@ export default function ApplyVoucherModal({
                                 <Check className="w-3 h-3" /> Đủ điều kiện
                               </span>
                             ) : (
-                              <span className="text-[11px] text-taca-sale font-medium">Chưa đủ đơn tối thiểu</span>
+                              <span className="text-[11px] text-taca-sale font-medium">{reasonText || 'Chưa đủ điều kiện'}</span>
                             )}
                           </div>
                         </div>
 
-                        {/* Checkbox toggle: bấm xóa hoặc chọn lại dấu tick */}
                         <div 
                           className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                             isChecked 
                               ? 'border-taca-primary bg-taca-primary text-white' 
-                              : 'border-slate-300 bg-white hover:border-slate-400'
+                              : 'border-slate-300 bg-white'
                           }`}
                         >
                           {isChecked && <Check size={13} strokeWidth={3} />}
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -416,32 +587,34 @@ export default function ApplyVoucherModal({
               <div className="space-y-3">
                 {freeshipVouchers.map(v => {
                   const isChecked = tempFreeshipVoucher?.id === v.id || tempFreeshipVoucher?.code === v.code;
-                  const isEligible = !v.min_order_value || subtotal >= v.min_order_value;
+                  const { eligible: isEligible, reasonText } = evaluateEligibility(v, { subtotal, shopSubtotals });
 
                   return (
-                    <div 
-                      key={v.id} 
+                    <button
+                      type="button"
+                      key={v.id}
+                      disabled={!isEligible}
                       onClick={() => isEligible && handleToggleFreeshipVoucher(v)}
-                      className={`flex border rounded-xl overflow-hidden transition-all cursor-pointer select-none ${
+                      className={`w-full text-left flex border rounded-xl overflow-hidden transition-all select-none ${
                         !isEligible 
                           ? 'opacity-50 bg-slate-50 border-slate-200 cursor-not-allowed'
                           : isChecked
-                            ? 'border-emerald-500 bg-emerald-50/40 shadow-xs'
-                            : 'border-taca-border bg-white hover:border-slate-400'
+                            ? 'border-emerald-500 bg-emerald-50/40 shadow-xs cursor-pointer'
+                            : 'border-taca-border bg-white hover:border-slate-400 cursor-pointer'
                       }`}
                     >
-                      <div className="w-28 bg-[#ECFDF5] border-r border-dashed border-emerald-200 flex flex-col items-center justify-center p-3 text-center shrink-0">
-                        <span className="font-extrabold text-[16px] text-emerald-600 leading-tight">
-                          {new Intl.NumberFormat('vi-VN').format(v.discount_amount || 0)} ₫
+                      <div className="w-24 sm:w-28 bg-[#ECFDF5] border-r border-dashed border-emerald-200 flex flex-col items-center justify-center p-2.5 sm:p-3 text-center shrink-0">
+                        <span className="font-extrabold text-[15px] sm:text-[16px] text-emerald-600 leading-tight">
+                          {formatVoucherBadgeValue(v)}
                         </span>
                         <span className="text-[10px] font-bold text-emerald-700 mt-0.5">FREESHIP</span>
                       </div>
                       
-                      <div className="flex-1 p-3 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-taca-text-main text-[13px]">{v.title}</p>
-                          <p className="text-[11px] text-taca-text-muted mt-0.5">{v.description}</p>
-                          <div className="flex items-center gap-2 mt-1">
+                      <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-taca-text-main text-[13px] break-words">{v.title}</p>
+                          <p className="text-[11px] text-taca-text-muted mt-0.5 break-words">{v.subtitle || v.description}</p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
                             <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.5 rounded">
                               {v.code}
                             </span>
@@ -450,23 +623,22 @@ export default function ApplyVoucherModal({
                                 <Check className="w-3 h-3" /> Đủ điều kiện
                               </span>
                             ) : (
-                              <span className="text-[11px] text-taca-sale font-medium">Chưa đủ đơn tối thiểu</span>
+                              <span className="text-[11px] text-taca-sale font-medium">{reasonText || 'Chưa đủ điều kiện'}</span>
                             )}
                           </div>
                         </div>
 
-                        {/* Checkbox toggle: bấm xóa hoặc chọn lại dấu tick */}
                         <div 
                           className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                             isChecked 
                               ? 'border-emerald-600 bg-emerald-600 text-white' 
-                              : 'border-slate-300 bg-white hover:border-slate-400'
+                              : 'border-slate-300 bg-white'
                           }`}
                         >
                           {isChecked && <Check size={13} strokeWidth={3} />}
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -476,10 +648,10 @@ export default function ApplyVoucherModal({
         )}
 
         {/* Thanh tóm tắt và nút Xác nhận áp dụng */}
-        <div className="mt-6 pt-4 border-t border-taca-border flex items-center justify-between gap-4">
+        <div className="mt-6 pt-4 border-t border-taca-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="font-bold text-taca-text-main text-[13px]">
-              {selectedCount > 0 ? `${selectedCount} voucher đã chọn (tối đa 3)` : 'Chưa chọn voucher nào'}
+              {selectedCount > 0 ? `${selectedCount} voucher đã chọn` : 'Chưa chọn voucher nào'}
             </p>
             {totalSavings > 0 ? (
               <p className="font-extrabold text-emerald-600 text-[14px] mt-0.5">
@@ -490,12 +662,12 @@ export default function ApplyVoucherModal({
             )}
           </div>
           
-          <div className="flex items-center gap-2">
-            {(tempShopVoucher || tempTacaVoucher || tempFreeshipVoucher) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {(tempShopVouchersList.length > 0 || tempTacaVoucher || tempFreeshipVoucher) && (
               <Button 
                 variant="outline"
                 onClick={() => {
-                  setTempShopVoucher(null);
+                  setTempShopVouchersMap({});
                   setTempTacaVoucher(null);
                   setTempFreeshipVoucher(null);
                 }}
@@ -522,9 +694,13 @@ ApplyVoucherModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   selectedShopVoucher: PropTypes.object,
+  selectedShopVouchers: PropTypes.array,
   selectedTacaVoucher: PropTypes.object,
   selectedFreeshipVoucher: PropTypes.object,
   onApplyVouchers: PropTypes.func,
   subtotal: PropTypes.number,
   shippingFee: PropTypes.number,
+  cartId: PropTypes.string,
+  itemIds: PropTypes.array,
+  shopSubtotals: PropTypes.object,
 };

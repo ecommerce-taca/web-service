@@ -9,13 +9,14 @@ import DeliveryAddressModal from '../components/DeliveryAddressModal';
 import ApplyVoucherModal from '../components/ApplyVoucherModal';
 import VnpayQrModal from '../components/VnpayQrModal';
 import { AlertBanner, Button, useToast } from '@taca/ui-components';
-import { Check, AlertTriangle, LogIn, MapPin, Plus, RefreshCw } from 'lucide-react';
+import { Check, AlertTriangle, LogIn, MapPin, Package, Plus, RefreshCw } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
 import { createCheckoutAttemptTracker } from '../utils/checkoutIdempotency';
 import {
-  getCheckoutIntent,
+  parseCheckoutIntentRaw,
+  readCheckoutIntentRaw,
   resolveCheckoutItemsFromIntent,
 } from '../utils/checkoutIntent';
 import {
@@ -26,10 +27,49 @@ import {
   resolveCheckoutBreakdown,
 } from '../utils/checkoutSubmission';
 
-const formatCurrency = (value) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
+function CheckoutItemThumb({ src, alt }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showImage = Boolean(src) && failedSrc !== src;
+  return (
+    <div className="w-20 h-20 bg-slate-50 rounded-lg flex-shrink-0 overflow-hidden border border-taca-border flex items-center justify-center">
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          onError={() => setFailedSrc(src)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Package className="w-7 h-7 text-slate-300" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
+const formatCurrency = (value) => {
+  const num = Number(value);
+  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
+    Number.isFinite(num) ? num : 0
+  );
+};
 
 export default function CheckoutPage() {
+  const { user, isAuthenticated } = useAuth();
+  const canFetchAccountData = isAuthenticated || isMockMode();
+  const checkoutSessionIdentity = canFetchAccountData
+    ? String(user?.id || user?.user_id || user?.email || 'authenticated')
+    : null;
+
+  return (
+    <CheckoutPageContent
+      key={checkoutSessionIdentity || 'guest'}
+      canFetchAccountData={canFetchAccountData}
+      checkoutSessionIdentity={checkoutSessionIdentity}
+    />
+  );
+}
+
+function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user, isAuthenticated, openAuthModal } = useAuth();
@@ -43,15 +83,18 @@ export default function CheckoutPage() {
     retryCartSync,
   } = useCart();
 
-  const canFetchAccountData = isAuthenticated || isMockMode();
-  const checkoutSessionIdentity = canFetchAccountData
-    ? String(user?.id || user?.user_id || user?.email || 'authenticated')
-    : null;
-
-  const checkoutIntentResult = getCheckoutIntent({
-    ownerKey: checkoutSessionIdentity,
-  });
+  // Đọc chuỗi raw để memoize ổn định: tránh tạo object/array reference mới mỗi lần render
+  // gây vòng lặp vô hạn trong useEffect chạy POST /checkout/preview
+  const rawCheckoutIntentText = readCheckoutIntentRaw();
   const hasProviderItemsList = Array.isArray(cartItems);
+
+  const checkoutIntentResult = useMemo(
+    () =>
+      parseCheckoutIntentRaw(rawCheckoutIntentText, {
+        ownerKey: checkoutSessionIdentity,
+      }),
+    [rawCheckoutIntentText, checkoutSessionIdentity]
+  );
 
   // Khôi phục đúng danh sách sản phẩm theo Checkout Intent (BUY_NOW hoặc CART_CHECKOUT), không fallback sang toàn bộ giỏ hàng
   const checkoutResolution = useMemo(() => {
@@ -121,20 +164,49 @@ export default function CheckoutPage() {
     [items]
   );
 
-  // Quản lý voucher linh hoạt theo chuẩn 3-slot: SHOP, PLATFORM, FREESHIP
+  const shopSubtotals = useMemo(() => {
+    const map = {};
+    let hasShopId = false;
+    items.forEach((item) => {
+      const sid = item?.shopId || item?.shop_id;
+      if (sid) {
+        hasShopId = true;
+        map[String(sid)] =
+          (map[String(sid)] || 0) + Number(item.price || 0) * Number(item.quantity || 0);
+      }
+    });
+    return hasShopId ? map : null;
+  }, [items]);
+
+  const selectedItemIdsList = useMemo(
+    () =>
+      items
+        .map((item) => item?.item_id || item?.itemId || item?.id || item?.sku_id || item?.skuId || item?.product_id)
+        .filter(Boolean)
+        .map(String),
+    [items]
+  );
+
+  // Quản lý voucher linh hoạt theo chuẩn 3-slot: SHOP (mỗi shop 1), PLATFORM, FREESHIP
   // Chỉ tự chọn voucher mẫu khi đang ở chế độ Mock (tránh gửi voucher giả lên BE gây 400 CHECKOUT_VOUCHER_INVALID)
-  const [selectedShopVoucher, setSelectedShopVoucher] = useState(() => {
+  const [selectedShopVouchers, setSelectedShopVouchers] = useState(() => {
     if (isMockMode() && itemsSubtotal >= 10000000) {
-      return {
-        id: 'SHOP_DISCOUNT_APPLE300K',
-        code: 'APPLE300K',
-        title: 'Giảm 300.000 ₫',
-        discount_amount: 300000,
-        provider: 'SHOP'
-      };
+      return [
+        {
+          id: 'SHOP_DISCOUNT_APPLE300K',
+          voucher_id: 'SHOP_DISCOUNT_APPLE300K',
+          code: 'APPLE300K',
+          title: 'Giảm 300.000 ₫',
+          discount_amount: 300000,
+          scope: 'SHOP',
+          provider: 'SHOP',
+        },
+      ];
     }
-    return null;
+    return [];
   });
+  const selectedShopVoucher = selectedShopVouchers[0] || null;
+  const setSelectedShopVoucher = (v) => setSelectedShopVouchers(v ? [v] : []);
 
   const [selectedTacaVoucher, setSelectedTacaVoucher] = useState(() => {
     if (isMockMode() && itemsSubtotal >= 5000000) {
@@ -172,7 +244,6 @@ export default function CheckoutPage() {
   const [previewError, setPreviewError] = useState('');
   const [previewRetryNonce, setPreviewRetryNonce] = useState(0);
   const manualPreviewRetryRef = useRef(false);
-  const [prevSessionIdentity, setPrevSessionIdentity] = useState(checkoutSessionIdentity);
 
   const breakdown = useMemo(
     () =>
@@ -184,30 +255,6 @@ export default function CheckoutPage() {
       }),
     [items, previewSummary, previewLoading, previewError]
   );
-
-  // Xóa ngay UI state của tài khoản cũ trong cùng frame render khi đổi session (tránh flash địa chỉ/QR của A cho B)
-  if (prevSessionIdentity !== checkoutSessionIdentity) {
-    setPrevSessionIdentity(checkoutSessionIdentity);
-    setAddresses([]);
-    setSelectedAddress(null);
-    setAddressesError('');
-    setAddressesLoading(Boolean(canFetchAccountData));
-    setPendingPayment(null);
-    setPendingPaymentNotice(null);
-    setIsVnpayModalOpen(false);
-    setCheckoutError('');
-    setPreviewSummary(null);
-    setPreviewWarnings([]);
-    setPreviewLoading(false);
-    setPreviewError('');
-    setIsSubmitting(false);
-    setIsAddressModalOpen(false);
-    setIsVoucherModalOpen(false);
-    setSelectedShopVoucher(null);
-    setSelectedTacaVoucher(null);
-    setSelectedFreeshipVoucher(null);
-    setOrderNote('');
-  }
 
   // Tải danh sách địa chỉ đã lưu theo phiên hiện tại (cô lập hoàn toàn khi logout hoặc đổi A -> B)
   const fetchAddresses = () => {
@@ -269,12 +316,19 @@ export default function CheckoutPage() {
   const resolvedCartId =
     cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || null;
   const selectedAddressId = selectedAddress?.id ? String(selectedAddress.id) : null;
-  const shopVoucherId = selectedShopVoucher?.voucher_id || selectedShopVoucher?.id || null;
   const tacaVoucherId = selectedTacaVoucher?.voucher_id || selectedTacaVoucher?.id || null;
   const freeshipVoucherId = selectedFreeshipVoucher?.voucher_id || selectedFreeshipVoucher?.id || null;
+  const previewVoucherKey = [
+    ...selectedShopVouchers.map((v) => v?.voucher_id || v?.id),
+    tacaVoucherId,
+    freeshipVoucherId,
+  ]
+    .filter(Boolean)
+    .map(String)
+    .join('|');
   const previewVoucherIds = useMemo(
-    () => [shopVoucherId, tacaVoucherId, freeshipVoucherId].filter(Boolean).map(String),
-    [shopVoucherId, tacaVoucherId, freeshipVoucherId]
+    () => (previewVoucherKey ? previewVoucherKey.split('|') : []),
+    [previewVoucherKey]
   );
 
   const handleRetryPreview = () => {
@@ -297,13 +351,13 @@ export default function CheckoutPage() {
       setPreviewLoading(false);
       setPreviewError('');
       setPreviewSummary(null);
-      setPreviewWarnings([]);
+      setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
       return undefined;
     }
 
     // Xóa preview cũ ngay khi dependency thay đổi để không hiển thị tổng tiền stale trong thời gian chờ
     setPreviewSummary(null);
-    setPreviewWarnings([]);
+    setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
     setPreviewError('');
     setPreviewLoading(true);
 
@@ -391,6 +445,7 @@ export default function CheckoutPage() {
       retryCartSync,
       refreshCart,
       selectedShopVoucher,
+      selectedShopVouchers,
       selectedTacaVoucher,
       selectedFreeshipVoucher,
       paymentMethod,
@@ -423,10 +478,16 @@ export default function CheckoutPage() {
         await orderApi.markOrderPaid(orderId, paymentId);
       }
       if (!isStillSameSession()) return;
+      if (typeof refreshCart === 'function') {
+        refreshCart();
+      }
       setIsVnpayModalOpen(false);
       navigate('/account/orders');
     } catch (err) {
       if (!isStillSameSession()) return;
+      if (typeof refreshCart === 'function') {
+        refreshCart();
+      }
       if (!isCancellation(err)) {
         toast.warning(getSafeErrorMessage(err, 'Không thể đồng bộ trạng thái thanh toán lúc này. Vui lòng kiểm tra trong Đơn mua.'));
       }
@@ -481,6 +542,42 @@ export default function CheckoutPage() {
                   <LogIn className="w-4 h-4 mr-1.5" />
                   Đăng nhập
                 </Button>
+              )}
+            />
+          </div>
+        )}
+
+        {pendingPayment?.paymentId && !isVnpayModalOpen && (
+          <div className="mb-6">
+            <AlertBanner
+              variant="info"
+              title={
+                pendingPayment.orderNumber
+                  ? `Đơn hàng #${pendingPayment.orderNumber} đang chờ thanh toán VNPAY`
+                  : 'Đơn hàng đang chờ thanh toán VNPAY'
+              }
+              message="Đơn hàng đã được tạo. Bạn có thể mở lại mã QR VNPAY để hoàn tất thanh toán hoặc kiểm tra trong Chi tiết đơn hàng."
+              action={(
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setIsVnpayModalOpen(true)}
+                  >
+                    Mở lại mã QR VNPAY
+                  </Button>
+                  {pendingPayment.orderId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => navigate(`/account/orders/${pendingPayment.orderId}`)}
+                    >
+                      Xem chi tiết đơn hàng
+                    </Button>
+                  )}
+                </div>
               )}
             />
           </div>
@@ -557,7 +654,7 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        {isMissingOrInvalidIntent && (
+        {isMissingOrInvalidIntent && !pendingPayment?.paymentId && !pendingPaymentNotice && (
           <div className="mb-6">
             <AlertBanner
               variant="warning"
@@ -692,17 +789,17 @@ export default function CheckoutPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="mt-2 text-[13px]">
-                  <p className="font-bold text-taca-text-main">
+                <div className="mt-2 text-[13px] min-w-0">
+                  <p className="font-bold text-taca-text-main break-words">
                     {recipientName}
                     {recipientPhone && (
                       <>
                         {' • '}
-                        <span className="font-bold text-taca-text-main">{recipientPhone}</span>
+                        <span className="font-bold text-taca-text-main break-all">{recipientPhone}</span>
                       </>
                     )}
                   </p>
-                  <p className="font-medium text-taca-text-muted mt-1 leading-relaxed">
+                  <p className="font-medium text-taca-text-muted mt-1 leading-relaxed break-words">
                     {recipientFullAddress || 'Chưa cập nhật chi tiết địa chỉ'}
                   </p>
                 </div>
@@ -720,12 +817,10 @@ export default function CheckoutPage() {
                   items.map(item => (
                     <div key={item.id} className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 last:border-0 last:pb-0">
                       <div className="flex items-start min-w-0">
-                        <div className="w-20 h-20 bg-slate-50 rounded-lg flex-shrink-0 overflow-hidden border border-taca-border">
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                        </div>
+                        <CheckoutItemThumb src={item.image} alt={item.name} />
                         <div className="ml-3 sm:ml-4 flex flex-col pt-1 min-w-0">
-                          <h3 className="text-[13px] font-bold text-taca-text-main line-clamp-2 leading-snug">{item.name}</h3>
-                          <p className="text-[11px] font-medium text-taca-text-muted mt-1">{item.variant} - SL: {item.quantity}</p>
+                          <h3 className="text-[13px] font-bold text-taca-text-main line-clamp-2 leading-snug break-words">{item.name}</h3>
+                          <p className="text-[11px] font-medium text-taca-text-muted mt-1 break-words">{item.variant} - SL: {item.quantity}</p>
                         </div>
                       </div>
                       <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right">
@@ -785,17 +880,19 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
-              <div className="mt-6">
-                <label htmlFor="order-notes" className="text-[12px] font-bold text-taca-text-main block mb-2">Lời nhắn cho người bán</label>
-                <textarea 
-                  id="order-notes"
-                  value={orderNote}
-                  onChange={(e) => setOrderNote(e.target.value)}
-                  placeholder="Nhập ghi chú giao hàng hoặc dặn dò shop..."
-                  className="w-full border border-taca-border bg-white rounded-lg p-3 text-[12px] font-medium text-taca-text-main focus:outline-none focus:ring-1 focus:ring-taca-primary focus:border-taca-primary resize-none"
-                  rows="3"
-                ></textarea>
-              </div>
+              {isMockMode() && (
+                <div className="mt-6">
+                  <label htmlFor="order-notes" className="text-[12px] font-bold text-taca-text-main block mb-2">Lời nhắn cho người bán</label>
+                  <textarea 
+                    id="order-notes"
+                    value={orderNote}
+                    onChange={(e) => setOrderNote(e.target.value)}
+                    placeholder="Nhập ghi chú giao hàng hoặc dặn dò shop..."
+                    className="w-full border border-taca-border bg-white rounded-lg p-3 text-[12px] font-medium text-taca-text-main focus:outline-none focus:ring-1 focus:ring-taca-primary focus:border-taca-primary resize-none"
+                    rows="3"
+                  ></textarea>
+                </div>
+              )}
             </div>
           </div>
 
@@ -808,7 +905,7 @@ export default function CheckoutPage() {
                 onClick={() => setIsVoucherModalOpen(true)}
                 className="text-taca-primary border border-taca-border rounded-lg px-3 py-1 text-[11px] font-bold hover:bg-indigo-50 transition-colors cursor-pointer bg-transparent"
               >
-                {(selectedShopVoucher || selectedTacaVoucher || selectedFreeshipVoucher) ? 'Đổi voucher' : 'Chọn voucher'}
+                {(selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) ? 'Đổi voucher' : 'Chọn voucher'}
               </button>
             </div>
             
@@ -843,7 +940,7 @@ export default function CheckoutPage() {
                   </span>
                 </div>
               )}
-              {!breakdown.hasValidPreview && (selectedShopVoucher || selectedTacaVoucher || selectedFreeshipVoucher) && (
+              {!breakdown.hasValidPreview && (selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) && (
                 <div className="flex justify-between text-taca-text-muted">
                   <span>Voucher đã chọn</span>
                   <span className="font-medium text-slate-500">Chờ tạm tính</span>
@@ -888,7 +985,7 @@ export default function CheckoutPage() {
             <Button 
               variant="primary"
               onClick={handlePlaceOrder}
-              disabled={items.length === 0 || isSubmitting || Boolean(pendingPaymentNotice)}
+              disabled={items.length === 0 || isSubmitting || Boolean(pendingPaymentNotice) || Boolean(pendingPayment?.paymentId)}
               className="w-full h-12 text-[14px] font-bold rounded-[8px] uppercase tracking-wider"
             >
               {isSubmitting ? 'Đang xử lý...' : !canFetchAccountData ? 'Đăng nhập để đặt hàng' : 'Đặt hàng ngay'}
@@ -918,17 +1015,26 @@ export default function CheckoutPage() {
       />
 
 
-      {/* Modal chọn voucher (hỗ trợ 3 slots: Shop, Sàn, Freeship) */}
+      {/* Modal chọn voucher (hỗ trợ 3 slots: Shop mỗi shop 1, Sàn, Freeship) */}
       <ApplyVoucherModal 
         isOpen={isVoucherModalOpen} 
         onClose={() => setIsVoucherModalOpen(false)}
         selectedShopVoucher={selectedShopVoucher}
+        selectedShopVouchers={selectedShopVouchers}
         selectedTacaVoucher={selectedTacaVoucher}
         selectedFreeshipVoucher={selectedFreeshipVoucher}
         subtotal={breakdown.subtotal}
         shippingFee={breakdown.shippingFee ?? 0}
-        onApplyVouchers={({ shopVoucher, tacaVoucher, freeshipVoucher }) => {
-          setSelectedShopVoucher(shopVoucher);
+        cartId={resolvedCartId}
+        itemIds={selectedItemIdsList}
+        shopSubtotals={shopSubtotals}
+        onApplyVouchers={({ shopVoucher, shopVouchers, tacaVoucher, freeshipVoucher }) => {
+          const nextShops = Array.isArray(shopVouchers)
+            ? shopVouchers
+            : shopVoucher
+              ? [shopVoucher]
+              : [];
+          setSelectedShopVouchers(nextShops);
           setSelectedTacaVoucher(tacaVoucher);
           setSelectedFreeshipVoucher(freeshipVoucher);
         }}
@@ -942,6 +1048,8 @@ export default function CheckoutPage() {
           paymentId={pendingPayment.paymentId}
           orderId={pendingPayment.orderId}
           expiresAt={pendingPayment.expiresAt}
+          qrPayload={pendingPayment.qrPayload}
+          paymentUrl={pendingPayment.paymentUrl}
           amount={pendingPayment.amount ?? breakdown.grandTotal ?? itemsSubtotal}
           onPaymentSuccess={handlePaymentSuccess}
         />

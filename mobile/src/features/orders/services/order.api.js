@@ -1,4 +1,5 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
+import { extractProductCoverUrl } from '../../../../../shared/utils/adapters/product.adapter';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
 import {
@@ -7,11 +8,15 @@ import {
   buildCreateReviewBody,
   createCheckoutIdempotencyKey,
   evaluateVoucherSelection,
+  normalizeInvoice,
   normalizeOrder,
+  normalizeOrderStatusTimeline,
   normalizePaymentStatus,
   normalizeShipment,
   normalizeVoucher,
 } from './order-mapper';
+
+const mobileProductCoverCache = new Map();
 
 // Fixture chuẩn hóa theo MOBILE_UX_BEHAVIOR_SPEC.md (DATA-01)
 const DEFAULT_MOCK_VOUCHERS = [
@@ -204,9 +209,11 @@ export const orderApi = {
           ? payload.items
           : [];
       return list.map(normalizeVoucher);
-    } catch {
-      // Voucher BE chưa triển khai đầy đủ -> trả rỗng an toàn, không crash Checkout
-      return [];
+    } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+        throw err;
+      }
+      throw err;
     }
   },
 
@@ -214,6 +221,9 @@ export const orderApi = {
     { cartId, selectedItemIds, addressId, voucherIds = [], items = [], vouchers = [] } = {},
     { signal } = {}
   ) => {
+    if (!isMockMode() && !cartId) {
+      throw new Error('CART_ID_REQUIRED');
+    }
     const body = buildCheckoutPreviewBody({
       cartId: cartId || 'mock-cart-local',
       selectedItemIds,
@@ -298,6 +308,9 @@ export const orderApi = {
     } = {},
     { idempotencyKey } = {}
   ) => {
+    if (!isMockMode() && !cartId) {
+      throw new Error('Thiếu mã giỏ hàng (cart_id). Vui lòng đồng bộ lại giỏ hàng trước khi đặt hàng.');
+    }
     const body = buildCheckoutSubmitBody({
       cartId: cartId || 'mock-cart-local',
       selectedItemIds,
@@ -457,9 +470,16 @@ export const orderApi = {
           ? payload.data
           : [];
     const items = list.map(normalizeOrder);
+    const total = Number(response?.meta?.total ?? items.length);
+    const totalPages = Math.max(
+      1,
+      Number(response?.meta?.total_pages) || Math.ceil(total / size) || 1
+    );
     return {
       items,
-      total: Number(response?.meta?.total ?? items.length),
+      total,
+      page: Number(response?.meta?.page) || page,
+      totalPages,
       pendingPaymentCount: items.filter((o) => o.status === 'PENDING_PAYMENT').length,
     };
   },
@@ -484,7 +504,10 @@ export const orderApi = {
     return normalizeOrder(payload);
   },
 
-  cancelOrder: async (orderId, { version = 1, reason = 'CHANGE_MIND' } = {}) => {
+  cancelOrder: async (orderId, { version = 1, reason = 'CHANGE_MIND', idempotencyKey } = {}) => {
+    const cleanReason = String(reason || 'BUYER_CANCEL').trim().slice(0, 500) || 'BUYER_CANCEL';
+    const resolvedKey = idempotencyKey || createCheckoutIdempotencyKey();
+
     if (isMockMode()) {
       await mockDelay(250);
       const all = await readMockOrders();
@@ -500,12 +523,12 @@ export const orderApi = {
     const response = await apiClient.patch(
       `/orders/${encodeURIComponent(orderId)}/cancel`,
       {
-        version: Math.max(1, Math.trunc(Number(version) || 1)),
-        reason: String(reason || 'BUYER_CANCEL'),
+        version: Math.max(0, Math.trunc(Number(version) || 1)),
+        reason: cleanReason,
       },
       {
         headers: {
-          'Idempotency-Key': createCheckoutIdempotencyKey(),
+          'Idempotency-Key': resolvedKey,
         },
       }
     );
@@ -513,10 +536,97 @@ export const orderApi = {
   },
 
   /**
+   * Lịch sử chuyển trạng thái đơn hàng: GET /api/v1/orders/{orderId}/status
+   */
+  getOrderStatusTimeline: async (orderId) => {
+    if (!orderId) return [];
+    if (isMockMode()) {
+      await mockDelay(120);
+      const all = await readMockOrders();
+      const found = all.find((o) => String(o.order_id || o.id) === String(orderId));
+      if (!found) return [];
+      return normalizeOrderStatusTimeline({
+        timeline: [{ status: found.status, occurred_at: found.created_at, source: 'ORDER' }],
+      });
+    }
+    const response = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/status`);
+    return normalizeOrderStatusTimeline(unwrapApiResponse(response));
+  },
+
+  /**
+   * Thông tin hóa đơn điện tử: GET /api/v1/orders/{orderId}/invoice
+   */
+  getOrderInvoice: async (orderId) => {
+    if (!orderId) return null;
+    if (isMockMode()) {
+      await mockDelay(140);
+      const all = await readMockOrders();
+      const found = all.find((o) => String(o.order_id || o.id) === String(orderId));
+      const st = String(found?.status || '').toUpperCase();
+      if (!found || ['PENDING_INVENTORY', 'PENDING_PAYMENT', 'CANCELLED'].includes(st)) {
+        const err = new Error('Hóa đơn chưa phát hành');
+        err.response = {
+          status: 409,
+          data: { error: { code: 'ORDER_INVOICE_NOT_READY', message: 'Hóa đơn chưa phát hành' } },
+        };
+        throw err;
+      }
+      return normalizeInvoice({
+        invoice_id: `inv-${orderId}`,
+        order_id: String(orderId),
+        status: 'ISSUED',
+        invoice_number: `INV-${String(found.order_number || orderId).slice(-8)}`,
+        total_amount: found.amounts?.grand_total ?? found.total_amount ?? 0,
+        tax_breakdown: { vat_amount: found.amounts?.tax ?? 0 },
+        pdf_url: `/api/v1/orders/${orderId}/invoice/pdf`,
+        issued_at: found.created_at || new Date().toISOString(),
+      });
+    }
+    const response = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/invoice`);
+    return normalizeInvoice(unwrapApiResponse(response));
+  },
+
+  /**
+   * Bổ sung ảnh cover cho item trong chi tiết đơn: GET /api/v1/products/{productId}
+   */
+  getProductCoverMap: async (productIds = []) => {
+    const uniqueIds = Array.from(
+      new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (uniqueIds.length === 0) return {};
+
+    const result = {};
+    const missing = [];
+    for (const id of uniqueIds) {
+      if (mobileProductCoverCache.has(id)) {
+        result[id] = mobileProductCoverCache.get(id);
+      } else {
+        missing.push(id);
+      }
+    }
+    if (missing.length === 0 || isMockMode()) return result;
+
+    const settled = await Promise.allSettled(
+      missing.map((id) => apiClient.get(`/products/${encodeURIComponent(id)}`))
+    );
+    missing.forEach((id, idx) => {
+      const entry = settled[idx];
+      if (entry.status === 'fulfilled') {
+        const cover = extractProductCoverUrl(entry.value);
+        if (cover) mobileProductCoverCache.set(id, cover);
+        result[id] = cover || '';
+      } else {
+        result[id] = '';
+      }
+    });
+    return result;
+  },
+
+  /**
    * Kiểm tra trạng thái thanh toán thật từ payment-wallet-service:
    * GET /api/v1/payments/{paymentId}
    */
-  getPaymentStatus: async (paymentId) => {
+  getPaymentStatus: async (paymentId, { signal } = {}) => {
     if (!paymentId) throw new Error('Thiếu mã giao dịch thanh toán (paymentId).');
 
     if (isMockMode()) {
@@ -538,6 +648,7 @@ export const orderApi = {
     }
 
     const response = await apiClient.get(`/payments/${encodeURIComponent(paymentId)}`, {
+      signal,
       headers: {
         'X-Request-ID': createCheckoutIdempotencyKey(),
       },
@@ -595,10 +706,12 @@ export const orderApi = {
       await mockDelay(160);
       const orders = await readMockOrders();
       const order = orders.find((o) => String(o.order_id || o.id) === String(orderId));
-      if (!order || order.status === 'PENDING_PAYMENT' || order.status === 'CANCELLED') {
+      const orderStatus = String(order?.status || '').toUpperCase();
+      const shippedStatuses = new Set(['SHIPPED', 'SHIPPING', 'DELIVERED', 'COMPLETED']);
+      if (!order || !shippedStatuses.has(orderStatus)) {
         return null;
       }
-      const isDelivered = order.status === 'DELIVERED' || order.status === 'COMPLETED';
+      const isDelivered = orderStatus === 'DELIVERED' || orderStatus === 'COMPLETED';
       return normalizeShipment({
         shipment_id: `shp-${orderId}`,
         order_id: String(orderId),

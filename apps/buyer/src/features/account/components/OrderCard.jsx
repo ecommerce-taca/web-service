@@ -6,12 +6,14 @@ import {
   Package, 
   ShieldCheck, 
   ChevronRight,
+  ArrowRight,
   RotateCcw
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
 import { normalizeOrder, hasValidReorderItems } from '../utils/orderAdapter';
 import {
   getOrderStatusInfo,
+  getPaymentStatusInfo,
   isCancellableOrderStatus,
   isDeliveredStatus,
   isPendingPaymentStatus,
@@ -28,10 +30,12 @@ const OrderCard = ({ order }) => {
 
   const normalizedOrder = normalizeOrder(order);
   const statusInfo = getOrderStatusInfo(normalizedOrder.status);
+  const paymentInfo = getPaymentStatusInfo(normalizedOrder.payment?.status, normalizedOrder.payment?.method);
   const StatusIcon = statusInfo.icon;
   const orderId = normalizedOrder.id;
   const displayOrderNumber = normalizedOrder.orderNumber || orderId;
   const canReorder = hasValidReorderItems(normalizedOrder.items);
+  const showSummaryLayout = normalizedOrder.isSummaryOnly || normalizedOrder.items.length === 0;
 
   const handleCardClick = () => {
     if (!orderId) return;
@@ -71,7 +75,6 @@ const OrderCard = ({ order }) => {
       navigate('/cart');
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('Reorder error:', err);
       toast.error(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     } finally {
       reorderingRef.current = false;
@@ -86,17 +89,19 @@ const OrderCard = ({ order }) => {
     >
       {/* Header: Store Name, Order ID, Date & Status Badge */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-indigo-50 text-taca-primary flex items-center justify-center font-bold shrink-0">
-            <Store className="w-4 h-4" />
+            {normalizedOrder.hasShopName ? <Store className="w-4 h-4" /> : <Package className="w-4 h-4" />}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-[14px] text-slate-900">
-                {normalizedOrder.storeName}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-[14px] text-slate-900 break-words">
+                {normalizedOrder.hasShopName
+                  ? normalizedOrder.storeName
+                  : `Đơn hàng #${displayOrderNumber}`}
               </span>
-              {displayOrderNumber && (
-                <span className="text-[12px] font-mono text-slate-400">
+              {normalizedOrder.hasShopName && displayOrderNumber && (
+                <span className="text-[12px] font-mono text-slate-400 break-all">
                   #{displayOrderNumber}
                 </span>
               )}
@@ -119,52 +124,69 @@ const OrderCard = ({ order }) => {
         </div>
       </div>
 
-      {/* Product Items List */}
-      <div className="space-y-3.5">
-        {normalizedOrder.items.map((item, index) => (
-          <div key={item.id || index} className="flex items-start sm:items-center gap-3.5">
-            {/* Product Image: cố định 64px không bị co méo */}
-            <div className="w-16 h-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-              {item.image ? (
-                <img 
-                  src={item.image} 
-                  alt={item.name} 
-                  className="w-full h-full object-cover" 
-                />
-              ) : (
-                <Package className="w-7 h-7 text-slate-300" />
-              )}
-            </div>
-
-            {/* Product Info */}
-            <div className="flex-1 min-w-0 pr-2">
-              <h4 className="text-[14px] font-semibold text-slate-900 line-clamp-1 mb-1">
-                {item.name}
-              </h4>
-              <div className="flex items-center gap-2 flex-wrap text-[12px]">
-                {item.variant && (
-                  <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                    {item.variant}
-                  </span>
+      {/* Order Body: Tóm tắt chuẩn GET /orders khi BE không trả items[], hoặc danh sách item khi Mock */}
+      {showSummaryLayout ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 py-3 px-4 rounded-xl bg-slate-50/80 border border-slate-100 text-[13px]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-slate-500">Thanh toán:</span>
+            <strong className="text-slate-800">
+              {normalizedOrder.payment?.method === 'VNPAY'
+                ? 'VNPAY QR'
+                : normalizedOrder.payment?.method === 'COD'
+                ? 'COD'
+                : normalizedOrder.payment?.method || 'Chưa xác định'}
+            </strong>
+            <span className={paymentInfo.colorClass}>{paymentInfo.label}</span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-taca-primary">
+            <span>Nhấn để xem chi tiết sản phẩm &amp; vận đơn</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </span>
+        </div>
+      ) : (
+        <div className="space-y-3.5">
+          {normalizedOrder.items.map((item, index) => (
+            <div key={item.id || index} className="flex items-start sm:items-center gap-3.5">
+              <div className="w-16 h-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                {item.image ? (
+                  <img
+                    src={item.image}
+                    alt={item.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Package className="w-7 h-7 text-slate-300" />
                 )}
-                <span className="text-slate-400">Số lượng: x{item.quantity}</span>
+              </div>
+
+              <div className="flex-1 min-w-0 pr-2">
+                <h4 className="text-[14px] font-semibold text-slate-900 line-clamp-1 mb-1">
+                  {item.name}
+                </h4>
+                <div className="flex items-center gap-2 flex-wrap text-[12px]">
+                  {item.variant && (
+                    <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
+                      {item.variant}
+                    </span>
+                  )}
+                  <span className="text-slate-400">Số lượng: x{item.quantity}</span>
+                </div>
+              </div>
+
+              <div className="text-right shrink-0 whitespace-nowrap ml-auto">
+                <span className="text-[14px] font-bold text-slate-900">
+                  {item.lineTotal.toLocaleString('vi-VN')} ₫
+                </span>
+                {item.quantity > 1 && (
+                  <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
+                    {item.unitPrice.toLocaleString('vi-VN')} ₫ / món
+                  </p>
+                )}
               </div>
             </div>
-
-            {/* Price */}
-            <div className="text-right shrink-0 whitespace-nowrap ml-auto">
-              <span className="text-[14px] font-bold text-slate-900">
-                {item.lineTotal.toLocaleString('vi-VN')} ₫
-              </span>
-              {item.quantity > 1 && (
-                <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
-                  {item.unitPrice.toLocaleString('vi-VN')} ₫ / món
-                </p>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Total Price Row: Dòng riêng biệt, căn phải chuẩn, tuyệt đối không bị gãy hay chèn ép */}
       <div className="pt-3.5 border-t border-slate-100 flex items-baseline justify-end gap-2 text-right">
@@ -226,7 +248,7 @@ const OrderCard = ({ order }) => {
             >
               Hủy đơn hàng
             </button>
-          ) : (
+          ) : !showSummaryLayout ? (
             <button
               type="button"
               disabled={reordering || !canReorder}
@@ -235,6 +257,15 @@ const OrderCard = ({ order }) => {
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{reordering ? 'Đang thêm...' : 'Mua lại'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => handleActionClick(e, () => navigate(`/account/orders/${orderId}`))}
+              className="px-4 py-2 rounded-xl border border-taca-primary text-taca-primary hover:bg-taca-primary/5 text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+            >
+              <span>Xem chi tiết</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -250,9 +281,19 @@ OrderCard.propTypes = {
     orderNumber: PropTypes.string,
     order_number: PropTypes.string,
     storeName: PropTypes.string,
+    hasShopName: PropTypes.bool,
+    isSummaryOnly: PropTypes.bool,
     status: PropTypes.string.isRequired,
     totalPrice: PropTypes.number,
     createdAt: PropTypes.string,
+    payment: PropTypes.shape({
+      method: PropTypes.string,
+      status: PropTypes.string,
+      paymentId: PropTypes.string,
+    }),
+    amounts: PropTypes.shape({
+      grandTotal: PropTypes.number,
+    }),
     items: PropTypes.arrayOf(
       PropTypes.shape({
         id: PropTypes.string,

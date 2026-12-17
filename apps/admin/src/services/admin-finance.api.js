@@ -12,15 +12,13 @@ export const adminFinanceApi = {
    * Đối soát giao dịch sàn và VNPAY: GET /admin/payments/reconciliation (#10)
    * Quyền: FINANCE_OPS
    */
-  getPaymentReconciliation: async (params = { page: 1, size: 20 }) => {
+  getPaymentReconciliation: async (params = { page: 1, size: 20 }, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/payments/reconciliation', { params });
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/payments/reconciliation failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/payments/reconciliation', {
+        params,
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: [
@@ -73,15 +71,10 @@ export const adminFinanceApi = {
   /**
    * Xem danh sách version config commission sàn: GET /admin/fees (#11)
    */
-  getFees: async () => {
+  getFees: async (options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/fees');
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/fees failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/fees', { signal: options?.signal });
+      return response;
     }
     return {
       data: [
@@ -195,15 +188,10 @@ export const adminFinanceApi = {
   /**
    * Xem cấu hình thuế: GET /admin/taxes (#13)
    */
-  getTaxes: async () => {
+  getTaxes: async (options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/taxes');
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/taxes failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/taxes', { signal: options?.signal });
+      return response;
     }
     return {
       data: [
@@ -233,15 +221,13 @@ export const adminFinanceApi = {
    * Danh sách đợt quyết toán cho Shop: GET /admin/settlements (#15)
    * Khớp Penpot Board Taca Admin / Finance
    */
-  getSettlements: async (params = { page: 1, size: 20 }) => {
+  getSettlements: async (params = { page: 1, size: 20 }, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/settlements', { params });
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/settlements failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/settlements', {
+        params,
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: [
@@ -284,15 +270,12 @@ export const adminFinanceApi = {
    * Chi tiết đợt quyết toán theo Shop: GET /admin/settlements/{batchId} (#16)
    * Hợp đồng payment-wallet §3.8
    */
-  getSettlementDetail: async (batchId) => {
+  getSettlementDetail: async (batchId, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get(`/admin/settlements/${batchId}`);
-        return response;
-      } catch (err) {
-        console.error(`API Gateway GET /admin/settlements/${batchId} failed:`, err);
-        throw err;
-      }
+      const response = await apiClient.get(`/admin/settlements/${encodeURIComponent(batchId)}`, {
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: {
@@ -351,7 +334,11 @@ export const adminFinanceApi = {
   retrySettlement: async (batchId, stepUpToken) => {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
-      const response = await apiClient.post(`/admin/settlements/${batchId}/retry`, {}, { headers });
+      const response = await apiClient.post(
+        `/admin/settlements/${encodeURIComponent(batchId)}/retry`,
+        {},
+        { headers }
+      );
       return response;
     }
     return { data: { batch_id: batchId, status: 'PROCESSING' } };
@@ -360,15 +347,13 @@ export const adminFinanceApi = {
   /**
    * Báo cáo tài chính toàn sàn: GET /admin/finance/summary (#18)
    */
-  getFinanceSummary: async (params = {}) => {
+  getFinanceSummary: async (params = {}, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/finance/summary', { params });
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/finance/summary failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/finance/summary', {
+        params,
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: {
@@ -410,22 +395,25 @@ export const adminFinanceApi = {
    * @param {Object} refundData - { amount, reason, order_id }
    * @param {string} [stepUpToken] - Mã xác thực 2FA OTP
    */
-  createRefund: async (paymentId, refundData, stepUpToken = '') => {
+  createRefund: async (paymentId, refundData, stepUpToken = '', options = {}) => {
     if (!paymentId) throw new Error('paymentId is required');
     const headers = {
-      'Idempotency-Key': generateIdempotencyKey(),
+      'Idempotency-Key': options?.idempotencyKey || generateIdempotencyKey(),
     };
     if (stepUpToken) {
       headers['X-MFA-Step-Up'] = stepUpToken;
     }
+    const payload = {
+      amount: refundData.amount,
+      reason: refundData.reason,
+    };
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.post(`/payments/${paymentId}/refunds`, refundData, { headers });
-        return response;
-      } catch (err) {
-        console.error(`API Gateway POST /payments/${paymentId}/refunds failed:`, err);
-        throw err;
-      }
+      const response = await apiClient.post(
+        `/payments/${encodeURIComponent(paymentId)}/refunds`,
+        payload,
+        { headers, signal: options?.signal }
+      );
+      return response;
     }
     return {
       data: {

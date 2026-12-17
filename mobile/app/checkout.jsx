@@ -46,9 +46,16 @@ import {
   shouldPreserveCheckoutIdempotencyKey,
 } from '../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../src/lib/api';
-import { formatPriceVnd } from '../src/lib/format';
+import { formatCurrencyVnd, formatPriceVnd } from '../src/lib/format';
+import { useAuth } from '../src/providers/AuthProvider';
 
 export default function CheckoutScreen() {
+  const { user } = useAuth();
+  const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
+  return <CheckoutScreenContent key={userScopeKey} userScopeKey={userScopeKey} />;
+}
+
+function CheckoutScreenContent({ userScopeKey }) {
   const router = useRouter();
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
@@ -85,6 +92,7 @@ export default function CheckoutScreen() {
 
   // Giữ Idempotency-Key ổn định theo payload cho retry an toàn
   const idempotencyRef = useRef({ fingerprint: '', key: '' });
+  const submittingRef = useRef(false);
 
   const selectedItemIds = useMemo(
     () => checkoutItems.map((i) => i.itemId || i.id),
@@ -103,13 +111,23 @@ export default function CheckoutScreen() {
     [checkoutItems]
   );
 
-  const { data: addresses = [], isLoading: isLoadingAddresses } = useQuery({
-    queryKey: ['account', 'addresses'],
+  const {
+    data: addresses = [],
+    isLoading: isLoadingAddresses,
+    isError: isAddressesError,
+    error: addressesErrorObj,
+    refetch: refetchAddresses,
+  } = useQuery({
+    queryKey: ['account', 'addresses', userScopeKey],
     queryFn: () => addressApi.getAddresses(),
   });
 
-  const { data: availableVouchers = [] } = useQuery({
-    queryKey: ['checkout', 'vouchers', cartId || '', selectedItemIds.join(',')],
+  const {
+    data: availableVouchers = [],
+    isError: isVouchersError,
+    refetch: refetchVouchers,
+  } = useQuery({
+    queryKey: ['checkout', 'vouchers', userScopeKey, cartId || '', selectedItemIds.join(',')],
     queryFn: () =>
       orderApi.getAvailableVouchers({
         cartId,
@@ -135,7 +153,7 @@ export default function CheckoutScreen() {
     [checkoutItems]
   );
 
-  const baseShippingFee = Math.max(1, shopGroups.length) * 35000;
+  const baseShippingFee = isMockMode() ? Math.max(1, shopGroups.length) * 35000 : 0;
 
   const voucherEval = useMemo(
     () =>
@@ -175,6 +193,7 @@ export default function CheckoutScreen() {
     queryKey: [
       'checkout',
       'preview',
+      userScopeKey,
       cartId,
       selectedItemIds.join(','),
       selectedAddress?.id || '',
@@ -197,18 +216,19 @@ export default function CheckoutScreen() {
 
   const displayTotals = preview || {
     subtotal: voucherEval.subtotal,
-    shippingFee: voucherEval.shippingFee,
+    shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
     freeshipDiscount: voucherEval.freeshipDiscount,
     voucherDiscount: voucherEval.voucherDiscount,
     tax: 0,
     totalSavings: voucherEval.totalSavings,
-    grandTotal: voucherEval.grandTotal,
+    grandTotal: isMockMode() ? voucherEval.grandTotal : voucherEval.subtotal,
     warnings: [],
   };
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
       const fingerprint = JSON.stringify({
+        userScopeKey,
         cartId,
         selectedItemIds,
         addressId: selectedAddress?.id,
@@ -243,6 +263,7 @@ export default function CheckoutScreen() {
       );
     },
     onSuccess: (result) => {
+      submittingRef.current = false;
       idempotencyRef.current = { fingerprint: '', key: '' };
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
@@ -256,6 +277,7 @@ export default function CheckoutScreen() {
       router.replace(nextRoute);
     },
     onError: (err) => {
+      submittingRef.current = false;
       if (!shouldPreserveCheckoutIdempotencyKey(err)) {
         idempotencyRef.current = { fingerprint: '', key: '' };
       }
@@ -285,6 +307,7 @@ export default function CheckoutScreen() {
   };
 
   const handlePlaceOrder = () => {
+    if (submittingRef.current || checkoutMutation.isPending) return;
     setSubmitError('');
     if (!selectedAddress?.id) {
       setSubmitError('Vui lòng thêm hoặc chọn địa chỉ nhận hàng trước khi đặt hàng.');
@@ -294,6 +317,11 @@ export default function CheckoutScreen() {
       setSubmitError('Không có sản phẩm hợp lệ để đặt hàng.');
       return;
     }
+    if (!isMockMode() && (isPreviewing || isPreviewError || !preview)) {
+      setSubmitError('Vui lòng chờ hoặc tải lại tạm tính từ máy chủ trước khi đặt hàng.');
+      return;
+    }
+    submittingRef.current = true;
     checkoutMutation.mutate();
   };
 
@@ -404,6 +432,37 @@ export default function CheckoutScreen() {
             </View>
           ) : null}
 
+          {isAddressesError ? (
+            <View className="flex-row items-center justify-between gap-2 rounded-card border border-rose-200 bg-rose-50 p-3">
+              <Text className="flex-1 text-xs leading-4 text-taca-sale">
+                {getSafeErrorMessage(
+                  addressesErrorObj,
+                  'Không thể tải danh sách địa chỉ nhận hàng.'
+                )}
+              </Text>
+              <Pressable
+                onPress={() => refetchAddresses()}
+                className="rounded-control bg-white px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-bold text-taca-buyer">Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {isVouchersError ? (
+            <View className="flex-row items-center justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
+              <Text className="flex-1 text-xs leading-4 text-amber-800">
+                Chưa thể tải danh sách mã giảm giá từ máy chủ.
+              </Text>
+              <Pressable
+                onPress={() => refetchVouchers()}
+                className="rounded-control bg-white px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-bold text-taca-buyer">Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           {/* Địa chỉ nhận hàng */}
           <Pressable
             onPress={() =>
@@ -510,7 +569,7 @@ export default function CheckoutScreen() {
                 </Text>
                 <Text className="mt-0.5 text-xs text-taca-text-muted">
                   {voucherEval.totalSavings > 0
-                    ? `Đang áp dụng ${voucherEval.appliedVoucherIds.length} mã · Tiết kiệm ${formatPriceVnd(voucherEval.totalSavings)}`
+                    ? `Đang áp dụng ${voucherEval.appliedVoucherIds.length} mã · Tiết kiệm ${formatCurrencyVnd(voucherEval.totalSavings)}`
                     : availableVouchers.length > 0
                       ? 'Cộng dồn tối đa 1 mã Sàn + 1 Freeship + 1 mã Shop'
                       : 'Hiện chưa có mã khả dụng'}
@@ -589,13 +648,13 @@ export default function CheckoutScreen() {
                 Tạm tính ({checkoutItems.length} sản phẩm)
               </Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatPriceVnd(displayTotals.subtotal)}
+                {formatCurrencyVnd(displayTotals.subtotal)}
               </Text>
             </View>
             <View className="flex-row justify-between">
               <Text className="text-xs text-taca-text-muted">Phí vận chuyển</Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatPriceVnd(displayTotals.shippingFee)}
+                {formatCurrencyVnd(displayTotals.shippingFee)}
               </Text>
             </View>
             {displayTotals.freeshipDiscount > 0 ? (
@@ -604,7 +663,7 @@ export default function CheckoutScreen() {
                   Giảm phí vận chuyển
                 </Text>
                 <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatPriceVnd(displayTotals.freeshipDiscount)}
+                  -{formatCurrencyVnd(displayTotals.freeshipDiscount)}
                 </Text>
               </View>
             ) : null}
@@ -614,7 +673,7 @@ export default function CheckoutScreen() {
                   Giảm giá Voucher
                 </Text>
                 <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatPriceVnd(displayTotals.voucherDiscount)}
+                  -{formatCurrencyVnd(displayTotals.voucherDiscount)}
                 </Text>
               </View>
             ) : null}
@@ -623,12 +682,12 @@ export default function CheckoutScreen() {
                 Tổng thanh toán
               </Text>
               <Text className="text-base font-bold text-taca-sale">
-                {formatPriceVnd(displayTotals.grandTotal)}
+                {formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
             {displayTotals.tax > 0 ? (
               <Text className="text-right text-[11px] text-slate-400">
-                Đã bao gồm VAT ({formatPriceVnd(displayTotals.tax)})
+                Đã bao gồm VAT ({formatCurrencyVnd(displayTotals.tax)})
               </Text>
             ) : null}
           </View>
@@ -642,13 +701,23 @@ export default function CheckoutScreen() {
                 Tổng thanh toán
               </Text>
               <Text className="text-lg font-bold text-taca-sale">
-                {formatPriceVnd(displayTotals.grandTotal)}
+                {formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
             <View className="w-40">
               <Button
-                title={paymentMethod === 'VNPAY' ? 'Thanh toán VNPAY' : 'Đặt hàng'}
-                loading={checkoutMutation.isPending || isPreviewing}
+                title={
+                  isPreviewing && !isMockMode()
+                    ? 'Đang tạm tính...'
+                    : paymentMethod === 'VNPAY'
+                      ? 'Thanh toán VNPAY'
+                      : 'Đặt hàng'
+                }
+                loading={checkoutMutation.isPending}
+                disabled={
+                  checkoutMutation.isPending ||
+                  (!isMockMode() && (isPreviewing || isPreviewError || !preview))
+                }
                 onPress={handlePlaceOrder}
               />
             </View>
@@ -802,7 +871,7 @@ export default function CheckoutScreen() {
               <Button
                 title={
                   draftVoucherEval.totalSavings > 0
-                    ? `Xác nhận (Tiết kiệm ${formatPriceVnd(draftVoucherEval.totalSavings)})`
+                    ? `Xác nhận (Tiết kiệm ${formatCurrencyVnd(draftVoucherEval.totalSavings)})`
                     : 'Xác nhận'
                 }
                 onPress={() => {

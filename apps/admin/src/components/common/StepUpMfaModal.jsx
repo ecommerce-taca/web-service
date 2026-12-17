@@ -49,6 +49,17 @@ export default function StepUpMfaModal({
     };
   }, [isOpen, externalChallengeId]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, loading, onClose]);
+
   if (!isOpen) return null;
 
   const handleClose = () => {
@@ -103,7 +114,7 @@ export default function StepUpMfaModal({
       }
 
       if (onSuccess) {
-        onSuccess(stepUpToken);
+        await onSuccess(stepUpToken);
       }
       handleClose();
     } catch (err) {

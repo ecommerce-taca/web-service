@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, ShieldCheck, Percent, Calendar, FileText } from 'lucide-react';
@@ -18,6 +18,21 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [isMfaOpen, setIsMfaOpen] = useState(false);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting && !isMfaOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, isSubmitting, isMfaOpen]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -57,7 +72,6 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
       onClose();
     } catch (err) {
       if (!isCancellation(err)) {
-        console.error('Lỗi cập nhật thuế:', err);
         setError(
           getSafeErrorMessage(err, 'Không thể cập nhật cấu hình thuế. Vui lòng kiểm tra lại mã 2FA.')
         );
@@ -69,16 +83,24 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-tax-rule-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) onClose();
+      }}
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
+    >
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
               <Percent className="w-4 h-4" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="text-[17px] font-black text-slate-900 tracking-tight">
+            <div className="min-w-0">
+              <h2 id="edit-tax-rule-title" className="text-[17px] font-black text-slate-900 tracking-tight">
                 Cấu hình Thuế Khấu trừ (Thông tư 40)
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">

@@ -10,6 +10,13 @@ export const formatPriceVnd = (value) => {
   return `${Math.round(numeric).toLocaleString('vi-VN')}đ`;
 };
 
+/** Định dạng tiền tệ cho giỏ hàng, checkout, vận chuyển, thuế và đơn hàng (giá trị 0 hiển thị 0đ). */
+export const formatCurrencyVnd = (value) => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return '0đ';
+  return `${Math.round(numeric).toLocaleString('vi-VN')}đ`;
+};
+
 export const formatSoldCount = (count) => {
   const numeric = Number(count);
   if (!Number.isFinite(numeric) || numeric <= 0) return 'Mới mở bán';

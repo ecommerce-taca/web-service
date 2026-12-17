@@ -136,12 +136,16 @@ export const cartApi = {
     }
   },
 
-  addItem: async ({ productId, skuId, quantity = 1, meta = {} } = {}) => {
+  addItem: async ({ productId, skuId, quantity = 1, meta = {} } = {}, options = {}) => {
     const strictBody = buildAddCartItemBody({
       product_id: productId,
       sku_id: skuId,
       quantity,
     });
+    const idempotencyKey =
+      typeof options === 'string'
+        ? options
+        : options?.idempotencyKey || createCartIdempotencyKey();
 
     await saveItemMeta(strictBody.sku_id, strictBody.product_id, meta);
 
@@ -193,7 +197,7 @@ export const cartApi = {
     try {
       const response = await apiClient.post('/cart/items', strictBody, {
         headers: {
-          'Idempotency-Key': createCartIdempotencyKey(),
+          'Idempotency-Key': idempotencyKey,
         },
       });
       const data = unwrapApiResponse(response) || {};

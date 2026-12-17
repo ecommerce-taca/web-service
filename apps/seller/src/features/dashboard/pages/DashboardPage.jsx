@@ -171,7 +171,7 @@ export default function DashboardPage() {
       const pendingOrdersCount =
         orderMetrics.pending_count ??
         rawOrders.filter((o) =>
-          ['pending', 'PENDING', 'PENDING_PAYMENT'].includes(o.status_type || o.status)
+          o.canAccept || ['CONFIRMED', 'pending'].includes(o.status)
         ).length;
 
       const productsVal = productsRes.status === 'fulfilled' ? productsRes.value : {};
@@ -236,7 +236,7 @@ export default function DashboardPage() {
           label: 'Đơn hàng chờ xác nhận',
           count: pendingOrdersCount,
           urgent: pendingOrdersCount > 0,
-          path: '/orders?tab=pending',
+          path: '/orders?tab=CONFIRMED',
         },
         {
           id: 'aq-low-stock',
@@ -628,6 +628,7 @@ export default function DashboardPage() {
 
       {/* Order Detail Modal */}
       <OrderDetailModal
+        key={selectedOrder?.id || 'none'}
         order={selectedOrder}
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}

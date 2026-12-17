@@ -26,8 +26,8 @@ export const normalizeOrderItem = (raw = {}) => {
   return {
     id: raw.order_item_id || raw.id || raw.sku_id || raw.product_id || '',
     order_item_id: raw.order_item_id || '',
-    product_id: raw.product_id || raw.productId || raw.id || '',
-    sku_id: raw.sku_id || raw.skuId || raw.sku || raw.id || '',
+    product_id: raw.product_id || raw.productId || '',
+    sku_id: raw.sku_id || raw.skuId || raw.sku || '',
     name: raw.title_snapshot || raw.product_name || raw.name || raw.title || 'Sản phẩm',
     variant: raw.variant_label_snapshot || raw.variant_name || raw.variant || raw.sku_label_snapshot || '',
     unitPrice,
@@ -103,12 +103,16 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
   const status = String(paymentObj.status || rawOrder.payment_status || '').trim().toUpperCase();
   const paymentId = paymentObj.payment_id || paymentObj.paymentId || rawOrder.payment_id || null;
   const paidAt = paymentObj.paid_at || paymentObj.paidAt || rawOrder.paid_at || null;
+  const qrPayload = paymentObj.qr_payload || paymentObj.qrPayload || rawOrder.qr_payload || '';
+  const paymentUrl = paymentObj.payment_url || paymentObj.paymentUrl || rawOrder.payment_url || '';
 
   return {
     method,
     status,
     paymentId,
     paidAt,
+    qrPayload,
+    paymentUrl,
   };
 };
 
@@ -166,6 +170,19 @@ export const normalizeOrder = (raw = {}) => {
   const amounts = normalizeOrderAmounts(raw);
   const status = String(raw.status || '').trim().toUpperCase();
 
+  const rawShopName =
+    raw.shop?.shop_name ||
+    raw.shop?.name ||
+    raw.storeName ||
+    raw.shop_name ||
+    '';
+  const hasShopName = Boolean(rawShopName);
+  const isSummaryOnly =
+    !Array.isArray(raw.items) &&
+    !Array.isArray(raw.order_items) &&
+    !raw.address_snapshot &&
+    !raw.amounts;
+
   return {
     id,
     order_id: id,
@@ -174,19 +191,22 @@ export const normalizeOrder = (raw = {}) => {
     checkoutGroupId: raw.checkout_group_id || null,
     status,
     version: raw.version ?? 1,
-    storeName:
-      raw.shop?.shop_name ||
-      raw.shop?.name ||
-      raw.storeName ||
-      raw.shop_name ||
-      'Gian hàng đối tác',
+    hasShopName,
+    isSummaryOnly,
+    storeName: rawShopName || 'Gian hàng đối tác',
     shopId: raw.shop?.shop_id || raw.shop_id || null,
     items,
     address,
     payment,
     amounts,
     shipmentSummary: raw.shipment && typeof raw.shipment === 'object' ? raw.shipment : null,
-    appliedVouchers: Array.isArray(raw.applied_vouchers) ? raw.applied_vouchers : [],
+    appliedVouchers: Array.isArray(raw.applied_vouchers)
+      ? raw.applied_vouchers.map((v) => ({
+          scope: String(v?.scope || '').toUpperCase(),
+          code: v?.code || '',
+          discountAmount: toFiniteNumber(v?.discount_amount, 0),
+        }))
+      : [],
     timeline: Array.isArray(raw.timeline) ? raw.timeline : [],
     createdAt: raw.placed_at || raw.createdAt || raw.created_at || null,
     confirmedAt: raw.confirmed_at || null,

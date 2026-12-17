@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, CheckCircle2, Calendar, Info, Building2, AlertCircle, Check } from 'lucide-react';
 import { sellerFinanceApi } from '../services/seller-finance.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-export default function WithdrawModal({
-  isOpen,
+const newPayoutIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `payout-idem-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+function WithdrawModalForm({
   onClose,
   onConfirm,
   balance = '0 ₫',
@@ -18,14 +23,33 @@ export default function WithdrawModal({
   const [notification, setNotification] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const confirmTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const idempotencyKeyRef = useRef(newPayoutIdempotencyKey());
+  const lastFingerprintRef = useRef('');
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    isMountedRef.current = true;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      isMountedRef.current = false;
+      window.removeEventListener('keydown', handleKeyDown);
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    };
+  }, [onClose, isSubmitting]);
 
   const numericAmount = Number(String(amount).replace(/[^0-9]/g, '')) || 0;
   const formattedDisplayAmount = new Intl.NumberFormat('vi-VN').format(numericAmount);
   const resolvedMax = Number.isFinite(Number(availableBalance))
     ? Number(availableBalance)
     : Number(String(balance).replace(/[^0-9]/g, '')) || 0;
+
+  const resolvedBankId = bankAccount?.id || bankAccount?.bank_code || null;
 
   const handleConfirm = async () => {
     if (isSubmitting) return;
@@ -41,9 +65,20 @@ export default function WithdrawModal({
       return;
     }
 
-    if (stepUpToken.trim() && stepUpToken.trim().length < 6) {
-      setErrorMsg('Mã xác thực OTP gồm 6 chữ số.');
+    if (!isMockMode() && !resolvedBankId) {
+      setErrorMsg('Vui lòng liên kết tài khoản ngân hàng thụ hưởng trước khi gửi yêu cầu rút tiền.');
       return;
+    }
+
+    if (stepUpToken.trim() && stepUpToken.trim().length < 6) {
+      setErrorMsg('Mã xác thực gồm ít nhất 6 ký tự.');
+      return;
+    }
+
+    const fingerprint = `${numericAmount}|${resolvedBankId || ''}`;
+    if (lastFingerprintRef.current !== fingerprint) {
+      idempotencyKeyRef.current = newPayoutIdempotencyKey();
+      lastFingerprintRef.current = fingerprint;
     }
 
     try {
@@ -51,36 +86,48 @@ export default function WithdrawModal({
       const res = await sellerFinanceApi.requestPayout(
         {
           amount: numericAmount,
-          bank_account_id: bankAccount?.id || bankAccount?.bank_code || 'default',
+          bank_account_id: resolvedBankId || 'mock-bank-default',
           reason: 'Rút doanh thu bán hàng về tài khoản ngân hàng',
         },
-        stepUpToken.trim()
+        stepUpToken.trim(),
+        { idempotencyKey: idempotencyKeyRef.current }
       );
+
+      if (!isMountedRef.current) return;
+      idempotencyKeyRef.current = newPayoutIdempotencyKey();
+      lastFingerprintRef.current = '';
 
       const resMsg =
         res?.data?.message ||
         `Yêu cầu rút ${formattedDisplayAmount} ₫ đã được tiếp nhận. Tiền sẽ về tài khoản theo chu kỳ quyết toán T+2.`;
       setNotification(resMsg);
-      setTimeout(() => {
+      confirmTimerRef.current = setTimeout(() => {
+        if (!isMountedRef.current) return;
         if (onConfirm) onConfirm(numericAmount);
         onClose();
       }, 1500);
     } catch (err) {
-      if (isCancellation(err)) return;
-      console.error('Lỗi khi gửi yêu cầu rút tiền:', err);
+      if (isCancellation(err) || !isMountedRef.current) return;
       setErrorMsg(getSafeErrorMessage(err, 'Không thể gửi yêu cầu rút tiền, vui lòng thử lại.'));
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="withdraw-modal-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+    >
       <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[540px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
           <div>
-            <h2 className="text-[18px] font-bold text-slate-900 tracking-tight uppercase">
+            <h2 id="withdraw-modal-title" className="text-[18px] font-bold text-slate-900 tracking-tight uppercase">
               QUYẾT TOÁN & RÚT TIỀN VÍ
             </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
@@ -257,6 +304,28 @@ export default function WithdrawModal({
       </div>
     </div>,
     document.body
+  );
+}
+
+WithdrawModalForm.propTypes = {
+  onClose: PropTypes.func.isRequired,
+  onConfirm: PropTypes.func,
+  balance: PropTypes.string,
+  availableBalance: PropTypes.number,
+  bankAccount: PropTypes.object,
+};
+
+export default function WithdrawModal(props) {
+  if (!props.isOpen) return null;
+  return (
+    <WithdrawModalForm
+      key={`withdraw-${props.bankAccount?.id || 'none'}`}
+      onClose={props.onClose}
+      onConfirm={props.onConfirm}
+      balance={props.balance}
+      availableBalance={props.availableBalance}
+      bankAccount={props.bankAccount}
+    />
   );
 }
 

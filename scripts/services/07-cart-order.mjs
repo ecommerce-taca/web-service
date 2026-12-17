@@ -14,13 +14,17 @@ export async function run(ctx = {}) {
 
   let cartId = null;
   let selectedItemIds = [];
+  let buyerOrderId = null;
+  let sellerOrderId = null;
+  let sellerOrderVersion = 1;
+  let sellerOrderStatus = null;
 
   await runner.test('Buyer: POST /cart/items & GET /cart — thêm sản phẩm vào giỏ hàng', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
 
     let targetSku = state.skus?.[0];
     if (!targetSku && !CONFIG.dryRun) {
-      const prodRes = await client.get('/products', { params: { page: 1, limit: 5 } });
+      const prodRes = await client.get('/products', { params: { page: 1, size: 5 } });
       const products = Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.items || [];
       if (products.length > 0) {
         const detailRes = await client.get(`/products/${products[0].id || products[0].product_id}`);
@@ -60,7 +64,7 @@ export async function run(ctx = {}) {
     }
   });
 
-  await runner.test('Buyer: POST /checkout/preview — tính trước tổng tiền & kiểm tra tồn kho', async () => {
+  await runner.test('Buyer: POST /checkout/preview — tạm tính với voucher_ids chuẩn contract', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
     const addressId = state.addresses?.[0]?.id;
     if (!addressId && !CONFIG.dryRun) skip('Chưa có địa chỉ giao hàng của Buyer');
@@ -71,14 +75,14 @@ export async function run(ctx = {}) {
         cart_id: cartId || 'cart-demo',
         selected_item_ids: selectedItemIds.length ? selectedItemIds : ['item-demo'],
         address_id: addressId || 'addr-demo',
-        voucher_codes: [],
+        voucher_ids: [],
       },
       { role: 'buyer' }
     );
     assertOk(res, 'POST /checkout/preview');
   });
 
-  await runner.test('Buyer: POST /checkout — đặt hàng COD (kèm Idempotency-Key)', async () => {
+  await runner.test('Buyer: POST /checkout — đặt hàng COD (strict 5-field payload + Idempotency-Key)', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
     const addressId = state.addresses?.[0]?.id;
     if (!addressId && !CONFIG.dryRun) skip('Chưa có địa chỉ giao hàng của Buyer');
@@ -91,48 +95,231 @@ export async function run(ctx = {}) {
         selected_item_ids: selectedItemIds.length ? selectedItemIds : ['item-demo'],
         address_id: addressId || 'addr-demo',
         payment_method: 'COD',
-        voucher_codes: [],
+        voucher_ids: [],
       },
       { role: 'buyer', idempotent: true }
     );
     assertOk(res, 'POST /checkout');
 
     if (!CONFIG.dryRun) {
-      const orders = res.data?.orders || (res.data?.id ? [res.data] : []);
-      if (orders.length > 0) {
-        state.orders = orders;
+      const rawOrders = res.data?.orders || (res.data?.order_id ? [res.data] : []);
+      const normalizedOrders = rawOrders.map((o) => ({
+        ...o,
+        id: o.order_id || o.id,
+        order_id: o.order_id || o.id,
+      }));
+      if (normalizedOrders.length > 0) {
+        state.orders = normalizedOrders;
+        buyerOrderId = normalizedOrders[0].order_id;
       }
     }
   });
 
-  await runner.test('Buyer: GET /orders — xem danh sách đơn hàng đã đặt', async () => {
+  await runner.test('Buyer: GET /orders (size=10), detail & /status timeline', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
-    const res = await client.get('/orders', {
+    const listRes = await client.get('/orders', {
       role: 'buyer',
-      params: { page: 1, limit: 10 },
+      params: { page: 1, size: 10 },
     });
-    assertOk(res, 'GET /orders');
+    assertOk(listRes, 'GET /orders');
+
+    if (!CONFIG.dryRun) {
+      const items = Array.isArray(listRes.data) ? listRes.data : listRes.data?.items || [];
+      buyerOrderId = buyerOrderId || items[0]?.order_id || items[0]?.id;
+      if (!buyerOrderId) skip('Buyer chưa có đơn hàng nào để đọc detail/status');
+
+      const detailRes = await client.get(`/orders/${buyerOrderId}`, { role: 'buyer' });
+      assertOk(detailRes, 'GET /orders/{orderId}');
+      assert(detailRes.data?.amounts, 'Thiếu amounts trong Order detail');
+
+      const statusRes = await client.get(`/orders/${buyerOrderId}/status`, { role: 'buyer' });
+      assertOk(statusRes, 'GET /orders/{orderId}/status');
+      assert(Array.isArray(statusRes.data?.timeline), 'Timeline phải là mảng');
+    } else {
+      await client.get('/orders/ord-demo', { role: 'buyer' });
+      await client.get('/orders/ord-demo/status', { role: 'buyer' });
+    }
   });
 
-  await runner.test('Seller: GET /seller/orders & PATCH fulfill — xác nhận đơn hàng mới', async () => {
+  await runner.test('Buyer: GET /orders/{id}/invoice & /invoice/pdf — hóa đơn hoặc 409 ORDER_INVOICE_NOT_READY', async () => {
+    if (!client.getToken('buyer')) skip('Chưa có token Buyer');
+    const targetId = buyerOrderId || 'ord-demo';
+    if (!buyerOrderId && !CONFIG.dryRun) skip('Không có orderId phía Buyer');
+
+    const invRes = await client.get(`/orders/${targetId}/invoice`, { role: 'buyer' });
+    if (!CONFIG.dryRun) {
+      if (invRes.status === 409) {
+        assert(
+          invRes.error?.code === 'ORDER_INVOICE_NOT_READY',
+          `Mã lỗi 409 không khớp: ${invRes.error?.code}`
+        );
+      } else {
+        assertOk(invRes, 'GET /orders/{orderId}/invoice');
+        const pdfRes = await client.get(`/orders/${targetId}/invoice/pdf`, { role: 'buyer' });
+        assert(pdfRes.status === 200, `GET /invoice/pdf phải trả 200, nhận ${pdfRes.status}`);
+      }
+    } else {
+      await client.get('/orders/ord-demo/invoice/pdf', { role: 'buyer' });
+    }
+  });
+
+  await runner.test('Seller: GET /seller/orders (size=10), detail & /invoice', async () => {
     if (!client.getToken('seller')) skip('Chưa có token Seller');
     const listRes = await client.get('/seller/orders', {
       role: 'seller',
-      params: { page: 1, limit: 10 },
+      params: { page: 1, size: 10 },
     });
     assertOk(listRes, 'GET /seller/orders');
 
     if (!CONFIG.dryRun) {
       const items = Array.isArray(listRes.data) ? listRes.data : listRes.data?.items || [];
-      const pendingOrder = items.find((o) => o.status === 'PENDING' || o.status === 'CONFIRMED');
-      if (pendingOrder?.id) {
-        state.sellerOrderId = pendingOrder.id;
-        await client.patch(
-          `/seller/orders/${pendingOrder.id}/fulfill`,
-          { action: 'ACCEPT', version: pendingOrder.version || 1 },
-          { role: 'seller' }
-        );
+      const candidate =
+        items.find((o) => o.status === 'CONFIRMED') ||
+        items.find((o) => o.status === 'PROCESSING') ||
+        items[0];
+      sellerOrderId = candidate?.order_id || candidate?.id || null;
+      if (!sellerOrderId) skip('Seller chưa có đơn hàng để kiểm tra chi tiết');
+
+      state.sellerOrderId = sellerOrderId;
+      const detailRes = await client.get(`/seller/orders/${sellerOrderId}`, { role: 'seller' });
+      assertOk(detailRes, 'GET /seller/orders/{orderId}');
+      sellerOrderVersion = Number(detailRes.data?.version ?? 1);
+      sellerOrderStatus = detailRes.data?.status || candidate?.status;
+
+      const invRes = await client.get(`/seller/orders/${sellerOrderId}/invoice`, { role: 'seller' });
+      if (invRes.status !== 409) {
+        assertOk(invRes, 'GET /seller/orders/{orderId}/invoice');
       }
+    } else {
+      await client.get('/seller/orders/ord-demo', { role: 'seller' });
+      await client.get('/seller/orders/ord-demo/invoice', { role: 'seller' });
+    }
+  });
+
+  await runner.test('Seller: PATCH /fulfill (ACCEPT) & POST /seller/orders/bulk-accept', async () => {
+    if (!client.getToken('seller')) skip('Chưa có token Seller');
+    const targetId = sellerOrderId || 'ord-demo';
+    if (!sellerOrderId && !CONFIG.dryRun) skip('Không có đơn hàng Seller');
+
+    if (!CONFIG.dryRun && sellerOrderStatus === 'CONFIRMED') {
+      const acceptRes = await client.patch(
+        `/seller/orders/${targetId}/fulfill`,
+        { action: 'ACCEPT', version: sellerOrderVersion },
+        { role: 'seller' }
+      );
+      assertOk(acceptRes, 'PATCH /seller/orders/{orderId}/fulfill ACCEPT');
+      sellerOrderStatus = acceptRes.data?.status || 'PROCESSING';
+      sellerOrderVersion = Number(acceptRes.data?.version ?? sellerOrderVersion + 1);
+    } else if (CONFIG.dryRun) {
+      await client.patch(
+        '/seller/orders/ord-demo/fulfill',
+        { action: 'ACCEPT', version: 1 },
+        { role: 'seller' }
+      );
+    }
+
+    const bulkRes = await client.post(
+      '/seller/orders/bulk-accept',
+      { order_ids: [targetId] },
+      { role: 'seller', idempotent: true }
+    );
+    assertOk(bulkRes, 'POST /seller/orders/bulk-accept');
+    if (!CONFIG.dryRun) {
+      assert(Array.isArray(bulkRes.data?.succeeded), 'Thiếu mảng succeeded trong bulk-accept');
+      assert(Array.isArray(bulkRes.data?.failed), 'Thiếu mảng failed trong bulk-accept');
+    }
+  });
+
+  await runner.test('Seller: GET /shipment/carriers & PATCH /fulfill (SHIP 200 hoặc 202 PENDING_RECONCILIATION)', async () => {
+    if (!client.getToken('seller')) skip('Chưa có token Seller');
+    const targetId = sellerOrderId || 'ord-demo';
+    if (!sellerOrderId && !CONFIG.dryRun) skip('Không có đơn hàng Seller');
+
+    if (!CONFIG.dryRun && sellerOrderStatus !== 'PROCESSING') {
+      skip(`Đơn ${targetId} đang ở trạng thái ${sellerOrderStatus}, bỏ qua SHIP`);
+    }
+
+    const carriersRes = await client.get(`/seller/orders/${targetId}/shipment/carriers`, {
+      role: 'seller',
+    });
+    assertOk(carriersRes, 'GET /seller/orders/{orderId}/shipment/carriers');
+
+    const availableCarrier =
+      carriersRes.data?.carriers?.find((c) => c.available !== false)?.carrier || 'GHN';
+
+    const shipRes = await client.patch(
+      `/seller/orders/${targetId}/fulfill`,
+      { action: 'SHIP', carrier: availableCarrier, version: sellerOrderVersion },
+      { role: 'seller', idempotent: true }
+    );
+    if (!CONFIG.dryRun) {
+      assert(
+        shipRes.status === 200 || shipRes.status === 202,
+        `SHIP phải trả 200 hoặc 202, nhận ${shipRes.status}`
+      );
+      if (shipRes.data?.status === 'SHIPPED') {
+        sellerOrderStatus = 'SHIPPED';
+        sellerOrderVersion = Number(shipRes.data?.version ?? sellerOrderVersion + 1);
+      }
+    }
+  });
+
+  await runner.test('Seller: GET /seller/orders/export — xuất báo cáo CSV với ISO-8601 UTC', async () => {
+    if (!client.getToken('seller')) skip('Chưa có token Seller');
+    const nowIso = new Date().toISOString();
+    const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    const exportRes = await client.get('/seller/orders/export', {
+      role: 'seller',
+      params: { from: weekAgoIso, to: nowIso, format: 'csv' },
+    });
+    assertOk(exportRes, 'GET /seller/orders/export');
+    if (!CONFIG.dryRun) {
+      assert(Boolean(exportRes.data?.export_url), 'Thiếu export_url trong kết quả export');
+    }
+  });
+
+  await runner.test('Buyer & Seller Cancel Policy: kiểm tra xung đột version/trạng thái', async () => {
+    if (!client.getToken('buyer') || !client.getToken('seller')) {
+      skip('Thiếu token Buyer hoặc Seller');
+    }
+
+    if (CONFIG.dryRun) {
+      await client.patch(
+        '/orders/ord-demo/cancel',
+        { reason: 'BUYER_REQUEST', version: 1 },
+        { role: 'buyer', idempotent: true }
+      );
+      await client.post(
+        '/seller/orders/ord-demo/cancel',
+        { reason: 'OUT_OF_STOCK', version: 1 },
+        { role: 'seller', idempotent: true }
+      );
+      return;
+    }
+
+    if (buyerOrderId) {
+      const conflictRes = await client.patch(
+        `/orders/${buyerOrderId}/cancel`,
+        { reason: 'Kiểm tra xung đột version/state', version: 999999 },
+        { role: 'buyer', idempotent: true }
+      );
+      assert(
+        conflictRes.status === 409,
+        `Cancel sai version/state phải trả 409, nhận ${conflictRes.status}`
+      );
+    }
+
+    if (sellerOrderId && (sellerOrderStatus === 'SHIPPED' || sellerOrderStatus === 'DELIVERED')) {
+      const sellerBlockedRes = await client.post(
+        `/seller/orders/${sellerOrderId}/cancel`,
+        { reason: 'SELLER_REQUEST', version: sellerOrderVersion },
+        { role: 'seller', idempotent: true }
+      );
+      assert(
+        sellerBlockedRes.status === 409,
+        `Seller cancel đơn ${sellerOrderStatus} phải trả 409, nhận ${sellerBlockedRes.status}`
+      );
     }
   });
 

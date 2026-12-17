@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Download,
   CreditCard,
@@ -59,24 +59,46 @@ export default function FinancePage() {
   const [fromDate, setFromDate] = useState(initialRange.from);
   const [toDate, setToDate] = useState(initialRange.to);
   const [granularity, setGranularity] = useState('DAY');
+  const fetchAbortRef = useRef(null);
+  const exportNoticeTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  const showExportNotice = useCallback((nextNotice) => {
+    if (exportNoticeTimerRef.current) {
+      clearTimeout(exportNoticeTimerRef.current);
+      exportNoticeTimerRef.current = null;
+    }
+    setExportNotice(nextNotice);
+    if (nextNotice) {
+      exportNoticeTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) setExportNotice(null);
+        exportNoticeTimerRef.current = null;
+      }, 4000);
+    }
+  }, []);
 
   const fetchFinanceData = useCallback(async () => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const [walletRes, revenueRes, ledgerRes, payoutsRes, bankRes] = await Promise.allSettled([
-        sellerFinanceApi.getWallet(),
-        sellerFinanceApi.getRevenue({ from: fromDate, to: toDate, granularity }),
+        sellerFinanceApi.getWallet({ signal: controller.signal }),
+        sellerFinanceApi.getRevenue({ from: fromDate, to: toDate, granularity }, { signal: controller.signal }),
         sellerFinanceApi.getLedger({
           page: ledgerPage,
           size: 20,
           from: fromDate,
           to: toDate,
           ...(ledgerType ? { type: ledgerType } : {}),
-        }),
-        sellerFinanceApi.getPayouts({ page: 1, size: 20 }),
-        getShopProfile(),
+        }, { signal: controller.signal }),
+        sellerFinanceApi.getPayouts({ page: 1, size: 20 }, { signal: controller.signal }),
+        getShopProfile({ signal: controller.signal }),
       ]);
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       const evaluated = evaluateSellerFinanceSettledResults({
         walletRes,
@@ -97,21 +119,33 @@ export default function FinancePage() {
       setLoadStatus(evaluated.status);
       setError(evaluated.errorMessage || null);
     } catch (err) {
-      if (isCancellation(err)) return;
-      console.warn('Lỗi khi tải thông tin tài chính người bán:', err);
+      if (isCancellation(err) || !isMountedRef.current || controller.signal.aborted) return;
       setLoadStatus('error');
       setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tài chính.'));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [fromDate, toDate, granularity, ledgerPage, ledgerType]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const timer = setTimeout(() => {
       fetchFinanceData();
     }, 80);
-    return () => clearTimeout(timer);
+    return () => {
+      isMountedRef.current = false;
+      clearTimeout(timer);
+      fetchAbortRef.current?.abort();
+    };
   }, [fetchFinanceData]);
+
+  useEffect(() => {
+    return () => {
+      if (exportNoticeTimerRef.current) clearTimeout(exportNoticeTimerRef.current);
+    };
+  }, []);
 
   const handlePresetPeriod = (preset) => {
     if (preset === 'DAY') {
@@ -151,22 +185,19 @@ export default function FinancePage() {
       if (!url.startsWith('blob:')) {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
-      setExportNotice({
+      showExportNotice({
         type: 'success',
         text: `Đã xuất báo cáo doanh thu (${payload?.format?.toUpperCase() || 'CSV'}) thành công.`,
       });
-      setTimeout(() => setExportNotice(null), 4000);
     } catch (err) {
-      if (!isCancellation(err)) {
-        console.warn('Export revenue failed', err);
-        setExportNotice({
+      if (!isCancellation(err) && isMountedRef.current) {
+        showExportNotice({
           type: 'error',
           text: getSafeErrorMessage(err, 'Không thể xuất báo cáo lúc này. Vui lòng thử lại.'),
         });
-        setTimeout(() => setExportNotice(null), 4000);
       }
     } finally {
-      setIsExporting(false);
+      if (isMountedRef.current) setIsExporting(false);
     }
   };
 
@@ -412,7 +443,9 @@ export default function FinancePage() {
                 aria-label="Từ ngày"
                 value={fromDate}
                 onChange={(e) => {
-                  setFromDate(e.target.value);
+                  const nextFrom = e.target.value;
+                  setFromDate(nextFrom);
+                  if (toDate && nextFrom > toDate) setToDate(nextFrom);
                   setLedgerPage(1);
                 }}
                 className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
@@ -423,7 +456,9 @@ export default function FinancePage() {
                 aria-label="Đến ngày"
                 value={toDate}
                 onChange={(e) => {
-                  setToDate(e.target.value);
+                  const nextTo = e.target.value;
+                  setToDate(nextTo);
+                  if (fromDate && nextTo < fromDate) setFromDate(nextTo);
                   setLedgerPage(1);
                 }}
                 className="px-2.5 py-1 border border-slate-200 rounded-lg text-[12px] text-slate-700 bg-white"
@@ -586,7 +621,15 @@ export default function FinancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {payouts.length === 0 ? (
+                {loading && payouts.length === 0 ? (
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <tr key={`payout-skel-${idx}`} className="animate-pulse">
+                      <td colSpan="6" className="py-4 px-6">
+                        <div className="h-4 bg-slate-100 rounded w-full" />
+                      </td>
+                    </tr>
+                  ))
+                ) : payouts.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="py-10 text-center text-slate-400">
                       Chưa có giao dịch rút tiền hoặc quyết toán nào.
@@ -635,7 +678,15 @@ export default function FinancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {ledger.length === 0 ? (
+                  {loading && ledger.length === 0 ? (
+                    Array.from({ length: 3 }).map((_, idx) => (
+                      <tr key={`ledger-skel-${idx}`} className="animate-pulse">
+                        <td colSpan="6" className="py-4 px-6">
+                          <div className="h-4 bg-slate-100 rounded w-full" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : ledger.length === 0 ? (
                     <tr>
                       <td colSpan="6" className="py-10 text-center text-slate-400">
                         Chưa có bút toán nào trong sổ cái theo bộ lọc hiện tại.

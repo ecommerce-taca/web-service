@@ -2,6 +2,8 @@ import { Text, View } from 'react-native';
 
 const BADGE_VARIANTS = {
   buyer: 'bg-taca-buyer-light text-taca-buyer',
+  info: 'bg-sky-50 text-sky-700',
+  danger: 'bg-rose-50 text-taca-sale',
   sale: 'bg-rose-50 text-taca-sale',
   success: 'bg-emerald-50 text-taca-success',
   warning: 'bg-amber-50 text-taca-warning',

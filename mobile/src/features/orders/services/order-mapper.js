@@ -9,6 +9,7 @@ import { formatPhoneDisplay } from '../../../../../shared/utils/phone';
 
 export const ORDER_STATUS_TABS = Object.freeze([
   { id: 'ALL', label: 'Tất cả' },
+  { id: 'PENDING_INVENTORY', label: 'Đang giữ kho' },
   { id: 'PENDING_PAYMENT', label: 'Chờ thanh toán' },
   { id: 'CONFIRMED', label: 'Đã xác nhận' },
   { id: 'PROCESSING', label: 'Đang chuẩn bị' },
@@ -58,8 +59,9 @@ export const isShippedStatus = (status) => {
 };
 
 export const isCancellableOrderStatus = (status) => {
-  const s = String(status || '').toUpperCase();
-  return s === 'PENDING_PAYMENT' || s === 'CONFIRMED' || s === 'PENDING';
+  const s = String(status || '').trim().toUpperCase();
+  if (!s) return false;
+  return s !== 'CANCELLED' && s !== 'SHIPPED' && s !== 'DELIVERED' && s !== 'COMPLETED';
 };
 
 export const canPayOrderWithVnpay = (order) => {
@@ -74,6 +76,8 @@ export const canPayOrderWithVnpay = (order) => {
 export const getOrderStatusMeta = (status) => {
   const s = String(status || '').trim().toUpperCase();
   switch (s) {
+    case 'PENDING_INVENTORY':
+      return { label: 'Đang kiểm tra tồn kho', variant: 'warning' };
     case 'PENDING_PAYMENT':
       return { label: 'Chờ thanh toán', variant: 'warning' };
     case 'CONFIRMED':
@@ -297,8 +301,9 @@ export const formatCheckoutWarning = (warning) => {
       return 'Giá một số sản phẩm trong đơn vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.';
     }
     case 'STOCK_LOW': {
-      if (warning.available !== undefined) {
-        return `Số lượng tồn kho hiện chỉ còn ${warning.available} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
+      const availableQty = warning.available_qty ?? warning.available ?? warning.stock;
+      if (availableQty !== undefined) {
+        return `Số lượng tồn kho hiện chỉ còn ${availableQty} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
       }
       return 'Một số sản phẩm trong đơn còn ít hàng trong kho.';
     }
@@ -707,14 +712,23 @@ export const normalizeOrder = (raw = {}) => {
     : [];
 
   const status = String(raw.status || 'CONFIRMED').trim().toUpperCase();
+  const rawShopName = raw.shop?.shop_name || raw.shop?.name || raw.shop_name || '';
+  const hasShopName = Boolean(rawShopName);
+  const isSummaryOnly =
+    !Array.isArray(raw.items) &&
+    !Array.isArray(raw.order_items) &&
+    !raw.address_snapshot &&
+    !raw.amounts;
 
   return {
     id,
     orderNumber,
     status,
     version: Math.max(1, Math.trunc(toFiniteNumber(raw.version, 1))),
+    hasShopName,
+    isSummaryOnly,
     shopId: String(raw.shop?.shop_id || raw.shop_id || ''),
-    shopName: raw.shop?.shop_name || raw.shop?.name || raw.shop_name || 'Gian hàng Taca',
+    shopName: rawShopName || 'Gian hàng Taca',
     items,
     address,
     payment,
@@ -738,6 +752,44 @@ export const hasValidReorderItems = (items = []) =>
   Array.isArray(items) &&
   items.length > 0 &&
   items.every((item) => Boolean(item?.productId && item?.skuId));
+
+export const normalizeOrderStatusTimeline = (raw = {}) => {
+  const list = Array.isArray(raw.timeline) ? raw.timeline : [];
+  return list
+    .map((entry) => ({
+      status: String(entry?.status || '').trim().toUpperCase(),
+      label: getOrderStatusMeta(entry?.status).label,
+      occurredAt: entry?.occurred_at || null,
+      source: String(entry?.source || 'ORDER').trim().toUpperCase(),
+    }))
+    .sort((a, b) => {
+      const ta = a.occurredAt ? new Date(a.occurredAt).getTime() : 0;
+      const tb = b.occurredAt ? new Date(b.occurredAt).getTime() : 0;
+      return tb - ta;
+    });
+};
+
+export const normalizeInvoice = (raw = {}) => {
+  if (!raw || typeof raw !== 'object') return null;
+  let taxBreakdown = raw.tax_breakdown;
+  if (typeof taxBreakdown === 'string') {
+    try {
+      taxBreakdown = JSON.parse(taxBreakdown);
+    } catch {
+      taxBreakdown = null;
+    }
+  }
+  return {
+    invoiceId: String(raw.invoice_id || ''),
+    orderId: String(raw.order_id || ''),
+    status: String(raw.status || 'PENDING').trim().toUpperCase(),
+    invoiceNumber: String(raw.invoice_number || ''),
+    totalAmount: toFiniteNumber(raw.total_amount, 0),
+    taxBreakdown,
+    pdfUrl: raw.pdf_url || '',
+    issuedAt: raw.issued_at || null,
+  };
+};
 
 /**
  * Chuẩn hóa GET /api/v1/payments/{paymentId} theo đúng GetPaymentData.java (payment-wallet-service):
