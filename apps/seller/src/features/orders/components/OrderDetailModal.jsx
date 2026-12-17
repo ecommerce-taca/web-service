@@ -203,10 +203,10 @@ export default function OrderDetailModal({
         className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[780px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 print:max-h-none print:overflow-visible print:shadow-none print:border-0"
       >
         {/* Modal Header */}
-        <div className="px-6 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
-          <div>
+        <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 flex items-start sm:items-center justify-between gap-3 bg-slate-50/50 shrink-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
-              <h2 id="seller-order-detail-title" className="text-[18px] font-bold text-slate-900 tracking-tight">
+              <h2 id="seller-order-detail-title" className="text-[16px] sm:text-[18px] font-bold text-slate-900 tracking-tight break-words">
                 ĐƠN HÀNG #{viewOrder.orderNumber || viewOrder.id}
               </h2>
               <StatusBadge
@@ -273,11 +273,11 @@ export default function OrderDetailModal({
           )}
 
           {/* Buyer */}
-          <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200">
+          <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200 min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
               NGƯỜI NHẬN (ĐÃ CHE THÔNG TIN NHẠY CẢM)
             </span>
-            <p className="text-[13px] font-semibold text-slate-900 mt-1.5">
+            <p className="text-[13px] font-semibold text-slate-900 mt-1.5 break-words">
               {viewOrder.buyerNameMasked || 'Khách hàng'}
               {viewOrder.phoneMasked ? ` · ${viewOrder.phoneMasked}` : ''}
             </p>
@@ -305,15 +305,15 @@ export default function OrderDetailModal({
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <h4 className="font-bold text-[14px] text-slate-900">
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-2">
+                          <h4 className="font-bold text-[14px] text-slate-900 break-words">
                             {it.name}
                           </h4>
                           <span className="font-extrabold text-[14px] text-slate-900 shrink-0">
                             {formatMoneyVnd(it.lineTotal)}
                           </span>
                         </div>
-                        <p className="text-[12px] text-slate-500 mt-1">
+                        <p className="text-[12px] text-slate-500 mt-1 break-words">
                           {it.variant ? `${it.variant} · ` : ''}
                           {it.unitPrice ? `${formatMoneyVnd(it.unitPrice)} × ` : 'Số lượng: '}
                           {it.quantity || 1}
@@ -355,13 +355,13 @@ export default function OrderDetailModal({
                 </button>
               )}
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-              <div>
-                <p className="font-semibold text-slate-900">
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5 min-w-0">
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900 break-words">
                   {viewOrder.buyerNameMasked || 'Khách hàng'}
                   {viewOrder.phoneMasked ? ` · ${viewOrder.phoneMasked}` : ''}
                 </p>
-                <p className="text-slate-600">{displayAddress}</p>
+                <p className="text-slate-600 break-words">{displayAddress}</p>
               </div>
 
               <div className="pt-2 border-t border-slate-200/70">
@@ -397,7 +397,7 @@ export default function OrderDetailModal({
                       </span>
                     </div>
                     {shipment.tracking_code && (
-                      <p className="text-[12px] text-slate-600 font-mono">
+                      <p className="text-[12px] text-slate-600 font-mono break-all">
                         Mã vận đơn: <span className="font-bold text-slate-900">{shipment.tracking_code}</span>
                       </p>
                     )}
@@ -527,15 +527,15 @@ export default function OrderDetailModal({
               {invoiceNotice ? (
                 <p className="text-[12px] text-amber-800 m-0">{invoiceNotice}</p>
               ) : (
-                <div className="grid grid-cols-2 gap-2 text-[12px] text-slate-700 pt-1">
-                  <div>
-                    Số hóa đơn: <strong className="text-slate-900">{invoice.invoice_number}</strong>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px] text-slate-700 pt-1">
+                  <div className="break-words">
+                    Số hóa đơn: <strong className="text-slate-900 break-all">{invoice.invoice_number}</strong>
                   </div>
                   <div>
                     Tổng tiền: <strong className="text-slate-900">{formatMoneyVnd(invoice.total_amount)}</strong>
                   </div>
                   {invoice.issued_at && (
-                    <div className="col-span-2 text-slate-500">
+                    <div className="sm:col-span-2 text-slate-500">
                       Ngày phát hành: {new Date(invoice.issued_at).toLocaleString('vi-VN')}
                     </div>
                   )}

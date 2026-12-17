@@ -26,8 +26,8 @@ export const normalizeOrderItem = (raw = {}) => {
   return {
     id: raw.order_item_id || raw.id || raw.sku_id || raw.product_id || '',
     order_item_id: raw.order_item_id || '',
-    product_id: raw.product_id || raw.productId || raw.id || '',
-    sku_id: raw.sku_id || raw.skuId || raw.sku || raw.id || '',
+    product_id: raw.product_id || raw.productId || '',
+    sku_id: raw.sku_id || raw.skuId || raw.sku || '',
     name: raw.title_snapshot || raw.product_name || raw.name || raw.title || 'Sản phẩm',
     variant: raw.variant_label_snapshot || raw.variant_name || raw.variant || raw.sku_label_snapshot || '',
     unitPrice,

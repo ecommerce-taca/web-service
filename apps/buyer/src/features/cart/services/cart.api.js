@@ -412,7 +412,15 @@ export const cartApi = {
    * Strict DTO: { product_id, sku_id, quantity } (fail-on-unknown-properties: true)
    * Response 201: { data: { cart_id, item_id, quantity, line_total }, meta: { request_id } }
    */
-  addItem: async (payload, idempotencyKey = createCartIdempotencyKey()) => {
+  addItem: async (payload, idempotencyKeyOrOptions = createCartIdempotencyKey(), extraOptions = {}) => {
+    const resolvedKey =
+      typeof idempotencyKeyOrOptions === 'string'
+        ? idempotencyKeyOrOptions
+        : idempotencyKeyOrOptions?.idempotencyKey || createCartIdempotencyKey();
+    const signal =
+      (typeof idempotencyKeyOrOptions === 'object' ? idempotencyKeyOrOptions?.signal : undefined) ||
+      extraOptions?.signal;
+    const idempotencyKey = resolvedKey;
     const productId = String(payload?.product_id || payload?.productId || '').trim();
     const skuId = String(payload?.sku_id || payload?.skuId || payload?.sku || '').trim();
     const quantity = Math.max(1, Math.min(999, Math.trunc(Number(payload?.quantity) || 1)));
@@ -436,6 +444,7 @@ export const cartApi = {
           headers: {
             'Idempotency-Key': idempotencyKey,
           },
+          ...(signal ? { signal } : {}),
         });
         const data = res?.data || res || {};
         if (data?.cart_id) {
@@ -462,14 +471,16 @@ export const cartApi = {
    * Strict DTO: { quantity } (integer 1..999)
    * Response 200: { data: { item_id, quantity, line_total }, meta: { request_id } }
    */
-  updateItemQuantity: async (itemId, quantity) => {
+  updateItemQuantity: async (itemId, quantity, options = {}) => {
     const cleanQty = Math.max(1, Math.min(999, Math.trunc(Number(quantity) || 1)));
 
     if (!isMockMode() && hasAccessToken()) {
       try {
-        const res = await apiClient.put(`/cart/items/${encodeURIComponent(itemId)}`, {
-          quantity: cleanQty,
-        });
+        const res = await apiClient.put(
+          `/cart/items/${encodeURIComponent(itemId)}`,
+          { quantity: cleanQty },
+          ...(options?.signal ? [{ signal: options.signal }] : [])
+        );
         return { data: res?.data || res || {} };
       } catch (err) {
         throw normalizeCartError(err);
@@ -483,10 +494,13 @@ export const cartApi = {
    * Xóa mục khỏi giỏ hàng: DELETE /api/v1/cart/items/{itemId}
    * Response 204 No Content
    */
-  removeItem: async (itemId) => {
+  removeItem: async (itemId, options = {}) => {
     if (!isMockMode() && hasAccessToken()) {
       try {
-        await apiClient.delete(`/cart/items/${encodeURIComponent(itemId)}`);
+        await apiClient.delete(
+          `/cart/items/${encodeURIComponent(itemId)}`,
+          ...(options?.signal ? [{ signal: options.signal }] : [])
+        );
         return { data: { success: true } };
       } catch (err) {
         throw normalizeCartError(err);

@@ -336,7 +336,6 @@ export const loadAddressesData = async ({
     if (signal?.aborted || isCancellation(e) || !isSessionActive()) {
       return { ok: false, canceled: true };
     }
-    console.error('Failed to load saved addresses', e);
     setAddressesError?.(
       getSafeErrorMessage(e, 'Không thể tải danh sách địa chỉ giao hàng. Vui lòng thử lại.')
     );
@@ -459,7 +458,6 @@ export const executeCheckoutPreview = async ({
       return { canceled: true };
     }
     // Không ghi đè checkoutError của submit nếu preview thất bại, nhưng phải xóa preview cũ để tránh hiển thị số stale
-    console.warn('Checkout preview error', err);
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
     setPreviewError?.(
@@ -722,7 +720,6 @@ export const executeCheckoutSubmit = async ({
     if (!checkAttemptValid()) {
       return { status: 'stale', stale: true };
     }
-    console.error('Failed to create order', e);
     if (!shouldPreserveIdempotencyKey(e)) {
       idempotencyTracker.clear();
     }

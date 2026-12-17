@@ -183,8 +183,9 @@ export const getPaymentStatusInfo = (paymentStatus, paymentMethod) => {
 export const getOrderTimelineSteps = (order = {}) => {
   const status = String(order.status || '').trim().toUpperCase();
   const timeline = Array.isArray(order.timeline) ? order.timeline : [];
-  const findTimelineTime = (targetStatus) => {
-    const entry = timeline.find((item) => String(item?.status || '').toUpperCase() === targetStatus);
+  const findTimelineTime = (...targetStatuses) => {
+    const allowed = new Set(targetStatuses.map((s) => String(s || '').toUpperCase()));
+    const entry = timeline.find((item) => allowed.has(String(item?.status || '').toUpperCase()));
     return formatTimelineTimestamp(entry?.occurred_at);
   };
 
@@ -206,11 +207,11 @@ export const getOrderTimelineSteps = (order = {}) => {
   const processingTime = findTimelineTime('PROCESSING');
   const shippedTime =
     formatTimelineTimestamp(order.shippedAt || order.shipped_at || order.shipping_at) ||
-    findTimelineTime('SHIPPED');
+    findTimelineTime('SHIPPED', 'SHIPPING');
   const completedTime = isCancelled
     ? formatTimelineTimestamp(order.cancelledAt || order.cancelled_at) || findTimelineTime('CANCELLED')
     : formatTimelineTimestamp(order.deliveredAt || order.delivered_at || order.completed_at) ||
-      findTimelineTime('DELIVERED');
+      findTimelineTime('DELIVERED', 'COMPLETED');
 
   return [
     {

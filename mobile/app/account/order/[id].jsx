@@ -265,8 +265,11 @@ function OrderDetailContent({ orderId }) {
 
           {/* Status Hero */}
           <View className="rounded-card border border-taca-border bg-white p-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm font-bold text-taca-text-main">
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <Text
+                numberOfLines={1}
+                className="flex-1 text-sm font-bold text-taca-text-main"
+              >
                 Đơn #{order.orderNumber}
               </Text>
               <Badge label={statusMeta.label} variant={statusMeta.variant} />
@@ -294,9 +297,9 @@ function OrderDetailContent({ orderId }) {
                 {statusTimeline.map((entry, idx) => (
                   <View
                     key={`${entry.status}-${idx}`}
-                    className="flex-row items-center justify-between"
+                    className="flex-row items-center justify-between gap-2"
                   >
-                    <Text className="text-xs font-semibold text-taca-text-main">
+                    <Text className="flex-1 text-xs font-semibold text-taca-text-main">
                       {entry.label}
                     </Text>
                     {entry.occurredAt ? (
@@ -409,12 +412,21 @@ function OrderDetailContent({ orderId }) {
           <View className="overflow-hidden rounded-card border border-taca-border bg-white">
             <View className="flex-row items-center gap-2 border-b border-slate-100 px-4 py-3">
               <Store size={15} color="#0068A0" />
-              <Text className="text-sm font-bold text-taca-text-main">
+              <Text
+                numberOfLines={1}
+                className="flex-1 text-sm font-bold text-taca-text-main"
+              >
                 {order.shopName}
               </Text>
             </View>
 
-            {order.items.map((item, idx) => {
+            {order.items.length === 0 ? (
+              <View className="px-4 py-4">
+                <Text className="text-xs leading-5 text-taca-text-muted">
+                  Chưa có danh sách dòng sản phẩm chi tiết cho đơn hàng này. Vui lòng kéo xuống làm mới để đồng bộ lại với máy chủ.
+                </Text>
+              </View>
+            ) : order.items.map((item, idx) => {
               const thumbUrl = item.image || coverMap?.[item.productId];
               return (
               <View

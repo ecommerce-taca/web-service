@@ -6,6 +6,7 @@ import {
   Package, 
   ShieldCheck, 
   ChevronRight,
+  ArrowRight,
   RotateCcw
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
@@ -74,7 +75,6 @@ const OrderCard = ({ order }) => {
       navigate('/cart');
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('Reorder error:', err);
       toast.error(getSafeErrorMessage(err, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     } finally {
       reorderingRef.current = false;
@@ -89,19 +89,19 @@ const OrderCard = ({ order }) => {
     >
       {/* Header: Store Name, Order ID, Date & Status Badge */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-indigo-50 text-taca-primary flex items-center justify-center font-bold shrink-0">
             {normalizedOrder.hasShopName ? <Store className="w-4 h-4" /> : <Package className="w-4 h-4" />}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-[14px] text-slate-900">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-[14px] text-slate-900 break-words">
                 {normalizedOrder.hasShopName
                   ? normalizedOrder.storeName
                   : `Đơn hàng #${displayOrderNumber}`}
               </span>
               {normalizedOrder.hasShopName && displayOrderNumber && (
-                <span className="text-[12px] font-mono text-slate-400">
+                <span className="text-[12px] font-mono text-slate-400 break-all">
                   #{displayOrderNumber}
                 </span>
               )}
@@ -138,8 +138,9 @@ const OrderCard = ({ order }) => {
             </strong>
             <span className={paymentInfo.colorClass}>{paymentInfo.label}</span>
           </div>
-          <span className="text-[12px] font-semibold text-taca-primary">
-            Nhấn để xem chi tiết sản phẩm & vận đơn →
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-taca-primary">
+            <span>Nhấn để xem chi tiết sản phẩm &amp; vận đơn</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           </span>
         </div>
       ) : (
@@ -280,9 +281,19 @@ OrderCard.propTypes = {
     orderNumber: PropTypes.string,
     order_number: PropTypes.string,
     storeName: PropTypes.string,
+    hasShopName: PropTypes.bool,
+    isSummaryOnly: PropTypes.bool,
     status: PropTypes.string.isRequired,
     totalPrice: PropTypes.number,
     createdAt: PropTypes.string,
+    payment: PropTypes.shape({
+      method: PropTypes.string,
+      status: PropTypes.string,
+      paymentId: PropTypes.string,
+    }),
+    amounts: PropTypes.shape({
+      grandTotal: PropTypes.number,
+    }),
     items: PropTypes.arrayOf(
       PropTypes.shape({
         id: PropTypes.string,

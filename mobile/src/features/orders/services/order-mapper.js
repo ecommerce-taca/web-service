@@ -301,8 +301,9 @@ export const formatCheckoutWarning = (warning) => {
       return 'Giá một số sản phẩm trong đơn vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.';
     }
     case 'STOCK_LOW': {
-      if (warning.available !== undefined) {
-        return `Số lượng tồn kho hiện chỉ còn ${warning.available} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
+      const availableQty = warning.available_qty ?? warning.available ?? warning.stock;
+      if (availableQty !== undefined) {
+        return `Số lượng tồn kho hiện chỉ còn ${availableQty} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
       }
       return 'Một số sản phẩm trong đơn còn ít hàng trong kho.';
     }

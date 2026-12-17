@@ -422,16 +422,9 @@ export const orderApi = {
 
     if (!isMockMode()) {
       // Gọi trực tiếp POST /checkout qua API Gateway kèm Idempotency-Key ổn định theo phiên thử
-      const res = await orderApi.checkout(checkoutPayload, {
+      return orderApi.checkout(checkoutPayload, {
         idempotencyKey: options.idempotencyKey,
       });
-      const resData = res?.data?.data || res?.data || {};
-      const orders = resData?.orders || (resData?.data ? [resData.data] : []);
-      if (orders.length > 0) {
-        const current = getStoredOrders();
-        saveStoredOrders([...orders, ...current]);
-      }
-      return res;
     }
 
     // Mock Mode tạo bản ghi local order chuẩn specs

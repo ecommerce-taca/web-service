@@ -33,7 +33,7 @@ export default function DeliveryAddressModal({
     <>
       <Modal isOpen={isOpen} onClose={onClose} title="ĐỊA CHỈ NHẬN HÀNG" width="max-w-xl">
         <div className="p-2 sm:p-4">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="font-bold text-taca-text-main text-[14px]">Địa chỉ đã lưu trong tài khoản</h3>
             <button
               type="button"
@@ -59,28 +59,31 @@ export default function DeliveryAddressModal({
                 ].filter(Boolean).join(', ');
 
                 return (
-                  <div 
+                  <button
                     key={addr.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={Boolean(isSelected)}
                     onClick={() => handleSelect(addr)}
-                    className={`border-2 rounded-xl p-4 cursor-pointer transition-all relative ${
-                      isSelected 
-                        ? 'border-taca-primary bg-indigo-50/40 shadow-xs' 
+                    className={`w-full text-left border-2 rounded-xl p-4 cursor-pointer transition-all relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-taca-primary ${
+                      isSelected
+                        ? 'border-taca-primary bg-indigo-50/40 shadow-xs'
                         : 'border-taca-border bg-white hover:border-slate-400'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
                         <div className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           isSelected ? 'border-taca-primary bg-taca-primary text-white' : 'border-slate-300 bg-white'
                         }`}>
                           {isSelected && <Check size={10} strokeWidth={3} />}
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-taca-text-main text-[13px]">
+                            <span className="font-bold text-taca-text-main text-[13px] break-words">
                               {recipientName}
                             </span>
-                            <span className="text-[13px] font-semibold text-taca-text-main">
+                            <span className="text-[13px] font-semibold text-taca-text-main break-all">
                               {phoneDisplay}
                             </span>
                             {addr.is_default && (
@@ -89,13 +92,13 @@ export default function DeliveryAddressModal({
                               </span>
                             )}
                           </div>
-                          <p className="text-taca-text-muted text-[12px] mt-1 leading-relaxed">
+                          <p className="text-taca-text-muted text-[12px] mt-1 leading-relaxed break-words">
                             {fullAddress}
                           </p>
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -125,6 +128,7 @@ export default function DeliveryAddressModal({
             </Button>
             <Button 
               variant="primary"
+              disabled={addresses.length === 0 || !selectedAddress}
               onClick={onClose}
               className="flex-1 h-11 rounded-[8px]"
             >

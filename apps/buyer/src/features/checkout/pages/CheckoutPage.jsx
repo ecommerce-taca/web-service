@@ -9,7 +9,7 @@ import DeliveryAddressModal from '../components/DeliveryAddressModal';
 import ApplyVoucherModal from '../components/ApplyVoucherModal';
 import VnpayQrModal from '../components/VnpayQrModal';
 import { AlertBanner, Button, useToast } from '@taca/ui-components';
-import { Check, AlertTriangle, LogIn, MapPin, Plus, RefreshCw } from 'lucide-react';
+import { Check, AlertTriangle, LogIn, MapPin, Package, Plus, RefreshCw } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
@@ -26,6 +26,25 @@ import {
   loadAddressesData,
   resolveCheckoutBreakdown,
 } from '../utils/checkoutSubmission';
+
+function CheckoutItemThumb({ src, alt }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showImage = Boolean(src) && failedSrc !== src;
+  return (
+    <div className="w-20 h-20 bg-slate-50 rounded-lg flex-shrink-0 overflow-hidden border border-taca-border flex items-center justify-center">
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          onError={() => setFailedSrc(src)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Package className="w-7 h-7 text-slate-300" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
 
 const formatCurrency = (value) => {
   const num = Number(value);
@@ -763,17 +782,17 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
                   </Button>
                 </div>
               ) : (
-                <div className="mt-2 text-[13px]">
-                  <p className="font-bold text-taca-text-main">
+                <div className="mt-2 text-[13px] min-w-0">
+                  <p className="font-bold text-taca-text-main break-words">
                     {recipientName}
                     {recipientPhone && (
                       <>
                         {' • '}
-                        <span className="font-bold text-taca-text-main">{recipientPhone}</span>
+                        <span className="font-bold text-taca-text-main break-all">{recipientPhone}</span>
                       </>
                     )}
                   </p>
-                  <p className="font-medium text-taca-text-muted mt-1 leading-relaxed">
+                  <p className="font-medium text-taca-text-muted mt-1 leading-relaxed break-words">
                     {recipientFullAddress || 'Chưa cập nhật chi tiết địa chỉ'}
                   </p>
                 </div>
@@ -791,12 +810,10 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
                   items.map(item => (
                     <div key={item.id} className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 last:border-0 last:pb-0">
                       <div className="flex items-start min-w-0">
-                        <div className="w-20 h-20 bg-slate-50 rounded-lg flex-shrink-0 overflow-hidden border border-taca-border">
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                        </div>
+                        <CheckoutItemThumb src={item.image} alt={item.name} />
                         <div className="ml-3 sm:ml-4 flex flex-col pt-1 min-w-0">
-                          <h3 className="text-[13px] font-bold text-taca-text-main line-clamp-2 leading-snug">{item.name}</h3>
-                          <p className="text-[11px] font-medium text-taca-text-muted mt-1">{item.variant} - SL: {item.quantity}</p>
+                          <h3 className="text-[13px] font-bold text-taca-text-main line-clamp-2 leading-snug break-words">{item.name}</h3>
+                          <p className="text-[11px] font-medium text-taca-text-muted mt-1 break-words">{item.variant} - SL: {item.quantity}</p>
                         </div>
                       </div>
                       <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right">

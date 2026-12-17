@@ -53,14 +53,9 @@ export const sellerFinanceApi = {
    */
   getWallet: async () => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/seller/wallet');
-        const data = unwrapApiResponse(response);
-        return createResponseEnvelope(data);
-      } catch (err) {
-        console.error('API Gateway GET /seller/wallet failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/seller/wallet');
+      const data = unwrapApiResponse(response);
+      return createResponseEnvelope(data);
     }
 
     // Mock wallet data chuẩn spec
@@ -99,14 +94,9 @@ export const sellerFinanceApi = {
     };
 
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/seller/revenue', { params: queryParams });
-        const data = unwrapApiResponse(response);
-        return createResponseEnvelope(data);
-      } catch (err) {
-        console.error('API Gateway GET /seller/revenue failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/seller/revenue', { params: queryParams });
+      const data = unwrapApiResponse(response);
+      return createResponseEnvelope(data);
     }
 
     const { finance } = SELLER_MOCK_DATA;
@@ -187,7 +177,6 @@ export const sellerFinanceApi = {
             meta: { request_id: `req-${Date.now()}` }
           };
         }
-        console.error('API Gateway POST /seller/payouts failed:', err);
         throw err;
       }
     }
@@ -225,14 +214,9 @@ export const sellerFinanceApi = {
     };
 
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/seller/wallet/ledger', { params: queryParams });
-        const data = unwrapApiResponse(response);
-        return createResponseEnvelope(data || [], response?.meta);
-      } catch (err) {
-        console.error('API Gateway GET /seller/wallet/ledger failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/seller/wallet/ledger', { params: queryParams });
+      const data = unwrapApiResponse(response);
+      return createResponseEnvelope(data || [], response?.meta);
     }
 
     return createResponseEnvelope([

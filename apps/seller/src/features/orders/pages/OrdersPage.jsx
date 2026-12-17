@@ -115,7 +115,6 @@ export default function OrdersPage() {
       });
     } catch (err) {
       if (isCancellation(err)) return;
-      console.warn('Lỗi tải danh sách đơn hàng:', err);
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
@@ -306,12 +305,16 @@ export default function OrdersPage() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-      }
 
-      toast.success(
-        `Đã xuất ${res?.row_count ?? visibleItems.length} đơn hàng ra file ${exportFormat.toUpperCase()} thành công!`
-      );
-      setExportOpen(false);
+        toast.success(
+          `Đã xuất ${res?.row_count ?? visibleItems.length} đơn hàng ra file ${exportFormat.toUpperCase()} thành công!`
+        );
+        setExportOpen(false);
+      } else {
+        toast.warning(
+          'Máy chủ đã tiếp nhận yêu cầu xuất file nhưng chưa trả về đường dẫn tải xuống. Vui lòng thử lại sau.'
+        );
+      }
     } catch (err) {
       if (!isCancellation(err)) {
         toast.error(getSafeErrorMessage(err, 'Không thể xuất danh sách đơn hàng. Vui lòng thử lại.'));

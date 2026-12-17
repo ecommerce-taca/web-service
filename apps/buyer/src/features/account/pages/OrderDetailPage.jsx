@@ -40,6 +40,27 @@ import {
 import { useCart } from '../../cart/hooks/useCart';
 import VnpayQrModal from '../../checkout/components/VnpayQrModal';
 
+const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'hotro@taca.vn';
+
+function OrderItemThumb({ src, alt }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showImage = Boolean(src) && failedSrc !== src;
+  return (
+    <div className="w-20 h-20 min-w-[80px] min-h-[80px] max-w-[80px] max-h-[80px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          onError={() => setFailedSrc(src)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Package className="w-8 h-8 text-slate-300" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
 const createCancelAttemptKey = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -234,7 +255,6 @@ const OrderDetailPage = () => {
       navigate('/cart');
     } catch (e) {
       if (isCancellation(e)) return;
-      console.error('Reorder error:', e);
       toast.error(getSafeErrorMessage(e, 'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'));
     } finally {
       reorderingRef.current = false;
@@ -330,8 +350,8 @@ const OrderDetailPage = () => {
               <ArrowLeft className="w-4 h-4" />
               <span>Tất cả đơn mua</span>
             </Link>
-            <div className="flex items-center gap-3 pt-1">
-              <h1 className="text-[20px] font-extrabold text-slate-900 m-0 uppercase">
+            <div className="flex items-center gap-3 pt-1 min-w-0">
+              <h1 className="text-[18px] sm:text-[20px] font-extrabold text-slate-900 m-0 uppercase break-words">
                 ĐƠN HÀNG {displayOrderNumber ? `#${displayOrderNumber}` : ''}
               </h1>
             </div>
@@ -385,14 +405,14 @@ const OrderDetailPage = () => {
           <div className="xl:col-span-8 space-y-6">
             
             {/* 1. Danh sách sản phẩm */}
-            <div className="border border-slate-200/90 rounded-2xl p-6 space-y-5 bg-white">
-              <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Store className="w-4 h-4 text-taca-primary" />
-                  <span className="font-bold text-[14px] text-slate-900">
+            <div className="border border-slate-200/90 rounded-2xl p-4 sm:p-6 space-y-5 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Store className="w-4 h-4 text-taca-primary shrink-0" />
+                  <span className="font-bold text-[14px] text-slate-900 break-words">
                     {order.storeName}
                   </span>
-                  <span className="text-slate-400 text-[12px]">({totalItemCount} sản phẩm)</span>
+                  <span className="text-slate-400 text-[12px] shrink-0">({totalItemCount} sản phẩm)</span>
                 </div>
                 <button 
                   type="button"
@@ -408,18 +428,7 @@ const OrderDetailPage = () => {
               <div className="space-y-4">
                 {orderItems.map((item, index) => (
                   <div key={item.id || index} className="flex items-start sm:items-center gap-3 sm:gap-4">
-                    {/* Fixed dimensions for product image to avoid container blowing up */}
-                    <div className="w-20 h-20 min-w-[80px] min-h-[80px] max-w-[80px] max-h-[80px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-                      {item.image ? (
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Package className="w-8 h-8 text-slate-300" />
-                      )}
-                    </div>
+                    <OrderItemThumb src={item.image} alt={item.name} />
 
                     <div className="flex-1 min-w-0 pr-2">
                       <h4 className="text-[14px] font-bold text-slate-900 mb-1 leading-snug line-clamp-2">
@@ -559,14 +568,14 @@ const OrderDetailPage = () => {
             </div>
 
             {/* 3. Chính sách hỗ trợ */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5 text-[13px] text-slate-600">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>Bảo vệ toàn diện bởi Taca Guarantee · Hỗ trợ đổi trả miễn phí trong 7 ngày</span>
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+              <div className="flex items-start sm:items-center gap-2.5 text-[13px] text-slate-600 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="break-words">Bảo vệ toàn diện bởi Taca Guarantee · Hỗ trợ đổi trả miễn phí trong 7 ngày</span>
               </div>
               <a
-                href={`mailto:hotro@taca.vn?subject=${encodeURIComponent(`Hỗ trợ đơn hàng #${order.id}`)}`}
-                className="text-[12px] font-bold text-taca-primary hover:underline whitespace-nowrap no-underline"
+                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Hỗ trợ đơn hàng #${order.id}`)}`}
+                className="text-[12px] font-bold text-taca-primary hover:underline whitespace-nowrap no-underline self-start sm:self-center shrink-0"
               >
                 Gửi yêu cầu hỗ trợ
               </a>
@@ -736,20 +745,20 @@ const OrderDetailPage = () => {
                 </div>
               ) : invoice ? (
                 <div className="space-y-2.5 text-[12px] text-slate-600">
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <span>Số hóa đơn:</span>
-                    <strong className="text-slate-900 font-mono">{invoice.invoice_number}</strong>
+                    <strong className="text-slate-900 font-mono break-all text-right">{invoice.invoice_number}</strong>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <span>Tổng hóa đơn:</span>
                     <strong className="text-slate-900">
                       {Number(invoice.total_amount || finalTotal).toLocaleString('vi-VN')} ₫
                     </strong>
                   </div>
                   {invoice.issued_at && (
-                    <div className="flex justify-between">
+                    <div className="flex flex-wrap justify-between gap-2">
                       <span>Ngày phát hành:</span>
-                      <span>{new Date(invoice.issued_at).toLocaleString('vi-VN')}</span>
+                      <span className="text-right">{new Date(invoice.issued_at).toLocaleString('vi-VN')}</span>
                     </div>
                   )}
                   <button

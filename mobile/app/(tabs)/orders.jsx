@@ -189,7 +189,7 @@ export default function OrdersScreen() {
                     )}
                     <Text
                       numberOfLines={1}
-                      className="text-xs font-bold text-taca-text-main"
+                      className="flex-1 text-xs font-bold text-taca-text-main"
                     >
                       {order.hasShopName
                         ? order.shopName
@@ -258,9 +258,12 @@ export default function OrdersScreen() {
                 ) : null}
 
                 {/* Footer Total & Actions */}
-                <View className="mt-3 flex-row items-center justify-between border-t border-slate-100 pt-2.5">
-                  <View>
-                    <Text className="text-[11px] text-taca-text-muted">
+                <View className="mt-3 flex-row flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                  <View className="flex-1">
+                    <Text
+                      numberOfLines={1}
+                      className="text-[11px] text-taca-text-muted"
+                    >
                       #{order.orderNumber} · {formatDateVi(order.createdAt)}
                     </Text>
                     <Text className="mt-0.5 text-sm font-bold text-taca-sale">

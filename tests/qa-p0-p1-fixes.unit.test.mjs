@@ -13,13 +13,22 @@ const { orderApi } = await import('../apps/buyer/src/features/account/services/o
 const { voucherApi, normalizeVoucher } = await import(
   '../apps/buyer/src/features/account/services/voucher.api.js'
 );
-const { getPaymentStatusInfo } = await import(
+const { getOrderTimelineSteps, getPaymentStatusInfo } = await import(
   '../apps/buyer/src/features/account/utils/orderStatus.js'
+);
+const { normalizeOrderItem } = await import(
+  '../apps/buyer/src/features/account/utils/orderAdapter.js'
+);
+const { cartApi } = await import(
+  '../apps/buyer/src/features/cart/services/cart.api.js'
 );
 const { sellerFinanceApi } = await import(
   '../apps/seller/src/features/finance/services/seller-finance.api.js'
 );
 const { formatCurrencyVnd, formatPriceVnd } = await import('../mobile/src/lib/format.js');
+const { formatCheckoutWarning } = await import(
+  '../mobile/src/features/orders/services/order-mapper.js'
+);
 
 const makeBlobLike = (obj) => {
   const raw = JSON.stringify(obj);
@@ -232,5 +241,107 @@ describe('QA P0 & P1 Regression Suite', () => {
     );
     assert.match(badgeSrc, /info:\s*'bg-sky-50 text-sky-700'/);
     assert.match(badgeSrc, /danger:\s*'bg-rose-50 text-taca-sale'/);
+  });
+
+  it('P2: timeline maps SHIPPING/COMPLETED aliases, orderAdapter skips raw.id fallback, and live createOrder skips localStorage', async () => {
+    const steps = getOrderTimelineSteps({
+      status: 'DELIVERED',
+      createdAt: '2026-09-01T08:00:00Z',
+      timeline: [
+        { status: 'CONFIRMED', occurred_at: '2026-09-01T09:00:00Z' },
+        { status: 'SHIPPING', occurred_at: '2026-09-02T10:00:00Z' },
+        { status: 'COMPLETED', occurred_at: '2026-09-03T11:00:00Z' },
+      ],
+    });
+    assert.ok(steps[2].time && steps[2].isPassed);
+    assert.ok(steps[3].time && steps[3].isPassed);
+
+    const lineOnlyItem = normalizeOrderItem({ id: 'line-item-999', name: 'Áo' });
+    assert.equal(lineOnlyItem.id, 'line-item-999');
+    assert.equal(lineOnlyItem.product_id, '');
+    assert.equal(lineOnlyItem.sku_id, '');
+
+    storage.setItem('taca_mock_mode', 'false');
+    storage.removeItem('taca_buyer_orders_v1');
+    const prevAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async (config) =>
+      makeAxiosResponse(config, 201, {
+        data: { orders: [{ order_id: 'live-ord-1', status: 'CONFIRMED' }] },
+      });
+    try {
+      await orderApi.createOrder(
+        { cart_id: 'c1', address_id: 'a1', payment_method: 'COD', selected_item_ids: ['i1'] },
+        { idempotencyKey: 'idem-live-1' }
+      );
+      assert.equal(storage.getItem('taca_buyer_orders_v1'), null);
+    } finally {
+      apiClient.defaults.adapter = prevAdapter;
+    }
+  });
+
+  it('P2: mobile STOCK_LOW supports available_qty/stock, cartApi forwards signal, and Web/Mobile UI guards hold', async () => {
+    assert.match(
+      formatCheckoutWarning({ code: 'STOCK_LOW', available_qty: 3, requested: 5 }),
+      /còn 3 sản phẩm \(bạn chọn 5\)/
+    );
+    assert.match(
+      formatCheckoutWarning({ code: 'STOCK_LOW', stock: 2 }),
+      /còn 2 sản phẩm/
+    );
+
+    storage.setItem('taca_mock_mode', 'false');
+    storage.setItem('taca_access_token', 'tok-cart-signal');
+    const controller = new AbortController();
+    const seenSignals = [];
+    const prevAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async (config) => {
+      seenSignals.push(Boolean(config.signal));
+      return makeAxiosResponse(config, 200, { data: { cart_id: 'c1', item_id: 'i1', quantity: 2 } });
+    };
+    try {
+      await cartApi.addItem(
+        { product_id: 'p1', sku_id: 's1', quantity: 2 },
+        { idempotencyKey: 'k1', signal: controller.signal }
+      );
+      await cartApi.updateItemQuantity('i1', 3, { signal: controller.signal });
+      await cartApi.removeItem('i1', { signal: controller.signal });
+      assert.deepEqual(seenSignals, [true, true, true]);
+    } finally {
+      apiClient.defaults.adapter = prevAdapter;
+    }
+
+    const orderCardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/account/components/OrderCard.jsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(orderCardSrc, /vận đơn →/);
+    assert.match(orderCardSrc, /<ArrowRight\b/);
+
+    const addrModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/checkout/components/DeliveryAddressModal.jsx'),
+      'utf8'
+    );
+    assert.match(addrModalSrc, /role="radio"/);
+    assert.match(addrModalSrc, /disabled=\{addresses\.length === 0 \|\| !selectedAddress\}/);
+
+    const taxModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/admin/src/features/finance/components/EditTaxRuleModal.jsx'),
+      'utf8'
+    );
+    assert.match(taxModalSrc, /role="dialog"/);
+    assert.match(taxModalSrc, /aria-modal="true"/);
+    assert.match(taxModalSrc, /e\.key === 'Escape'/);
+
+    const sellerOrdersSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/seller/src/features/orders/pages/OrdersPage.jsx'),
+      'utf8'
+    );
+    assert.match(sellerOrdersSrc, /toast\.warning\(/);
+
+    const mobileDetailSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/app/account/order/[id].jsx'),
+      'utf8'
+    );
+    assert.match(mobileDetailSrc, /order\.items\.length === 0/);
   });
 });
