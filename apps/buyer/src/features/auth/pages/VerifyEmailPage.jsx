@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { Check, X } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
@@ -62,9 +63,7 @@ const VerifyEmailPage = () => {
         {status === 'success' && (
           <div>
             <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 mb-4">
-              <svg className="h-6 w-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-              </svg>
+              <Check className="h-6 w-6 text-green-600" aria-hidden="true" />
             </div>
             <h2 className="text-[20px] font-bold text-gray-900 mb-2">Xác thực thành công!</h2>
             <p className="text-[14px] text-taca-text-muted mb-6">{message}</p>
@@ -75,9 +74,7 @@ const VerifyEmailPage = () => {
                   {verifiedEmail || user?.email}
                 </div>
                 <div className="inline-flex items-center gap-1 text-[13px] text-green-600 font-medium bg-green-50 px-3 py-1 rounded-full">
-                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                  </svg>
+                  <Check className="h-4 w-4" aria-hidden="true" />
                   Đã xác thực
                 </div>
               </div>
@@ -99,9 +96,7 @@ const VerifyEmailPage = () => {
         {status === 'error' && (
           <div>
             <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100 mb-4">
-              <svg className="h-6 w-6 text-taca-sale" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <X className="h-6 w-6 text-taca-sale" aria-hidden="true" />
             </div>
             <h2 className="text-[20px] font-bold text-gray-900 mb-2">Xác thực không thành công</h2>
             <p className="text-[14px] text-taca-text-muted mb-6">{message}</p>

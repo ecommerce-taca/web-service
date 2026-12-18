@@ -471,6 +471,27 @@ export const reviewKyc = async (shopId, { decision, reason = '' }, stepUpToken =
 };
 
 
+export const getUserRoles = async (userId) => {
+  if (isMockMode()) {
+    return {
+      data: {
+        user_id: userId,
+        assignments: [
+          {
+            role: 'BUYER',
+            scope_type: 'SYSTEM',
+            shop_id: null,
+            permissions: [],
+            granted_at: new Date().toISOString(),
+            granted_by: null,
+          },
+        ],
+      },
+    };
+  }
+  return apiClient.get(`/admin/users/${encodeURIComponent(userId)}/roles`);
+};
+
 export const updateUserRole = async (
   userId,
   { action, role, shop_id = null, reason = '' },

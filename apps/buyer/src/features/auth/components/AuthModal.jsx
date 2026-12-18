@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, } from 'lucide-react';
+import { Loader2, Check, Mail } from 'lucide-react';
 import { Modal, Input, Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
@@ -578,9 +578,7 @@ const AuthModal = () => {
         {successMessage ? (
           <div className="text-center py-6">
             <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mb-6">
-              <svg className="h-8 w-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-              </svg>
+              <Check className="h-8 w-8 text-green-600" aria-hidden="true" />
             </div>
             <h2 className="text-[24px] font-bold text-taca-text-main mb-4">Thành công!</h2>
             <p className="text-[15px] text-taca-text-muted mb-8">{successMessage}</p>
@@ -592,9 +590,7 @@ const AuthModal = () => {
           /* Màn hình yêu cầu kiểm tra email và bấm vào LINK xác nhận */
           <div className="py-2 text-center">
             <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-taca-primary/10 text-taca-primary mb-4">
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
+              <Mail className="w-8 h-8" aria-hidden="true" />
             </div>
             <h2 className="text-[22px] font-bold text-taca-text-main">
               XÁC THỰC EMAIL CỦA BẠN

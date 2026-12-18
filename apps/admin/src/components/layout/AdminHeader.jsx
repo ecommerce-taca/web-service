@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { Menu, ShieldCheck } from 'lucide-react';
 import { NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
+import { getAdminRoleLabel } from '../../services/admin-auth.api';
 
 export default function AdminHeader({
   title = 'Thẩm định KYC',
@@ -10,9 +11,10 @@ export default function AdminHeader({
   onToggleSidebar,
 }) {
   const notificationProps = useNotifications(Boolean(user), user?.id ?? user?.email ?? null);
-  const displayName = user?.full_name || user?.email || 'Admin';
-  const primaryRole =
-    Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : 'ADMIN';
+  const displayName = user?.full_name || user?.email || 'Quản trị viên';
+  const primaryRoleCode =
+    Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : '';
+  const primaryRole = getAdminRoleLabel(primaryRoleCode);
 
   return (
     <header className="h-[68px] bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 gap-3">

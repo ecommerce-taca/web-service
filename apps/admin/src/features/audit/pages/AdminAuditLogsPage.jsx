@@ -638,7 +638,7 @@ export default function AdminAuditLogsPage() {
           >
             {warningCount.toLocaleString('vi-VN')}
           </div>
-          <div className="text-[11px] text-slate-400">BLOCK / REJECTED / WARNING</div>
+          <div className="text-[11px] text-slate-400">Chặn / Từ chối / Cảnh báo</div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">

@@ -19,6 +19,17 @@ import SellerHeader from './SellerHeader';
 import SellerNav from './SellerNav';
 import SellerPolicyModal from '../common/SellerPolicyModal';
 import { getShopProfile } from '../../services/seller-shop.api';
+import { getSellerUser, isAuthenticated } from '../../services/seller-auth.api';
+
+const resolveSellerAuthStatus = () => {
+  if (!isAuthenticated()) return 'unauthenticated';
+  const user = getSellerUser();
+  const roles = Array.isArray(user?.roles) ? user.roles : [];
+  const hasAllowedRole =
+    roles.length === 0 ||
+    roles.some((r) => ['SELLER', 'SELLER_STAFF', 'BUYER', 'SUPER_ADMIN'].includes(r));
+  return hasAllowedRole ? 'ok' : 'forbidden';
+};
 
 export default function SellerLayout() {
   const location = useLocation();
@@ -27,11 +38,23 @@ export default function SellerLayout() {
   const buyerRegisterUrl = isShell ? '/account/seller-register' : '/account/seller-register';
 
   const [shop, setShop] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [authStatus, setAuthStatus] = useState(() => resolveSellerAuthStatus());
+  const [loading, setLoading] = useState(() => resolveSellerAuthStatus() === 'ok');
   const [shopError, setShopError] = useState(null);
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
 
+  const checkSellerSession = useCallback(() => {
+    const nextStatus = resolveSellerAuthStatus();
+    setAuthStatus(nextStatus);
+    if (nextStatus !== 'ok') {
+      setLoading(false);
+      return false;
+    }
+    return true;
+  }, []);
+
   const fetchShopData = useCallback(async () => {
+    if (!checkSellerSession()) return;
     setLoading(true);
     setShopError(null);
     try {
@@ -40,7 +63,11 @@ export default function SellerLayout() {
     } catch (err) {
       if (isCancellation(err)) return;
       const status = err?.response?.status || err?.status;
-      if (status === 404) {
+      if (status === 401) {
+        setAuthStatus('unauthenticated');
+      } else if (status === 403) {
+        setAuthStatus('forbidden');
+      } else if (status === 404) {
         setShop(null);
       } else {
         setShopError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng. Vui lòng thử lại.'));
@@ -48,33 +75,40 @@ export default function SellerLayout() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [checkSellerSession]);
 
   useEffect(() => {
     let ignore = false;
 
-    getShopProfile()
-      .then((data) => {
-        if (!ignore) {
-          setShop(data);
-          setShopError(null);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!ignore) {
-          if (isCancellation(err)) return;
-          const status = err?.response?.status || err?.status;
-          if (status === 404) {
-            setShop(null);
-          } else {
-            setShopError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng. Vui lòng thử lại.'));
+    if (resolveSellerAuthStatus() === 'ok') {
+      getShopProfile()
+        .then((data) => {
+          if (!ignore) {
+            setShop(data);
+            setShopError(null);
+            setLoading(false);
           }
-          setLoading(false);
-        }
-      });
+        })
+        .catch((err) => {
+          if (!ignore) {
+            if (isCancellation(err)) return;
+            const status = err?.response?.status || err?.status;
+            if (status === 401) {
+              setAuthStatus('unauthenticated');
+            } else if (status === 403) {
+              setAuthStatus('forbidden');
+            } else if (status === 404) {
+              setShop(null);
+            } else {
+              setShopError(getSafeErrorMessage(err, 'Không thể tải thông tin gian hàng. Vui lòng thử lại.'));
+            }
+            setLoading(false);
+          }
+        });
+    }
 
     const handleKycUpdated = () => {
+      if (!checkSellerSession()) return;
       getShopProfile()
         .then((data) => {
           if (!ignore) {
@@ -85,15 +119,26 @@ export default function SellerLayout() {
         .catch(() => {});
     };
 
+    const handleAuthLogout = () => {
+      if (!ignore) {
+        setShop(null);
+        setAuthStatus('unauthenticated');
+      }
+    };
+
     window.addEventListener('taca:kyc_updated', handleKycUpdated);
+    window.addEventListener('auth:login', handleKycUpdated);
+    window.addEventListener('auth:logout', handleAuthLogout);
     window.addEventListener('storage', handleKycUpdated);
 
     return () => {
       ignore = true;
       window.removeEventListener('taca:kyc_updated', handleKycUpdated);
+      window.removeEventListener('auth:login', handleKycUpdated);
+      window.removeEventListener('auth:logout', handleAuthLogout);
       window.removeEventListener('storage', handleKycUpdated);
     };
-  }, []);
+  }, [checkSellerSession]);
 
   const kycStatus = shop?.kyc_status || 'NOT_REGISTERED';
   const isApproved = kycStatus === 'APPROVED';
@@ -107,6 +152,40 @@ export default function SellerLayout() {
           <div className="w-10 h-10 border-4 border-[#4F46E5] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-body text-taca-text-muted font-medium">Đang tải thông tin gian hàng...</p>
         </div>
+      </div>
+    );
+  }
+
+  // Auth / Role Guard trước khi hiển thị Kênh Người Bán
+  if (authStatus === 'unauthenticated' || authStatus === 'forbidden') {
+    const isForbidden = authStatus === 'forbidden';
+    return (
+      <div className="seller-page-shell flex flex-col">
+        <SellerHeader shop={null} />
+        <main className="flex-1 w-full max-w-[560px] mx-auto px-4 py-12 flex flex-col justify-center">
+          <div className="bg-white rounded-panel border border-taca-border shadow-brand p-8 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center mx-auto text-[#4F46E5]">
+              <Lock className="w-7 h-7" aria-hidden="true" />
+            </div>
+            <h1 className="text-xl font-bold text-slate-900">
+              {isForbidden ? 'Tài khoản chưa có quyền Kênh Người Bán' : 'Vui lòng đăng nhập để tiếp tục'}
+            </h1>
+            <p className="text-[13px] text-slate-600">
+              {isForbidden
+                ? 'Tài khoản hiện tại không có quyền truy cập Kênh Người Bán. Vui lòng đăng ký mở gian hàng hoặc đổi tài khoản.'
+                : 'Phiên đăng nhập chưa có hoặc đã hết hạn. Hãy đăng nhập trên Kênh Người Mua để truy cập gian hàng của bạn.'}
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <a
+                href={isForbidden ? buyerRegisterUrl : buyerHomeUrl}
+                className="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-indigo-700 text-white text-[12px] font-bold no-underline inline-flex items-center gap-1.5"
+              >
+                <span>{isForbidden ? 'Đăng ký bán hàng' : 'Về trang đăng nhập'}</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }

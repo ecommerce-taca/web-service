@@ -280,9 +280,9 @@ export default function AdminKycPage() {
               className="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0A68FF]"
             >
               <option value="ALL">Mức rủi ro: Tất cả</option>
-              <option value="HIGH">Rủi ro cao (HIGH)</option>
-              <option value="MEDIUM">Rủi ro TB (MEDIUM)</option>
-              <option value="LOW">Rủi ro thấp (LOW)</option>
+              <option value="HIGH">Rủi ro cao</option>
+              <option value="MEDIUM">Rủi ro trung bình</option>
+              <option value="LOW">Rủi ro thấp</option>
             </select>
 
             <select

@@ -317,7 +317,7 @@ const runCrossTabRefresh = createCrossTabRefreshHandler();
 /**
  * Phát tín hiệu đăng xuất đồng bộ trên cả cửa sổ hiện tại và toàn bộ các tab khác
  */
-const broadcastAuthLogout = () => {
+export const broadcastAuthLogout = () => {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event('auth:logout'));
   if (typeof BroadcastChannel !== 'undefined') {

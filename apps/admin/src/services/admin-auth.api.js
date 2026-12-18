@@ -4,7 +4,59 @@ const ADMIN_STORAGE_KEY = 'taca_user';
 const ACCESS_TOKEN_KEY = 'taca_access_token';
 const REFRESH_TOKEN_KEY = 'taca_refresh_token';
 
-const ADMIN_ROLES = ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'];
+const ADMIN_ROLES = [
+  'SUPER_ADMIN',
+  'RISK_MANAGER',
+  'CATALOG_ADMIN',
+  'FINANCE_OPS',
+  'SUPPORT_VIEWER',
+];
+
+export const ADMIN_ROLE_LABELS_VI = {
+  BUYER: 'Người mua',
+  SELLER: 'Chủ gian hàng',
+  SELLER_STAFF: 'Nhân viên gian hàng',
+  SUPER_ADMIN: 'Siêu quản trị',
+  RISK_MANAGER: 'Quản trị rủi ro',
+  CATALOG_ADMIN: 'Quản trị danh mục',
+  FINANCE_OPS: 'Vận hành tài chính',
+  SUPPORT_VIEWER: 'Hỗ trợ khách hàng',
+};
+
+export const getAdminRoleLabel = (role) => ADMIN_ROLE_LABELS_VI[role] || role || 'Quản trị viên';
+
+const ADMIN_ROUTE_ROLE_MAP = [
+  { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
+  { match: '/categories', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
+  { match: '/products', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
+  { match: '/inventory', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN', 'FINANCE_OPS'] },
+  { match: '/fees', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
+  { match: '/finance', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
+  { match: '/vouchers', roles: ['SUPER_ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
+  { match: '/search-index', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
+  { match: '/notifications', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
+  { match: '/users/roles', roles: ['SUPER_ADMIN', 'RISK_MANAGER'] },
+  { match: '/audit-logs', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
+];
+
+export const canAccessAdminPath = (user, pathname = '') => {
+  if (!user || !Array.isArray(user.roles)) return false;
+  if (user.roles.includes('SUPER_ADMIN')) return true;
+
+  const normalizedPath =
+    pathname === '/admin' || pathname === '/admin/' || pathname === '/'
+      ? '/shops/kyc'
+      : pathname;
+
+  const matchedRule = ADMIN_ROUTE_ROLE_MAP.find((rule) => normalizedPath.includes(rule.match));
+  if (!matchedRule) return hasAdminPrivilege(user);
+  return user.roles.some((r) => matchedRule.roles.includes(r));
+};
+
+export const getDefaultAdminPath = (user, basePath = '') => {
+  const firstAllowed = ADMIN_ROUTE_ROLE_MAP.find((rule) => canAccessAdminPath(user, rule.match));
+  return `${basePath}${firstAllowed ? firstAllowed.match : '/shops/kyc'}`;
+};
 
 const DEMO_ADMIN = {
   id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
