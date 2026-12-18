@@ -88,7 +88,7 @@ export default function LandingFooter({ onOpenIosDialog }) {
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-col items-center gap-2.5 self-start">
             <span className="inline-flex rounded-xl bg-white px-3.5 py-2.5">
-              <img src={tacaLogo} alt="Taca" className="block h-8 w-auto" />
+              <img src={tacaLogo} alt="Taca" width={142} height={32} loading="lazy" decoding="async" className="block h-8 w-auto" />
             </span>
             <span className="whitespace-nowrap text-center text-base font-bold leading-[1.45] tracking-[-0.01em] text-slate-900">
               Mua an tâm

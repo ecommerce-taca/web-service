@@ -129,6 +129,14 @@ const OfficialShops = ({ fetchMallShops = shopApi.getMallShops }) => {
                 <img
                   src={shop.logoUrl}
                   alt={shop.name}
+                  width={56}
+                  height={56}
+                  loading="lazy"
+                  decoding="async"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.style.display = 'none';
+                  }}
                   className="w-14 h-14 rounded-2xl object-cover border border-taca-border flex-shrink-0 group-hover:scale-105 transition-transform"
                 />
               ) : (

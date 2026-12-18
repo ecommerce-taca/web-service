@@ -1,14 +1,21 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../providers/AuthProvider';
+import { getUserScopeKey } from '../../../providers/auth-session';
 import { notificationApi } from '../services/notification.api';
 
 export const NOTIFICATIONS_UNREAD_KEY = ['notifications', 'unread-count'];
 
 export function useUnreadNotificationCount() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
+  const queryKey = useMemo(
+    () => [...NOTIFICATIONS_UNREAD_KEY, userScopeKey],
+    [userScopeKey]
+  );
 
   const query = useQuery({
-    queryKey: NOTIFICATIONS_UNREAD_KEY,
+    queryKey,
     queryFn: () => notificationApi.getUnreadCount(),
     enabled: isAuthenticated,
     staleTime: 30 * 1000,

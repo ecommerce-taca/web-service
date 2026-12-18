@@ -45,6 +45,14 @@ const CampaignBanner = ({
           <img
             src={image}
             alt={title}
+            width={96}
+            height={96}
+            fetchPriority="high"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.style.display = 'none';
+            }}
             className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
           />
         </div>

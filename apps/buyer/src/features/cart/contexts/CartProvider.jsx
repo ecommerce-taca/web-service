@@ -114,20 +114,31 @@ export const CartProvider = ({ children }) => {
   const authEmail = authIdentity.email;
   const authIsUserId = authIdentity.isUserId;
 
-  const [items, setItems] = useState(getInitialCart);
+  const [initialCartSnapshot] = useState(() => {
+    const initialItems = getInitialCart();
+    return {
+      items: initialItems,
+      selectedIds: initialItems
+        .filter((i) => i.available !== false)
+        .map((i) => i.id),
+    };
+  });
+
+  const [items, setItems] = useState(initialCartSnapshot.items);
   const [cartId, setCartId] = useState(getStoredCartId);
-  const [selectedIds, setSelectedIds] = useState(() =>
-    getInitialCart()
-      .filter((i) => i.available !== false)
-      .map((i) => i.id)
-  );
+  const [selectedIds, setSelectedIds] = useState(initialCartSnapshot.selectedIds);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [cartSyncError, setCartSyncError] = useState(null);
 
   const debounceTimersRef = useRef({});
+  const itemsRef = useRef(items);
   const isMountedRef = useRef(true);
   const coordinatorRef = useRef(null);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -554,7 +565,7 @@ export const CartProvider = ({ children }) => {
     const clampedQty = Math.min(999, targetQty);
     setError(null);
 
-    const currentItem = items.find((i) => i.id === itemId);
+    const currentItem = itemsRef.current.find((i) => i.id === itemId);
     const shouldRehydrateAfterUpdate =
       currentItem && currentItem.availabilityStatus && currentItem.availabilityStatus !== 'AVAILABLE';
 
@@ -626,7 +637,7 @@ export const CartProvider = ({ children }) => {
         );
       }
     }
-  }, [items, removeFromCart, refreshCart, getCoordinator]);
+  }, [removeFromCart, refreshCart, getCoordinator]);
 
   const clearCart = useCallback(() => {
     Object.values(debounceTimersRef.current).forEach((t) => clearTimeout(t));
@@ -647,8 +658,8 @@ export const CartProvider = ({ children }) => {
   }, []);
 
   const selectAll = useCallback(() => {
-    setSelectedIds(items.filter((i) => i.available !== false).map((i) => i.id));
-  }, [items]);
+    setSelectedIds(itemsRef.current.filter((i) => i.available !== false).map((i) => i.id));
+  }, []);
 
   const deselectAll = useCallback(() => {
     setSelectedIds([]);

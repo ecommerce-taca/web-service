@@ -1,14 +1,21 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../providers/AuthProvider';
+import { getUserScopeKey } from '../../../providers/auth-session';
 import { orderApi } from '../services/order.api';
 
 export const ORDERS_PENDING_COUNT_KEY = ['orders', 'pending-payment-count'];
 
 export function usePendingPaymentOrderCount() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
+  const queryKey = useMemo(
+    () => [...ORDERS_PENDING_COUNT_KEY, userScopeKey],
+    [userScopeKey]
+  );
 
   const query = useQuery({
-    queryKey: ORDERS_PENDING_COUNT_KEY,
+    queryKey,
     queryFn: async () => {
       try {
         const res = await orderApi.getOrders({ status: 'PENDING_PAYMENT', page: 1, size: 1 });

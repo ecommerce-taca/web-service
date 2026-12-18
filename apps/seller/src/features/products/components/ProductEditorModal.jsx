@@ -92,6 +92,32 @@ function ProductEditorForm({ product, onClose, onSave }) {
 
   const [selectedCategory, setSelectedCategory] = useState(null);
 
+  const objectUrlsRef = useRef(new Set());
+  const timersRef = useRef(new Set());
+  const isMountedRef = useRef(true);
+
+  const scheduleTimer = useCallback((fn, delay) => {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      if (isMountedRef.current) fn();
+    }, delay);
+    timersRef.current.add(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const urls = objectUrlsRef.current;
+    const timers = timersRef.current;
+    return () => {
+      isMountedRef.current = false;
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
     const fetchCategories = async () => {
@@ -315,7 +341,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       setSkus(newSkus);
       setNotification(`Đã sinh lại ${newSkus.length} biến thể SKU từ ${generatedCombinations.length} tổ hợp thuộc tính!`);
     }
-    setTimeout(() => setNotification(null), 3000);
+    scheduleTimer(() => setNotification(null), 3000);
   };
 
   const handleFormatAllSkuCodes = () => {
@@ -329,7 +355,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     });
     setSkus(formatted);
     setNotification('Đã tự động chuẩn hóa toàn bộ mã SKU theo tiền tố!');
-    setTimeout(() => setNotification(null), 2500);
+    scheduleTimer(() => setNotification(null), 2500);
   };
 
   const handleApplyBulkPrice = () => {
@@ -339,7 +365,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     const formatted = Number(clean).toLocaleString('vi-VN');
     setSkus(skus.map(s => ({ ...s, price: formatted })));
     setNotification('Đã áp dụng giá bán cho tất cả SKU!');
-    setTimeout(() => setNotification(null), 2500);
+    scheduleTimer(() => setNotification(null), 2500);
   };
 
   const handleApplyBulkStock = () => {
@@ -347,7 +373,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     if (isNaN(num)) return;
     setSkus(skus.map(s => ({ ...s, stock: num })));
     setNotification('Đã áp dụng số lượng tồn kho cho tất cả SKU!');
-    setTimeout(() => setNotification(null), 2500);
+    scheduleTimer(() => setNotification(null), 2500);
   };
 
   const handleToggleAllSkus = (enable) => {
@@ -615,7 +641,11 @@ function ProductEditorForm({ product, onClose, onSave }) {
         scope: 'SPU'
       });
 
-      const displayUrl = mediaResult.public_url || URL.createObjectURL(file);
+      let displayUrl = mediaResult.public_url;
+      if (!displayUrl) {
+        displayUrl = URL.createObjectURL(file);
+        objectUrlsRef.current.add(displayUrl);
+      }
       if (typeof mediaIdMapRef.current === 'function') {
         mediaIdMapRef.current = mediaIdMapRef.current();
       }
@@ -624,7 +654,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       }
       setImages(prev => [...prev, displayUrl]);
       setNotification('Tải ảnh sản phẩm thành công!');
-      setTimeout(() => setNotification(null), 2500);
+      scheduleTimer(() => setNotification(null), 2500);
     } catch (err) {
       if (isCancellation(err)) return;
       if (err?.response?.status === 401) {
@@ -657,6 +687,10 @@ function ProductEditorForm({ product, onClose, onSave }) {
         console.warn('Không thể xóa media trên BE:', err);
       }
       delete mediaIdMapRef.current[removedUrl];
+    }
+    if (removedUrl && objectUrlsRef.current.has(removedUrl)) {
+      URL.revokeObjectURL(removedUrl);
+      objectUrlsRef.current.delete(removedUrl);
     }
     setImages(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
@@ -766,7 +800,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
         }
       }
       setNotification('Đã lưu bản nháp thành công!');
-      setTimeout(() => {
+      scheduleTimer(() => {
         if (onSave) onSave();
         onClose();
       }, 1000);
@@ -801,7 +835,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       setDescriptionError('Vui lòng nhập mô tả sản phẩm.');
       setFormError('Vui lòng nhập mô tả chi tiết sản phẩm.');
       setStep(1);
-      setTimeout(() => {
+      scheduleTimer(() => {
         const descEl = document.getElementById('product-description');
         if (descEl) {
           descEl.focus();
@@ -914,7 +948,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
       }
 
       setNotification('Đăng bán sản phẩm thành công! Sản phẩm đã hiển thị công khai.');
-      setTimeout(() => {
+      scheduleTimer(() => {
         if (onSave) onSave();
         onClose();
       }, 1200);

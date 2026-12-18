@@ -1,5 +1,5 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
-import { extractProductCoverUrl } from '../../../../../shared/utils/adapters/product.adapter';
+import { fetchProductCoverMap } from '../../../../../shared/utils/adapters/product.adapter';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
 import {
@@ -589,38 +589,14 @@ export const orderApi = {
   /**
    * Bổ sung ảnh cover cho item trong chi tiết đơn: GET /api/v1/products/{productId}
    */
-  getProductCoverMap: async (productIds = []) => {
-    const uniqueIds = Array.from(
-      new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
-    );
-    if (uniqueIds.length === 0) return {};
-
-    const result = {};
-    const missing = [];
-    for (const id of uniqueIds) {
-      if (mobileProductCoverCache.has(id)) {
-        result[id] = mobileProductCoverCache.get(id);
-      } else {
-        missing.push(id);
-      }
-    }
-    if (missing.length === 0 || isMockMode()) return result;
-
-    const settled = await Promise.allSettled(
-      missing.map((id) => apiClient.get(`/products/${encodeURIComponent(id)}`))
-    );
-    missing.forEach((id, idx) => {
-      const entry = settled[idx];
-      if (entry.status === 'fulfilled') {
-        const cover = extractProductCoverUrl(entry.value);
-        if (cover) mobileProductCoverCache.set(id, cover);
-        result[id] = cover || '';
-      } else {
-        result[id] = '';
-      }
-    });
-    return result;
-  },
+  getProductCoverMap: async (productIds = [], options = {}) =>
+    fetchProductCoverMap({
+      productIds,
+      apiClient,
+      signal: options.signal,
+      cache: mobileProductCoverCache,
+      isMock: isMockMode(),
+    }),
 
   /**
    * Kiểm tra trạng thái thanh toán thật từ payment-wallet-service:

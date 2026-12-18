@@ -36,7 +36,7 @@ const hydrateBlobErrorData = async (error) => {
  * AUTH_MFA_REQUIRED, AUTH_INVALID_CREDENTIALS, and unknown/missing codes)
  * default to NOT refreshing.
  */
-export const REFRESHABLE_ACCESS_TOKEN_401_CODES = Object.freeze(new Set([
+const REFRESHABLE_ACCESS_TOKEN_401_CODES = Object.freeze(new Set([
   'AUTH_TOKEN_EXPIRED',
   'AUTH_TOKEN_INVALID',
   'GATEWAY_TOKEN_EXPIRED',
@@ -101,7 +101,7 @@ export const attachNormalizedError = (error) => {
   return error;
 };
 
-export const setAuthHeader = (requestConfig, token) => {
+const setAuthHeader = (requestConfig, token) => {
   if (!requestConfig) return;
   if (!requestConfig.headers) {
     requestConfig.headers = {};
@@ -113,7 +113,7 @@ export const setAuthHeader = (requestConfig, token) => {
   }
 };
 
-export const clearAuthHeader = (requestConfig) => {
+const clearAuthHeader = (requestConfig) => {
   if (!requestConfig?.headers) return;
   if (typeof requestConfig.headers.delete === 'function') {
     requestConfig.headers.delete('Authorization');
@@ -122,7 +122,7 @@ export const clearAuthHeader = (requestConfig) => {
   }
 };
 
-export const extractBearerToken = (headers) => {
+const extractBearerToken = (headers) => {
   if (!headers) return null;
   const raw = typeof headers.get === 'function'
     ? headers.get('Authorization')

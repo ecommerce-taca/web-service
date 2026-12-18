@@ -119,7 +119,7 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
 /**
  * Chuẩn hóa các khoản tiền đơn hàng theo contract checkout/order (amounts.* hoặc legacy fields).
  */
-export const normalizeOrderAmounts = (rawOrder = {}) => {
+const normalizeOrderAmounts = (rawOrder = {}) => {
   const amounts = rawOrder.amounts && typeof rawOrder.amounts === 'object' ? rawOrder.amounts : {};
   const shopDiscount = toFiniteNumber(amounts.shop_discount ?? amounts.shopDiscount, 0);
   const platformDiscount = toFiniteNumber(amounts.platform_discount ?? amounts.platformDiscount, 0);

@@ -31,10 +31,14 @@ import { accountListsApi } from '../../src/features/account/services/account-lis
 import { isWithinReviewEditWindow } from '../../src/features/account/services/account-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatDateVi } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 export default function MyReviewsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const [editingReview, setEditingReview] = useState(null);
   const [editRating, setEditRating] = useState(5);
@@ -49,7 +53,7 @@ export default function MyReviewsScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'my-reviews'],
+    queryKey: ['account', 'my-reviews', userScopeKey],
     queryFn: () => accountListsApi.getMyReviews(),
   });
 

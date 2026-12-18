@@ -47,7 +47,7 @@ export const applyOptimisticFavoriteToggle = (list = [], targetId, newItem) => {
  * Roll back a single item's optimistic mutation without clobbering concurrent changes
  * to other items.
  */
-export const rollbackFavoriteByItem = (
+const rollbackFavoriteByItem = (
   currentList = [],
   { targetId, wasExisting, removedItem, removedIndex = 0 }
 ) => {

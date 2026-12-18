@@ -4,8 +4,8 @@ import tacaLogo from '../assets/taca-logo.js';
 const BrandLogo = ({
   alt = 'Taca',
   className = '',
-  width,
-  height,
+  width = 204,
+  height = 46,
   decorative = false,
   src = tacaLogo,
   ...props
@@ -17,6 +17,7 @@ const BrandLogo = ({
       aria-hidden={decorative ? 'true' : undefined}
       width={width}
       height={height}
+      decoding="async"
       className={`block h-auto w-auto max-w-full ${className}`.trim()}
       draggable="false"
       {...props}

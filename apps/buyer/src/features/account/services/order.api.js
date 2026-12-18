@@ -1,5 +1,5 @@
 import apiClient, { isMockMode, createResponseEnvelope, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
-import { extractProductCoverUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+import { fetchProductCoverMap } from '../../../../../../shared/utils/adapters/product.adapter';
 import { paymentApi } from '../../payment/services/payment.api';
 import { getStoredLocalCart } from '../../cart/services/cart.api';
 
@@ -576,44 +576,16 @@ export const orderApi = {
   },
 
   /**
-   * Bổ sung ảnh cover từ Product Catalog Service (GET /products/{productId}) cho OrderDetail.
+   * Bổ sung ảnh cover từ Product Catalog Service bằng batch GET /products?product_ids=... (không N+1).
    */
-  getProductCoverMap: async (productIds = [], options = {}) => {
-    const uniqueIds = Array.from(
-      new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
-    );
-    if (uniqueIds.length === 0) return {};
-
-    const result = {};
-    const missing = [];
-    for (const id of uniqueIds) {
-      if (productCoverCache.has(id)) {
-        result[id] = productCoverCache.get(id);
-      } else {
-        missing.push(id);
-      }
-    }
-    if (missing.length === 0 || isMockMode()) return result;
-
-    const settled = await Promise.allSettled(
-      missing.map((id) =>
-        apiClient.get(`/products/${encodeURIComponent(id)}`, {
-          ...(options.signal ? { signal: options.signal } : {}),
-        })
-      )
-    );
-    missing.forEach((id, idx) => {
-      const entry = settled[idx];
-      if (entry.status === 'fulfilled') {
-        const cover = extractProductCoverUrl(entry.value);
-        if (cover) productCoverCache.set(id, cover);
-        result[id] = cover || '';
-      } else {
-        result[id] = '';
-      }
-    });
-    return result;
-  },
+  getProductCoverMap: async (productIds = [], options = {}) =>
+    fetchProductCoverMap({
+      productIds,
+      apiClient,
+      signal: options.signal,
+      cache: productCoverCache,
+      isMock: isMockMode(),
+    }),
 
   /**
    * Hủy đơn hàng: PATCH /orders/{orderId}/cancel

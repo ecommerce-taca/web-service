@@ -574,6 +574,10 @@ export default function ProductsPage() {
                               <img
                                 src={mediaUrl}
                                 alt={spu.title || spu.name || 'Ảnh sản phẩm'}
+                                width={40}
+                                height={40}
+                                loading="lazy"
+                                decoding="async"
                                 onError={() => {
                                   setBrokenImageIds((prev) => {
                                     const next = new Set(prev);

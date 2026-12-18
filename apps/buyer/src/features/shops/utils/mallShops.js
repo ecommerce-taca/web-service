@@ -16,7 +16,7 @@ export const MALL_TYPES = Object.freeze({
   VERIFIED_STORE: 'VERIFIED_STORE',
 });
 
-export const MALL_TYPE_LABELS = Object.freeze({
+const MALL_TYPE_LABELS = Object.freeze({
   [MALL_TYPES.BRAND_OFFICIAL]: 'Brand Official',
   [MALL_TYPES.AUTHORIZED_STORE]: 'Authorized Store',
   [MALL_TYPES.VERIFIED_STORE]: 'Verified Store',

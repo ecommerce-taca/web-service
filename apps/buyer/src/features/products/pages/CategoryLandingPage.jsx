@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Flame,
@@ -109,6 +109,7 @@ const CategoryLandingPage = () => {
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [activeChip, setActiveChip] = useState('popular');
+  const resolvedCategoryRef = useRef({ target: null, id: null, info: null });
 
   const updateParam = (key, value) => {
     setSearchParams(prev => {
@@ -143,64 +144,81 @@ const CategoryLandingPage = () => {
   const ThemeIcon = currentTheme.icon;
 
   useEffect(() => {
-    let isMounted = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const rawTarget = subCategorySlug || categorySlug || 'dien-thoai-tablet';
 
     const loadCategoryAndProducts = async () => {
+      setLoading(true);
+      setError(null);
+
       let resolvedCatId = rawTarget;
       let resolvedCatObj = null;
 
       if (rawTarget !== 'all') {
-        if (UUID_REGEX.test(rawTarget)) {
-          try {
-            const catRes = await productApi.getCategoryById(rawTarget);
-            resolvedCatObj = catRes?.data || null;
-          } catch (err) {
-            if (!isCancellation(err)) {
-              console.warn('[CategoryLandingPage] Lỗi lấy thông tin danh mục:', err);
-            }
-          }
+        if (resolvedCategoryRef.current.target === rawTarget) {
+          resolvedCatId = resolvedCategoryRef.current.id;
+          resolvedCatObj = resolvedCategoryRef.current.info;
         } else {
-          try {
-            const treeRes = await productApi.getCategories();
-            const tree = Array.isArray(treeRes?.data) ? treeRes.data : [];
-            const matched = findCategoryInTree(tree, rawTarget);
-            if (matched) {
-              resolvedCatObj = matched;
-              resolvedCatId = matched.category_id || matched.id || rawTarget;
+          if (UUID_REGEX.test(rawTarget)) {
+            try {
+              const catRes = await productApi.getCategoryById(rawTarget, { signal });
+              resolvedCatObj = catRes?.data || null;
+            } catch (err) {
+              if (!isCancellation(err) && !signal.aborted) {
+                console.warn('[CategoryLandingPage] Lỗi lấy thông tin danh mục:', err);
+              }
             }
-          } catch (err) {
-            if (!isCancellation(err)) {
-              console.warn('[CategoryLandingPage] Lỗi tra cứu danh mục từ slug:', err);
+          } else {
+            try {
+              const treeRes = await productApi.getCategories({ signal });
+              const tree = Array.isArray(treeRes?.data) ? treeRes.data : [];
+              const matched = findCategoryInTree(tree, rawTarget);
+              if (matched) {
+                resolvedCatObj = matched;
+                resolvedCatId = matched.category_id || matched.id || rawTarget;
+              }
+            } catch (err) {
+              if (!isCancellation(err) && !signal.aborted) {
+                console.warn('[CategoryLandingPage] Lỗi tra cứu danh mục từ slug:', err);
+              }
             }
           }
+          if (signal.aborted) return;
+          resolvedCategoryRef.current = {
+            target: rawTarget,
+            id: resolvedCatId,
+            info: resolvedCatObj,
+          };
         }
       }
 
-      if (isMounted) {
-        setCategoryInfo(resolvedCatObj);
-      }
+      if (signal.aborted) return;
+      setCategoryInfo(resolvedCatObj);
 
       const priceBounds = PRICE_MAP[priceRange] || {};
       try {
-        const res = await productApi.getProducts({
-          category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
-          category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
-          brand: brand || undefined,
-          minPrice: priceBounds.minPrice,
-          maxPrice: priceBounds.maxPrice,
-          isOfficial: isOfficial || undefined,
-          rating: minRating || undefined,
-          sort: activeChip,
-          size: 16,
-        });
-        if (!isMounted) return;
+        const res = await productApi.getProducts(
+          {
+            category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
+            category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+            brand: brand || undefined,
+            minPrice: priceBounds.minPrice,
+            maxPrice: priceBounds.maxPrice,
+            isOfficial: isOfficial || undefined,
+            rating: minRating || undefined,
+            sort: activeChip,
+            size: 16,
+          },
+          { signal }
+        );
+        if (signal.aborted) return;
         const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
         setProducts(normalizeProductList(rawList));
         setError(null);
         setLoading(false);
       } catch (err) {
-        if (!isMounted || isCancellation(err)) return;
+        if (signal.aborted || isCancellation(err)) return;
         console.error('Failed to load category products', err);
         setProducts([]);
         setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
@@ -211,7 +229,7 @@ const CategoryLandingPage = () => {
     loadCategoryAndProducts();
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, [categorySlug, subCategorySlug, brand, priceRange, isOfficial, minRating, activeChip, retryCount]);
   

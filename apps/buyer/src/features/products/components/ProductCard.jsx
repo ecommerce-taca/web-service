@@ -56,6 +56,7 @@ const ProductCard = ({
   const actualIsOfficial = product?.shop?.is_official ?? product?.isOfficial ?? isOfficial ?? false;
   const actualStockStatus = product?.stock_display?.status;
   const isOutOfStock = actualStockStatus === 'OUT_OF_STOCK' || product?.stock_display === 0;
+  const isLowStock = !isOutOfStock && actualStockStatus === 'LOW_STOCK';
 
   return (
     <Link 
@@ -68,6 +69,10 @@ const ProductCard = ({
           <img 
             src={actualImage} 
             alt={actualName} 
+            width={320}
+            height={320}
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
               isOutOfStock ? 'grayscale opacity-75' : ''
@@ -92,6 +97,11 @@ const ProductCard = ({
         <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
           {actualIsOfficial && <Badge variant="official">Official</Badge>}
           {actualDiscount && actualDiscount > 0 && <Badge variant="sale">-{actualDiscount}%</Badge>}
+          {isLowStock && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-500/95 text-white text-[10px] font-bold shadow-2xs">
+              Sắp hết hàng
+            </span>
+          )}
         </div>
 
         {/* Favorite Button */}

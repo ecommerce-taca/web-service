@@ -585,12 +585,18 @@ export const PRODUCTS_CATALOG = [
 // Sort của SortBar → sort của Search Service (docs search §3.1: relevance|newest|price_asc|price_desc|rating_desc)
 const SEARCH_SORT_MAP = {
   'price-asc': 'price_asc',
+  price_asc: 'price_asc',
   'price-desc': 'price_desc',
+  price_desc: 'price_desc',
   newest: 'newest',
+  rating_desc: 'rating_desc',
+  'rating-desc': 'rating_desc',
 };
 
 let categoriesCache = null;
 let categoriesCacheTimestamp = 0;
+let inFlightCategoriesPromise = null;
+const categoryByIdCache = new Map();
 const CATEGORIES_CACHE_TTL = 15 * 60 * 1000; // 15 phút
 
 const CATALOG_SORT_MAP = {
@@ -847,12 +853,30 @@ export const productApi = {
    * Lấy chi tiết sản phẩm theo ID
    * @param {string|number} productId
    */
-  getProductById: async (productId) => {
+  getProductById: async (productId, options = {}) => {
+    const signal = options?.signal;
     if (!isMockMode()) {
-      return apiClient.get(`/products/${productId}`);
+      return apiClient.get(`/products/${productId}`, signal ? { signal } : undefined);
     }
 
-    await new Promise(res => setTimeout(res, 100));
+    await new Promise((res, rej) => {
+      const timer = setTimeout(res, 100);
+      if (signal) {
+        if (signal.aborted) {
+          clearTimeout(timer);
+          rej(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            rej(new DOMException('Aborted', 'AbortError'));
+          },
+          { once: true }
+        );
+      }
+    });
     const strId = String(productId);
     const found = PRODUCTS_CATALOG.find(p => String(p.id) === strId || p.slug === strId);
     if (found) {
@@ -864,16 +888,26 @@ export const productApi = {
   /**
    * Lấy cây danh mục sản phẩm (Tree view, max depth 5)
    */
-  getCategories: async () => {
+  getCategories: async (options = {}) => {
     const now = Date.now();
     if (categoriesCache && (now - categoriesCacheTimestamp < CATEGORIES_CACHE_TTL)) {
       return categoriesCache;
     }
     if (!isMockMode()) {
-      const res = await apiClient.get('/categories');
-      categoriesCache = res;
-      categoriesCacheTimestamp = now;
-      return res;
+      const signal = options?.signal;
+      if (!inFlightCategoriesPromise) {
+        inFlightCategoriesPromise = apiClient
+          .get('/categories', signal ? { signal } : undefined)
+          .then((res) => {
+            categoriesCache = res;
+            categoriesCacheTimestamp = Date.now();
+            return res;
+          })
+          .finally(() => {
+            inFlightCategoriesPromise = null;
+          });
+      }
+      return inFlightCategoriesPromise;
     }
     const mockRes = { data: CATEGORIES_TREE };
     categoriesCache = mockRes;
@@ -885,12 +919,22 @@ export const productApi = {
    * Lấy chi tiết một danh mục
    * @param {string} categoryId
    */
-  getCategoryById: async (categoryId) => {
+  getCategoryById: async (categoryId, options = {}) => {
+    const cacheKey = String(categoryId || '');
+    const cached = categoryByIdCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CATEGORIES_CACHE_TTL) {
+      return cached.data;
+    }
     if (!isMockMode()) {
-      return apiClient.get(`/categories/${categoryId}`);
+      const signal = options?.signal;
+      const res = await apiClient.get(`/categories/${categoryId}`, signal ? { signal } : undefined);
+      categoryByIdCache.set(cacheKey, { data: res, ts: Date.now() });
+      return res;
     }
     const found = CATEGORIES_TREE.find(c => c.id === categoryId || c.slug === categoryId);
-    return { data: found || CATEGORIES_TREE[0] };
+    const res = { data: found || CATEGORIES_TREE[0] };
+    categoryByIdCache.set(cacheKey, { data: res, ts: Date.now() });
+    return res;
   },
 
   /**
@@ -898,13 +942,15 @@ export const productApi = {
    * @param {string} shopId
    * @param {Object} params
    */
-  getShopProducts: async (shopId, params = {}) => {
+  getShopProducts: async (shopId, params = {}, options = {}) => {
+    const signal = options?.signal || params?.signal;
     if (!isMockMode()) {
       return apiClient.get(`/shops/${shopId}/products`, {
         params: sanitizeCatalogQueryParams(params),
+        ...(signal ? { signal } : {}),
       });
     }
-    return productApi.getProducts({ ...params, shop_id: shopId });
+    return productApi.getProducts({ ...params, shop_id: shopId }, { signal });
   },
 };
 

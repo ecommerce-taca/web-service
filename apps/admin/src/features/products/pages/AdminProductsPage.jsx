@@ -518,6 +518,14 @@ export default function AdminProductsPage() {
                             <img
                               src={item.cover_media.url}
                               alt=""
+                              width={40}
+                              height={40}
+                              loading="lazy"
+                              decoding="async"
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.style.display = 'none';
+                              }}
                               className="w-10 h-10 object-cover rounded-lg border border-slate-200 shrink-0"
                             />
                           ) : (

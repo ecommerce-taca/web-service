@@ -63,9 +63,15 @@ const ReviewsPage = () => {
             const productId = item.product_id || item.productId || '';
             const skuId = item.sku_id || item.skuId || item.sku || '';
 
-            const isAlreadyReviewed = submittedReviews.some(
-              (r) => String(r.order_id) === String(orderId) && String(r.product_id) === String(productId)
-            );
+            const isAlreadyReviewed = submittedReviews.some((r) => {
+              if (String(r.order_id) !== String(orderId) || String(r.product_id) !== String(productId)) {
+                return false;
+              }
+              if (skuId && r.sku_id) {
+                return String(r.sku_id) === String(skuId);
+              }
+              return true;
+            });
 
             if (!isAlreadyReviewed) {
               pendingItems.push({
@@ -253,7 +259,19 @@ const ReviewsPage = () => {
                 <div className="flex flex-col sm:flex-row gap-4">
                   <div className="w-[80px] h-[80px] bg-gray-50 border border-gray-100 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center">
                     {review.image ? (
-                      <img src={review.image} alt={review.name} className="w-full h-full object-cover" />
+                      <img
+                        src={review.image}
+                        alt={review.name}
+                        width={80}
+                        height={80}
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       <span className="text-gray-400 text-xs">Hình SP</span>
                     )}
@@ -287,7 +305,20 @@ const ReviewsPage = () => {
                         {review.images && review.images.length > 0 && (
                           <div className="flex gap-2 mb-3">
                             {review.images.map((img, idx) => (
-                              <img key={idx} src={img} alt="review" className="w-[60px] h-[60px] object-cover rounded border border-gray-200" />
+                              <img
+                                key={idx}
+                                src={img}
+                                alt="review"
+                                width={60}
+                                height={60}
+                                loading="lazy"
+                                decoding="async"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                                className="w-[60px] h-[60px] object-cover rounded border border-gray-200"
+                              />
                             ))}
                           </div>
                         )}

@@ -36,6 +36,10 @@ function CheckoutItemThumb({ src, alt }) {
         <img
           src={src}
           alt={alt}
+          width={80}
+          height={80}
+          loading="lazy"
+          decoding="async"
           onError={() => setFailedSrc(src)}
           className="w-full h-full object-cover"
         />

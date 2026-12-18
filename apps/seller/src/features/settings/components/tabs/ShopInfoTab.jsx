@@ -51,7 +51,19 @@ export default function ShopInfoTab({
       <div className="flex flex-col sm:flex-row sm:items-center gap-5 p-4 bg-slate-50 rounded-xl border border-slate-200">
         <div className="w-16 h-16 rounded-xl bg-[#4F46E5] text-white font-extrabold flex items-center justify-center text-2xl shadow-sm overflow-hidden shrink-0">
           {logoUrl ? (
-            <img src={logoUrl} alt={shopName} className="w-full h-full object-cover" />
+            <img
+              src={logoUrl}
+              alt={shopName}
+              width={64}
+              height={64}
+              loading="lazy"
+              decoding="async"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.style.display = 'none';
+              }}
+              className="w-full h-full object-cover"
+            />
           ) : (
             <Store className="w-8 h-8 text-white" aria-hidden="true" />
           )}

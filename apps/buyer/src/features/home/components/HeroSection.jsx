@@ -105,6 +105,14 @@ const HeroSection = () => {
           <img
             src={slide.image}
             alt={slide.title}
+            width={220}
+            height={220}
+            fetchPriority="high"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.style.display = 'none';
+            }}
             className="h-[220px] w-[220px] rounded-panel border border-white/20 object-cover shadow-brand-lg transition-all duration-300 hover:scale-[1.02]"
           />
         </div>

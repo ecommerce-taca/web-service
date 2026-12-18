@@ -40,6 +40,8 @@ import {
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 const EMPTY_FORM = {
   id: null,
@@ -57,6 +59,8 @@ const EMPTY_FORM = {
 export default function AddressesScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const [formVisible, setFormVisible] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -72,7 +76,7 @@ export default function AddressesScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'addresses'],
+    queryKey: ['account', 'addresses', userScopeKey],
     queryFn: () => addressApi.getAddresses(),
   });
 

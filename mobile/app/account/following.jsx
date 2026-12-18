@@ -27,10 +27,14 @@ import { accountListsApi } from '../../src/features/account/services/account-lis
 import { catalogApi } from '../../src/features/home/services/catalog.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCompactNumber, formatDateVi } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 export default function FollowingShopsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const {
     data: shops = [],
@@ -40,7 +44,7 @@ export default function FollowingShopsScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'following-shops'],
+    queryKey: ['account', 'following-shops', userScopeKey],
     queryFn: () => accountListsApi.getFollowingShops(),
   });
 

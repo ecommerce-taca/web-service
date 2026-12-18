@@ -151,6 +151,14 @@ const FollowingShopsPage = () => {
                       <img
                         src={item.logo_url}
                         alt={name}
+                        width={56}
+                        height={56}
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.style.display = 'none';
+                        }}
                         className="w-14 h-14 rounded-xl object-cover border border-slate-100 shadow-2xs shrink-0"
                       />
                     ) : (

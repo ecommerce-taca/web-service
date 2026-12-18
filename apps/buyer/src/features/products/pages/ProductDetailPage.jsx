@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import ProductPurchase from '../components/ProductPurchase';
 import ProductShopCard from '../components/ProductShopCard';
@@ -7,6 +7,7 @@ import ProductReviews from '../components/ProductReviews';
 import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
+import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const ProductDetailPage = () => {
   const { id } = useParams();
@@ -14,19 +15,27 @@ const ProductDetailPage = () => {
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const abortControllerRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const fetchProduct = useCallback((targetId) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     setError(null);
 
-    productApi.getProductById(targetId)
+    productApi.getProductById(targetId, { signal: controller.signal })
       .then(res => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
         const raw = res?.data?.data || res?.data || res;
         const normalized = normalizeProduct(raw);
         setProduct(normalized);
         setLoading(false);
       })
       .catch(err => {
+        if (!isMountedRef.current || controller.signal.aborted || isCancellation(err)) return;
         console.error('Failed to load product detail', err);
         setError('Không thể tải thông tin sản phẩm. Vui lòng thử lại!');
         setLoading(false);
@@ -34,12 +43,11 @@ const ProductDetailPage = () => {
   }, []);
 
   useEffect(() => {
-    let isMounted = true;
-    if (isMounted) {
-      fetchProduct(id);
-    }
+    isMountedRef.current = true;
+    fetchProduct(id);
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
+      abortControllerRef.current?.abort();
     };
   }, [id, fetchProduct]);
 

@@ -104,6 +104,13 @@ export default function ApplyVoucherModal({
   const listAbortRef = useRef(null);
   const validateAbortRef = useRef(null);
   const isMountedRef = useRef(true);
+  const wasOpenRef = useRef(false);
+  const voucherCacheRef = useRef(new Map());
+
+  const itemIdsKey = useMemo(
+    () => (Array.isArray(itemIds) ? itemIds.map(String).filter(Boolean).join(',') : ''),
+    [itemIds]
+  );
 
   const buildInitialShopMap = useCallback(() => {
     const list = Array.isArray(selectedShopVouchers) && selectedShopVouchers.length > 0
@@ -125,7 +132,16 @@ export default function ApplyVoucherModal({
   const [tempTacaVoucher, setTempTacaVoucher] = useState(selectedTacaVoucher);
   const [tempFreeshipVoucher, setTempFreeshipVoucher] = useState(selectedFreeshipVoucher);
 
-  const loadActiveVouchers = useCallback(async () => {
+  const loadActiveVouchers = useCallback(async ({ forceRefresh = false } = {}) => {
+    const cacheKey = `${cartId || ''}|${itemIdsKey}`;
+    const cached = voucherCacheRef.current.get(cacheKey);
+    if (!forceRefresh && cached && Date.now() - cached.ts < 60 * 1000) {
+      setVouchers(cached.items);
+      setFetchError('');
+      setLoading(false);
+      return;
+    }
+
     if (listAbortRef.current) {
       listAbortRef.current.abort();
     }
@@ -135,9 +151,7 @@ export default function ApplyVoucherModal({
     setLoading(true);
     setFetchError('');
     try {
-      const cleanItemIds = Array.isArray(itemIds)
-        ? itemIds.map(String).filter(Boolean)
-        : [];
+      const cleanItemIds = itemIdsKey ? itemIdsKey.split(',') : [];
       const res = await voucherApi.getVouchers(
         {
           status: 'AVAILABLE',
@@ -149,7 +163,9 @@ export default function ApplyVoucherModal({
       );
       if (!isMountedRef.current || controller.signal.aborted) return;
       const list = res.data?.data || res.data || [];
-      setVouchers(Array.isArray(list) ? list.map(normalizeVoucher) : []);
+      const normalized = Array.isArray(list) ? list.map(normalizeVoucher) : [];
+      voucherCacheRef.current.set(cacheKey, { items: normalized, ts: Date.now() });
+      setVouchers(normalized);
     } catch (err) {
       if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       setFetchError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
@@ -158,7 +174,7 @@ export default function ApplyVoucherModal({
         setLoading(false);
       }
     }
-  }, [cartId, itemIds]);
+  }, [cartId, itemIdsKey]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -169,22 +185,27 @@ export default function ApplyVoucherModal({
     };
   }, []);
 
-  // Đồng bộ lại lựa chọn khi mở modal
+  // Đồng bộ lại lựa chọn tạm khi modal chuyển từ đóng -> mở
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setTempShopVouchersMap(buildInitialShopMap());
       setTempTacaVoucher(selectedTacaVoucher ? normalizeVoucher(selectedTacaVoucher) : null);
       setTempFreeshipVoucher(selectedFreeshipVoucher ? normalizeVoucher(selectedFreeshipVoucher) : null);
       setInputCode('');
       setCodeMessage(null);
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, buildInitialShopMap, selectedTacaVoucher, selectedFreeshipVoucher]);
 
-      // Tải danh sách voucher khả dụng từ API
+  // Chỉ tải lại danh sách voucher khi modal đang mở hoặc cartId/itemIds thực sự đổi
+  useEffect(() => {
+    if (isOpen) {
       loadActiveVouchers();
     } else {
       listAbortRef.current?.abort();
       validateAbortRef.current?.abort();
     }
-  }, [isOpen, buildInitialShopMap, selectedTacaVoucher, selectedFreeshipVoucher, loadActiveVouchers]);
+  }, [isOpen, loadActiveVouchers]);
 
   // Phân loại voucher theo 3 slots chuẩn Backend: SHOP, PLATFORM, FREESHIP (không dựa vào chuỗi "FREESHIP" trong code)
   const shopVouchers = useMemo(

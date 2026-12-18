@@ -38,6 +38,8 @@ import { NOTIFICATIONS_UNREAD_KEY } from '../src/features/notifications/hooks/us
 import { notificationApi } from '../src/features/notifications/services/notification.api';
 import { getSafeErrorMessage } from '../src/lib/api';
 import { formatDateVi } from '../src/lib/format';
+import { useAuth } from '../src/providers/AuthProvider';
+import { getUserScopeKey } from '../src/providers/auth-session';
 
 const CATEGORY_TABS = [
   'ALL',
@@ -70,6 +72,8 @@ const getCategoryIcon = (category) => {
 export default function NotificationsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const [category, setCategory] = useState('ALL');
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -83,7 +87,7 @@ export default function NotificationsScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['notifications', 'list', category, onlyUnread],
+    queryKey: ['notifications', 'list', userScopeKey, category, onlyUnread],
     queryFn: () =>
       notificationApi.getNotifications({
         category,
@@ -92,7 +96,7 @@ export default function NotificationsScreen() {
   });
 
   const { data: preferences = [], isLoading: isLoadingPrefs } = useQuery({
-    queryKey: ['notifications', 'preferences'],
+    queryKey: ['notifications', 'preferences', userScopeKey],
     queryFn: () => notificationApi.getPreferences(),
     enabled: prefsVisible,
   });

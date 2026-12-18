@@ -476,7 +476,19 @@ export default function BasicInfoStep({
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
           {images.map((imgUrl, idx) => (
             <div key={idx} className="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
-              <img src={imgUrl} alt={`Ảnh ${idx + 1}`} className="w-full h-full object-cover" />
+              <img
+                src={imgUrl}
+                alt={`Ảnh ${idx + 1}`}
+                width={140}
+                height={140}
+                loading="lazy"
+                decoding="async"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.style.opacity = '0.25';
+                }}
+                className="w-full h-full object-cover"
+              />
               {idx === 0 && (
                 <span className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-[#4F46E5] text-white text-[10px] font-bold rounded shadow-xs">
                   Ảnh bìa

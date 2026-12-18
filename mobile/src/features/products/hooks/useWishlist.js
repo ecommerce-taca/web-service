@@ -1,16 +1,22 @@
 import { useCallback, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../providers/AuthProvider';
+import { getUserScopeKey } from '../../../providers/auth-session';
 import { favoritesApi } from '../services/favorites.api';
 
 const WISHLIST_QUERY_KEY = ['wishlist', 'ids'];
 
 export function useWishlist() {
   const queryClient = useQueryClient();
-  const { isAuthenticated, requireAuth } = useAuth();
+  const { isAuthenticated, requireAuth, user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
+  const scopedWishlistKey = useMemo(
+    () => [...WISHLIST_QUERY_KEY, userScopeKey],
+    [userScopeKey]
+  );
 
   const { data: favoriteIds = [] } = useQuery({
-    queryKey: WISHLIST_QUERY_KEY,
+    queryKey: scopedWishlistKey,
     queryFn: () => favoritesApi.getFavoriteIds(),
     enabled: isAuthenticated,
     staleTime: 60 * 1000,
@@ -32,23 +38,24 @@ export function useWishlist() {
     },
     onMutate: async ({ productId, nextLiked }) => {
       const id = String(productId);
-      await queryClient.cancelQueries({ queryKey: WISHLIST_QUERY_KEY });
-      const previous = queryClient.getQueryData(WISHLIST_QUERY_KEY) || [];
+      await queryClient.cancelQueries({ queryKey: scopedWishlistKey });
+      const previous = queryClient.getQueryData(scopedWishlistKey) || [];
       const next = nextLiked
         ? Array.from(new Set([...previous.map(String), id]))
         : previous.map(String).filter((item) => item !== id);
-      queryClient.setQueryData(WISHLIST_QUERY_KEY, next);
+      queryClient.setQueryData(scopedWishlistKey, next);
       return { previous };
     },
     onError: (_err, _vars, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(WISHLIST_QUERY_KEY, context.previous);
+        queryClient.setQueryData(scopedWishlistKey, context.previous);
       }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: WISHLIST_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: scopedWishlistKey });
     },
   });
+  const { mutate: mutateWishlist } = toggleMutation;
 
   const isLiked = useCallback(
     (productId) => likedSet.has(String(productId)),
@@ -62,7 +69,7 @@ export function useWishlist() {
       const currentlyLiked = likedSet.has(productId);
       requireAuth(
         () => {
-          toggleMutation.mutate({
+          mutateWishlist({
             productId,
             nextLiked: !currentlyLiked,
           });
@@ -74,7 +81,7 @@ export function useWishlist() {
         }
       );
     },
-    [likedSet, requireAuth, toggleMutation]
+    [likedSet, requireAuth, mutateWishlist]
   );
 
   return {

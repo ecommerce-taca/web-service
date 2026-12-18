@@ -19,6 +19,8 @@ import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrd
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatCurrencyVnd } from '../../src/lib/format';
+import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 const formatSeconds = (sec) => {
   const safe = Math.max(0, Math.floor(sec));
@@ -31,6 +33,8 @@ export default function VnpayPaymentScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const paymentId = typeof params.paymentId === 'string' ? params.paymentId : '';
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
@@ -50,7 +54,7 @@ export default function VnpayPaymentScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['payment', 'status', paymentId],
+    queryKey: ['payment', 'status', userScopeKey, paymentId],
     queryFn: ({ signal }) => orderApi.getPaymentStatus(paymentId, { signal }),
     enabled: Boolean(paymentId),
     refetchInterval: (query) => {

@@ -239,7 +239,19 @@ export default function PrepareShipmentModal({
                     >
                       <div className="w-11 h-11 bg-white rounded-lg border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                         {thumb ? (
-                          <img src={thumb} alt={item.name} className="w-full h-full object-cover" />
+                          <img
+                            src={thumb}
+                            alt={item.name}
+                            width={44}
+                            height={44}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <Package className="w-5 h-5 text-slate-400" aria-hidden="true" />
                         )}

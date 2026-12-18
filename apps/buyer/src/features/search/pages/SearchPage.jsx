@@ -5,6 +5,7 @@ import FilterSidebar from '../components/FilterSidebar';
 import SortBar from '../components/SortBar';
 import ProductCard from '../../products/components/ProductCard';
 import { productApi } from '../../products/services/product.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { useFavorites } from '../../products/hooks/useFavorites';
 
@@ -34,11 +35,13 @@ const SearchPage = () => {
 
   // Local state for fetched products
   const [products, setProducts] = useState([]);
+  const [facets, setFacets] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const isMock = isMockMode();
 
   // Favorites hook integration
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -65,6 +68,7 @@ const SearchPage = () => {
       .then(res => {
         const items = res.data?.items || [];
         setProducts(items);
+        setFacets(res?.meta?.facets || null);
         setTotalCount(res.data?.total || items.length);
         setError(null);
         setLoading(false);
@@ -214,6 +218,8 @@ const SearchPage = () => {
             minRating={minRating}
             onRatingChange={(val) => updateParam('rating', val)}
             onResetFilters={handleResetFilters}
+            facets={facets}
+            showUnsupportedSearchFilters={isMock}
           />
         </div>
 
@@ -403,6 +409,8 @@ const SearchPage = () => {
                 handleResetFilters();
                 setIsMobileFilterOpen(false);
               }}
+              facets={facets}
+              showUnsupportedSearchFilters={isMock}
             />
           </div>
         </div>

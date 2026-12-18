@@ -152,6 +152,14 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
           <img
             src={logoUrl}
             alt={shopName}
+            width={80}
+            height={80}
+            fetchPriority="high"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.style.display = 'none';
+            }}
             className="w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] rounded-control object-cover border border-taca-border shrink-0 bg-white"
           />
         ) : (

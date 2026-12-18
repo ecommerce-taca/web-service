@@ -23,6 +23,14 @@ const FlashProductCard = ({
           <img
             src={image}
             alt={name}
+            width={120}
+            height={120}
+            loading="lazy"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.style.display = 'none';
+            }}
             className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
           />
         ) : (

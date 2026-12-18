@@ -31,6 +31,10 @@ const CartItemThumbnail = ({ src, alt }) => {
       <img
         src={src}
         alt={alt}
+        width={80}
+        height={80}
+        loading="lazy"
+        decoding="async"
         className="w-full h-full object-cover"
         onError={() => setImgError(true)}
       />
