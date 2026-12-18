@@ -2,6 +2,7 @@ import { useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import {
   Package,
   X,
@@ -444,7 +445,7 @@ export default function OrdersPage() {
             {bulkFailures.map((f, idx) => (
               <li key={`${f.order_id}-${idx}`}>
                 <span className="font-mono font-semibold">{f.order_id}</span>:{' '}
-                {f.message || f.error_code || 'Không hợp lệ'}
+                {f.message || lookupBusinessError(f.error_code)?.message || 'Không thể xác nhận đơn hàng'}
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { ShieldCheck, X, Check, Copy, KeyRound, Download } from 'lucide-react';
 import { setup2FA, verify2FA } from '../../services/admin-auth.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
@@ -130,9 +130,16 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden text-slate-100 animate-in zoom-in-95 duration-200">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose || (() => {})}
+      title="Thiết lập Xác thực 2 yếu tố (2FA TOTP)"
+      width="max-w-lg"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 bg-slate-900 rounded-panel overflow-hidden text-slate-100">
         {/* Header */}
         <div className="p-6 bg-slate-950 border-b border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -299,8 +306,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

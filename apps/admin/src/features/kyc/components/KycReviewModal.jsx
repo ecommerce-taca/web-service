@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { reviewKyc, getKycDetail } from '../../../services/admin-kyc.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
@@ -137,9 +137,17 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[680px] overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-150">
+  return (
+    <>
+      <Modal
+        isOpen={isOpen && Boolean(effectiveItem)}
+        onClose={onClose}
+        title={`Thẩm định KYC · ${effectiveItem?.shop_name || ''}`}
+        width="max-w-[680px]"
+        hideHeader
+        hideCloseButton
+      >
+        <div className="-m-4 flex flex-col max-h-[88vh] overflow-hidden">
         {/* Modal Header matching Penpot */}
         <div className="p-6 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -328,7 +336,8 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             {loading ? 'Đang cập nhật...' : 'Phê duyệt KYC'}
           </button>
         </div>
-      </div>
+        </div>
+      </Modal>
       <StepUpMfaModal
         isOpen={isMfaOpen}
         title="Xác thực Từ chối Hồ sơ KYC"
@@ -339,8 +348,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
           executeDecision('REJECTED', stepUpToken);
         }}
       />
-    </div>,
-    document.body
+    </>
   );
 }
 

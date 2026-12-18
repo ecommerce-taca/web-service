@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import {
   X,
   Layers,
@@ -162,14 +162,18 @@ export default function CreateCategoryModal({ isOpen, onClose, categories, onSuc
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!submitting) onClose();
       }}
+      title="Thêm danh mục mới"
+      width="max-w-lg"
+      hideHeader
+      hideCloseButton
     >
-      <div className="relative bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+      <div className="-m-4 flex flex-col max-h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -438,8 +442,7 @@ export default function CreateCategoryModal({ isOpen, onClose, categories, onSuc
           </div>
         </form>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

@@ -42,8 +42,8 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
                           <p className="text-[11px] font-medium text-taca-text-muted mt-1 break-words">{item.variant} - SL: {item.quantity}</p>
                         </div>
                       </div>
-                      <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right">
-                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(item.price * item.quantity)}
+                      <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right tabular-nums whitespace-nowrap">
+                        {formatCurrency(item.price * item.quantity)}
                       </div>
                     </div>
                   ))

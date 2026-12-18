@@ -1,4 +1,3 @@
-import { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   Layers,
@@ -8,596 +7,47 @@ import {
   AlertTriangle,
   Eye,
   Download,
-  Clock,
-  User,
-  Target,
-  FileText,
-  Globe,
   ArrowRight,
 } from 'lucide-react';
-import { Modal } from '@taca/ui-components';
-import { getAuditLogs, getKycQueue } from '../../../services/admin-kyc.api';
-import adminCatalogApi from '../../../services/admin-catalog.api';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
-import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { sanitizeExcelCell } from '../../../../../../shared/utils/security';
-import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-
-const ACTION_LABELS_VI = {
-  PUBLISH: 'Xuất bản sản phẩm',
-  UNPUBLISH: 'Ẩn sản phẩm',
-  BLOCK: 'Khóa sản phẩm vi phạm',
-  UNBLOCK: 'Mở khóa sản phẩm',
-  ARCHIVE: 'Lưu trữ',
-  PRODUCT_BLOCKED: 'Khóa sản phẩm vi phạm',
-  PRODUCT_UNBLOCKED: 'Mở khóa sản phẩm',
-  CATEGORY_CREATED: 'Tạo danh mục mới',
-  CATEGORY_UPDATED: 'Cập nhật danh mục',
-  CATEGORY_ARCHIVED: 'Lưu trữ danh mục',
-  KYC_APPROVED: 'Duyệt hồ sơ KYC',
-  SHOP_KYC_APPROVED: 'Duyệt hồ sơ KYC',
-  KYC_REJECTED: 'Từ chối hồ sơ KYC',
-  SHOP_KYC_REJECTED: 'Từ chối hồ sơ KYC',
-  KYC_NEEDS_INFO: 'Yêu cầu bổ sung KYC',
-  SHOP_KYC_NEEDS_INFO: 'Yêu cầu bổ sung KYC',
-  ROLE_GRANTED: 'Cấp quyền quản trị',
-  USER_ROLE_GRANTED: 'Cấp quyền quản trị',
-  ROLE_REVOKED: 'Thu hồi quyền',
-  USER_ROLE_REVOKED: 'Thu hồi quyền',
-  USER_SUSPENDED: 'Khóa tài khoản',
-  USER_ACTIVATED: 'Mở khóa tài khoản',
-  AUTH_2FA_ENABLED: 'Bật bảo mật 2FA',
-  AUTH_LOGIN_SUCCESS: 'Đăng nhập quản trị',
-};
-
-const TARGET_TYPE_VI = {
-  PRODUCT: 'Sản phẩm',
-  CATEGORY: 'Danh mục',
-  SKU: 'Biến thể SKU',
-  SHOP: 'Gian hàng',
-  SHOP_KYC: 'Hồ sơ KYC',
-  USER: 'Tài khoản',
-  ROLE: 'Phân quyền',
-  VOUCHER: 'Mã giảm giá',
-};
-
-const formatActionLabel = (action = '') => {
-  const key = String(action || '').toUpperCase();
-  if (ACTION_LABELS_VI[key]) return ACTION_LABELS_VI[key];
-  if (key.includes('APPROVED')) return 'Phê duyệt';
-  if (key.includes('REJECTED')) return 'Từ chối';
-  if (key.includes('BLOCK')) return 'Khóa vi phạm';
-  if (key.includes('UNBLOCK')) return 'Mở khóa';
-  if (key.includes('SUSPEND')) return 'Tạm khóa tài khoản';
-  if (key.includes('GRANT')) return 'Cấp quyền';
-  if (key.includes('REVOKE')) return 'Thu hồi quyền';
-  if (key.includes('UPDATE')) return 'Cập nhật dữ liệu';
-  if (key.includes('CREATE')) return 'Tạo mới';
-  return action || 'Thao tác hệ thống';
-};
-
-const formatTargetType = (type = '') => {
-  const key = String(type || '').toUpperCase();
-  return TARGET_TYPE_VI[key] || type || 'Hệ thống';
-};
-
-const STATUS_VALUE_VI = {
-  DRAFT: 'Bản nháp',
-  ACTIVE: 'Đang bán / Hoạt động',
-  INACTIVE: 'Tạm ẩn / Ngừng bán',
-  BLOCKED: 'Đã khóa vi phạm',
-  ARCHIVED: 'Đã lưu trữ',
-  PENDING: 'Chờ duyệt',
-  APPROVED: 'Đã phê duyệt',
-  REJECTED: 'Đã từ chối',
-  NEEDS_INFO: 'Cần bổ sung hồ sơ',
-  SUSPENDED: 'Bị tạm khóa',
-};
-
-const ROLE_LABELS_VI = {
-  SUPER_ADMIN: 'Siêu quản trị',
-  CATALOG_ADMIN: 'Quản trị danh mục',
-  RISK_MANAGER: 'Quản trị rủi ro',
-  FINANCE_OPS: 'Vận hành tài chính',
-  SUPPORT_VIEWER: 'Hỗ trợ khách hàng',
-  ADMIN: 'Quản trị viên',
-};
-
-const FIELD_LABELS_VI = {
-  status: 'trạng thái',
-  title: 'tên sản phẩm',
-  name: 'tên hiển thị',
-  tax_rate_bps: 'thuế suất GTGT',
-  price: 'giá bán',
-  role: 'vai trò',
-  reason: 'lý do',
-  decision: 'quyết định',
-  block_reason: 'lý do khóa',
-};
-
-const translateStatusValue = (val) => {
-  if (val === null || val === undefined || val === '') return 'trống';
-  const key = String(val).toUpperCase();
-  return STATUS_VALUE_VI[key] || String(val);
-};
-
-const looksLikeRawId = (str = '') => {
-  const s = String(str || '').trim();
-  if (!s) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(s)) return true;
-  if (/^(admin|user|usr|prod|cat|shop|sku|ord|aud|log)-[a-z0-9-]+$/i.test(s)) return true;
-  return false;
-};
-
-const formatActorDisplayName = (item) => {
-  if (item.actor_name && !looksLikeRawId(item.actor_name)) return item.actor_name;
-  const roleKey = String(item.actor_role || '').toUpperCase();
-  if (ROLE_LABELS_VI[roleKey]) return ROLE_LABELS_VI[roleKey];
-  if (item.actor_email && item.actor_email.includes('@')) {
-    return item.actor_email.split('@')[0];
-  }
-  return 'Quản trị viên hệ thống';
-};
-
-const formatAuditObjectToVi = (obj, action = '') => {
-  if (!obj || typeof obj !== 'object') return '';
-  const sentences = [];
-  if (obj.reason) {
-    sentences.push(`Lý do: ${obj.reason}`);
-  }
-  for (const [key, val] of Object.entries(obj)) {
-    if (key === 'reason') continue;
-    const fieldVi = FIELD_LABELS_VI[key] || key;
-    if (val && typeof val === 'object' && ('from' in val || 'to' in val)) {
-      const fromText = translateStatusValue(val.from);
-      const toText = translateStatusValue(val.to);
-      sentences.push(`Chuyển ${fieldVi} từ "${fromText}" sang "${toText}".`);
-    } else if (key === 'tax_rate_bps' && !Number.isNaN(Number(val))) {
-      sentences.push(`Cập nhật thuế suất GTGT thành ${(Number(val) / 100).toFixed(1)}%.`);
-    } else if (val !== null && val !== undefined && typeof val !== 'object') {
-      sentences.push(`Cập nhật ${fieldVi}: ${translateStatusValue(val)}.`);
-    }
-  }
-  if (sentences.length > 0) return sentences.join(' ');
-  return `Thực hiện thao tác: ${formatActionLabel(action)}.`;
-};
-
-const formatAuditDetailsVi = (item) => {
-  if (item.reason && typeof item.reason === 'string' && !item.reason.trim().startsWith('{')) {
-    return item.reason.trim();
-  }
-  if (item.changes && typeof item.changes === 'object') {
-    return formatAuditObjectToVi(item.changes, item.action);
-  }
-  if (item.metadata && typeof item.metadata === 'object') {
-    return formatAuditObjectToVi(item.metadata, item.action);
-  }
-  const raw = String(item.details || '').trim();
-  if (raw.startsWith('{') && raw.endsWith('}')) {
-    try {
-      const parsed = JSON.parse(raw);
-      return formatAuditObjectToVi(parsed, item.action);
-    } catch {
-      // ignore invalid json
-    }
-  }
-  return raw || `Thực hiện thao tác: ${formatActionLabel(item.action)}.`;
-};
-
-const isRiskyLog = (log) => {
-  const act = String(log?.action || '').toUpperCase();
-  return (
-    log?.status === 'REJECTED' ||
-    log?.status === 'WARNING' ||
-    act.includes('BLOCK') ||
-    act.includes('REJECT') ||
-    act.includes('SUSPEND') ||
-    act.includes('REVOKE')
-  );
-};
-
-const DEFAULT_CATALOG_LOGS = [
-  {
-    id: 'aud-001',
-    actor_id: 'admin-001',
-    actor_name: 'Catalog Moderator',
-    actor_email: 'catalog-admin@taca.vn',
-    actor_role: 'CATALOG_ADMIN',
-    action: 'PUBLISH',
-    target_type: 'PRODUCT',
-    target_id: 'prod-01912f31',
-    target_name: 'iPhone 15 Pro Max 256GB',
-    ip_address: '10.0.4.12',
-    status: 'SUCCESS',
-    details: 'Xuất bản sản phẩm lên sàn (DRAFT -> ACTIVE).',
-    created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'aud-002',
-    actor_id: 'admin-001',
-    actor_name: 'Catalog Moderator',
-    actor_email: 'catalog-admin@taca.vn',
-    actor_role: 'CATALOG_ADMIN',
-    action: 'BLOCK',
-    target_type: 'PRODUCT',
-    target_id: 'prod-01912f45',
-    target_name: 'Tai nghe Bluetooth Air-Pro',
-    ip_address: '10.0.4.12',
-    status: 'REJECTED',
-    details: 'Khóa sản phẩm vi phạm chính sách thương hiệu.',
-    created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'aud-003',
-    actor_id: 'admin-002',
-    actor_name: 'Taxonomy Admin',
-    actor_email: 'taxonomy@taca.vn',
-    actor_role: 'CATALOG_ADMIN',
-    action: 'UPDATE',
-    target_type: 'CATEGORY',
-    target_id: 'cat-01912f20',
-    target_name: 'Điện tử & Công nghệ',
-    ip_address: '10.0.4.15',
-    status: 'SUCCESS',
-    details: 'Cập nhật thuế suất ngành hàng sang 1000 bps (10% VAT).',
-    created_at: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-  },
-];
-
-const DEFAULT_DEMO_LOGS = [
-  {
-    id: 'log-001',
-    actor_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    actor_name: 'Trần Hoàng',
-    actor_email: 'admin@taca.vn',
-    actor_role: 'SUPER_ADMIN',
-    action: 'KYC_REVIEW_APPROVED',
-    target_type: 'SHOP',
-    target_id: '01912f31-7a1b-7c12-9c55-8b1c34a6d921',
-    target_name: 'Taca Apple Flagship Store',
-    ip_address: '14.241.120.45',
-    status: 'SUCCESS',
-    details: 'Phê duyệt hồ sơ pháp lý CCCD & GPKD gian hàng chính hãng Apple.',
-    created_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'log-002',
-    actor_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    actor_name: 'Trần Hoàng',
-    actor_email: 'admin@taca.vn',
-    actor_role: 'SUPER_ADMIN',
-    action: 'AUTH_2FA_VERIFIED',
-    target_type: 'USER',
-    target_id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    target_name: 'Trần Hoàng',
-    ip_address: '14.241.120.45',
-    status: 'SUCCESS',
-    details: 'Xác thực TOTP 2FA thành công khi đăng nhập Admin Console.',
-    created_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-  },
-];
+import { formatTargetType, isRiskyLog } from '../utils/auditLog.adapter';
+import { useAdminAuditLogs } from '../hooks/useAdminAuditLogs';
+import AuditActionBadge from '../components/AuditActionBadge';
+import AuditLogDetailModal from '../components/AuditLogDetailModal';
 
 export default function AdminAuditLogsPage() {
-  const [scope, setScope] = useState('CATALOG'); // 'CATALOG' | 'SYSTEM'
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [reloadTrigger, setReloadTrigger] = useState(0);
-
-  // Full filters
-  const [search, setSearch] = useState('');
-  const [actionFilter, setActionFilter] = useState('ALL');
-  const [actorIdFilter, setActorIdFilter] = useState('');
-  const [targetIdFilter, setTargetIdFilter] = useState('');
-  const [debouncedActorId, setDebouncedActorId] = useState('');
-  const [debouncedTargetId, setDebouncedTargetId] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [onlyWarnings, setOnlyWarnings] = useState(false);
-  const [selectedLog, setSelectedLog] = useState(null);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [targetDirectory, setTargetDirectory] = useState(() =>
-    isMockMode()
-      ? {
-          'prod-01912f31': 'iPhone 15 Pro Max 256GB',
-          'prod-01912f45': 'Tai nghe Bluetooth Air-Pro',
-          'cat-01912f20': 'Điện tử & Công nghệ',
-          '01912f31-7a1b-7c12-9c55-8b1c34a6d921': 'Taca Apple Flagship Store',
-        }
-      : {}
-  );
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedActorId(actorIdFilter.trim());
-      setDebouncedTargetId(targetIdFilter.trim());
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [actorIdFilter, targetIdFilter]);
-
-  useEffect(() => {
-    let isMounted = true;
-    Promise.allSettled([
-      adminCatalogApi.getAdminProducts({ page: 1, size: 100 }),
-      adminCatalogApi.getAdminCategories({ page: 1, size: 100 }),
-      getKycQueue({ status: 'ALL', size: 100 }),
-    ]).then(([prodRes, catRes, kycRes]) => {
-      if (!isMounted) return;
-      const next = {};
-      if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value?.data)) {
-        prodRes.value.data.forEach((p) => {
-          if (p.product_id && p.title) next[p.product_id] = p.title;
-        });
-      }
-      if (catRes.status === 'fulfilled' && Array.isArray(catRes.value?.data)) {
-        const walk = (nodes) => {
-          nodes.forEach((c) => {
-            const cid = c.category_id || c.id;
-            if (cid && c.name) next[cid] = c.name;
-            if (Array.isArray(c.children)) walk(c.children);
-          });
-        };
-        walk(catRes.value.data);
-      }
-      if (kycRes.status === 'fulfilled' && Array.isArray(kycRes.value?.data)) {
-        kycRes.value.data.forEach((s) => {
-          if (s.shop_id && s.shop_name) next[s.shop_id] = s.shop_name;
-        });
-      }
-      if (Object.keys(next).length > 0) {
-        setTargetDirectory((prev) => ({ ...prev, ...next }));
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const effectiveSystemSearch = scope === 'SYSTEM' ? search.trim() : '';
-
-  const triggerReload = () => {
-    setLoading(true);
-    setError(null);
-    setReloadTrigger((v) => v + 1);
-  };
-
-  useEffect(() => {
-    let isMounted = true;
-
-    if (scope === 'CATALOG') {
-      const params = {
-        page,
-        size: 15,
-        target_type: actionFilter !== 'ALL' ? actionFilter : undefined,
-      };
-
-      adminCatalogApi
-        .getCatalogAudits(params)
-        .then((res) => {
-          if (!isMounted) return;
-          const list = Array.isArray(res?.data) ? res.data : [];
-          const mapped = list.map((item, idx) => {
-            const rawTargetId = item.target_id || item.entity_id || '';
-            const explicitTargetName =
-              item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '';
-
-            return {
-              id: item._id || item.audit_id || `aud-${idx}`,
-              actor_id: item.actor_user_id || item.actor_id || '',
-              actor_name: formatActorDisplayName(item),
-              actor_email: item.actor_email || '',
-              actor_role: item.actor_role || 'CATALOG_ADMIN',
-              action: item.action || 'UPDATE',
-              target_type: item.target_type || item.entity_type || 'PRODUCT',
-              target_id: rawTargetId,
-              explicit_target_name: explicitTargetName,
-              target_name: explicitTargetName || `${formatTargetType(item.target_type || item.entity_type)}`,
-              ip_address: item.ip_address || '',
-              status: item.action === 'BLOCK' ? 'REJECTED' : 'SUCCESS',
-              details: formatAuditDetailsVi(item),
-              created_at: item.occurred_at || item.created_at || new Date().toISOString(),
-            };
-          });
-          setLogs(mapped);
-          setTotal(res?.meta?.total ?? mapped.length);
-          setLoading(false);
-        })
-        .catch((err) => {
-          if (!isMounted || isCancellation(err)) return;
-          if (isMockMode()) {
-            setLogs(DEFAULT_CATALOG_LOGS);
-            setTotal(DEFAULT_CATALOG_LOGS.length);
-          } else {
-            setLogs([]);
-            setTotal(0);
-            setError(getSafeErrorMessage(err, 'Không thể tải nhật ký kiểm toán Catalog.'));
-          }
-          setLoading(false);
-        });
-    } else {
-      const params = {
-        page,
-        size: 15,
-        action: actionFilter !== 'ALL' ? actionFilter : undefined,
-        from: fromDate ? new Date(`${fromDate}T00:00:00.000Z`).toISOString() : undefined,
-        to: toDate ? new Date(`${toDate}T23:59:59.999Z`).toISOString() : undefined,
-        actor_user_id: debouncedActorId || undefined,
-        target_id: debouncedTargetId || undefined,
-      };
-
-      getAuditLogs(params)
-        .then((res) => {
-          if (!isMounted) return;
-          const rawList = res?.data || [];
-          const list = rawList.map((item) => {
-            const explicitTargetName =
-              item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '';
-            return {
-              ...item,
-              id: item.id || item.event_id,
-              actor_name: formatActorDisplayName(item),
-              actor_email: item.actor_email || '',
-              explicit_target_name: explicitTargetName,
-              target_name: explicitTargetName || formatTargetType(item.target_type),
-              details: formatAuditDetailsVi(item),
-              created_at: item.created_at || item.occurred_at,
-            };
-          });
-          if (list.length === 0 && isMockMode()) {
-            const filtered = DEFAULT_DEMO_LOGS.filter((log) => {
-              const matchAction = actionFilter === 'ALL' || log.action.includes(actionFilter);
-              const qLower = effectiveSystemSearch.toLowerCase();
-              const matchSearch =
-                !effectiveSystemSearch ||
-                log.actor_email.toLowerCase().includes(qLower) ||
-                log.target_name.toLowerCase().includes(qLower) ||
-                log.details.toLowerCase().includes(qLower);
-              return matchAction && matchSearch;
-            });
-            setLogs(filtered);
-            setTotal(filtered.length);
-          } else {
-            setLogs(list);
-            setTotal(res?.meta?.total || list.length);
-          }
-          setLoading(false);
-        })
-        .catch((err) => {
-          if (!isMounted || isCancellation(err)) return;
-          if (isMockMode()) {
-            setLogs(DEFAULT_DEMO_LOGS);
-            setTotal(DEFAULT_DEMO_LOGS.length);
-          } else {
-            setLogs([]);
-            setTotal(0);
-            setError(getSafeErrorMessage(err, 'Không thể tải nhật ký kiểm toán hệ thống.'));
-          }
-          setLoading(false);
-        });
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, effectiveSystemSearch, debouncedActorId, debouncedTargetId]);
-
-  const resolvedLogs = useMemo(
-    () =>
-      logs.map((log) => ({
-        ...log,
-        target_name:
-          log.explicit_target_name ||
-          (log.target_id ? targetDirectory[log.target_id] : '') ||
-          log.target_name,
-      })),
-    [logs, targetDirectory]
-  );
-
-  const displayedLogs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const actorQ = actorIdFilter.trim().toLowerCase();
-    const targetQ = targetIdFilter.trim().toLowerCase();
-
-    return resolvedLogs.filter((log) => {
-      if (onlyWarnings && !isRiskyLog(log)) return false;
-      if (scope === 'CATALOG' && q) {
-        const hay = `${log.actor_email || ''} ${log.actor_name || ''} ${log.target_name || ''} ${log.action || ''} ${formatActionLabel(log.action)} ${log.details || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (actorQ) {
-        const actorHay = `${log.actor_name || ''} ${log.actor_email || ''} ${log.actor_id || ''}`.toLowerCase();
-        if (!actorHay.includes(actorQ)) return false;
-      }
-      if (targetQ) {
-        const targetHay = `${log.target_name || ''} ${log.target_type || ''} ${log.target_id || ''}`.toLowerCase();
-        if (!targetHay.includes(targetQ)) return false;
-      }
-      return true;
-    });
-  }, [scope, resolvedLogs, search, actorIdFilter, targetIdFilter, onlyWarnings]);
-
-  const warningCount = useMemo(
-    () => displayedLogs.filter((l) => isRiskyLog(l)).length,
-    [displayedLogs]
-  );
-
-  const handleResetFilters = () => {
-    setSearch('');
-    setActionFilter('ALL');
-    setActorIdFilter('');
-    setTargetIdFilter('');
-    setFromDate('');
-    setToDate('');
-    setOnlyWarnings(false);
-    setPage(1);
-  };
-
-  const applyDatePreset = (days) => {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(end.getDate() - days);
-    setFromDate(start.toISOString().slice(0, 10));
-    setToDate(end.toISOString().slice(0, 10));
-    setPage(1);
-  };
-
-  const handleExportCsv = () => {
-    if (displayedLogs.length === 0) return;
-    const headers = ['Thoi gian', 'Nguoi thuc hien', 'Email', 'Vai tro', 'Hanh dong', 'Doi tuong', 'Loai', 'IP', 'Chi tiet'];
-    const rows = displayedLogs.map((l) => [
-      l.created_at ? new Date(l.created_at).toLocaleString('vi-VN') : '',
-      l.actor_name || '',
-      l.actor_email || '',
-      l.actor_role || '',
-      formatActionLabel(l.action),
-      l.target_name || '',
-      formatTargetType(l.target_type),
-      l.ip_address || '',
-      l.details || '',
-    ]);
-    const csvContent = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${String(sanitizeExcelCell(cell)).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `nhat-ky-kiem-toan-${scope.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const getActionBadge = (action, status) => {
-    const label = formatActionLabel(action);
-    const upper = String(action || '').toUpperCase();
-    if (upper.includes('REJECT') || upper.includes('BLOCK') || upper.includes('REVOKE') || status === 'REJECTED') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-          {label}
-        </span>
-      );
-    }
-    if (upper.includes('SUSPEND') || upper.includes('NEEDS_INFO') || status === 'WARNING') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-          {label}
-        </span>
-      );
-    }
-    if (upper.includes('APPROV') || upper.includes('PUBLISH') || upper.includes('UNBLOCK') || status === 'SUCCESS') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          {label}
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-[#0A68FF] border border-blue-200">
-        {label}
-      </span>
-    );
-  };
+  const {
+    scope,
+    setScope,
+    loading,
+    error,
+    search,
+    setSearch,
+    actionFilter,
+    setActionFilter,
+    actorIdFilter,
+    setActorIdFilter,
+    targetIdFilter,
+    setTargetIdFilter,
+    fromDate,
+    setFromDate,
+    toDate,
+    setToDate,
+    onlyWarnings,
+    setOnlyWarnings,
+    selectedLog,
+    setSelectedLog,
+    page,
+    setPage,
+    total,
+    totalPages,
+    displayedLogs,
+    warningCount,
+    triggerReload,
+    handleResetFilters,
+    applyDatePreset,
+    handleExportCsv,
+  } = useAdminAuditLogs();
 
   return (
     <div className="space-y-5">
@@ -717,7 +167,6 @@ export default function AdminAuditLogsPage() {
 
       {/* Main Table Card */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        {/* Spacious 2-row Filter Toolbar + Quick Control Pills */}
         <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div className="relative">
@@ -769,11 +218,11 @@ export default function AdminAuditLogsPage() {
                 </>
               ) : (
                 <>
-                  <option value="ALL">Tất cả nhóm hành động</option>
+                  <option value="ALL">Tất cả loại đối tượng</option>
                   <option value="KYC">Thẩm định KYC gian hàng</option>
                   <option value="ROLE">Cấp / Thu hồi quyền</option>
-                  <option value="USER_STATUS">Khóa / Mở tài khoản</option>
-                  <option value="AUTH">Đăng nhập & Bảo mật 2FA</option>
+                  <option value="USER">Tài khoản người dùng</option>
+                  <option value="SHOP">Gian hàng</option>
                 </>
               )}
             </select>
@@ -803,7 +252,6 @@ export default function AdminAuditLogsPage() {
             />
           </div>
 
-          {/* Quick Control Row */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -955,7 +403,7 @@ export default function AdminAuditLogsPage() {
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {getActionBadge(log.action, log.status)}
+                        <AuditActionBadge action={log.action} status={log.status} />
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -1012,7 +460,7 @@ export default function AdminAuditLogsPage() {
             <span className="px-2 font-bold text-slate-700">{page}</span>
             <button
               type="button"
-              disabled={logs.length < 15}
+              disabled={page >= totalPages}
               onClick={() => setPage((p) => p + 1)}
               className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 disabled:opacity-40 cursor-pointer hover:bg-slate-50"
             >
@@ -1022,66 +470,7 @@ export default function AdminAuditLogsPage() {
         </div>
       </div>
 
-      {/* Modal xem chi tiết bản ghi kiểm toán */}
-      <Modal
-        isOpen={Boolean(selectedLog)}
-        onClose={() => setSelectedLog(null)}
-        title="Chi tiết bản ghi kiểm toán"
-        width="max-w-xl"
-      >
-        {selectedLog && (
-          <div className="space-y-4 text-[13px]">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div>{getActionBadge(selectedLog.action, selectedLog.status)}</div>
-              <div className="flex items-center gap-1.5 text-[12px] text-slate-500 font-mono">
-                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {selectedLog.created_at
-                    ? new Date(selectedLog.created_at).toLocaleString('vi-VN')
-                    : '—'}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
-                <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1">
-                  <User className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Người thực hiện</span>
-                </div>
-                <div className="font-bold text-slate-900 text-[14px]">{selectedLog.actor_name || '—'}</div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
-                <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1">
-                  <Target className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Đối tượng tác động</span>
-                </div>
-                <div className="font-bold text-slate-900 text-[14px]">{selectedLog.target_name || '—'}</div>
-                <div className="text-[12px] text-slate-500">{formatTargetType(selectedLog.target_type)}</div>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1">
-                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Nội dung / Lý do chi tiết</span>
-              </div>
-              <p className="m-0 text-slate-800 leading-relaxed whitespace-pre-wrap break-words">
-                {selectedLog.details || 'Không có ghi chú chi tiết.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
-              <span className="inline-flex items-center gap-1 font-mono">
-                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                IP: {selectedLog.ip_address || 'Không ghi nhận'}
-              </span>
-              <span className="font-mono">Mã sự kiện: {selectedLog.id}</span>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <AuditLogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
     </div>
   );
 }

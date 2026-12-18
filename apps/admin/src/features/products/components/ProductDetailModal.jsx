@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import {
   X,
   Store,
@@ -52,9 +52,16 @@ export default function ProductDetailModal({
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
-      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+  return (
+    <Modal
+      isOpen={isOpen && Boolean(product)}
+      onClose={onClose}
+      title="Chi tiết sản phẩm"
+      width="max-w-3xl"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 flex flex-col max-h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -205,7 +212,7 @@ export default function ProductDetailModal({
               </h4>
             </div>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                   <tr>
@@ -362,8 +369,7 @@ export default function ProductDetailModal({
           </div>
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

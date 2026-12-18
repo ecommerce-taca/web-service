@@ -45,6 +45,9 @@ export default function SearchScreen() {
     searchResult,
     isSearching,
     isRefetching,
+    isFetchingNextPage,
+    hasMore,
+    loadMore,
     isError,
     error,
     refetch,
@@ -553,12 +556,17 @@ export default function SearchScreen() {
                   ))}
                 </View>
 
-                {products.length < (searchResult?.total ?? 0) ? (
+                {hasMore ? (
                   <View className="mt-4">
                     <Button
-                      title={`Xem thêm (${products.length}/${searchResult.total})`}
+                      title={
+                        isFetchingNextPage
+                          ? 'Đang tải thêm...'
+                          : `Xem thêm (${products.length}/${searchResult?.total ?? products.length})`
+                      }
                       variant="outline"
-                      onPress={() => setPage((prev) => prev + 1)}
+                      disabled={isFetchingNextPage}
+                      onPress={loadMore}
                     />
                   </View>
                 ) : null}

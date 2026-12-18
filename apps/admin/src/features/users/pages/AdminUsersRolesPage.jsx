@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Check, X, AlertCircle, Shield, Loader2, UserSearch } from 'lucide-react';
+import { X, AlertCircle, Shield, Loader2, UserSearch } from 'lucide-react';
 import {
   getUserRoles,
   updateUserRole,
@@ -8,7 +8,7 @@ import {
 import { ADMIN_ROLE_LABELS_VI, getAdminRoleLabel } from '../../../services/admin-auth.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
-import { ConfirmDialog } from '@taca/ui-components';
+import { ConfirmDialog, useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const ROLE_OPTIONS = [
@@ -31,7 +31,7 @@ export default function AdminUsersRolesPage() {
   const [roleEditorUser, setRoleEditorUser] = useState(null);
   const [staffShopId, setStaffShopId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [toastMessage, setToastMessage] = useState('');
+  const { toast } = useToast();
 
   const [mfaModalConfig, setMfaModalConfig] = useState({
     isOpen: false,
@@ -42,8 +42,7 @@ export default function AdminUsersRolesPage() {
   const [statusConfirmTarget, setStatusConfirmTarget] = useState(null);
 
   const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 3000);
+    toast.success(msg);
   };
 
   const filteredUsers = useMemo(() => {
@@ -193,13 +192,6 @@ export default function AdminUsersRolesPage() {
         title="Quản lý tài khoản & phân quyền vận hành"
         description="Tra cứu người dùng theo User ID để xem danh sách vai trò hiện có, cấp/thu hồi vai trò hoặc đình chỉ/khôi phục tài khoản (yêu cầu xác thực 2FA)."
       />
-
-      {toastMessage && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[12px] font-bold flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {errorMessage && (
         <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-[12px] font-semibold flex items-center justify-between gap-2">

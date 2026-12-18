@@ -571,7 +571,15 @@ const CategoryLandingPage = () => {
 
       {/* Mobile Filter Drawer */}
       {isMobileFilterOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bộ lọc tìm kiếm"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setIsMobileFilterOpen(false);
+          }}
+          className="fixed inset-0 z-50 lg:hidden flex"
+        >
           <div 
             className="fixed inset-0 bg-taca-text-main/35 transition-opacity"
             onClick={() => setIsMobileFilterOpen(false)}

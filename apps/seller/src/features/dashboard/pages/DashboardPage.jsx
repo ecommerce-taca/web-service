@@ -28,9 +28,7 @@ import { getSellerOrders } from '../../orders/services/seller-order.api';
 import { sellerFinanceApi } from '../../finance/services/seller-finance.api';
 import { sellerProductApi } from '../../products/services/seller-product.api';
 import { getSellerInventory } from '../../inventory/services/seller-inventory.api';
-
-const formatCurrencyVnd = (amount) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(amount || 0));
+import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 
 const getRecent7DaysRange = () => {
   const to = new Date();

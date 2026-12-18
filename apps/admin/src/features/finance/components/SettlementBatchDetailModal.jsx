@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { createPortal } from 'react-dom';
 import { X, AlertTriangle, Building2 } from 'lucide-react';
+import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 
 export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetail, onRetry }) {
   useEffect(() => {
@@ -25,8 +26,7 @@ export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetai
     shops = []
   } = batchDetail;
 
-  const formatVnd = (val) =>
-    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
+  const formatVnd = formatCurrencyVnd;
 
   return createPortal(
     <div

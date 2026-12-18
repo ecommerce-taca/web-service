@@ -1,4 +1,5 @@
 import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
+import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 
 export const DEFAULT_CHECKOUT_WARNING_MESSAGE =
   'Một số thông tin đơn hàng đã thay đổi. Vui lòng kiểm tra lại trước khi đặt hàng.';
@@ -21,7 +22,7 @@ const parseStrictNonNegativeNumber = (value) => {
 const formatVnd = (value) => {
   const num = parseStrictNonNegativeNumber(value);
   if (num === null) return null;
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(num);
+  return formatCurrencyVnd(num);
 };
 
 const extractSafeToken = (value) => {

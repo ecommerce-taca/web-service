@@ -11,13 +11,13 @@ import {
 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
 import { Button } from '@taca/ui-components';
+import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 import {
   CHECKOUT_INTENT_MODES,
   saveCheckoutIntent,
 } from '../../checkout/utils/checkoutIntent';
 
-const formatCurrency = (amount) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(amount) || 0);
+const formatCurrency = formatCurrencyVnd;
 
 const CartItemThumbnail = ({ src, alt }) => {
   const [imgError, setImgError] = useState(false);

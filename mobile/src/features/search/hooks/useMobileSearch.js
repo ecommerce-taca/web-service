@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { catalogApi } from '../../home/services/catalog.api';
 import { useWishlist } from '../../products/hooks/useWishlist';
@@ -22,7 +22,6 @@ export function useMobileSearch() {
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
   const [isShowingResults, setIsShowingResults] = useState(shouldStartWithResults);
   const [sort, setSort] = useState('relevance');
-  const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({
     ...EMPTY_FILTERS,
     category: initialCategory,
@@ -56,15 +55,19 @@ export function useMobileSearch() {
   });
 
   const {
-    data: searchResult,
+    data: infiniteResult,
     isLoading: isSearching,
     isRefetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
     isError,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['search', 'products', submittedQuery, sort, filters, page],
-    queryFn: ({ signal }) =>
+  } = useInfiniteQuery({
+    queryKey: ['search', 'products', submittedQuery, sort, filters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
       catalogApi.searchProducts(
         {
           q: submittedQuery,
@@ -73,13 +76,56 @@ export function useMobileSearch() {
           minPrice: filters.minPrice || undefined,
           maxPrice: filters.maxPrice || undefined,
           sort,
-          page: 1,
-          size: page * PAGE_SIZE,
+          page: pageParam,
+          size: PAGE_SIZE,
         },
         { signal }
       ),
+    getNextPageParam: (lastPage, allPages) => {
+      const loadedCount = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
+      const total = lastPage?.total ?? 0;
+      const lastCount = lastPage?.items?.length || 0;
+      if (lastCount < PAGE_SIZE || loadedCount >= total) return undefined;
+      return allPages.length + 1;
+    },
     enabled: isShowingResults,
   });
+
+  const setPage = useCallback(() => {
+    // Kept for backwards compatibility; useInfiniteQuery resets automatically on queryKey change.
+  }, []);
+
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const products = useMemo(() => {
+    const pages = infiniteResult?.pages || [];
+    const seen = new Set();
+    const merged = [];
+    for (const p of pages) {
+      for (const item of p?.items || []) {
+        const key = item?.id ?? item?.product_id;
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [infiniteResult]);
+
+  const searchResult = useMemo(() => {
+    const firstPage = infiniteResult?.pages?.[0];
+    const lastPage = infiniteResult?.pages?.[infiniteResult.pages.length - 1];
+    if (!firstPage) return undefined;
+    return {
+      ...lastPage,
+      items: products,
+      total: lastPage?.total ?? firstPage?.total ?? products.length,
+    };
+  }, [infiniteResult, products]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -129,14 +175,14 @@ export function useMobileSearch() {
     return map;
   }, [categories]);
 
-  const products = searchResult?.items || [];
-
-
   return {
     categories,
     searchResult,
     isSearching,
     isRefetching,
+    isFetchingNextPage,
+    hasMore: Boolean(hasNextPage),
+    loadMore,
     isError,
     error,
     refetch,

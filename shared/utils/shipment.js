@@ -6,6 +6,11 @@
 import { getSafeErrorMessage, isCancellation } from './error-normalizer';
 
 export const SHIPMENT_STATUS_META = {
+  NOT_CREATED: {
+    label: 'Chưa tạo vận đơn',
+    badgeClass: 'text-slate-600 bg-slate-100 border-slate-200',
+    dotClass: 'bg-slate-400',
+  },
   PENDING_RECONCILIATION: {
     label: 'Đang đối soát vận đơn',
     badgeClass: 'text-amber-700 bg-amber-50 border-amber-200',

@@ -143,7 +143,7 @@ export default function SkuMatrixStep({
       )}
 
       <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-        <div className="max-h-[45vh] overflow-y-auto">
+        <div className="max-h-[45vh] overflow-y-auto overflow-x-auto">
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider sticky top-0 z-10">
