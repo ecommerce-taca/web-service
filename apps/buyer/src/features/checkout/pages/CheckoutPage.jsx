@@ -9,7 +9,10 @@ import DeliveryAddressModal from '../components/DeliveryAddressModal';
 import ApplyVoucherModal from '../components/ApplyVoucherModal';
 import VnpayQrModal from '../components/VnpayQrModal';
 import { AlertBanner, Button, useToast } from '@taca/ui-components';
-import { Check, AlertTriangle, LogIn, MapPin, Package, Plus, RefreshCw } from 'lucide-react';
+import CheckoutItemsSection from '../components/CheckoutItemsSection';
+import CheckoutPaymentSection from '../components/CheckoutPaymentSection';
+import CheckoutSummarySidebar from '../components/CheckoutSummarySidebar';
+import { AlertTriangle, LogIn, MapPin, Plus, RefreshCw } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
@@ -26,29 +29,6 @@ import {
   loadAddressesData,
   resolveCheckoutBreakdown,
 } from '../utils/checkoutSubmission';
-
-function CheckoutItemThumb({ src, alt }) {
-  const [failedSrc, setFailedSrc] = useState(null);
-  const showImage = Boolean(src) && failedSrc !== src;
-  return (
-    <div className="w-20 h-20 bg-slate-50 rounded-lg flex-shrink-0 overflow-hidden border border-taca-border flex items-center justify-center">
-      {showImage ? (
-        <img
-          src={src}
-          alt={alt}
-          width={80}
-          height={80}
-          loading="lazy"
-          decoding="async"
-          onError={() => setFailedSrc(src)}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <Package className="w-7 h-7 text-slate-300" aria-hidden="true" />
-      )}
-    </div>
-  );
-}
 
 const formatCurrency = (value) => {
   const num = Number(value);
@@ -810,195 +790,39 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
               )}
             </div>
 
-            {/* 2. Sản phẩm & Vận chuyển */}
-            <div className="bg-white rounded-lg p-4 sm:p-6 shadow-sm border border-taca-border">
-              <h2 className="text-[14px] font-extrabold text-taca-text-main uppercase mb-6">2. SẢN PHẨM & VẬN CHUYỂN</h2>
-              
-              <div className="space-y-6">
-                {items.length === 0 ? (
-                  <p className="text-sm text-taca-text-muted">Chưa có sản phẩm nào được chọn.</p>
-                ) : (
-                  items.map(item => (
-                    <div key={item.id} className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 last:border-0 last:pb-0">
-                      <div className="flex items-start min-w-0">
-                        <CheckoutItemThumb src={item.image} alt={item.name} />
-                        <div className="ml-3 sm:ml-4 flex flex-col pt-1 min-w-0">
-                          <h3 className="text-[13px] font-bold text-taca-text-main line-clamp-2 leading-snug break-words">{item.name}</h3>
-                          <p className="text-[11px] font-medium text-taca-text-muted mt-1 break-words">{item.variant} - SL: {item.quantity}</p>
-                        </div>
-                      </div>
-                      <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right">
-                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(item.price * item.quantity)}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+            <CheckoutItemsSection
+              items={items}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              breakdown={breakdown}
+              formatCurrency={formatCurrency}
+            />
 
-              <div className="mt-6 pt-4 border-t border-taca-border">
-                <p className="text-[12px] font-bold text-slate-600 flex items-center gap-1.5">
-                  {previewLoading ? (
-                    <span>Đang tính phí vận chuyển từ hệ thống...</span>
-                  ) : previewError ? (
-                    <span className="text-amber-700">Chưa thể xác định phí vận chuyển. Vui lòng thử tạm tính lại.</span>
-                  ) : !breakdown.hasValidPreview ? (
-                    <span>Phí vận chuyển tiêu chuẩn sẽ được tính sau khi chọn địa chỉ nhận hàng.</span>
-                  ) : breakdown.shippingFee === 0 ? (
-                    <span className="text-emerald-600 flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Miễn phí vận chuyển tiêu chuẩn</span>
-                    </span>
-                  ) : breakdown.shippingFee !== null ? (
-                    <span className="text-emerald-700">
-                      Phí vận chuyển dự kiến: {formatCurrency(breakdown.shippingFee)}
-                    </span>
-                  ) : (
-                    <span>Phí vận chuyển sẽ được xác nhận theo đơn vị vận chuyển.</span>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            {/* 3. Phương thức thanh toán - Đã XÓA Thẻ quốc tế theo yêu cầu */}
-            <div className="bg-white rounded-lg p-6 shadow-sm border border-taca-border">
-              <h2 className="text-[14px] font-extrabold text-taca-text-main uppercase mb-4">3. PHƯƠNG THỨC THANH TOÁN</h2>
-              <div className="flex flex-wrap gap-4">
-                {['COD', 'VNPAY QR'].map(method => (
-                  <button
-                    key={method}
-                    type="button"
-                    onClick={() => setPaymentMethod(method)}
-                    className={`px-5 py-2.5 border rounded-lg flex items-center transition-colors cursor-pointer ${
-                      paymentMethod === method 
-                        ? 'border-taca-primary bg-indigo-50/50 text-taca-primary font-bold' 
-                        : 'border-taca-border bg-white text-taca-text-muted hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className={`w-3.5 h-3.5 rounded-full mr-2.5 flex items-center justify-center border ${
-                      paymentMethod === method ? 'border-taca-primary' : 'border-slate-300'
-                    }`}>
-                      {paymentMethod === method && <span className="w-2 h-2 bg-taca-primary rounded-full"></span>}
-                    </span>
-                    <span className="text-[13px] font-medium">{method}</span>
-                  </button>
-                ))}
-              </div>
-
-              {isMockMode() && (
-                <div className="mt-6">
-                  <label htmlFor="order-notes" className="text-[12px] font-bold text-taca-text-main block mb-2">Lời nhắn cho người bán</label>
-                  <textarea 
-                    id="order-notes"
-                    value={orderNote}
-                    onChange={(e) => setOrderNote(e.target.value)}
-                    placeholder="Nhập ghi chú giao hàng hoặc dặn dò shop..."
-                    className="w-full border border-taca-border bg-white rounded-lg p-3 text-[12px] font-medium text-taca-text-main focus:outline-none focus:ring-1 focus:ring-taca-primary focus:border-taca-primary resize-none"
-                    rows="3"
-                  ></textarea>
-                </div>
-              )}
-            </div>
+            <CheckoutPaymentSection
+              paymentMethod={paymentMethod}
+              setPaymentMethod={setPaymentMethod}
+              orderNote={orderNote}
+              setOrderNote={setOrderNote}
+            />
           </div>
 
-          {/* Right Column: Order Summary */}
-          <div className="w-full lg:w-[380px] bg-white rounded-lg p-6 shadow-sm border border-taca-border flex flex-col flex-shrink-0">
-            <div className="flex justify-between items-center mb-6">
-              <h2 className="text-[14px] font-extrabold text-taca-text-main uppercase">ĐƠN HÀNG CỦA BẠN</h2>
-              <button 
-                type="button"
-                onClick={() => setIsVoucherModalOpen(true)}
-                className="text-taca-primary border border-taca-border rounded-lg px-3 py-1 text-[11px] font-bold hover:bg-indigo-50 transition-colors cursor-pointer bg-transparent"
-              >
-                {(selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) ? 'Đổi voucher' : 'Chọn voucher'}
-              </button>
-            </div>
-            
-            <div className="space-y-3 mb-6 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-taca-text-muted">Tạm tính ({items.length} món)</span>
-                <span className="font-bold text-taca-text-main">
-                  {formatCurrency(breakdown.subtotal)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-taca-text-muted">Phí vận chuyển</span>
-                <span className="font-bold text-taca-text-main">
-                  {previewLoading ? (
-                    <span className="text-slate-500 font-medium">Đang tính...</span>
-                  ) : !breakdown.hasValidPreview || breakdown.shippingFee === null ? (
-                    <span className="text-slate-500 font-medium">Chưa xác định</span>
-                  ) : breakdown.shippingFee === 0 ? (
-                    <span className="text-emerald-600">Miễn phí</span>
-                  ) : (
-                    formatCurrency(breakdown.shippingFee)
-                  )}
-                </span>
-              </div>
-              {breakdown.hasValidPreview && breakdown.discount !== null && (
-                <div className={`flex justify-between ${breakdown.discount > 0 ? 'text-emerald-600' : 'text-taca-text-muted'}`}>
-                  <span>Giảm giá voucher</span>
-                  <span className="font-bold">
-                    {breakdown.discount > 0
-                      ? `- ${formatCurrency(breakdown.discount)}`
-                      : formatCurrency(0)}
-                  </span>
-                </div>
-              )}
-              {!breakdown.hasValidPreview && (selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) && (
-                <div className="flex justify-between text-taca-text-muted">
-                  <span>Voucher đã chọn</span>
-                  <span className="font-medium text-slate-500">Chờ tạm tính</span>
-                </div>
-              )}
-              {breakdown.hasValidPreview && breakdown.tax !== null && breakdown.tax > 0 && (
-                <div className="flex justify-between text-taca-text-muted">
-                  <span>Thuế VAT (đã bao gồm)</span>
-                  <span className="font-medium text-taca-text-main">
-                    {formatCurrency(breakdown.tax)}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-taca-border pt-4 mb-6">
-              <div className="flex justify-between items-center">
-                <span className="text-[14px] font-extrabold text-taca-text-main">Tổng thanh toán</span>
-                <span className="text-[20px] font-extrabold text-taca-sale">
-                  {previewLoading ? (
-                    <span className="text-[15px] font-bold text-slate-500">Đang tạm tính...</span>
-                  ) : breakdown.hasValidPreview ? (
-                    formatCurrency(breakdown.grandTotal)
-                  ) : (
-                    <span className="text-[15px] font-bold text-slate-600">Chưa tạm tính</span>
-                  )}
-                </span>
-              </div>
-              {!previewLoading && !breakdown.hasValidPreview && (
-                <p className="text-[11px] text-slate-500 mt-1.5 mb-0">
-                  {previewError
-                    ? 'Không thể tải tạm tính từ máy chủ. Nhấn "Thử lại" hoặc kiểm tra lại trước khi đặt hàng.'
-                    : !canFetchAccountData
-                      ? 'Vui lòng đăng nhập để hệ thống tạm tính phí vận chuyển và ưu đãi.'
-                      : !selectedAddressId
-                        ? 'Vui lòng chọn địa chỉ nhận hàng để tạm tính chi tiết.'
-                        : 'Đang chờ đồng bộ giỏ hàng để tạm tính.'}
-                </p>
-              )}
-            </div>
-
-            <Button 
-              variant="primary"
-              onClick={handlePlaceOrder}
-              disabled={items.length === 0 || isSubmitting || Boolean(pendingPaymentNotice) || Boolean(pendingPayment?.paymentId)}
-              className="w-full h-12 text-[14px] font-bold rounded-[8px] uppercase tracking-wider"
-            >
-              {isSubmitting ? 'Đang xử lý...' : !canFetchAccountData ? 'Đăng nhập để đặt hàng' : 'Đặt hàng ngay'}
-            </Button>
-            
-            <p className="text-[11px] font-medium text-taca-text-muted text-center mt-4">
-              Bằng việc đặt hàng, bạn đồng ý với Điều khoản Taca và Chính sách bảo vệ người mua.
-            </p>
-          </div>
+          <CheckoutSummarySidebar
+            items={items}
+            breakdown={breakdown}
+            previewLoading={previewLoading}
+            previewError={previewError}
+            canFetchAccountData={canFetchAccountData}
+            selectedAddressId={selectedAddressId}
+            selectedShopVouchers={selectedShopVouchers}
+            selectedTacaVoucher={selectedTacaVoucher}
+            selectedFreeshipVoucher={selectedFreeshipVoucher}
+            isSubmitting={isSubmitting}
+            pendingPaymentNotice={pendingPaymentNotice}
+            pendingPayment={pendingPayment}
+            onOpenVoucherModal={() => setIsVoucherModalOpen(true)}
+            onPlaceOrder={handlePlaceOrder}
+            formatCurrency={formatCurrency}
+          />
         </div>
       </div>
 

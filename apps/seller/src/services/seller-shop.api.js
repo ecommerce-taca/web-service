@@ -1,224 +1,19 @@
 import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
+import { calculateFileSha256 } from '../../../../shared/utils/file-hash';
+
+export { calculateFileSha256 };
 import { toBackendPhone } from '../../../../shared/utils/phone';
 
-/**
- * Key lưu mock state trong localStorage
- */
-const STORAGE_KEY_SHOP = 'taca_seller_shop_data';
-const STORAGE_KEY_ONBOARDING = 'taca_seller_onboarding_data';
-const STORAGE_KEY_KYC_DOCS = 'taca_seller_kyc_documents';
-
-/**
- * Dữ liệu mặc định ban đầu cho Shop Seller (khớp đặc tả auth-user.md §2.27)
- */
-const DEFAULT_SHOP_DATA = {
-  id: '01912f49-7a1b-7c12-9c55-8b1c34a6d921',
-  name: 'Taca Apple Flagship Store',
-  slug: 'taca-apple-store',
-  business_name: 'Công ty TNHH Bán lẻ Apple Việt Nam',
-  tax_code: '0312345678',
-  tax_code_masked: '031*****78',
-  description: 'Nhà phân phối ủy quyền chính hãng của Apple tại Việt Nam. Cam kết 100% hàng mới nguyên seal, bảo hành chính hãng 12 tháng.',
-  logo_url: 'https://images.unsplash.com/photo-1611186871348-b1ce696e52c9?w=200&h=200&fit=crop',
-  status: 'ACTIVE',
-  kyc_status: 'APPROVED',
-  warehouse_summary: {
-    warehouse_name: 'Kho Tổng Thủ Đức',
-    contact_name: 'Nguyễn Minh Anh',
-    contact_phone: '+84901234567',
-    district: 'TP Thủ Đức',
-    province: 'TP. Hồ Chí Minh',
-    line1: 'Khu Công Nghệ Cao, Xa lộ Hà Nội',
-    line2: 'Kho B5, Cổng số 2',
-    ward: 'Hiệp Phú',
-    postal_code: '700000',
-    carrier_preferences: ['GHTK', 'GHN', 'SPX'],
-    cod_enabled: true,
-  },
-  bank_summary: {
-    bank_code: 'NCB',
-    bank_name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
-    account_name: 'NGUYEN VAN A',
-    account_number_masked: '********2198',
-    verified: true,
-  },
-  created_at: '2026-08-01T09:00:00Z',
-  updated_at: '2026-08-30T09:00:00Z',
-};
-
-/**
- * Dữ liệu mặc định ban đầu cho Onboarding (khớp đặc tả auth-user.md §2.20)
- */
-const DEFAULT_ONBOARDING_DATA = {
-  shop_id: '01912f49-7a1b-7c12-9c55-8b1c34a6d921',
-  current_step: 'KYC',
-  steps: [
-    { key: 'PROFILE', completed: true },
-    { key: 'KYC', completed: true },
-    { key: 'WAREHOUSE', completed: true },
-    { key: 'BANK', completed: true },
-    { key: 'FIRST_PRODUCT', completed: true },
-  ],
-  shop_status: 'ACTIVE',
-  kyc_status: 'APPROVED',
-  blockers: [],
-};
-
-const getCurrentUser = () => {
-  try {
-    const raw = localStorage.getItem('taca_user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-};
-
-const getStoredShop = () => {
-  try {
-    const user = getCurrentUser();
-    // 1. Nếu có user đang đăng nhập, ưu tiên tìm shop của chính user đó
-    if (user?.id) {
-      const userShopRaw = localStorage.getItem(`${STORAGE_KEY_SHOP}_${user.id}`);
-      if (userShopRaw) return JSON.parse(userShopRaw);
-    }
-
-    const raw = localStorage.getItem(STORAGE_KEY_SHOP);
-    if (raw) {
-      const shop = JSON.parse(raw);
-      // Nếu shop trong storage thuộc về user khác mà user hiện tại đang login -> user hiện tại chưa có shop
-      if (user?.id && shop.owner_user_id && shop.owner_user_id !== user.id) {
-        return {
-          id: null,
-          name: '',
-          status: 'DRAFT',
-          kyc_status: 'NOT_REGISTERED',
-        };
-      }
-      return shop;
-    }
-
-    // Nếu có user đang đăng nhập nhưng không có vai trò SELLER và chưa có shop
-    if (user?.id && !user.roles?.includes('SELLER')) {
-      return {
-        id: null,
-        name: '',
-        status: 'DRAFT',
-        kyc_status: 'NOT_REGISTERED',
-      };
-    }
-  } catch (err) {
-    console.error('Lỗi đọc mock shop data:', err);
-  }
-  return { ...DEFAULT_SHOP_DATA };
-};
-
-const saveStoredShop = (data) => {
-  try {
-    const user = getCurrentUser();
-    if (user?.id) {
-      localStorage.setItem(`${STORAGE_KEY_SHOP}_${user.id}`, JSON.stringify(data));
-    } else {
-      localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(data));
-    }
-  } catch (err) {
-    console.error('Lỗi lưu mock shop data:', err);
-  }
-};
-
-const getStoredOnboarding = () => {
-  try {
-    const user = getCurrentUser();
-    if (user?.id) {
-      const userOnboardingRaw = localStorage.getItem(`${STORAGE_KEY_ONBOARDING}_${user.id}`);
-      if (userOnboardingRaw) return JSON.parse(userOnboardingRaw);
-
-      // Nếu user có id nhưng chưa có onboarding riêng -> kiểm tra trạng thái shop của user đó
-      const userShop = getStoredShop();
-      if (!userShop?.id || userShop.status === 'NOT_REGISTERED' || userShop.kyc_status === 'NOT_REGISTERED') {
-        return {
-          shop_id: null,
-          current_step: 'PROFILE',
-          steps: [
-            { key: 'PROFILE', completed: false },
-            { key: 'KYC', completed: false },
-            { key: 'WAREHOUSE', completed: false },
-            { key: 'BANK', completed: false },
-            { key: 'FIRST_PRODUCT', completed: false },
-          ],
-          shop_status: 'DRAFT',
-          kyc_status: 'NOT_REGISTERED',
-          blockers: ['SHOP_NOT_REGISTERED'],
-        };
-      }
-
-      // Nếu shop đang tồn tại nhưng chưa có file lưu riêng
-      return {
-        shop_id: userShop.id,
-        owner_user_id: user.id,
-        current_step: 'PROFILE',
-        steps: [
-          { key: 'PROFILE', completed: false },
-          { key: 'KYC', completed: false },
-          { key: 'WAREHOUSE', completed: false },
-          { key: 'BANK', completed: false },
-          { key: 'FIRST_PRODUCT', completed: false },
-        ],
-        shop_status: userShop.status || 'DRAFT',
-        kyc_status: userShop.kyc_status || 'DRAFT',
-        blockers: ['KYC_DOCUMENT_REQUIRED'],
-      };
-    }
-
-    const raw = localStorage.getItem(STORAGE_KEY_ONBOARDING);
-    if (raw) return JSON.parse(raw);
-  } catch (err) {
-    console.error('Lỗi đọc mock onboarding data:', err);
-  }
-  return { ...DEFAULT_ONBOARDING_DATA };
-};
-
-const saveStoredOnboarding = (data) => {
-  try {
-    const user = getCurrentUser();
-    if (user?.id) {
-      localStorage.setItem(`${STORAGE_KEY_ONBOARDING}_${user.id}`, JSON.stringify(data));
-    } else {
-      localStorage.setItem(STORAGE_KEY_ONBOARDING, JSON.stringify(data));
-    }
-  } catch (err) {
-    console.error('Lỗi lưu mock onboarding data:', err);
-  }
-};
-
-const getStoredKycDocs = () => {
-  try {
-    const user = getCurrentUser();
-    if (user?.id) {
-      const userRaw = localStorage.getItem(`${STORAGE_KEY_KYC_DOCS}_${user.id}`);
-      if (userRaw) return JSON.parse(userRaw);
-      // Khi user đã đăng nhập nhưng chưa có tài liệu KYC riêng, trả về mảng rỗng để không lấy nhầm của user khác
-      return [];
-    }
-    const raw = localStorage.getItem(STORAGE_KEY_KYC_DOCS);
-    if (raw) return JSON.parse(raw);
-  } catch (err) {
-    console.error('Lỗi đọc mock kyc docs:', err);
-  }
-  return [];
-};
-
-const saveStoredKycDocs = (docs) => {
-  try {
-    const user = getCurrentUser();
-    if (user?.id) {
-      localStorage.setItem(`${STORAGE_KEY_KYC_DOCS}_${user.id}`, JSON.stringify(docs));
-    } else {
-      localStorage.setItem(STORAGE_KEY_KYC_DOCS, JSON.stringify(docs));
-    }
-  } catch (err) {
-    console.error('Lỗi lưu mock kyc docs:', err);
-  }
-};
+import {
+  STORAGE_KEY_SHOP,
+  getCurrentUser,
+  getStoredShop,
+  saveStoredShop,
+  getStoredOnboarding,
+  saveStoredOnboarding,
+  getStoredKycDocs,
+  saveStoredKycDocs,
+} from './seller-shop.mock';
 
 // ==========================================
 // 1. POST /users/register-seller (§2.19)
@@ -463,25 +258,6 @@ export const updateOnboardingWarehouse = async ({
 const ALLOWED_KYC_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
 const MAX_KYC_FILE_SIZE = 10 * 1024 * 1024; // 10 MiB (10485760 bytes theo §2.23)
 
-/**
- * Tính toán mã băm SHA-256 (64 hex characters) thực tế từ nội dung File
- */
-export const calculateFileSha256 = async (file) => {
-  if (!file) return 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-  try {
-    if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
-      const buffer = await file.arrayBuffer();
-      const hashBuffer = await window.crypto.subtle.digest('SHA-256', buffer);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    }
-  } catch (err) {
-    console.warn('Lỗi khi tính SHA-256 bằng Web Crypto API:', err);
-  }
-  // Chuỗi hex 64 ký tự chuẩn mực nếu môi trường không có SubtleCrypto
-  return Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-};
-
 export const presignKycDocument = async ({ document_type, file_name, filename, content_type, size_bytes, sha256 }) => {
   if (size_bytes && size_bytes > MAX_KYC_FILE_SIZE) {
     throw new Error('Tệp tài liệu vượt quá dung lượng tối đa cho phép (10 MB). Vui lòng nén hoặc chọn tệp khác.');
@@ -585,6 +361,53 @@ export const completeKycDocument = async ({
 
   saveStoredKycDocs(updatedDocs);
   return res?.data ?? res;
+};
+
+/**
+ * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT S3/MinIO -> complete -> refresh danh sách.
+ * Giữ UI page không gọi trực tiếp fetch().
+ */
+export const uploadKycDocumentFile = async (file, documentType) => {
+  const contentType = file.type || 'application/pdf';
+  const sha256 = await calculateFileSha256(file);
+
+  const presign = await presignKycDocument({
+    document_type: documentType,
+    file_name: file.name,
+    filename: file.name,
+    content_type: contentType,
+    size_bytes: file.size,
+    sha256,
+  });
+
+  if (presign?.upload_url && !presign.upload_url.includes('storage.example')) {
+    const uploadHeaders = {
+      'Content-Type': contentType,
+      ...(presign.required_headers || {}),
+    };
+    const s3Res = await fetch(presign.upload_url, {
+      method: 'PUT',
+      body: file,
+      headers: uploadHeaders,
+    });
+    if (!s3Res.ok && s3Res.status !== 0) {
+      throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
+    }
+  }
+
+  await completeKycDocument({
+    document_id: presign.document_id,
+    object_key: presign.object_key || presign.s3_key,
+    s3_key: presign.object_key || presign.s3_key,
+    size_bytes: file.size,
+    content_type: contentType,
+    sha256,
+    document_type: documentType,
+    file_name: file.name,
+    filename: file.name,
+  });
+
+  return getKycDocuments();
 };
 
 // ==========================================
