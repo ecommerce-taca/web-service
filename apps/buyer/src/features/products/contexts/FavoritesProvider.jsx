@@ -3,7 +3,8 @@ import PropTypes from 'prop-types';
 import { useToast } from '@taca/ui-components';
 import { FavoritesContext } from './FavoritesContext';
 import { useAuth } from '../../auth/hooks/useAuth';
-import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import { favoritesApi } from '../services/favorites.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import {
   applyOptimisticFavoriteToggle,
   executeFavoritesServerSync,
@@ -13,8 +14,6 @@ import {
 } from '../utils/favoritesSync';
 
 const STORAGE_KEY = 'taca_user_favorites';
-// Backend: GET /users/me/favorites trả tối đa 100/trang (docs auth-user), đủ cho danh sách yêu thích của một người
-const SERVER_PAGE_SIZE = 100;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const readLocalFavorites = () => {
@@ -32,16 +31,6 @@ const readLocalFavorites = () => {
 };
 
 const idOf = (item) => String(item?.id || item?.product_id || '');
-
-// Gọi thẳng API (favorites.api.js ghi kèm dữ liệu demo vào localStorage và nuốt lỗi → không dùng ở đây)
-const serverFavorites = {
-  list: (config = {}) =>
-    apiClient.get('/users/me/favorites', { params: { page: 1, size: SERVER_PAGE_SIZE }, ...config }),
-  add: (productId, config = {}) =>
-    apiClient.post('/users/me/favorites', { product_id: productId }, config),
-  remove: (productId, config = {}) =>
-    apiClient.delete(`/users/me/favorites/${productId}`, config),
-};
 
 // Product Catalog item → shape mà ProductCard/WishlistPage đang dùng
 const toFavoriteItem = (p) => ({
@@ -137,8 +126,8 @@ export const FavoritesProvider = ({ children }) => {
       isStale,
       currentFavorites: favoritesRef.current,
       uuidRegex: UUID_RE,
-      fetchServerList: () => serverFavorites.list({ signal: controller.signal }),
-      addServerFavorite: (id) => serverFavorites.add(id, { signal: controller.signal }),
+      fetchServerList: () => favoritesApi.list({ signal: controller.signal }),
+      addServerFavorite: (id) => favoritesApi.add(id, { signal: controller.signal }),
       hydrateItems: (ids) => hydrate(ids, controller.signal),
       onMerged: (merged) => {
         setFavorites((latestFavorites) => {
@@ -229,8 +218,8 @@ export const FavoritesProvider = ({ children }) => {
       const capturedSessionGen = sessionGenerationRef.current;
 
       const call = optimistic.wasExisting
-        ? serverFavorites.remove(productId)
-        : serverFavorites.add(productId);
+        ? favoritesApi.remove(productId)
+        : favoritesApi.add(productId);
       call.catch((e) => {
         console.error('Failed to sync favorite', e);
         handleFavoriteMutationError({
@@ -278,7 +267,7 @@ export const FavoritesProvider = ({ children }) => {
       mutationVersionRef.current.set(targetId, nextVersion);
       const capturedSessionGen = sessionGenerationRef.current;
 
-      serverFavorites.remove(productId).catch((e) => {
+      favoritesApi.remove(productId).catch((e) => {
         console.error('Failed to remove favorite', e);
         handleFavoriteMutationError({
           err: e,

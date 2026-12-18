@@ -1,0 +1,327 @@
+import { useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { formatAddressSummary } from '../../account/services/account-mapper';
+import { addressApi } from '../../account/services/address.api';
+import { CART_QUERY_KEY, useCart } from '../../cart/hooks/useCart';
+import { groupCartItemsByShop } from '../../cart/services/cart-mapper';
+import { ORDERS_PENDING_COUNT_KEY } from './useOrders';
+import { orderApi } from '../services/order.api';
+import {
+  createCheckoutIdempotencyKey,
+  evaluateVoucherSelection,
+  formatCheckoutSubmitError,
+  resolveCheckoutNextRoute,
+  shouldPreserveCheckoutIdempotencyKey,
+} from '../services/order-mapper';
+import { getSafeErrorMessage, isMockMode } from '../../../lib/api';
+
+export function useMobileCheckout({ userScopeKey } = {}) {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const queryClient = useQueryClient();
+
+  const { cartId, items: cartItems, isLoading: isLoadingCart } = useCart();
+
+  const requestedIds = useMemo(() => {
+    const raw = typeof params.itemIds === 'string' ? params.itemIds : '';
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [params.itemIds]);
+
+  const checkoutItems = useMemo(() => {
+    const available = cartItems.filter((item) => item.available);
+    if (requestedIds.length === 0) return available;
+    const set = new Set(requestedIds);
+    return available.filter((item) => set.has(item.id) || set.has(item.itemId));
+  }, [cartItems, requestedIds]);
+
+  const shopGroups = useMemo(
+    () => groupCartItemsByShop(checkoutItems),
+    [checkoutItems]
+  );
+
+  const [selectedAddressIdOverride, setSelectedAddressIdOverride] = useState(null);
+  const [addressModalVisible, setAddressModalVisible] = useState(false);
+  const [voucherModalVisible, setVoucherModalVisible] = useState(false);
+  const [selectedVoucherIds, setSelectedVoucherIds] = useState([]);
+  const [draftVoucherIds, setDraftVoucherIds] = useState([]);
+  const [paymentMethod, setPaymentMethod] = useState('COD'); // 'COD' | 'VNPAY'
+  const [submitError, setSubmitError] = useState('');
+
+  // Giữ Idempotency-Key ổn định theo payload cho retry an toàn
+  const idempotencyRef = useRef({ fingerprint: '', key: '' });
+  const submittingRef = useRef(false);
+
+  const selectedItemIds = useMemo(
+    () => checkoutItems.map((i) => i.itemId || i.id),
+    [checkoutItems]
+  );
+
+  const shopSubtotals = useMemo(
+    () =>
+      checkoutItems.reduce((acc, item) => {
+        if (item?.shopId) {
+          acc[item.shopId] =
+            (acc[item.shopId] || 0) + Number(item.lineTotal ?? item.price * item.quantity);
+        }
+        return acc;
+      }, {}),
+    [checkoutItems]
+  );
+
+  const {
+    data: addresses = [],
+    isLoading: isLoadingAddresses,
+    isError: isAddressesError,
+    error: addressesErrorObj,
+    refetch: refetchAddresses,
+  } = useQuery({
+    queryKey: ['account', 'addresses', userScopeKey],
+    queryFn: () => addressApi.getAddresses(),
+  });
+
+  const {
+    data: availableVouchers = [],
+    isError: isVouchersError,
+    refetch: refetchVouchers,
+  } = useQuery({
+    queryKey: ['checkout', 'vouchers', userScopeKey, cartId || '', selectedItemIds.join(',')],
+    queryFn: () =>
+      orderApi.getAvailableVouchers({
+        cartId,
+        itemIds: selectedItemIds,
+      }),
+    enabled: checkoutItems.length > 0,
+  });
+
+  const selectedAddress = useMemo(() => {
+    if (selectedAddressIdOverride) {
+      const found = addresses.find((a) => a.id === selectedAddressIdOverride);
+      if (found) return found;
+    }
+    return addresses.find((a) => a.is_default) || addresses[0] || null;
+  }, [addresses, selectedAddressIdOverride]);
+
+  const localSubtotal = useMemo(
+    () =>
+      checkoutItems.reduce(
+        (sum, item) => sum + Number(item.lineTotal ?? item.price * item.quantity),
+        0
+      ),
+    [checkoutItems]
+  );
+
+  const baseShippingFee = isMockMode() ? Math.max(1, shopGroups.length) * 35000 : 0;
+
+  const voucherEval = useMemo(
+    () =>
+      evaluateVoucherSelection(
+        availableVouchers,
+        localSubtotal,
+        baseShippingFee,
+        selectedVoucherIds,
+        { shopSubtotals }
+      ),
+    [availableVouchers, localSubtotal, baseShippingFee, selectedVoucherIds, shopSubtotals]
+  );
+
+  const draftVoucherEval = useMemo(
+    () =>
+      evaluateVoucherSelection(
+        availableVouchers,
+        localSubtotal,
+        baseShippingFee,
+        draftVoucherIds,
+        { shopSubtotals }
+      ),
+    [availableVouchers, localSubtotal, baseShippingFee, draftVoucherIds, shopSubtotals]
+  );
+
+  const canRunPreview =
+    checkoutItems.length > 0 &&
+    (isMockMode() || (Boolean(cartId) && Boolean(selectedAddress?.id)));
+
+  const {
+    data: preview,
+    isFetching: isPreviewing,
+    isError: isPreviewError,
+    error: previewErrorObj,
+    refetch: refetchPreview,
+  } = useQuery({
+    queryKey: [
+      'checkout',
+      'preview',
+      userScopeKey,
+      cartId,
+      selectedItemIds.join(','),
+      selectedAddress?.id || '',
+      voucherEval.appliedVoucherIds.join(','),
+    ],
+    queryFn: ({ signal }) =>
+      orderApi.previewCheckout(
+        {
+          cartId,
+          selectedItemIds,
+          addressId: selectedAddress?.id || null,
+          voucherIds: voucherEval.appliedVoucherIds,
+          items: checkoutItems,
+          vouchers: availableVouchers,
+        },
+        { signal }
+      ),
+    enabled: canRunPreview,
+  });
+
+  const displayTotals = preview || {
+    subtotal: voucherEval.subtotal,
+    shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
+    freeshipDiscount: voucherEval.freeshipDiscount,
+    voucherDiscount: voucherEval.voucherDiscount,
+    tax: 0,
+    totalSavings: voucherEval.totalSavings,
+    grandTotal: isMockMode() ? voucherEval.grandTotal : voucherEval.subtotal,
+    warnings: [],
+  };
+
+  const checkoutMutation = useMutation({
+    mutationFn: async () => {
+      const fingerprint = JSON.stringify({
+        userScopeKey,
+        cartId,
+        selectedItemIds,
+        addressId: selectedAddress?.id,
+        paymentMethod,
+        vouchers: voucherEval.appliedVoucherIds,
+      });
+      if (idempotencyRef.current.fingerprint !== fingerprint || !idempotencyRef.current.key) {
+        idempotencyRef.current = {
+          fingerprint,
+          key: createCheckoutIdempotencyKey(),
+        };
+      }
+
+      return orderApi.submitCheckout(
+        {
+          cartId,
+          selectedItemIds,
+          addressId: selectedAddress?.id,
+          addressSummary: selectedAddress
+            ? {
+                recipient_name: selectedAddress.recipient,
+                phone: selectedAddress.phone,
+                detail_address: formatAddressSummary(selectedAddress),
+              }
+            : null,
+          paymentMethod,
+          voucherIds: voucherEval.appliedVoucherIds,
+          items: checkoutItems,
+          previewTotals: displayTotals,
+        },
+        { idempotencyKey: idempotencyRef.current.key }
+      );
+    },
+    onSuccess: (result) => {
+      submittingRef.current = false;
+      idempotencyRef.current = { fingerprint: '', key: '' };
+      queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+
+      const nextRoute = resolveCheckoutNextRoute(
+        result,
+        paymentMethod,
+        displayTotals.grandTotal
+      );
+      router.replace(nextRoute);
+    },
+    onError: (err) => {
+      submittingRef.current = false;
+      if (!shouldPreserveCheckoutIdempotencyKey(err)) {
+        idempotencyRef.current = { fingerprint: '', key: '' };
+      }
+      const fallback = getSafeErrorMessage(
+        err,
+        'Không thể đặt hàng lúc này. Vui lòng kiểm tra thông tin và thử lại.'
+      );
+      setSubmitError(formatCheckoutSubmitError(err, fallback));
+    },
+  });
+
+  const handleToggleDraftVoucher = (voucher) => {
+    if (!voucher.eligible) return;
+    setDraftVoucherIds((prev) => {
+      const exists = prev.includes(voucher.id);
+      if (exists) {
+        return prev.filter((id) => id !== voucher.id);
+      }
+      // Luật 3-slot (checkout.md §3.3): tối đa 1 mã mỗi slot (FREESHIP / PLATFORM / SHOP:<shopId>)
+      const sameSlotIds = new Set(
+        draftVoucherEval.vouchers
+          .filter((v) => v.slotKey === voucher.slotKey)
+          .map((v) => v.id)
+      );
+      return [...prev.filter((id) => !sameSlotIds.has(id)), voucher.id];
+    });
+  };
+
+  const handlePlaceOrder = () => {
+    if (submittingRef.current || checkoutMutation.isPending) return;
+    setSubmitError('');
+    if (!selectedAddress?.id) {
+      setSubmitError('Vui lòng thêm hoặc chọn địa chỉ nhận hàng trước khi đặt hàng.');
+      return;
+    }
+    if (checkoutItems.length === 0) {
+      setSubmitError('Không có sản phẩm hợp lệ để đặt hàng.');
+      return;
+    }
+    if (!isMockMode() && (isPreviewing || isPreviewError || !preview)) {
+      setSubmitError('Vui lòng chờ hoặc tải lại tạm tính từ máy chủ trước khi đặt hàng.');
+      return;
+    }
+    submittingRef.current = true;
+    checkoutMutation.mutate();
+  };
+
+  return {
+    isLoadingCart,
+    isLoadingAddresses,
+    isAddressesError,
+    addressesErrorObj,
+    refetchAddresses,
+    isVouchersError,
+    refetchVouchers,
+    isPreviewing,
+    isPreviewError,
+    previewErrorObj,
+    refetchPreview,
+    addresses,
+    availableVouchers,
+    preview,
+    router,
+    checkoutItems,
+    shopGroups,
+    setSelectedAddressIdOverride,
+    addressModalVisible,
+    setAddressModalVisible,
+    voucherModalVisible,
+    setVoucherModalVisible,
+    setSelectedVoucherIds,
+    setDraftVoucherIds,
+    paymentMethod,
+    setPaymentMethod,
+    submitError,
+    selectedAddress,
+    voucherEval,
+    draftVoucherEval,
+    displayTotals,
+    checkoutMutation,
+    handleToggleDraftVoucher,
+    handlePlaceOrder,
+  };
+}
+
+export default useMobileCheckout;

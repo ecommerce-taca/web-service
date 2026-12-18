@@ -9,14 +9,12 @@ import {
   getOnboardingProgress,
   updateOnboardingProfile,
   updateOnboardingWarehouse,
-  presignKycDocument,
-  completeKycDocument,
+  uploadKycDocumentFile,
   deleteKycDocument,
   submitKyc,
   getKycDocuments,
   updateOnboardingBank,
   getShopProfile,
-  calculateFileSha256,
   VIETNAM_BANK_CATALOG,
 } from '../../../services/seller-shop.api';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
@@ -328,45 +326,7 @@ export default function OnboardingPage() {
     setUploadingDoc(true);
     setErrorMessage('');
     try {
-      const sha256 = await calculateFileSha256(file);
-
-      const presign = await presignKycDocument({
-        document_type: newDocType,
-        file_name: file.name,
-        filename: file.name,
-        content_type: file.type || 'application/pdf',
-        size_bytes: file.size,
-        sha256,
-      });
-
-      if (presign?.upload_url && !presign.upload_url.includes('storage.example')) {
-        const uploadHeaders = {
-          'Content-Type': file.type || 'application/pdf',
-          ...(presign.required_headers || {}),
-        };
-        const s3Res = await fetch(presign.upload_url, {
-          method: 'PUT',
-          body: file,
-          headers: uploadHeaders,
-        });
-        if (!s3Res.ok && s3Res.status !== 0) {
-          throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
-        }
-      }
-
-      await completeKycDocument({
-        document_id: presign.document_id,
-        object_key: presign.object_key || presign.s3_key,
-        s3_key: presign.object_key || presign.s3_key,
-        size_bytes: file.size,
-        content_type: file.type || 'application/pdf',
-        sha256,
-        document_type: newDocType,
-        file_name: file.name,
-        filename: file.name,
-      });
-
-      const docs = await getKycDocuments();
+      const docs = await uploadKycDocumentFile(file, newDocType);
       setKycDocs(docs);
       notifySuccess('Tải lên tài liệu KYC thành công!');
     } catch (err) {
