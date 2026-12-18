@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { Search, Folder, Sparkles, ArrowUpRight } from 'lucide-react';
+import { Search, Folder, Sparkles, ArrowUpRight, Star } from 'lucide-react';
 
 export default function SearchSuggestDropdown({
   query,
@@ -123,8 +123,9 @@ export default function SearchSuggestDropdown({
                           {Number(prd.price || 0).toLocaleString('vi-VN')} ₫
                         </span>
                         {prd.rating && (
-                          <span className="text-[11px] font-bold text-amber-500 bg-amber-50 px-1.5 py-0.2 rounded">
-                            ★ {prd.rating}
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-500" aria-hidden="true" />
+                            <span>{prd.rating}</span>
                           </span>
                         )}
                       </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Zap, Flame, ShieldCheck } from 'lucide-react';
+import { Sparkles, Zap, Flame, ShieldCheck, ArrowRight } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import productApi from '../../products/services/product.api';
@@ -147,7 +147,7 @@ const RecommendedProducts = () => {
           className="inline-flex items-center gap-2 rounded-control border border-taca-border bg-taca-surface px-8 py-3 text-[13px] font-bold text-taca-text-main no-underline shadow-brand transition-all hover:bg-taca-primary-light hover:text-taca-primary hover:shadow-brand"
         >
           <span>Xem thêm nhiều sản phẩm khác</span>
-          <span>→</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </Link>
       </div>
     </section>

@@ -44,8 +44,8 @@ const SCREEN_WIDTH = Dimensions.get('window').width;
 const REVIEW_FILTERS = [
   { id: 'all', label: 'Tất cả' },
   { id: 'media', label: 'Có hình ảnh' },
-  { id: '5', label: '5★' },
-  { id: '4', label: '4★' },
+  { id: '5', label: '5 sao' },
+  { id: '4', label: '4 sao' },
 ];
 
 export default function ProductDetailScreen() {
@@ -390,11 +390,14 @@ export default function ProductDetailScreen() {
                           {product.shop.name}
                         </Text>
                       </View>
-                      <Text className="mt-0.5 text-xs text-taca-text-muted">
-                        ★ {Number(product.shop.rating || 4.9).toFixed(1)} ·{' '}
-                        {formatCompactNumber(product.shop.followers_count)} theo
-                        dõi · Phản hồi {product.shop.response_rate || '98%'}
-                      </Text>
+                      <View className="mt-0.5 flex-row flex-wrap items-center gap-1">
+                        <Star size={11} color="#D97706" fill="#D97706" />
+                        <Text className="text-xs text-taca-text-muted">
+                          {Number(product.shop.rating || 4.9).toFixed(1)} ·{' '}
+                          {formatCompactNumber(product.shop.followers_count)} theo
+                          dõi · Phản hồi {product.shop.response_rate || '98%'}
+                        </Text>
+                      </View>
                     </View>
                   </View>
 

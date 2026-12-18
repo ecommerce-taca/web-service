@@ -496,7 +496,7 @@ export default function AdminInventoryReconciliationPage() {
                     Không có bản ghi đối soát nào
                   </p>
                   <p className="text-[12px] text-slate-500">
-                    Thử đổi tên shop, mã SKU hoặc trạng thái MATCHED / MISMATCH.
+                    Thử đổi tên shop, mã SKU hoặc trạng thái Khớp / Lệch tồn kho.
                   </p>
                 </div>
               ) : (

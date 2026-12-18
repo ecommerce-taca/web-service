@@ -13,6 +13,7 @@ import {
   Target,
   FileText,
   Globe,
+  ArrowRight,
 } from 'lucide-react';
 import { Modal } from '@taca/ui-components';
 import { getAuditLogs, getKycQueue } from '../../../services/admin-kyc.api';
@@ -851,7 +852,7 @@ export default function AdminAuditLogsPage() {
                     }}
                     className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] outline-none focus:border-[#0A68FF]"
                   />
-                  <span className="text-slate-400 text-[11px]">→</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                   <input
                     type="date"
                     value={toDate}

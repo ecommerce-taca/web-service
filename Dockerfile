@@ -31,6 +31,7 @@ ENV VITE_API_URL=/api/v1 \
 RUN VITE_BASE=/remotes/buyer/ npm run build -w @taca/buyer \
  && VITE_BASE=/remotes/seller/ npm run build -w @taca/seller \
  && VITE_BASE=/remotes/admin/ npm run build -w @taca/admin \
+ && VITE_BASE=/landing/ VITE_STORE_URL=/ npm run build -w @taca/landing \
  && npm run build -w @taca/shell
 
 # ---------- Runtime: nginx không chạy bằng root ----------
@@ -41,5 +42,6 @@ COPY --from=build /app/apps/shell/dist /usr/share/nginx/html
 COPY --from=build /app/apps/buyer/dist /usr/share/nginx/html/remotes/buyer
 COPY --from=build /app/apps/seller/dist /usr/share/nginx/html/remotes/seller
 COPY --from=build /app/apps/admin/dist /usr/share/nginx/html/remotes/admin
+COPY --from=build /app/apps/landing/dist /usr/share/nginx/html/landing
 
 EXPOSE 8080

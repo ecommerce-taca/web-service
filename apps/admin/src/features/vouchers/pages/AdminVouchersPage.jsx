@@ -372,7 +372,11 @@ export default function AdminVouchersPage() {
                                 : 'bg-blue-50 text-blue-700 border-blue-200'
                             }`}
                           >
-                            {v.scope}
+                            {isFreeship
+                              ? 'Miễn phí vận chuyển'
+                              : v.scope === 'SHOP'
+                              ? 'Voucher Shop'
+                              : 'Toàn sàn'}
                           </span>
                         </div>
                       </td>

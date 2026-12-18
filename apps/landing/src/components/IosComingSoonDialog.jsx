@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Smartphone } from 'lucide-react';
 import { SPECTRUM_STROKE } from '../constants/tones';
@@ -11,16 +11,31 @@ export default function IosComingSoonDialog({ onClose, onAccept }) {
   const acceptRef = useRef(null);
   const timerRef = useRef(null);
 
-  useEffect(() => {
-    acceptRef.current?.focus();
-    return () => clearTimeout(timerRef.current);
-  }, []);
-
-  const closeWith = (callback) => {
+  const closeWith = useCallback((callback) => {
     if (isClosing) return;
     setIsClosing(true);
     timerRef.current = setTimeout(callback, CLOSE_ANIMATION_MS);
-  };
+  }, [isClosing]);
+
+  useEffect(() => {
+    acceptRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onDocumentKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeWith(onClose);
+      }
+    };
+    document.addEventListener('keydown', onDocumentKeyDown);
+
+    return () => {
+      clearTimeout(timerRef.current);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [closeWith, onClose]);
 
   const handleKeyDown = (event) => {
     if (event.key === 'Escape') {

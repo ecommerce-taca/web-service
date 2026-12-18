@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -115,7 +116,31 @@ export default function VnpayPaymentScreen() {
       return;
     }
     try {
-      await WebBrowser.openBrowserAsync(effectivePaymentUrl);
+      const returnUrl = Linking.createURL('payment/result');
+      const result = await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
+      if (result?.type === 'success' && result.url) {
+        const parsed = Linking.parse(result.url);
+        const returnedStatus = typeof parsed?.queryParams?.status === 'string'
+          ? parsed.queryParams.status.toUpperCase()
+          : '';
+        if (returnedStatus && returnedStatus !== 'PENDING' && !navigatedRef.current) {
+          navigatedRef.current = true;
+          queryClient.invalidateQueries({ queryKey: ['orders'] });
+          queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+          router.replace({
+            pathname: '/payment/result',
+            params: {
+              status: returnedStatus,
+              method: 'VNPAY',
+              orderId: payment?.orderId || orderId,
+              paymentId: payment?.paymentId || paymentId,
+              amount: String(payment?.amount || fallbackAmount),
+              ref: payment?.providerRefMasked || '',
+            },
+          });
+          return;
+        }
+      }
       refetch();
     } catch (err) {
       setBrowserError(getSafeErrorMessage(err, 'Không thể mở trình duyệt thanh toán VNPAY.'));

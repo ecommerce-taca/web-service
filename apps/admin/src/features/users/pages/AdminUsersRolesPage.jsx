@@ -8,6 +8,7 @@ import {
 import { ADMIN_ROLE_LABELS_VI, getAdminRoleLabel } from '../../../services/admin-auth.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import { ConfirmDialog } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const ROLE_OPTIONS = [
@@ -38,6 +39,7 @@ export default function AdminUsersRolesPage() {
     description: '',
     onConfirm: null,
   });
+  const [statusConfirmTarget, setStatusConfirmTarget] = useState(null);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -50,6 +52,13 @@ export default function AdminUsersRolesPage() {
   }, [users, roleFilter]);
 
   const handleUpdateStatus = (user, newStatus) => {
+    setStatusConfirmTarget({ user, newStatus });
+  };
+
+  const handleConfirmUpdateStatus = () => {
+    if (!statusConfirmTarget) return;
+    const { user, newStatus } = statusConfirmTarget;
+    setStatusConfirmTarget(null);
     const isSuspending = newStatus === 'SUSPENDED';
 
     setMfaModalConfig({
@@ -442,6 +451,24 @@ export default function AdminUsersRolesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(statusConfirmTarget)}
+        onClose={() => setStatusConfirmTarget(null)}
+        onConfirm={handleConfirmUpdateStatus}
+        title={
+          statusConfirmTarget?.newStatus === 'SUSPENDED'
+            ? 'Xác nhận đình chỉ tài khoản'
+            : 'Xác nhận khôi phục tài khoản'
+        }
+        description={
+          statusConfirmTarget?.newStatus === 'SUSPENDED'
+            ? `Bạn chuẩn bị đình chỉ tài khoản ${statusConfirmTarget?.user?.user_id?.slice(0, 8) || ''}... Người dùng này sẽ bị thu hồi quyền truy cập cho tới khi được mở lại.`
+            : `Bạn chuẩn bị khôi phục trạng thái hoạt động cho tài khoản ${statusConfirmTarget?.user?.user_id?.slice(0, 8) || ''}...`
+        }
+        confirmText={statusConfirmTarget?.newStatus === 'SUSPENDED' ? 'Tiếp tục xác thực 2FA' : 'Khôi phục'}
+        tone={statusConfirmTarget?.newStatus === 'SUSPENDED' ? 'danger' : 'info'}
+      />
 
       <StepUpMfaModal
         isOpen={mfaModalConfig.isOpen}

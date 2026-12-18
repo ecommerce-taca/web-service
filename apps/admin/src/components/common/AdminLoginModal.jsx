@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { X, Zap, Lock } from 'lucide-react';
+import { X, Zap, Lock, ArrowLeft } from 'lucide-react';
 import { signinAdmin, quickDemoAdminLogin, verify2FA } from '../../services/admin-auth.api';
 import { isMockMode } from '../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
@@ -301,9 +301,10 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
                 <button
                   type="button"
                   onClick={resetToCredentials}
-                  className="w-full py-2 bg-transparent hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl font-semibold text-[12px] transition-colors cursor-pointer"
+                  className="w-full py-2 bg-transparent hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl font-semibold text-[12px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
                 >
-                  ← Quay lại nhập mật khẩu
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Quay lại nhập mật khẩu</span>
                 </button>
               </form>
             </>

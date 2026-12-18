@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, useInRouterContext, Routes, Route, Navigate } from 'react-router-dom';
-import { Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Store } from 'lucide-react';
 import BuyerLayout from '../layouts/BuyerLayout';
 import { AuthProvider } from '../features/auth/contexts/AuthProvider';
 import { CartProvider } from '../features/cart/contexts/CartProvider';
@@ -39,8 +39,19 @@ function PageLoadingFallback() {
 }
 
 function SellerRedirectNotice() {
+  const resolveHostBase = () => {
+    const configuredShellUrl = import.meta.env?.VITE_SHELL_URL;
+    if (configuredShellUrl) {
+      return String(configuredShellUrl).replace(/\/+$/, '');
+    }
+    if (typeof window !== 'undefined' && window.location.port === '5174') {
+      return `${window.location.protocol}//${window.location.hostname}:5173`;
+    }
+    return '';
+  };
+
   const hostUrl = typeof window !== 'undefined'
-    ? `http://${window.location.hostname}:5173${window.location.pathname}${window.location.search}`
+    ? `${resolveHostBase()}${window.location.pathname}${window.location.search}`
     : '/seller';
 
   return (
@@ -61,13 +72,15 @@ function SellerRedirectNotice() {
           href={hostUrl}
           className="w-full sm:w-auto px-6 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-xl font-bold text-sm shadow-sm transition-colors no-underline flex items-center justify-center gap-2"
         >
-          <span>Mở tại Kênh Người Bán (Port 5173) →</span>
+          <span>Mở tại Kênh Người Bán</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </a>
         <a
           href="/"
-          className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-sm transition-colors no-underline"
+          className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-sm transition-colors no-underline inline-flex items-center justify-center gap-2"
         >
-          ← Quay lại trang chủ
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Quay lại trang chủ</span>
         </a>
       </div>
     </div>
