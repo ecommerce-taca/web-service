@@ -2,6 +2,7 @@ import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { AuthContext } from './AuthContext';
 import { authApi } from '../services/auth.api';
+import { broadcastAuthLogout } from '../../../../../../shared/utils/api-client';
 
 const initialState = {
   user: (() => {
@@ -85,6 +86,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
+      broadcastAuthLogout();
       dispatch({ type: 'LOGOUT' });
     }
   }, []);

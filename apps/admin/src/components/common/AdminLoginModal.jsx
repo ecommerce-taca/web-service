@@ -14,7 +14,7 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
   const [password, setPassword] = useState(() => (showDemoControls ? 'AdminSecret#2026' : ''));
   const [force2fa, setForce2fa] = useState(false);
   const [challengeId, setChallengeId] = useState('');
-  const [mfaMethod] = useState('TOTP');
+  const [mfaMethod, setMfaMethod] = useState('TOTP');
   const [totpCode, setTotpCode] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -175,19 +175,21 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
                   />
                 </div>
 
-                {/* Option kích hoạt thử nghiệm luồng 2FA */}
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="checkbox"
-                    id="force2fa"
-                    checked={force2fa}
-                    onChange={(e) => setForce2fa(e.target.checked)}
-                    className="rounded bg-slate-800 border-slate-700 text-[#0A68FF] focus:ring-0 cursor-pointer"
-                  />
-                  <label htmlFor="force2fa" className="text-[11px] text-slate-400 cursor-pointer select-none">
-                    Kiểm tra đăng nhập kèm xác thực 2FA TOTP
-                  </label>
-                </div>
+                {/* Option kích hoạt thử nghiệm luồng 2FA — chỉ hiển thị ở môi trường Dev hoặc Mock */}
+                {showDemoControls && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      id="force2fa"
+                      checked={force2fa}
+                      onChange={(e) => setForce2fa(e.target.checked)}
+                      className="rounded bg-slate-800 border-slate-700 text-[#0A68FF] focus:ring-0 cursor-pointer"
+                    />
+                    <label htmlFor="force2fa" className="text-[11px] text-slate-400 cursor-pointer select-none">
+                      Kiểm tra đăng nhập kèm xác thực 2FA TOTP
+                    </label>
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -239,37 +241,58 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
 
               <form onSubmit={handleMfaSubmit} className="space-y-4 text-[13px]">
                 <div>
-                  <label htmlFor="admin-totp-code" className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5 tracking-wider">
-                    Mã xác thực 6 số (TOTP)
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="admin-totp-code" className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                      {mfaMethod === 'TOTP' ? 'Mã xác thực 6 số (TOTP)' : 'Mã khôi phục (Recovery Code)'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMfaMethod((prev) => (prev === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
+                        setTotpCode('');
+                        setErrorMessage('');
+                      }}
+                      className="text-[11px] font-semibold text-[#38BDF8] hover:underline cursor-pointer"
+                    >
+                      {mfaMethod === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã Authenticator'}
+                    </button>
+                  </div>
                   <input
                     id="admin-totp-code"
                     name="totpCode"
                     type="text"
-                    autoComplete="one-time-code"
-                    maxLength={6}
+                    autoComplete={mfaMethod === 'TOTP' ? 'one-time-code' : 'off'}
+                    maxLength={mfaMethod === 'TOTP' ? 6 : 32}
                     autoFocus
                     required
                     value={totpCode}
-                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
-                    className="w-full px-3.5 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-center font-mono text-[22px] tracking-[0.5em] placeholder:text-slate-600 focus:outline-none focus:border-[#0A68FF]"
+                    onChange={(e) =>
+                      setTotpCode(
+                        mfaMethod === 'TOTP' ? e.target.value.replace(/\D/g, '') : e.target.value
+                      )
+                    }
+                    placeholder={mfaMethod === 'TOTP' ? '123456' : 'Nhập mã khôi phục'}
+                    className={`w-full px-3.5 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-center font-mono placeholder:text-slate-600 focus:outline-none focus:border-[#0A68FF] ${
+                      mfaMethod === 'TOTP' ? 'text-[22px] tracking-[0.5em]' : 'text-[15px] tracking-wider'
+                    }`}
                   />
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2">
                     <span>Mục đích: Xác thực đăng nhập</span>
-                    <button
-                      type="button"
-                      onClick={() => setTotpCode('123456')}
-                      className="text-[#38BDF8] hover:underline cursor-pointer"
-                    >
-                      Điền mã mẫu 123456
-                    </button>
+                    {showDemoControls && mfaMethod === 'TOTP' && (
+                      <button
+                        type="button"
+                        onClick={() => setTotpCode('123456')}
+                        className="text-[#38BDF8] hover:underline cursor-pointer"
+                      >
+                        Điền mã mẫu 123456
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 <button
                   type="submit"
-                  disabled={loading || totpCode.length < 6}
+                  disabled={loading || (mfaMethod === 'TOTP' ? totpCode.length < 6 : !totpCode.trim())}
                   className="w-full py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl font-bold text-[13px] shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
                 >
                   {loading ? 'Đang kiểm tra mã 2FA...' : 'Xác nhận & Hoàn tất đăng nhập'}

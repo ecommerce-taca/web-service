@@ -144,7 +144,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
         <div className="p-6 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <h2 className="text-[17px] font-black text-slate-900 uppercase tracking-tight">
-              KYC REVIEW · {effectiveItem.shop_name}
+              Thẩm định KYC · {effectiveItem.shop_name}
             </h2>
             {loadingDetail ? (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 flex items-center gap-1">

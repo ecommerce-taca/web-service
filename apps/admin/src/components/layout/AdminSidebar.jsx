@@ -19,6 +19,11 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+import {
+  canAccessAdminPath,
+  getAdminRoleLabel,
+} from '../../services/admin-auth.api';
+
 export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   const location = useLocation();
 
@@ -51,9 +56,14 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   };
 
   const displayName = user?.full_name || user?.email || 'Quản trị viên';
-  const primaryRole =
-    Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : 'ADMIN';
+  const primaryRoleCode =
+    Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles[0] : '';
+  const primaryRole = getAdminRoleLabel(primaryRoleCode);
   const is2faOn = Boolean(user?.two_factor_enabled);
+
+  const visibleNavItems = user
+    ? navItems.filter((item) => canAccessAdminPath(user, item.path))
+    : navItems;
 
   return (
     <aside className="w-[250px] bg-[#0F172A] text-slate-300 flex flex-col shrink-0 h-full min-h-full select-none overflow-hidden no-scrollbar">
@@ -85,7 +95,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
         aria-label="Điều hướng Admin"
         className="flex-1 px-3 py-1 space-y-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const active = isItemActive(item.path);
           const IconComponent = item.icon;
 

@@ -1,42 +1,14 @@
 import { useState, useMemo } from 'react';
-import { Check, Search, X, AlertCircle } from 'lucide-react';
+import { Check, X, AlertCircle, Shield, Loader2, UserSearch } from 'lucide-react';
 import {
+  getUserRoles,
   updateUserRole,
   updateUserStatus,
 } from '../../../services/admin-kyc.api';
+import { ADMIN_ROLE_LABELS_VI, getAdminRoleLabel } from '../../../services/admin-auth.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-
-const INITIAL_USERS = [
-  {
-    id: '01912f31-7a1b-7c12-9c55-8b1c34a6d921',
-    full_name: 'Nguyễn Minh Anh',
-    email: 'minhanh@example.com',
-    phone: '+84901234567',
-    roles: ['BUYER', 'SELLER'],
-    status: 'ACTIVE',
-    created_at: '2026-08-30T09:00:00Z',
-  },
-  {
-    id: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
-    full_name: 'Trần Hoàng',
-    email: 'admin@taca.vn',
-    phone: '+84909888999',
-    roles: ['SUPER_ADMIN', 'RISK_MANAGER'],
-    status: 'ACTIVE',
-    created_at: '2026-08-01T08:00:00Z',
-  },
-  {
-    id: '01912f31-7a1b-7c12-9c55-8b1c34a6d925',
-    full_name: 'Lê Văn Cường',
-    email: 'cuong.le@example.com',
-    phone: '+84912345678',
-    roles: ['BUYER'],
-    status: 'SUSPENDED',
-    created_at: '2026-09-12T11:20:00Z',
-  },
-];
 
 const ROLE_OPTIONS = [
   'BUYER',
@@ -49,27 +21,16 @@ const ROLE_OPTIONS = [
   'SUPPORT_VIEWER',
 ];
 
-const ROLE_LABELS_VI = {
-  BUYER: 'Người mua',
-  SELLER: 'Chủ gian hàng',
-  SELLER_STAFF: 'Nhân viên gian hàng',
-  SUPER_ADMIN: 'Siêu quản trị',
-  RISK_MANAGER: 'Quản trị rủi ro',
-  CATALOG_ADMIN: 'Quản trị danh mục',
-  FINANCE_OPS: 'Vận hành tài chính',
-  SUPPORT_VIEWER: 'Hỗ trợ khách hàng',
-};
-
 export default function AdminUsersRolesPage() {
-  const [users, setUsers] = useState(INITIAL_USERS);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupUserId, setLookupUserId] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [roleEditorUser, setRoleEditorUser] = useState(null);
+  const [staffShopId, setStaffShopId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [toastMessage, setToastMessage] = useState('');
-
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
 
   const [mfaModalConfig, setMfaModalConfig] = useState({
     isOpen: false,
@@ -84,39 +45,32 @@ export default function AdminUsersRolesPage() {
   };
 
   const filteredUsers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return users.filter((u) => {
-      if (roleFilter !== 'ALL' && !u.roles.includes(roleFilter)) return false;
-      if (statusFilter !== 'ALL' && u.status !== statusFilter) return false;
-      if (q) {
-        const hay = `${u.full_name || ''} ${u.email || ''} ${u.phone || ''} ${u.id || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [users, searchQuery, roleFilter, statusFilter]);
+    if (roleFilter === 'ALL') return users;
+    return users.filter((u) => u.assignments.some((a) => a.role === roleFilter));
+  }, [users, roleFilter]);
 
-  const handleToggleStatus = (user) => {
-    const newStatus = user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+  const handleUpdateStatus = (user, newStatus) => {
     const isSuspending = newStatus === 'SUSPENDED';
 
     setMfaModalConfig({
       isOpen: true,
       title: isSuspending
-        ? `Xác thực Đình chỉ Tài khoản ${user.full_name}`
-        : `Xác thực Mở khóa Tài khoản ${user.full_name}`,
+        ? `Xác thực đình chỉ tài khoản ${user.user_id.slice(0, 8)}...`
+        : `Xác thực khôi phục tài khoản ${user.user_id.slice(0, 8)}...`,
       description: `Thao tác ${isSuspending ? 'đình chỉ' : 'khôi phục'} tài khoản người dùng yêu cầu nhập mã xác thực 2FA.`,
       onConfirm: async (stepUpToken) => {
         const reason = isSuspending
-          ? 'Khóa tài khoản theo chính sách nền tảng'
-          : 'Mở khóa tài khoản người dùng';
+          ? 'Đình chỉ tài khoản theo chính sách nền tảng'
+          : 'Khôi phục tài khoản người dùng hợp lệ';
         setLoading(true);
         try {
-          await updateUserStatus(user.id, { status: newStatus, reason }, stepUpToken);
+          await updateUserStatus(user.user_id, { status: newStatus, reason }, stepUpToken);
           setUsers((prev) =>
-            prev.map((u) => (u.id === user.id ? { ...u, status: newStatus } : u))
+            prev.map((u) => (u.user_id === user.user_id ? { ...u, status: newStatus } : u))
           );
-          showToast(`Đã cập nhật trạng thái user thành ${newStatus}`);
+          showToast(
+            `Đã cập nhật trạng thái tài khoản thành ${newStatus === 'ACTIVE' ? 'Đang hoạt động' : 'Đang bị đình chỉ'}`
+          );
         } catch (err) {
           if (!isCancellation(err)) {
             setErrorMessage(getSafeErrorMessage(err, 'Cập nhật trạng thái thất bại'));
@@ -129,38 +83,56 @@ export default function AdminUsersRolesPage() {
   };
 
   const handleToggleRole = (user, roleToToggle) => {
-    const hasRole = user.roles.includes(roleToToggle);
-    const action = hasRole ? 'REVOKE' : 'GRANT';
+    const existingAssignment = user.assignments.find((a) => a.role === roleToToggle);
+    const action = existingAssignment ? 'REVOKE' : 'GRANT';
+    const roleLabel = getAdminRoleLabel(roleToToggle);
+
+    let resolvedShopId = null;
+    if (roleToToggle === 'SELLER_STAFF') {
+      resolvedShopId = (existingAssignment?.shop_id || staffShopId).trim();
+      if (!resolvedShopId) {
+        setErrorMessage('Vai trò Nhân viên gian hàng yêu cầu nhập mã gian hàng (Shop ID).');
+        return;
+      }
+    }
 
     setMfaModalConfig({
       isOpen: true,
-      title: `Xác thực ${action === 'GRANT' ? 'Cấp' : 'Thu hồi'} Role ${roleToToggle}`,
+      title: `Xác thực ${action === 'GRANT' ? 'cấp' : 'thu hồi'} vai trò ${roleLabel}`,
       description: 'Thao tác thay đổi vai trò của người dùng yêu cầu nhập mã xác thực 2FA.',
       onConfirm: async (stepUpToken) => {
         setLoading(true);
         try {
           await updateUserRole(
-            user.id,
+            user.user_id,
             {
               action,
               role: roleToToggle,
-              reason: `${action === 'GRANT' ? 'Cấp' : 'Thu hồi'} quyền ${roleToToggle}`,
+              shop_id: resolvedShopId,
+              reason: `${action === 'GRANT' ? 'Cấp mới' : 'Thu hồi'} vai trò ${roleToToggle} từ cổng quản trị`,
             },
             stepUpToken
           );
-          setUsers((prev) =>
-            prev.map((u) => {
-              if (u.id !== user.id) return u;
-              const updatedRoles = hasRole
-                ? u.roles.filter((r) => r !== roleToToggle)
-                : [...u.roles, roleToToggle];
-              return { ...u, roles: updatedRoles };
-            })
-          );
-          showToast(`Đã ${action === 'GRANT' ? 'cấp' : 'thu hồi'} role ${roleToToggle}`);
+          const applyRoleUpdate = (u) => {
+            if (u.user_id !== user.user_id) return u;
+            const nextAssignments = existingAssignment
+              ? u.assignments.filter((a) => a.role !== roleToToggle)
+              : [
+                  ...u.assignments,
+                  {
+                    role: roleToToggle,
+                    scope_type: resolvedShopId ? 'SHOP' : 'SYSTEM',
+                    shop_id: resolvedShopId,
+                  },
+                ];
+            return { ...u, assignments: nextAssignments };
+          };
+          setUsers((prev) => prev.map(applyRoleUpdate));
+          setRoleEditorUser((prev) => (prev ? applyRoleUpdate(prev) : null));
+          showToast(`Đã ${action === 'GRANT' ? 'cấp' : 'thu hồi'} vai trò ${roleLabel}`);
         } catch (err) {
           if (!isCancellation(err)) {
-            setErrorMessage(getSafeErrorMessage(err, 'Cập nhật role thất bại'));
+            setErrorMessage(getSafeErrorMessage(err, 'Cập nhật vai trò thất bại'));
           }
         } finally {
           setLoading(false);
@@ -169,17 +141,48 @@ export default function AdminUsersRolesPage() {
     });
   };
 
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setRoleFilter('ALL');
-    setStatusFilter('ALL');
+  const handleLookupUser = async (e) => {
+    e.preventDefault();
+    const targetId = lookupUserId.trim();
+    if (!targetId) {
+      setErrorMessage('Vui lòng nhập mã người dùng (User ID / UUID) để tra cứu.');
+      return;
+    }
+    setLookupLoading(true);
+    setErrorMessage('');
+    try {
+      const res = await getUserRoles(targetId);
+      const payload = res?.data || res || {};
+      const assignments = Array.isArray(payload.assignments) ? payload.assignments : [];
+      const fetchedUser = {
+        user_id: payload.user_id || targetId,
+        assignments,
+        status: null,
+      };
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.user_id === fetchedUser.user_id);
+        return exists
+          ? prev.map((u) => (u.user_id === fetchedUser.user_id ? fetchedUser : u))
+          : [fetchedUser, ...prev];
+      });
+      setLookupUserId('');
+      showToast('Đã tải thông tin phân quyền của người dùng.');
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setErrorMessage(
+          getSafeErrorMessage(err, 'Không tìm thấy người dùng hoặc lỗi khi tra cứu phân quyền.')
+        );
+      }
+    } finally {
+      setLookupLoading(false);
+    }
   };
 
   return (
     <div className="space-y-5">
       <AdminPageGuide
         title="Quản lý tài khoản & phân quyền vận hành"
-        description="Tìm kiếm người dùng theo tên, email hoặc SĐT để xem quyền hiện có, cấp/thu hồi vai trò hoặc tạm khóa tài khoản vi phạm (có xác thực 2FA)."
+        description="Tra cứu người dùng theo User ID để xem danh sách vai trò hiện có, cấp/thu hồi vai trò hoặc đình chỉ/khôi phục tài khoản (yêu cầu xác thực 2FA)."
       />
 
       {toastMessage && (
@@ -205,112 +208,107 @@ export default function AdminUsersRolesPage() {
         </div>
       )}
 
-      {/* Main Users & Filters Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search
-              className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo tên, email hoặc SĐT..."
-              aria-label="Tìm người dùng theo tên, email hoặc số điện thoại"
-              className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:border-[#0A68FF] focus:bg-white"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Xóa từ khóa"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <select
-            value={roleFilter}
-            aria-label="Lọc theo vai trò"
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
-          >
-            <option value="ALL">Vai trò: Tất cả</option>
-            {ROLE_OPTIONS.map((role) => (
-              <option key={role} value={role}>
-                {role}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            aria-label="Lọc theo trạng thái tài khoản"
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
-          >
-            <option value="ALL">Trạng thái: Tất cả</option>
-            <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
-            <option value="SUSPENDED">Đình chỉ (SUSPENDED)</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold cursor-pointer"
-          >
-            Đặt lại bộ lọc
-          </button>
+      {/* Tra cứu người dùng trực tiếp từ hệ thống (GET /admin/users/{userId}/roles) */}
+      <form
+        onSubmit={handleLookupUser}
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+      >
+        <div className="relative flex-1">
+          <UserSearch
+            className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={lookupUserId}
+            onChange={(e) => setLookupUserId(e.target.value)}
+            placeholder="Nhập mã người dùng (User ID / UUID) để tra cứu từ hệ thống..."
+            aria-label="Tra cứu người dùng theo User ID"
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:border-[#0A68FF] focus:bg-white"
+          />
         </div>
+        <select
+          value={roleFilter}
+          aria-label="Lọc theo vai trò"
+          onChange={(e) => setRoleFilter(e.target.value)}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">Vai trò: Tất cả</option>
+          {ROLE_OPTIONS.map((role) => (
+            <option key={role} value={role}>
+              {ADMIN_ROLE_LABELS_VI[role] || role}
+            </option>
+          ))}
+        </select>
+        <button
+          type="submit"
+          disabled={lookupLoading}
+          className="px-4 py-2 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[12px] font-bold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
+        >
+          {lookupLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+          <span>{lookupLoading ? 'Đang tra cứu...' : 'Tra cứu người dùng'}</span>
+        </button>
+      </form>
 
+      {/* Main Users Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="py-3 px-6">Người dùng</th>
-                <th className="py-3 px-4">Liên hệ</th>
-                <th className="py-3 px-4">Vai trò hiện tại</th>
-                <th className="py-3 px-4">Trạng thái</th>
+                <th className="py-3 px-6">Mã người dùng (User ID)</th>
+                <th className="py-3 px-4">Vai trò & Phạm vi</th>
+                <th className="py-3 px-4">Trạng thái phiên</th>
                 <th className="py-3 px-6 text-right">Thao tác (2FA)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredUsers.length === 0 ? (
+              {lookupLoading ? (
                 <tr>
-                  <td colSpan="5" className="py-10 text-center text-slate-400 text-[12px]">
-                    Không có người dùng nào phù hợp bộ lọc.
+                  <td colSpan="4" className="py-10 text-center text-slate-500 text-[12px]">
+                    <div className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0A68FF]" aria-hidden="true" />
+                      <span>Đang tải dữ liệu phân quyền...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan="4" className="py-10 text-center text-slate-400 text-[12px]">
+                    {users.length === 0
+                      ? 'Nhập User ID ở thanh tra cứu phía trên để tải và quản lý quyền người dùng.'
+                      : 'Không có người dùng nào phù hợp bộ lọc vai trò.'}
                   </td>
                 </tr>
               ) : (
                 filteredUsers.map((user) => (
-                  <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-4 px-6">
-                      <div className="font-bold text-slate-900">{user.full_name}</div>
-                    </td>
-                    <td className="py-4 px-4 text-slate-700">
-                      <div>{user.email}</div>
-                      <div className="text-[11px] text-slate-400">{user.phone}</div>
+                  <tr key={user.user_id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-4 px-6 font-mono text-[12px] font-semibold text-slate-800">
+                      {user.user_id}
                     </td>
                     <td className="py-4 px-4">
-                      <div className="flex flex-wrap gap-1">
-                        {user.roles.map((r) => (
-                          <span
-                            key={r}
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                              r.includes('ADMIN') || r === 'RISK_MANAGER' || r === 'FINANCE_OPS'
-                                ? 'bg-blue-100 text-blue-800'
-                                : r === 'SELLER' || r === 'SELLER_STAFF'
-                                ? 'bg-indigo-100 text-indigo-800'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {ROLE_LABELS_VI[r] || r}
-                          </span>
-                        ))}
+                      <div className="flex flex-wrap gap-1.5">
+                        {user.assignments.length === 0 ? (
+                          <span className="text-[12px] text-slate-400">Chưa có vai trò</span>
+                        ) : (
+                          user.assignments.map((a, idx) => (
+                            <span
+                              key={`${a.role}-${a.shop_id || idx}`}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                a.role.includes('ADMIN') ||
+                                a.role === 'RISK_MANAGER' ||
+                                a.role === 'FINANCE_OPS'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : a.role === 'SELLER' || a.role === 'SELLER_STAFF'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {getAdminRoleLabel(a.role)}
+                              {a.shop_id ? ` · Gian hàng ${a.shop_id.slice(0, 8)}...` : ''}
+                            </span>
+                          ))
+                        )}
                       </div>
                     </td>
                     <td className="py-4 px-4">
@@ -318,9 +316,13 @@ export default function AdminUsersRolesPage() {
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
                           Đang hoạt động
                         </span>
-                      ) : (
+                      ) : user.status === 'SUSPENDED' ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">
-                          Đang bị khóa
+                          Đang bị đình chỉ
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                          Chưa kiểm tra
                         </span>
                       )}
                     </td>
@@ -328,23 +330,35 @@ export default function AdminUsersRolesPage() {
                       <button
                         type="button"
                         disabled={loading}
-                        onClick={() => handleToggleRole(user, 'SELLER_STAFF')}
-                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+                        onClick={() => {
+                          setStaffShopId('');
+                          setRoleEditorUser(user);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer inline-flex items-center gap-1"
                       >
-                        {user.roles.includes('SELLER_STAFF') ? '- Nhân viên' : '+ Nhân viên'}
+                        <Shield className="w-3 h-3 text-slate-600" aria-hidden="true" />
+                        <span>Phân quyền</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => handleToggleStatus(user)}
-                        className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors cursor-pointer ${
-                          user.status === 'ACTIVE'
-                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
-                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
-                        }`}
-                      >
-                        {user.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa'}
-                      </button>
+                      {user.status !== 'SUSPENDED' && (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => handleUpdateStatus(user, 'SUSPENDED')}
+                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                        >
+                          Đình chỉ
+                        </button>
+                      )}
+                      {user.status !== 'ACTIVE' && (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => handleUpdateStatus(user, 'ACTIVE')}
+                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                        >
+                          Khôi phục
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -353,6 +367,81 @@ export default function AdminUsersRolesPage() {
           </table>
         </div>
       </div>
+
+      {roleEditorUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Phân quyền tài khoản"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-extrabold text-slate-900">
+                  Phân quyền người dùng
+                </h3>
+                <p className="text-[11px] font-mono text-slate-500 mt-0.5 truncate">
+                  {roleEditorUser.user_id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRoleEditorUser(null)}
+                aria-label="Đóng hộp thoại phân quyền"
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+              <div>
+                <label
+                  htmlFor="staff-shop-id"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
+                >
+                  Mã gian hàng (Shop ID — bắt buộc khi cấp Nhân viên gian hàng)
+                </label>
+                <input
+                  id="staff-shop-id"
+                  type="text"
+                  value={staffShopId}
+                  onChange={(e) => setStaffShopId(e.target.value)}
+                  placeholder="Nhập UUID gian hàng..."
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-mono focus:outline-none focus:border-[#0A68FF] focus:bg-white"
+                />
+              </div>
+              <div className="space-y-2">
+                {ROLE_OPTIONS.map((role) => {
+                  const assigned = roleEditorUser.assignments.some((a) => a.role === role);
+                  return (
+                    <div
+                      key={role}
+                      className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-slate-50/60"
+                    >
+                      <span className="text-[12px] font-semibold text-slate-800">
+                        {getAdminRoleLabel(role)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleToggleRole(roleEditorUser, role)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                          assigned
+                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                            : 'bg-blue-50 hover:bg-blue-100 text-[#0A68FF] border border-blue-200'
+                        }`}
+                      >
+                        {assigned ? 'Thu hồi' : 'Cấp quyền'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <StepUpMfaModal
         isOpen={mfaModalConfig.isOpen}

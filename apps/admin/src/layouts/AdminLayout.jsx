@@ -1,11 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import AdminSidebar from '../components/layout/AdminSidebar';
 import AdminHeader from '../components/layout/AdminHeader';
 import AdminLoginModal from '../components/common/AdminLoginModal';
 import Admin2FASetupModal from '../components/common/Admin2FASetupModal';
-import { getAdminUser, signoutAdmin } from '../services/admin-auth.api';
+import {
+  getAdminUser,
+  signoutAdmin,
+  canAccessAdminPath,
+  getDefaultAdminPath,
+} from '../services/admin-auth.api';
 
 export default function AdminLayout() {
   const [adminUser, setAdminUser] = useState(() => getAdminUser());
@@ -13,6 +18,9 @@ export default function AdminLayout() {
   const [is2FASetupOpen, setIs2FASetupOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
+  const hasRouteAccess = adminUser ? canAccessAdminPath(adminUser, location.pathname) : false;
 
   const headerInfo = useMemo(() => {
     const path = location.pathname;
@@ -146,16 +154,14 @@ export default function AdminLayout() {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {adminUser ? (
-            <Outlet />
-          ) : (
+          {!adminUser ? (
             <div className="min-h-[50vh] flex flex-col items-center justify-center p-8 text-center">
               <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mb-4 shadow-xs">
                 <ShieldAlert className="w-7 h-7" aria-hidden="true" />
               </div>
               <h2 className="text-lg font-bold text-slate-900">Yêu cầu xác thực Quản trị viên</h2>
               <p className="text-xs text-slate-500 max-w-md mt-1 mb-5">
-                Khu vực này yêu cầu tài khoản có thẩm quyền Quản trị (ADMIN/SUPER_ADMIN) và phiên làm việc hợp lệ.
+                Khu vực này yêu cầu tài khoản có thẩm quyền Quản trị và phiên làm việc hợp lệ.
               </p>
               <button
                 type="button"
@@ -165,6 +171,25 @@ export default function AdminLayout() {
                 Đăng nhập Quản trị
               </button>
             </div>
+          ) : !hasRouteAccess ? (
+            <div className="min-h-[50vh] flex flex-col items-center justify-center p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4 shadow-xs">
+                <ShieldAlert className="w-7 h-7" aria-hidden="true" />
+              </div>
+              <h2 className="text-lg font-bold text-slate-900">Bạn không có quyền truy cập mục này</h2>
+              <p className="text-xs text-slate-500 max-w-md mt-1 mb-5">
+                Vai trò hiện tại của bạn chưa được cấp quyền thao tác trên phân hệ này. Vui lòng liên hệ Siêu quản trị nếu cần bổ sung quyền.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate(getDefaultAdminPath(adminUser, basePath), { replace: true })}
+                className="px-5 py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
+              >
+                Về trang được cấp quyền
+              </button>
+            </div>
+          ) : (
+            <Outlet />
           )}
         </main>
       </div>
