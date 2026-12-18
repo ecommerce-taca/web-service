@@ -14,10 +14,35 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "vn.taca.ecommerce"
+      "bundleIdentifier": "vn.taca.ecommerce",
+      "buildNumber": "1",
+      "associatedDomains": [
+        "applinks:taca.thanhtanengineer.id.vn"
+      ],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "vn.taca.ecommerce",
+      "versionCode": 1,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "taca.thanhtanengineer.id.vn",
+              "pathPrefix": "/payment"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F3FA",
         "foregroundImage": "./assets/android-icon-foreground.png",

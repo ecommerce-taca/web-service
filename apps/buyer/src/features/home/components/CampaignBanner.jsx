@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 
 const CampaignBanner = ({
   brand,
@@ -35,7 +36,7 @@ const CampaignBanner = ({
           style={{ color: textColor }}
         >
           <span>{ctaText || 'Xem sản phẩm'}</span>
-          <span>→</span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </Link>
       </div>
 

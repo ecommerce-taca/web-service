@@ -1,3 +1,4 @@
+import { TrendingUp } from 'lucide-react';
 import { useInViewOnce } from '../hooks/useInViewOnce';
 import { useCountUp } from '../hooks/useCountUp';
 import {
@@ -17,17 +18,17 @@ export default function SellerResultsCard() {
     {
       label: 'Doanh thu TB mỗi shop / tháng',
       value: `${formatVietnameseNumber(AVERAGE_SHOP_RESULTS.revenuePerMonth * progress, 1)} tr₫`,
-      trend: '▲ 11% so với tháng trước',
+      trend: '11% so với tháng trước',
     },
     {
       label: 'Đơn TB mỗi shop / tháng',
       value: formatVietnameseNumber(Math.round(AVERAGE_SHOP_RESULTS.ordersPerMonth * progress)),
-      trend: '▲ 8%',
+      trend: '8%',
     },
     {
       label: 'Giá trị đơn trung bình',
       value: `${formatVietnameseNumber(Math.round((AVERAGE_SHOP_RESULTS.averageOrderValue / 1000) * progress))}.000₫`,
-      trend: '▲ 3%',
+      trend: '3%',
     },
   ];
 
@@ -44,7 +45,10 @@ export default function SellerResultsCard() {
           <div key={kpi.label} className="flex flex-col gap-1 rounded-xl bg-slate-100 p-3.5">
             <div className="text-xs text-slate-500">{kpi.label}</div>
             <div className="num text-xl font-extrabold">{kpi.value}</div>
-            <div className="text-xs font-bold text-emerald-700">{kpi.trend}</div>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{kpi.trend}</span>
+            </div>
           </div>
         ))}
       </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Store, Mail, FileText, AlertTriangle, XCircle, CheckCircle2, Rocket, Clock } from 'lucide-react';
+import { Store, Mail, FileText, AlertTriangle, XCircle, CheckCircle2, Rocket, Clock, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { registerSeller, getSellerRegistrationStatus, fetchSellerRegistrationStatus } from '../services/seller-register.api';
@@ -224,7 +224,8 @@ export default function SellerRegisterPage() {
             }}
             className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-xl font-bold text-[13px] shadow-sm transition-colors cursor-pointer inline-flex items-center gap-1.5"
           >
-            <span>Đến Kênh Người Bán hoàn tất hồ sơ →</span>
+            <span>Đến Kênh Người Bán hoàn tất hồ sơ</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -328,7 +329,8 @@ export default function SellerRegisterPage() {
             href={getSellerUrl('/seller/onboarding')}
             className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-xl font-bold text-[13px] shadow-sm transition-colors no-underline inline-flex items-center gap-1.5"
           >
-            <span>Vào Kênh Người Bán chỉnh sửa & nộp lại →</span>
+            <span>Vào Kênh Người Bán chỉnh sửa & nộp lại</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -359,7 +361,8 @@ export default function SellerRegisterPage() {
             href={getSellerUrl('/seller')}
             className="inline-flex items-center justify-center gap-2 px-8 py-3 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-xl font-bold text-[13px] shadow-sm transition-colors no-underline"
           >
-            <span>Vào Kênh Người Bán →</span>
+            <span>Vào Kênh Người Bán</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -473,9 +476,10 @@ export default function SellerRegisterPage() {
             <button
               type="button"
               onClick={() => setIsPolicyModalOpen(true)}
-              className="text-[#0A68FF] hover:text-blue-800 font-bold underline transition-colors cursor-pointer text-xs"
+              className="text-[#0A68FF] hover:text-blue-800 font-bold underline transition-colors cursor-pointer text-xs inline-flex items-center gap-1"
             >
-              Xem toàn văn quy chế →
+              <span>Xem toàn văn quy chế</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
           <ul className="list-disc pl-5 space-y-1 text-slate-600 text-[11px] leading-relaxed">

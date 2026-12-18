@@ -14,7 +14,7 @@ import {
 import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { queryClient } from '../src/lib/query-client';
+import { queryClient, setupQueryLifecycle } from '../src/lib/query-client';
 import { AuthProvider } from '../src/providers/AuthProvider';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -32,6 +32,8 @@ export default function RootLayout() {
       SplashScreen.hideAsync().catch(() => {});
     }
   }, [fontsLoaded, fontError]);
+
+  useEffect(() => setupQueryLifecycle(), []);
 
   if (!fontsLoaded && !fontError) {
     return null;

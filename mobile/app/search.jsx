@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   ArrowUpLeft,
   ChevronLeft,
@@ -412,13 +414,12 @@ export default function SearchScreen() {
                     }`}
                   >
                     {tab.label}
-                    {isPriceTab && sort === 'price_asc'
-                      ? ' ↑'
-                      : isPriceTab && sort === 'price_desc'
-                        ? ' ↓'
-                        : ''}
                   </Text>
-                  {isPriceTab && !isActive ? (
+                  {isPriceTab && sort === 'price_asc' ? (
+                    <ArrowUp size={12} color="#0068A0" />
+                  ) : isPriceTab && sort === 'price_desc' ? (
+                    <ArrowDown size={12} color="#0068A0" />
+                  ) : isPriceTab && !isActive ? (
                     <ArrowUpDown size={12} color="#64748B" />
                   ) : null}
                 </Pressable>

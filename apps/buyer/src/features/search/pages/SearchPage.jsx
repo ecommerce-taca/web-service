@@ -113,6 +113,22 @@ const SearchPage = () => {
     });
   };
 
+  useEffect(() => {
+    if (!isMobileFilterOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsMobileFilterOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMobileFilterOpen]);
+
   return (
     <div className="py-4 sm:py-5 flex flex-col gap-5 sm:gap-6">
       {/* Breadcrumb */}

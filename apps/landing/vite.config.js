@@ -1,12 +1,17 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Landing page chạy độc lập (không phải remote của shell) ở cổng riêng
-export default defineConfig({
-  envDir: '../../',
-  publicDir: '../../public',
-  plugins: [react()],
-  server: { port: 5177 },
-  preview: { port: 5177, strictPort: true },
-  build: { target: 'esnext', minify: true }
+// Landing page có thể chạy độc lập (5177) hoặc phục vụ dưới /landing/ trong Nginx (VITE_BASE=/landing/)
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, '../../', '')
+
+  return {
+    base: env.VITE_BASE || '/',
+    envDir: '../../',
+    publicDir: '../../public',
+    plugins: [react()],
+    server: { port: 5177 },
+    preview: { port: 5177, strictPort: true },
+    build: { target: 'esnext', minify: true }
+  }
 })
