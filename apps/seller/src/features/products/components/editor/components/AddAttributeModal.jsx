@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, Check } from 'lucide-react';
 
 /**
@@ -34,9 +34,16 @@ export default function AddAttributeModal({ isOpen, onClose, onAddAttribute }) {
     setTempValueInput('');
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
-      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[520px] p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Thêm thuộc tính SKU"
+      width="max-w-[520px]"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="space-y-4">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h4 className="text-[16px] font-bold text-slate-900 uppercase">
             THÊM THUỘC TÍNH SKU
@@ -190,8 +197,7 @@ export default function AddAttributeModal({ isOpen, onClose, onAddAttribute }) {
           </button>
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

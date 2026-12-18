@@ -26,10 +26,14 @@ export const isShippedStatus = (status) => {
   return s === 'SHIPPED' || s === 'SHIPPING';
 };
 
+const CANCELLABLE_ORDER_STATUSES = Object.freeze(
+  new Set(['PENDING_INVENTORY', 'PENDING_PAYMENT', 'CONFIRMED', 'PROCESSING'])
+);
+
 export const isCancellableOrderStatus = (status) => {
   const s = String(status || '').trim().toUpperCase();
   if (!s) return false;
-  return s !== 'CANCELLED' && s !== 'SHIPPED' && s !== 'DELIVERED' && s !== 'COMPLETED';
+  return CANCELLABLE_ORDER_STATUSES.has(s);
 };
 
 /**

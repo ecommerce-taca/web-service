@@ -1,5 +1,5 @@
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, CheckCircle2, AlertCircle, ArrowLeft, ArrowRight } from 'lucide-react';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 
@@ -328,18 +328,24 @@ ProductEditorForm.propTypes = {
  * Outer Modal Wrapper: Kiểm tra isOpen và mount form với key để reset state sạch sẽ.
  */
 export default function ProductEditorModal({ isOpen, product = null, onClose, onSave }) {
-  if (!isOpen) return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-8 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
-      <ProductEditorForm
-        key={product ? (product.product_id || product.id || product.productId) : 'new-product'}
-        product={product}
-        onClose={onClose}
-        onSave={onSave}
-      />
-    </div>,
-    document.body
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={product ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm mới'}
+      width="max-w-5xl"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4">
+        <ProductEditorForm
+          key={product ? (product.product_id || product.id || product.productId) : 'new-product'}
+          product={product}
+          onClose={onClose}
+          onSave={onSave}
+        />
+      </div>
+    </Modal>
   );
 }
 

@@ -173,25 +173,34 @@ export function useAdminFinance({ showNotice, setNotice }) {
 
   const handleSelectPreset = (presetKey) => {
     const { from, to } = getPresetRange(presetKey);
+    if (from === fromDate && to === toDate) {
+      loadData({ from, to });
+      return;
+    }
     setFromDate(from);
     setToDate(to);
-    loadData({ from, to });
   };
 
   const handleFilter = (e) => {
     e.preventDefault();
     const validTo = toDate > today ? today : toDate;
     const validFrom = fromDate > validTo ? validTo : fromDate;
+    if (validTo === toDate && validFrom === fromDate) {
+      loadData({ from: validFrom, to: validTo });
+      return;
+    }
     setToDate(validTo);
     setFromDate(validFrom);
-    loadData({ from: validFrom, to: validTo });
   };
 
   const handleResetFilter = () => {
     const { from, to } = getPresetRange('30d');
+    if (from === fromDate && to === toDate) {
+      loadData({ from, to });
+      return;
+    }
     setFromDate(from);
     setToDate(to);
-    loadData({ from, to });
   };
 
   const handleExport = async () => {

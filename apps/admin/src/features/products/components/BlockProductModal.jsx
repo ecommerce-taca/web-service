@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, ShieldAlert, Loader2, AlertTriangle } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -36,9 +36,16 @@ export default function BlockProductModal({ isOpen, onClose, product, onConfirm 
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
-      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+  return (
+    <Modal
+      isOpen={isOpen && Boolean(product)}
+      onClose={onClose}
+      title="Khóa sản phẩm vi phạm"
+      width="max-w-lg"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 flex flex-col max-h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-rose-100 bg-rose-50/70 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -53,6 +60,7 @@ export default function BlockProductModal({ isOpen, onClose, product, onConfirm 
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-white/80 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -130,8 +138,7 @@ export default function BlockProductModal({ isOpen, onClose, product, onConfirm 
           </div>
         </form>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

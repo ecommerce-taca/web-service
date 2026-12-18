@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, ArrowRight } from 'lucide-react';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import FlashProductCard from '../../products/components/FlashProductCard';
 
 const FLASH_PRODUCTS = [
@@ -39,14 +40,18 @@ const FLASH_PRODUCTS = [
 ];
 
 const FlashSaleSection = () => {
+  const mockMode = isMockMode();
   const [secondsLeft, setSecondsLeft] = useState(9918); // ~2h 45m 18s
 
   useEffect(() => {
+    if (!mockMode) return undefined;
     const timer = setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 10800));
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [mockMode]);
+
+  if (!mockMode) return null;
 
   const hours = Math.floor(secondsLeft / 3600);
   const minutes = Math.floor((secondsLeft % 3600) / 60);

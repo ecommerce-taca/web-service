@@ -365,10 +365,16 @@ export const orderApi = {
       return { success: true };
     }
 
+    const numericVersion = Number(version);
+    const resolvedVersion =
+      Number.isFinite(numericVersion) && numericVersion >= 0
+        ? Math.trunc(numericVersion)
+        : 1;
+
     const response = await apiClient.patch(
       `/orders/${encodeURIComponent(orderId)}/cancel`,
       {
-        version: Math.max(0, Math.trunc(Number(version) || 1)),
+        version: resolvedVersion,
         reason: cleanReason,
       },
       {

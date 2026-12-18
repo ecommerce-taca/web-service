@@ -7,6 +7,7 @@ import {
   Filter,
   RotateCcw,
   X,
+  ArrowRight,
 } from 'lucide-react';
 import { useAdminFinance } from '../hooks/useAdminFinance';
 import SettlementBatchesTable from '../components/SettlementBatchesTable';
@@ -160,7 +161,7 @@ export default function AdminFinancePage() {
               onChange={(e) => handleFromDateChange(e.target.value)}
               className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
             />
-            <span className="text-slate-400 text-[12px]">→</span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
             <input
               type="date"
               max={today}

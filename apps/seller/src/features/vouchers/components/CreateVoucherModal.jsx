@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, CheckCircle2, Percent, Coins, Truck, Shuffle, AlertCircle } from 'lucide-react';
 
 // Gợi ý chương trình nhanh
@@ -184,9 +184,16 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
     }, 600);
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-8 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
-      <div className="relative my-auto bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[620px] max-h-[90vh] flex flex-col overflow-hidden">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Tạo voucher mới"
+      width="max-w-[620px]"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 flex flex-col max-h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
           <div>
@@ -479,8 +486,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
           </div>
         </form>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

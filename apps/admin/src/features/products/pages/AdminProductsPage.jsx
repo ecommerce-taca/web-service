@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { AlertBanner } from '@taca/ui-components';
+import { AlertBanner, useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Package,
@@ -60,7 +60,7 @@ export default function AdminProductsPage() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [productToBlock, setProductToBlock] = useState(null);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -150,8 +150,7 @@ export default function AdminProductsPage() {
   };
 
   const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    toast.success(msg);
   };
 
   const handleOpenDetail = async (prod) => {
@@ -244,13 +243,6 @@ export default function AdminProductsPage() {
           },
         ]}
       />
-
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs font-medium">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Real Metric Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

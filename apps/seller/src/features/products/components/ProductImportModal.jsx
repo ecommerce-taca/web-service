@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, Download, FileSpreadsheet, UploadCloud, AlertTriangle } from 'lucide-react';
 import sellerProductApi from '../services/seller-product.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -283,9 +283,16 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
     onClose();
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[620px] overflow-hidden flex flex-col">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={resetAll}
+      title="Nhập sản phẩm hàng loạt (Excel)"
+      width="max-w-[620px]"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
           <div>
@@ -491,8 +498,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
           ) : null}
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

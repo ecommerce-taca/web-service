@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   Layers,
@@ -6,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   AlertTriangle,
-  CheckCircle2,
   ChevronRight,
   ChevronDown,
   Archive,
@@ -50,7 +50,7 @@ export default function AdminCategoriesPage() {
 
   // Create Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
+  const { toast } = useToast();
 
   const selectCategory = useCallback((cat) => {
     setSelectedCategory(cat);
@@ -104,8 +104,7 @@ export default function AdminCategoriesPage() {
   };
 
   const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    toast.success(msg);
   };
 
   const toggleExpand = (catId) => {
@@ -307,14 +306,6 @@ export default function AdminCategoriesPage() {
         title="Quản lý cây danh mục & thuế suất ngành hàng"
         description="Xây dựng cấu trúc ngành hàng tối đa 5 cấp. Chọn một danh mục ở cột bên trái để chỉnh sửa tên, trạng thái hoặc thuế suất VAT."
       />
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs font-medium animate-in fade-in slide-in-from-top-4 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Compact Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
+import { Modal } from '@taca/ui-components';
 import { X, Zap, Lock, ArrowLeft } from 'lucide-react';
 import { signinAdmin, quickDemoAdminLogin, verify2FA } from '../../services/admin-auth.api';
 import { isMockMode } from '../../../../../shared/utils/api-client';
@@ -98,9 +98,16 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
     setTotpCode('');
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden text-slate-100 animate-in zoom-in-95 duration-200">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose || (() => {})}
+      title="Đăng nhập quản trị"
+      width="max-w-md"
+      hideHeader
+      hideCloseButton
+    >
+      <div className="-m-4 bg-slate-900 rounded-panel overflow-hidden text-slate-100">
         {/* Modal Header */}
         <div className="p-6 bg-slate-950 border-b border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -311,8 +318,7 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

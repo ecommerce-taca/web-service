@@ -33,24 +33,30 @@ export default function PrepareShipmentModal({
   const [submitError, setSubmitError] = useState(null);
   const idempotencyKeyRef = useRef(createShipAttemptKey());
 
-  const loadData = useCallback(async () => {
-    if (!order?.id) return;
+  const orderId = order?.id;
+
+  const loadData = useCallback(async (signal) => {
+    if (!orderId) return;
     setLoadingCarriers(true);
     setCarrierLoadError(null);
 
     try {
       const [carriersRes, detailRes] = await Promise.allSettled([
-        getShipmentCarriers(order.id),
-        getSellerOrderById(order.id),
+        getShipmentCarriers(orderId, { signal }),
+        getSellerOrderById(orderId, { signal }),
       ]);
+
+      if (signal?.aborted) return;
 
       if (detailRes.status === 'fulfilled' && detailRes.value) {
         const resolved = detailRes.value;
         setOrderDetail(resolved);
         const ids = (resolved.items || []).map((i) => i.product_id).filter(Boolean);
         if (ids.length > 0) {
-          getProductCoverMap(ids)
-            .then((covers) => setCoverMap(covers))
+          getProductCoverMap(ids, { signal })
+            .then((covers) => {
+              if (!signal?.aborted) setCoverMap(covers);
+            })
             .catch(() => {});
         }
       }
@@ -64,7 +70,7 @@ export default function PrepareShipmentModal({
         } else if (carrierList.length > 0) {
           setSelectedCarrier(carrierList[0].carrier);
         }
-      } else {
+      } else if (!isCancellation(carriersRes.reason)) {
         setCarrierLoadError(
           getSafeErrorMessage(
             carriersRes.reason,
@@ -73,30 +79,32 @@ export default function PrepareShipmentModal({
         );
       }
     } catch (err) {
-      if (!isCancellation(err)) {
+      if (!isCancellation(err) && !signal?.aborted) {
         setCarrierLoadError(
           getSafeErrorMessage(err, 'Không thể tải thông tin bàn giao vận chuyển.')
         );
       }
     } finally {
-      setLoadingCarriers(false);
+      if (!signal?.aborted) {
+        setLoadingCarriers(false);
+      }
     }
-  }, [order]);
+  }, [orderId]);
 
   useEffect(() => {
-    if (!isOpen || !order?.id) return;
-    let ignore = false;
+    if (!isOpen || !orderId) return;
+    const controller = new AbortController();
+    idempotencyKeyRef.current = createShipAttemptKey();
     Promise.resolve().then(() => {
-      if (ignore) return;
-      idempotencyKeyRef.current = createShipAttemptKey();
+      if (controller.signal.aborted) return;
       setReconciliationState(null);
       setSubmitError(null);
-      loadData();
+      loadData(controller.signal);
     });
     return () => {
-      ignore = true;
+      controller.abort();
     };
-  }, [isOpen, order?.id, loadData]);
+  }, [isOpen, orderId, loadData]);
 
   useEffect(() => {
     if (!isOpen) return;

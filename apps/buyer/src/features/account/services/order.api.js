@@ -336,11 +336,30 @@ export const orderApi = {
   downloadOrderInvoicePdf: async (orderId, options = {}) => {
     if (!orderId) throw new Error('ORDER_ID_REQUIRED');
     if (!isMockMode()) {
-      const blob = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/invoice/pdf`, {
-        responseType: 'blob',
-        signal: options.signal,
-      });
-      return { blob, filename: `invoice-${orderId}.pdf` };
+      try {
+        const blob = await apiClient.get(`/orders/${encodeURIComponent(orderId)}/invoice/pdf`, {
+          responseType: 'blob',
+          signal: options.signal,
+        });
+        return { blob, filename: `invoice-${orderId}.pdf` };
+      } catch (err) {
+        const blobData = err?.response?.data;
+        if (
+          typeof Blob !== 'undefined' &&
+          blobData instanceof Blob &&
+          (blobData.type || '').toLowerCase().includes('json')
+        ) {
+          try {
+            const parsed = JSON.parse(await blobData.text());
+            if (parsed && typeof parsed === 'object') {
+              err.response.data = parsed;
+            }
+          } catch {
+            // Keep original error if blob cannot be parsed as JSON
+          }
+        }
+        throw err;
+      }
     }
 
     await new Promise((r) => setTimeout(r, 150));

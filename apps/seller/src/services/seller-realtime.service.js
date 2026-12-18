@@ -79,10 +79,16 @@ class SellerRealtimeService {
         const currentKyc = progress?.kyc_status;
 
         if (this.lastKnownKycStatus && currentKyc && this.lastKnownKycStatus !== currentKyc) {
-          // Trạng thái đã thay đổi từ PENDING sang APPROVED / REJECTED
+          const eventName =
+            currentKyc === 'APPROVED'
+              ? 'shop.kyc.approved'
+              : currentKyc === 'NEEDS_INFO'
+                ? 'shop.kyc.needs_info'
+                : 'shop.kyc.rejected';
           const detail = {
-            event: currentKyc === 'APPROVED' ? 'shop.kyc.approved' : 'shop.kyc.rejected',
+            event: eventName,
             decision: currentKyc,
+            reason: progress?.reject_reason || progress?.reason || '',
             shopStatus: progress?.shop_status || (currentKyc === 'APPROVED' ? 'ACTIVE' : 'DRAFT'),
             timestamp: new Date().toISOString(),
           };
@@ -102,6 +108,10 @@ class SellerRealtimeService {
       }
 
       if (!this.isPolling || callEpoch !== this.pollEpoch || this.listeners.size === 0) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        this.pollTimer = setTimeout(checkStatus, 16000);
         return;
       }
       this.pollTimer = setTimeout(checkStatus, 8000);
