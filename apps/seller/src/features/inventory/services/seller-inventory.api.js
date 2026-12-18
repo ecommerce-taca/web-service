@@ -6,11 +6,11 @@ import {
   resolveNormalizedError,
 } from '../../../../../../shared/utils/error-normalizer';
 
-export const INVENTORY_ITEM_STATUSES = ['ACTIVE', 'DISABLED', 'ARCHIVED'];
+const INVENTORY_ITEM_STATUSES = ['ACTIVE', 'DISABLED', 'ARCHIVED'];
 export const INVENTORY_QTY_MAX = 999_999_999;
 export const INVENTORY_REASON_MAX_LENGTH = 255;
 
-export const INVENTORY_ERROR_MESSAGES = {
+const INVENTORY_ERROR_MESSAGES = {
   INVENTORY_INVALID_INPUT: 'Tham số truy vấn hoặc định dạng UUID không hợp lệ.',
   INVENTORY_ADJUSTMENT_INVALID:
     'Dữ liệu điều chỉnh không hợp lệ (delta khác 0, lý do tối đa 255 ký tự, tồn kho từ 0 đến 999.999.999 và cần Idempotency-Key).',

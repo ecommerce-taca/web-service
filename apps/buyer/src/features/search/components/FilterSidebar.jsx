@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import {
   SlidersHorizontal,
@@ -64,10 +64,26 @@ const FilterSidebar = ({
   onOfficialChange,
   minRating = 0,
   onRatingChange,
-  onResetFilters
+  onResetFilters,
+  facets = null,
+  showUnsupportedSearchFilters = true,
 }) => {
   const instanceId = useId();
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+
+  const brandOptions = useMemo(() => {
+    const facetBrands = Array.isArray(facets?.brand) ? facets.brand : [];
+    if (facetBrands.length > 0) {
+      const mapped = facetBrands
+        .filter((b) => b && b.value)
+        .map((b) => ({ value: String(b.value), count: Number(b.count) || 0 }));
+      if (selectedBrand && !mapped.some((b) => b.value.toLowerCase() === selectedBrand.toLowerCase())) {
+        mapped.unshift({ value: selectedBrand, count: 0 });
+      }
+      return mapped;
+    }
+    return BRANDS.map((b) => ({ value: b, count: null }));
+  }, [facets, selectedBrand]);
 
   useEffect(() => {
     let isMounted = true;
@@ -100,8 +116,8 @@ const FilterSidebar = ({
     (selectedCategory && selectedCategory !== 'all') ||
     selectedBrand ||
     (selectedPriceRange && selectedPriceRange !== 'all') ||
-    isOfficialOnly ||
-    Number(minRating) > 0
+    (showUnsupportedSearchFilters && isOfficialOnly) ||
+    (showUnsupportedSearchFilters && Number(minRating) > 0)
   );
 
   return (
@@ -166,7 +182,7 @@ const FilterSidebar = ({
           THƯƠNG HIỆU
         </h4>
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-1 gap-1 max-h-[160px] overflow-y-auto pr-1">
-          {BRANDS.map(brand => {
+          {brandOptions.map(({ value: brand, count }) => {
             const checked = Boolean(selectedBrand && selectedBrand.toLowerCase() === brand.toLowerCase());
             return (
               <label
@@ -175,15 +191,18 @@ const FilterSidebar = ({
                   checked ? 'bg-taca-primary/5 border-taca-primary/30 text-taca-primary font-bold' : 'border-transparent hover:bg-taca-surface text-taca-text-main'
                 }`}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => onBrandChange && onBrandChange(checked ? '' : brand)}
-                    className="w-4 h-4 rounded text-taca-primary border-taca-border focus:ring-taca-primary cursor-pointer accent-taca-primary"
+                    className="w-4 h-4 rounded text-taca-primary border-taca-border focus:ring-taca-primary cursor-pointer accent-taca-primary shrink-0"
                   />
-                  <span className="text-[12px]">{brand}</span>
+                  <span className="text-[12px] truncate">{brand}</span>
                 </div>
+                {count !== null && (
+                  <span className="text-[11px] text-taca-text-muted ml-2 shrink-0">({count})</span>
+                )}
               </label>
             );
           })}
@@ -227,83 +246,87 @@ const FilterSidebar = ({
         </div>
       </div>
 
-      <hr className="border-taca-border m-0" />
+      {showUnsupportedSearchFilters && (
+        <>
+          <hr className="border-taca-border m-0" />
 
-      {/* DỊCH VỤ & CAM KẾT */}
-      <div className="flex flex-col gap-2.5">
-        <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
-          DỊCH VỤ & CAM KẾT
-        </h4>
-        <label
-          className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer border transition-all select-none ${
-            isOfficialOnly
-              ? 'bg-rose-50 border-taca-sale/40 text-taca-sale font-bold'
-              : 'border-taca-border hover:bg-taca-surface text-taca-text-main'
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={Boolean(isOfficialOnly)}
-            onChange={(e) => onOfficialChange && onOfficialChange(e.target.checked)}
-            className="w-4 h-4 rounded text-taca-primary focus:ring-taca-primary cursor-pointer accent-taca-primary"
-          />
-          <div className="flex items-center gap-1.5 text-[12px]">
-            <ShieldCheck className="w-4 h-4 text-taca-sale shrink-0" />
-            <span>Chính hãng 100% (Mall)</span>
+          {/* DỊCH VỤ & CAM KẾT */}
+          <div className="flex flex-col gap-2.5">
+            <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
+              DỊCH VỤ & CAM KẾT
+            </h4>
+            <label
+              className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer border transition-all select-none ${
+                isOfficialOnly
+                  ? 'bg-rose-50 border-taca-sale/40 text-taca-sale font-bold'
+                  : 'border-taca-border hover:bg-taca-surface text-taca-text-main'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(isOfficialOnly)}
+                onChange={(e) => onOfficialChange && onOfficialChange(e.target.checked)}
+                className="w-4 h-4 rounded text-taca-primary focus:ring-taca-primary cursor-pointer accent-taca-primary"
+              />
+              <div className="flex items-center gap-1.5 text-[12px]">
+                <ShieldCheck className="w-4 h-4 text-taca-sale shrink-0" />
+                <span>Chính hãng 100% (Mall)</span>
+              </div>
+            </label>
           </div>
-        </label>
-      </div>
 
-      <hr className="border-taca-border m-0" />
+          <hr className="border-taca-border m-0" />
 
-      {/* ĐÁNH GIÁ */}
-      <div className="flex flex-col gap-2.5">
-        <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
-          ĐÁNH GIÁ SẢN PHẨM
-        </h4>
-        <div className="flex flex-col gap-1.5">
-          {[4.5, 4.0].map(star => {
-            const checked = Number(minRating) === star;
-            return (
-              <label
-                key={star}
-                onClick={(e) => {
-                  if (checked) {
-                    e.preventDefault();
-                    onRatingChange && onRatingChange(0);
-                  }
-                }}
-                className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors select-none ${
-                  checked ? 'bg-amber-50 text-amber-900 font-bold' : 'hover:bg-taca-surface text-taca-text-main'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`minRating-${instanceId}`}
-                  checked={checked}
-                  onChange={() => onRatingChange && onRatingChange(star)}
-                  className="w-4 h-4 text-amber-500 focus:ring-amber-400 cursor-pointer accent-taca-primary"
-                />
-                <span className="text-[12px] flex items-center gap-2">
-                  <span className="flex items-center gap-0.5">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`w-3.5 h-3.5 ${
-                          i < Math.floor(star)
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-taca-border'
-                        }`}
-                      />
-                    ))}
-                  </span>
-                  <span>Từ {star} sao</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
+          {/* ĐÁNH GIÁ */}
+          <div className="flex flex-col gap-2.5">
+            <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
+              ĐÁNH GIÁ SẢN PHẨM
+            </h4>
+            <div className="flex flex-col gap-1.5">
+              {[4.5, 4.0].map(star => {
+                const checked = Number(minRating) === star;
+                return (
+                  <label
+                    key={star}
+                    onClick={(e) => {
+                      if (checked) {
+                        e.preventDefault();
+                        onRatingChange && onRatingChange(0);
+                      }
+                    }}
+                    className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors select-none ${
+                      checked ? 'bg-amber-50 text-amber-900 font-bold' : 'hover:bg-taca-surface text-taca-text-main'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`minRating-${instanceId}`}
+                      checked={checked}
+                      onChange={() => onRatingChange && onRatingChange(star)}
+                      className="w-4 h-4 text-amber-500 focus:ring-amber-400 cursor-pointer accent-taca-primary"
+                    />
+                    <span className="text-[12px] flex items-center gap-2">
+                      <span className="flex items-center gap-0.5">
+                        {[...Array(5)].map((_, i) => (
+                          <Star
+                            key={i}
+                            className={`w-3.5 h-3.5 ${
+                              i < Math.floor(star)
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-taca-border'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                      <span>Từ {star} sao</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
     </aside>
   );
 };
@@ -320,6 +343,8 @@ FilterSidebar.propTypes = {
   minRating: PropTypes.number,
   onRatingChange: PropTypes.func,
   onResetFilters: PropTypes.func,
+  facets: PropTypes.object,
+  showUnsupportedSearchFilters: PropTypes.bool,
 };
 
 export default FilterSidebar;

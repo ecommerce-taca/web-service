@@ -152,6 +152,14 @@ const OrderCard = ({ order }) => {
                   <img
                     src={item.image}
                     alt={item.name}
+                    width={64}
+                    height={64}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.style.display = 'none';
+                    }}
                     className="w-full h-full object-cover"
                   />
                 ) : (

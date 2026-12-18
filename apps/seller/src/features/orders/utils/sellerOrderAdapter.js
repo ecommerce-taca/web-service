@@ -184,7 +184,7 @@ export const getSellerOrderStatusMeta = (
   }
 };
 
-export const getSellerPaymentMeta = (paymentMethod, paymentStatus) => {
+const getSellerPaymentMeta = (paymentMethod, paymentStatus) => {
   const method = String(paymentMethod || '').trim().toUpperCase();
   const status = String(paymentStatus || '').trim().toUpperCase();
 
@@ -251,7 +251,7 @@ const composeAddressText = (addr) => {
 /**
  * Chuẩn hóa từng item đơn hàng (Live BE `items[]` hoặc Mock).
  */
-export const normalizeSellerOrderItem = (raw = {}) => {
+const normalizeSellerOrderItem = (raw = {}) => {
   const quantity = Math.max(1, toFiniteNumber(raw.quantity, 1));
   const unitPrice = toFiniteNumber(
     raw.unit_price_snapshot ?? raw.unit_price ?? raw.price,

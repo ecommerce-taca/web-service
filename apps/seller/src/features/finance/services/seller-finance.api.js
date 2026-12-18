@@ -21,6 +21,9 @@ const triggerClientSideCsvDownload = (filename, csvContent) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 10000);
   return url;
 };
 

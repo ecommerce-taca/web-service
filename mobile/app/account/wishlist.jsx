@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
@@ -14,11 +15,25 @@ import { EmptyState, ErrorState, LoadingState } from '../../src/components/ui';
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 export default function WishlistScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
   const { isLiked, toggleWishlist } = useWishlist();
+  const invalidateTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (invalidateTimerRef.current) {
+        clearTimeout(invalidateTimerRef.current);
+        invalidateTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const {
     data: products = [],
@@ -28,14 +43,18 @@ export default function WishlistScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'wishlist-products'],
+    queryKey: ['account', 'wishlist-products', userScopeKey],
     queryFn: () => accountListsApi.getWishlistProducts(),
   });
 
   const handleToggle = (product) => {
     toggleWishlist(product);
-    setTimeout(() => {
-      queryClient.invalidateQueries({ queryKey: ['account', 'wishlist-products'] });
+    if (invalidateTimerRef.current) {
+      clearTimeout(invalidateTimerRef.current);
+    }
+    invalidateTimerRef.current = setTimeout(() => {
+      invalidateTimerRef.current = null;
+      queryClient.invalidateQueries({ queryKey: ['account', 'wishlist-products', userScopeKey] });
     }, 300);
   };
 

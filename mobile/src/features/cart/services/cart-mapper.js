@@ -9,7 +9,7 @@
  * - DELETE /api/v1/cart/items/{itemId}
  */
 
-export const CART_ERROR_MESSAGES = Object.freeze({
+const CART_ERROR_MESSAGES = Object.freeze({
   CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
   CART_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   CART_FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này trên giỏ hàng.',
@@ -23,7 +23,7 @@ export const CART_ERROR_MESSAGES = Object.freeze({
   CART_INTERNAL_ERROR: 'Lỗi hệ thống giỏ hàng, vui lòng thử lại sau.',
 });
 
-export const AVAILABILITY_LABELS = Object.freeze({
+const AVAILABILITY_LABELS = Object.freeze({
   AVAILABLE: null,
   OUT_OF_STOCK: 'Tạm hết hàng',
   UNAVAILABLE: 'Ngừng kinh doanh',
@@ -31,7 +31,7 @@ export const AVAILABILITY_LABELS = Object.freeze({
   UNKNOWN: 'Đang kiểm tra tồn kho',
 });
 
-export const clampCartQuantity = (quantity) => {
+const clampCartQuantity = (quantity) => {
   const num = Number(quantity);
   if (!Number.isFinite(num)) return 1;
   return Math.max(1, Math.min(999, Math.trunc(num)));

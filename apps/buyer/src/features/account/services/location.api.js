@@ -1,88 +1,22 @@
 import apiClient from '../../../../../../shared/utils/api-client';
-import vietnamAddressData from '../../../../../../shared/utils/vietnam-address.json';
+import {
+  ALL_PROVINCES,
+  getWardsByProvince as getLocalWardsByProvince,
+  findProvinceByCode,
+  findWardByCode,
+  findProvinceByName,
+  findWardByName,
+} from '../../../../../../shared/utils/location';
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 1 ngày theo chuẩn Cache-Control của BE
 
-// Danh mục Tỉnh / Thành phố chuẩn hóa từ file vietnam-address.json
-export const ALL_PROVINCES = vietnamAddressData.map((p) => ({
-  code: String(p.province_code || p.code).padStart(2, '0'),
-  name: p.name,
-  short_name: p.short_name || p.name,
-  place_type: p.place_type || 'Tỉnh'
-}));
-
-// Tương thích ngược với các import cũ
-export const ALL_63_PROVINCES = ALL_PROVINCES;
-
-/**
- * Lấy danh sách toàn bộ Phường / Xã của một Tỉnh / Thành phố từ file vietnam-address.json
- * @param {string} provinceCode Mã tỉnh/thành (ví dụ: '01', '79')
- * @returns {Array<{ code: string, name: string, province_code: string }>}
- */
-export const getLocalWardsByProvince = (provinceCode) => {
-  if (!provinceCode) return [];
-  const normalized = String(provinceCode).trim().padStart(2, '0');
-  const matched = vietnamAddressData.find(
-    (p) => String(p.province_code).padStart(2, '0') === normalized || String(p.code) === normalized
-  );
-  if (!matched || !Array.isArray(matched.wards)) return [];
-
-  return matched.wards.map((w) => ({
-    code: String(w.ward_code || w.code).padStart(5, '0'),
-    name: w.name,
-    province_code: String(w.province_code || matched.province_code).padStart(2, '0')
-  }));
-};
-
-/**
- * Tìm Tỉnh / Thành phố theo mã
- */
-export const findProvinceByCode = (provinceCode) => {
-  if (!provinceCode) return null;
-  const normalized = String(provinceCode).trim().padStart(2, '0');
-  return ALL_PROVINCES.find((p) => p.code === normalized) || null;
-};
-
-/**
- * Tìm Phường / Xã theo mã
- */
-export const findWardByCode = (provinceCode, wardCode) => {
-  if (!provinceCode || !wardCode) return null;
-  const wards = getLocalWardsByProvince(provinceCode);
-  const normalized = String(wardCode).trim().padStart(5, '0');
-  return wards.find((w) => w.code === normalized) || null;
-};
-
-/**
- * Tìm Tỉnh / Thành phố theo tên (hỗ trợ load bản ghi địa chỉ cũ)
- */
-export const findProvinceByName = (name) => {
-  if (!name) return null;
-  const clean = name.trim().toLowerCase();
-  return (
-    ALL_PROVINCES.find(
-      (p) =>
-        p.name.toLowerCase() === clean ||
-        p.short_name.toLowerCase() === clean ||
-        clean.includes(p.name.toLowerCase()) ||
-        clean.includes(p.short_name.toLowerCase()) ||
-        p.name.toLowerCase().includes(clean)
-    ) || null
-  );
-};
-
-/**
- * Tìm Phường / Xã theo tên (hỗ trợ load bản ghi địa chỉ cũ)
- */
-export const findWardByName = (provinceCode, wardName) => {
-  if (!provinceCode || !wardName) return null;
-  const wards = getLocalWardsByProvince(provinceCode);
-  const clean = wardName.trim().toLowerCase();
-  return (
-    wards.find((w) => w.name.toLowerCase() === clean) ||
-    wards.find((w) => clean.includes(w.name.toLowerCase()) || w.name.toLowerCase().includes(clean)) ||
-    null
-  );
+export {
+  ALL_PROVINCES,
+  getLocalWardsByProvince,
+  findProvinceByCode,
+  findWardByCode,
+  findProvinceByName,
+  findWardByName,
 };
 
 /**
@@ -147,7 +81,7 @@ export const locationApi = {
    * Đọc fallback trực tiếp từ file vietnam-address.json.
    * @returns {Promise<Array<{ code: string, name: string, short_name: string, place_type: string }>>}
    */
-  getProvinces: async () => {
+  getProvinces: async (options = {}) => {
     const cacheKey = 'taca_vn_provinces_v4';
 
     // Xóa cache cũ nếu có
@@ -166,7 +100,10 @@ export const locationApi = {
     }
 
     try {
-      const response = await apiClient.get('/locations/vn/provinces');
+      const response = await apiClient.get(
+        '/locations/vn/provinces',
+        options?.signal ? { signal: options.signal } : undefined
+      );
       const list = Array.isArray(response)
         ? response
         : Array.isArray(response?.data)
@@ -197,7 +134,7 @@ export const locationApi = {
    * @param {string} provinceCode Mã tỉnh/thành
    * @returns {Promise<Array<{ code: string, name: string, province_code: string }>>}
    */
-  getWards: async (provinceCode) => {
+  getWards: async (provinceCode, options = {}) => {
     if (!provinceCode) return [];
     const normalized = String(provinceCode).trim();
     const provCode = normalized.padStart(2, '0');
@@ -209,7 +146,10 @@ export const locationApi = {
     }
 
     try {
-      const response = await apiClient.get(`/locations/vn/provinces/${provCode}/wards`);
+      const response = await apiClient.get(
+        `/locations/vn/provinces/${provCode}/wards`,
+        options?.signal ? { signal: options.signal } : undefined
+      );
       const list = Array.isArray(response)
         ? response
         : Array.isArray(response?.data)

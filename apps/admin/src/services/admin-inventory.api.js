@@ -6,15 +6,14 @@ import {
   resolveNormalizedError,
 } from '../../../../shared/utils/error-normalizer';
 
-export const ADMIN_INVENTORY_RECON_PERMISSION = 'inventory.reconciliation.read';
-export const RECONCILIATION_STATUSES = ['MATCHED', 'MISMATCH'];
+const RECONCILIATION_STATUSES = ['MATCHED', 'MISMATCH'];
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const isValidUuid = (value) =>
   typeof value === 'string' && UUID_REGEX.test(value.trim());
 
-export const ADMIN_INVENTORY_ERROR_MESSAGES = {
+const ADMIN_INVENTORY_ERROR_MESSAGES = {
   INVENTORY_INVALID_INPUT: 'Tham số truy vấn đối soát (UUID, status hoặc khoảng thời gian from/to) không hợp lệ.',
   INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.',
   INVENTORY_FORBIDDEN:

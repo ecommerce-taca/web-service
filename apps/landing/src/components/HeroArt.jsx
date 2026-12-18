@@ -49,7 +49,7 @@ export default function HeroArt({ activeIndex, onLeft }) {
       <div
         className={`art-core absolute left-1/2 top-1/2 -ml-[116px] -mt-[78px] flex w-[232px] flex-col items-center gap-3.5 rounded-[32px] bg-white px-6 pb-[22px] pt-7 shadow-[inset_0_0_0_2px_#eef2ff] ${activeIndex ? 'dim' : ''}`}
       >
-        <img src={tacaLogo} alt="" className="block h-auto w-[184px]" />
+        <img src={tacaLogo} alt="" width={184} height={42} fetchPriority="high" decoding="async" className="block h-auto w-[184px]" />
         <span className="h-1.5 w-[120px] rounded-full bg-gradient-to-r from-[#4f46e5] via-[#10b981] to-[#f97316]" />
         <span className="text-[13px] font-bold tracking-[.02em] text-slate-600">Mua an tâm · Bán thuận lợi</span>
       </div>

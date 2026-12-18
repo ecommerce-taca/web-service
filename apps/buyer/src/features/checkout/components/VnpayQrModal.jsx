@@ -277,6 +277,13 @@ export default function VnpayQrModal({
                 <img
                   src={liveQrPayload}
                   alt="Mã QR thanh toán VNPAY"
+                  width={240}
+                  height={240}
+                  decoding="async"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.style.display = 'none';
+                  }}
                   className="w-full h-full object-contain"
                 />
               ) : (

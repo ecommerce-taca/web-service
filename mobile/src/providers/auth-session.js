@@ -4,6 +4,9 @@
  * flows can be unit-tested directly in Node (TEST-01).
  */
 
+export const getUserScopeKey = (user) =>
+  user?.id || user?.user_id || user?.email || 'anon';
+
 export async function hydrateAuthSession({
   tokenStorage,
   appStorage,
@@ -44,6 +47,8 @@ export async function persistAuthSession({
   appStorage,
   authApi,
   lastAccountKey,
+  queryClient,
+  previousScopeKey,
 }) {
   const { user: nextUser, accessToken, refreshToken } = session || {};
   await tokenStorage.setTokens({ accessToken, refreshToken });
@@ -59,6 +64,10 @@ export async function persistAuthSession({
 
   let lastAccount = null;
   if (resolvedUser) {
+    const nextScopeKey = getUserScopeKey(resolvedUser);
+    if (!previousScopeKey || previousScopeKey === 'anon' || previousScopeKey !== nextScopeKey) {
+      queryClient?.clear?.();
+    }
     await tokenStorage.setUser(resolvedUser);
     lastAccount = {
       full_name: resolvedUser.full_name || resolvedUser.name || '',

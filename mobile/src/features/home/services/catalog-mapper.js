@@ -105,7 +105,7 @@ export const buildSearchQueryParams = (params = {}) => {
  * - Search price:    { amount, currency }
  * - Numeric price:   6490000
  */
-export const extractPricePair = (raw = {}) => {
+const extractPricePair = (raw = {}) => {
   const priceObj =
     raw?.price && typeof raw.price === 'object' ? raw.price : null;
   const summaryObj =

@@ -137,17 +137,20 @@ const Header = () => {
     const timer = setTimeout(async () => {
       try {
         const res = await searchApi.getSuggestions(trimmed, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         const data = res?.data || res;
         if (data) {
           setSuggestions(data);
           setIsSuggestOpen(true);
         }
       } catch (err) {
-        if (err?.name !== 'CanceledError' && err?.code !== 'ERR_CANCELED') {
+        if (err?.name !== 'CanceledError' && err?.name !== 'AbortError' && err?.code !== 'ERR_CANCELED') {
           console.warn('Failed to fetch search suggestions', err);
         }
       } finally {
-        setIsSuggestLoading(false);
+        if (!controller.signal.aborted) {
+          setIsSuggestLoading(false);
+        }
       }
     }, 250);
 

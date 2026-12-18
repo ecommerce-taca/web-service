@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useToast } from '@taca/ui-components';
 import { FavoritesContext } from './FavoritesContext';
-import { PRODUCTS_CATALOG, productApi } from '../services/product.api';
 import { useAuth } from '../../auth/hooks/useAuth';
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 import {
@@ -58,9 +57,13 @@ const toFavoriteItem = (p) => ({
 });
 
 // Lấy chi tiết (tên, giá, ảnh) cho danh sách product_id từ server; giữ thứ tự của server
-const hydrate = async (productIds) => {
+const hydrate = async (productIds, signal) => {
   if (!productIds.length) return [];
-  const res = await productApi.getProducts({ product_ids: productIds, size: productIds.length });
+  const { productApi } = await import('../services/product.api');
+  const res = await productApi.getProducts(
+    { product_ids: productIds, size: productIds.length },
+    signal ? { signal } : undefined
+  );
   const items = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
   const byId = new Map(items.map((p) => [String(p.product_id), toFavoriteItem(p)]));
   return productIds.map((id) => byId.get(String(id)) || { id, product_id: id, name: `Sản phẩm #${id}`, price: 0, image: '' });
@@ -136,7 +139,7 @@ export const FavoritesProvider = ({ children }) => {
       uuidRegex: UUID_RE,
       fetchServerList: () => serverFavorites.list({ signal: controller.signal }),
       addServerFavorite: (id) => serverFavorites.add(id, { signal: controller.signal }),
-      hydrateItems: hydrate,
+      hydrateItems: (ids) => hydrate(ids, controller.signal),
       onMerged: (merged) => {
         setFavorites((latestFavorites) => {
           const reconciled = reconcileMergedWithConcurrentMutations({
@@ -203,8 +206,6 @@ export const FavoritesProvider = ({ children }) => {
     if (typeof productOrId === 'object' && productOrId.name) {
       return { ...productOrId, id: productId, product_id: productId };
     }
-    const found = PRODUCTS_CATALOG.find(p => String(p.id) === String(productId));
-    if (found) return { ...found, product_id: found.id };
     return { id: productId, product_id: productId, name: `Sản phẩm #${productId}`, price: 0, image: '', rating: 5.0, soldCount: 0 };
   };
 

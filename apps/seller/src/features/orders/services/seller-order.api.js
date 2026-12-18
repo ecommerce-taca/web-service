@@ -1,5 +1,5 @@
 import apiClient, { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
-import { extractProductCoverUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+import { fetchProductCoverMap } from '../../../../../../shared/utils/adapters/product.adapter';
 import { SELLER_MOCK_DATA } from '../../../services/seller.mock';
 import {
   formatExportDateToUtcIso,
@@ -136,7 +136,7 @@ export const getSellerOrders = async (params = {}) => {
 /**
  * Lấy số lượng đơn thực tế theo từng trạng thái cho 4 thẻ tổng quan từ meta.total của GET /seller/orders.
  */
-export const getSellerOrderStatusCounts = async (shopId) => {
+export const getSellerOrderStatusCounts = async (shopId, options = {}) => {
   const targetStatuses = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
 
   if (isMockMode()) {
@@ -150,7 +150,13 @@ export const getSellerOrderStatusCounts = async (shopId) => {
 
   const settled = await Promise.allSettled(
     targetStatuses.map((status) =>
-      getSellerOrders({ status, page: 1, size: 1, ...(shopId ? { shop_id: shopId } : {}) })
+      getSellerOrders({
+        status,
+        page: 1,
+        size: 1,
+        ...(shopId ? { shop_id: shopId } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      })
     )
   );
 
@@ -226,59 +232,19 @@ export const getSellerOrderInvoice = async (orderId, options = {}) => {
  * Lấy ảnh cover sản phẩm bổ sung từ Product Catalog Service (`GET /api/v1/products/{productId}`).
  * Không làm lỗi chi tiết đơn hàng nếu sản phẩm đã bị ẩn/xóa hoặc mạng chậm.
  */
-export const getProductCoverMap = async (productIds = [], options = {}) => {
-  const uniqueIds = Array.from(
-    new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
-  );
-  if (uniqueIds.length === 0) return {};
-
-  const result = {};
-  const missingIds = [];
-
-  for (const id of uniqueIds) {
-    if (productCoverCache.has(id)) {
-      result[id] = productCoverCache.get(id);
-    } else {
-      missingIds.push(id);
-    }
-  }
-
-  if (missingIds.length === 0) return result;
-
-  if (isMockMode()) {
-    const mockProducts = SELLER_MOCK_DATA.products?.items || [];
-    for (const id of missingIds) {
+export const getProductCoverMap = async (productIds = [], options = {}) =>
+  fetchProductCoverMap({
+    productIds,
+    apiClient,
+    signal: options.signal,
+    cache: productCoverCache,
+    isMock: isMockMode(),
+    resolveMockCover: (id) => {
+      const mockProducts = SELLER_MOCK_DATA.products?.items || [];
       const matched = mockProducts.find((p) => p.id === id || p.code === id);
-      const url = matched?.image || '';
-      if (url) productCoverCache.set(id, url);
-      result[id] = url;
-    }
-    return result;
-  }
-
-  const settled = await Promise.allSettled(
-    missingIds.map((id) =>
-      apiClient.get(`/products/${encodeURIComponent(id)}`, {
-        ...(options.signal ? { signal: options.signal } : {}),
-      })
-    )
-  );
-
-  missingIds.forEach((id, idx) => {
-    const entry = settled[idx];
-    if (entry.status === 'fulfilled') {
-      const cover = extractProductCoverUrl(entry.value);
-      if (cover) {
-        productCoverCache.set(id, cover);
-      }
-      result[id] = cover || '';
-    } else {
-      result[id] = '';
-    }
+      return matched?.image || '';
+    },
   });
-
-  return result;
-};
 
 /**
  * Xử lý hoặc bàn giao vận chuyển đơn hàng: PATCH /api/v1/seller/orders/{orderId}/fulfill

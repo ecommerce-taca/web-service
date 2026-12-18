@@ -16,7 +16,7 @@ const DEMO_ADMIN = {
   two_factor_enabled: true,
 };
 
-export const parseJwt = (token) => {
+const parseJwt = (token) => {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -35,7 +35,7 @@ export const parseJwt = (token) => {
   }
 };
 
-export const hasAdminPrivilege = (user) => {
+const hasAdminPrivilege = (user) => {
   if (!user?.roles || !Array.isArray(user.roles)) return false;
   return user.roles.some((r) => ADMIN_ROLES.includes(r));
 };

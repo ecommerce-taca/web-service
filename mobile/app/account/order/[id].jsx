@@ -51,6 +51,8 @@ import {
 } from '../../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../../src/lib/api';
 import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../../src/lib/format';
+import { useAuth } from '../../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../../src/providers/auth-session';
 
 export default function OrderDetailScreen() {
   const params = useLocalSearchParams();
@@ -62,6 +64,8 @@ function OrderDetailContent({ orderId }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { addItem } = useCart();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState(CANCEL_ORDER_REASONS[0].code);
@@ -78,19 +82,19 @@ function OrderDetailContent({ orderId }) {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['orders', 'detail', orderId],
+    queryKey: ['orders', 'detail', userScopeKey, orderId],
     queryFn: () => orderApi.getOrderDetail(orderId),
     enabled: Boolean(orderId),
   });
 
   const { data: shipment, refetch: refetchShipment } = useQuery({
-    queryKey: ['orders', 'shipment', orderId],
+    queryKey: ['orders', 'shipment', userScopeKey, orderId],
     queryFn: () => orderApi.getOrderShipment(orderId),
     enabled: Boolean(orderId),
   });
 
   const { data: statusTimeline, refetch: refetchTimeline } = useQuery({
-    queryKey: ['orders', 'status-timeline', orderId],
+    queryKey: ['orders', 'status-timeline', userScopeKey, orderId],
     queryFn: () => orderApi.getOrderStatusTimeline(orderId),
     enabled: Boolean(orderId),
   });
@@ -106,8 +110,8 @@ function OrderDetailContent({ orderId }) {
     .map((it) => it.productId);
 
   const { data: coverMap } = useQuery({
-    queryKey: ['orders', 'product-covers', orderId, missingProductIds.join(',')],
-    queryFn: () => orderApi.getProductCoverMap(missingProductIds),
+    queryKey: ['orders', 'product-covers', userScopeKey, orderId, missingProductIds.join(',')],
+    queryFn: ({ signal }) => orderApi.getProductCoverMap(missingProductIds, { signal }),
     enabled: Boolean(orderId && missingProductIds.length > 0),
     staleTime: 5 * 60 * 1000,
   });

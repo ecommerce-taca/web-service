@@ -119,6 +119,14 @@ export default function ProductDetailModal({
               <img
                 src={product.cover_media.url}
                 alt={product.title}
+                width={112}
+                height={112}
+                loading="lazy"
+                decoding="async"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.style.display = 'none';
+                }}
                 className="w-28 h-28 object-cover rounded-xl border border-slate-200 shrink-0 shadow-xs"
               />
             )}

@@ -237,6 +237,14 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
                         <img
                           src={url}
                           alt="Review media"
+                          width={88}
+                          height={88}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.style.display = 'none';
+                          }}
                           className="w-full h-full object-cover hover:scale-105 transition-transform"
                         />
                       </div>

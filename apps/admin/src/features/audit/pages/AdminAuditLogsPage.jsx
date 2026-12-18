@@ -288,6 +288,8 @@ export default function AdminAuditLogsPage() {
   const [actionFilter, setActionFilter] = useState('ALL');
   const [actorIdFilter, setActorIdFilter] = useState('');
   const [targetIdFilter, setTargetIdFilter] = useState('');
+  const [debouncedActorId, setDebouncedActorId] = useState('');
+  const [debouncedTargetId, setDebouncedTargetId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [onlyWarnings, setOnlyWarnings] = useState(false);
@@ -304,6 +306,14 @@ export default function AdminAuditLogsPage() {
         }
       : {}
   );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedActorId(actorIdFilter.trim());
+      setDebouncedTargetId(targetIdFilter.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [actorIdFilter, targetIdFilter]);
 
   useEffect(() => {
     let isMounted = true;
@@ -368,10 +378,8 @@ export default function AdminAuditLogsPage() {
           const list = Array.isArray(res?.data) ? res.data : [];
           const mapped = list.map((item, idx) => {
             const rawTargetId = item.target_id || item.entity_id || '';
-            const resolvedTargetName =
-              (item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '') ||
-              targetDirectory[rawTargetId] ||
-              `${formatTargetType(item.target_type || item.entity_type)}`;
+            const explicitTargetName =
+              item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '';
 
             return {
               id: item._id || item.audit_id || `aud-${idx}`,
@@ -382,7 +390,8 @@ export default function AdminAuditLogsPage() {
               action: item.action || 'UPDATE',
               target_type: item.target_type || item.entity_type || 'PRODUCT',
               target_id: rawTargetId,
-              target_name: resolvedTargetName,
+              explicit_target_name: explicitTargetName,
+              target_name: explicitTargetName || `${formatTargetType(item.target_type || item.entity_type)}`,
               ip_address: item.ip_address || '',
               status: item.action === 'BLOCK' ? 'REJECTED' : 'SUCCESS',
               details: formatAuditDetailsVi(item),
@@ -412,8 +421,8 @@ export default function AdminAuditLogsPage() {
         action: actionFilter !== 'ALL' ? actionFilter : undefined,
         from: fromDate ? new Date(`${fromDate}T00:00:00.000Z`).toISOString() : undefined,
         to: toDate ? new Date(`${toDate}T23:59:59.999Z`).toISOString() : undefined,
-        actor_user_id: actorIdFilter.trim() || undefined,
-        target_id: targetIdFilter.trim() || undefined,
+        actor_user_id: debouncedActorId || undefined,
+        target_id: debouncedTargetId || undefined,
       };
 
       getAuditLogs(params)
@@ -421,17 +430,15 @@ export default function AdminAuditLogsPage() {
           if (!isMounted) return;
           const rawList = res?.data || [];
           const list = rawList.map((item) => {
-            const rawTargetId = item.target_id || '';
-            const resolvedTargetName =
-              (item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '') ||
-              targetDirectory[rawTargetId] ||
-              formatTargetType(item.target_type);
+            const explicitTargetName =
+              item.target_name && !looksLikeRawId(item.target_name) ? item.target_name : '';
             return {
               ...item,
               id: item.id || item.event_id,
               actor_name: formatActorDisplayName(item),
               actor_email: item.actor_email || '',
-              target_name: resolvedTargetName,
+              explicit_target_name: explicitTargetName,
+              target_name: explicitTargetName || formatTargetType(item.target_type),
               details: formatAuditDetailsVi(item),
               created_at: item.created_at || item.occurred_at,
             };
@@ -472,14 +479,26 @@ export default function AdminAuditLogsPage() {
     return () => {
       isMounted = false;
     };
-  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, effectiveSystemSearch, actorIdFilter, targetIdFilter, targetDirectory]);
+  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, effectiveSystemSearch, debouncedActorId, debouncedTargetId]);
+
+  const resolvedLogs = useMemo(
+    () =>
+      logs.map((log) => ({
+        ...log,
+        target_name:
+          log.explicit_target_name ||
+          (log.target_id ? targetDirectory[log.target_id] : '') ||
+          log.target_name,
+      })),
+    [logs, targetDirectory]
+  );
 
   const displayedLogs = useMemo(() => {
     const q = search.trim().toLowerCase();
     const actorQ = actorIdFilter.trim().toLowerCase();
     const targetQ = targetIdFilter.trim().toLowerCase();
 
-    return logs.filter((log) => {
+    return resolvedLogs.filter((log) => {
       if (onlyWarnings && !isRiskyLog(log)) return false;
       if (scope === 'CATALOG' && q) {
         const hay = `${log.actor_email || ''} ${log.actor_name || ''} ${log.target_name || ''} ${log.action || ''} ${formatActionLabel(log.action)} ${log.details || ''}`.toLowerCase();
@@ -495,7 +514,7 @@ export default function AdminAuditLogsPage() {
       }
       return true;
     });
-  }, [scope, logs, search, actorIdFilter, targetIdFilter, onlyWarnings]);
+  }, [scope, resolvedLogs, search, actorIdFilter, targetIdFilter, onlyWarnings]);
 
   const warningCount = useMemo(
     () => displayedLogs.filter((l) => isRiskyLog(l)).length,

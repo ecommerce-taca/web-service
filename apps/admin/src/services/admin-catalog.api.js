@@ -1,7 +1,7 @@
 import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
 
 // Dữ liệu mẫu chuẩn hóa theo đặc tả product-catalog-docs/docs/api/product-catalog.md
-export const MOCK_ADMIN_CATEGORIES = [
+const MOCK_ADMIN_CATEGORIES = [
   {
     category_id: 'cat-01912f20',
     name: 'Điện tử & Công nghệ',
@@ -116,7 +116,7 @@ export const MOCK_ADMIN_CATEGORIES = [
   },
 ];
 
-export const MOCK_ADMIN_PRODUCTS = [
+const MOCK_ADMIN_PRODUCTS = [
   {
     product_id: 'prod-01912f31',
     title: 'iPhone 16 Pro Max 256GB Titan Sa Mạc',

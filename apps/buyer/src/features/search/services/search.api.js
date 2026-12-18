@@ -36,15 +36,21 @@ export const searchApi = {
           const keywords = [];
           const categories = [];
           const topProducts = [];
+          const idsToResolve = [];
           for (const item of unwrapped) {
             if (!item) continue;
             const type = String(item.type || 'QUERY').toUpperCase();
             if (type === 'PRODUCT' && item.product_id) {
+              const rawThumb = item.cover_url || item.thumbnail || '';
+              const isHttpUrl = /^(https?:)?\/\//.test(rawThumb);
+              if (rawThumb && !isHttpUrl) {
+                idsToResolve.push(item.product_id);
+              }
               topProducts.push({
                 id: item.product_id,
                 title: item.text || '',
                 price: item.price || 0,
-                thumbnail: item.cover_url || item.thumbnail || '',
+                thumbnail: isHttpUrl ? rawThumb : '',
               });
             } else if (type === 'CATEGORY') {
               categories.push({
@@ -55,6 +61,35 @@ export const searchApi = {
               keywords.push(item.text);
             }
           }
+
+          if (idsToResolve.length > 0) {
+            try {
+              const catalogRes = await apiClient.get('/products', {
+                params: {
+                  product_ids: idsToResolve.slice(0, 20).join(','),
+                  size: Math.min(20, idsToResolve.length),
+                },
+                signal: options.signal,
+              });
+              const hydratedList = Array.isArray(catalogRes?.data) ? catalogRes.data : [];
+              const urlById = new Map();
+              for (const prod of hydratedList) {
+                if (prod?.product_id && prod?.cover_media?.url) {
+                  urlById.set(prod.product_id, prod.cover_media.url);
+                }
+              }
+              for (const prod of topProducts) {
+                if (!prod.thumbnail && urlById.has(prod.id)) {
+                  prod.thumbnail = urlById.get(prod.id);
+                }
+              }
+            } catch (hydrateErr) {
+              if (hydrateErr?.name === 'CanceledError' || hydrateErr?.code === 'ERR_CANCELED') {
+                throw hydrateErr;
+              }
+            }
+          }
+
           return createResponseEnvelope({ keywords, categories, topProducts });
         }
 

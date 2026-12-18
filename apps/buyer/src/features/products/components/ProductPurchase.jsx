@@ -91,7 +91,11 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
 
   // stock_display: API thật trả { status, available_qty_snapshot?, as_of } (docs product-catalog §ProductDetail)
   const stockInfo = toStockInfo(activeSku?.stock_display ?? product.stock_display);
-  const isOutOfStock = stockInfo.status === 'OUT_OF_STOCK';
+  const hasMissingSku = Array.isArray(product.skus) && product.skus.length > 0 && !activeSku;
+  const isOutOfStock =
+    hasMissingSku ||
+    stockInfo.status === 'OUT_OF_STOCK' ||
+    (stockInfo.qty !== null && stockInfo.qty <= 0 && stockInfo.status !== 'UNKNOWN' && stockInfo.status !== 'STALE');
   const currentSkuCode = activeSku?.sku_code || activeSku?.seller_sku || activeSku?.sku_id || product.sku || 'SPU-DEFAULT';
   const targetSkuId = activeSku?.sku_id || activeSku?.id || currentSkuCode;
 
@@ -156,6 +160,14 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
           <img 
             src={galleryImages[selectedImageIndex] || galleryImages[0]} 
             alt={product.name || product.title} 
+            width={440}
+            height={440}
+            fetchPriority="high"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.style.opacity = '0.2';
+            }}
             className="w-full h-full object-cover transition-all duration-200" 
           />
           <div className="absolute top-4 right-4 z-10">
@@ -175,7 +187,19 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
                 selectedImageIndex === i ? 'border-2 border-taca-primary shadow-brand' : 'border-taca-border hover:border-taca-primary/50'
               }`}
             >
-              <img src={img} alt={`Thumb ${i + 1}`} className="w-full h-full object-cover" />
+              <img
+                src={img}
+                alt={`Thumb ${i + 1}`}
+                width={72}
+                height={72}
+                loading="lazy"
+                decoding="async"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.style.opacity = '0.2';
+                }}
+                className="w-full h-full object-cover"
+              />
             </button>
           ))}
         </div>
@@ -296,6 +320,8 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
               <span className="text-amber-700 font-bold">
                 {stockInfo.qty != null ? `Chỉ còn ${stockInfo.qty} sản phẩm` : 'Sắp hết hàng'}
               </span>
+            ) : stockInfo.status === 'STALE' ? (
+              <span className="text-amber-700">Tồn kho đang đồng bộ</span>
             ) : stockInfo.status === 'UNKNOWN' ? (
               <span>Đang cập nhật tồn kho</span>
             ) : stockInfo.qty != null ? (

@@ -5,7 +5,7 @@ export const CHECKOUT_INTENT_MODES = {
   CART_CHECKOUT: 'CART_CHECKOUT',
 };
 
-export const CHECKOUT_INTENT_TTL_MS = 24 * 60 * 60 * 1000;
+const CHECKOUT_INTENT_TTL_MS = 24 * 60 * 60 * 1000;
 
 const isAnonymousAuthMarker = (key) =>
   key === '__token__' || key === '__authenticated__';
@@ -99,7 +99,7 @@ export const saveCheckoutIntent = ({
   return intent;
 };
 
-export const validateCheckoutIntent = (
+const validateCheckoutIntent = (
   raw,
   { now = Date.now(), ownerKey = null } = {}
 ) => {

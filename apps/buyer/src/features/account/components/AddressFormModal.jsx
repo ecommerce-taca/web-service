@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
@@ -26,38 +26,59 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const wardsAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const isEdit = !!addressData;
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      wardsAbortRef.current?.abort();
+    };
+  }, []);
+
   // 1. Tải danh mục Tỉnh / Thành phố khi modal mở
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
 
-    let isMounted = true;
+    const controller = new AbortController();
     const loadProvinces = async () => {
       setLoadingProvinces(true);
       try {
-        const data = await locationApi.getProvinces();
-        if (isMounted) {
+        const data = await locationApi.getProvinces({ signal: controller.signal });
+        if (!controller.signal.aborted && isMountedRef.current) {
           setProvinces(data || []);
         }
       } catch (err) {
-        console.error('Lỗi tải danh sách tỉnh thành:', err);
+        if (!isCancellation(err) && !controller.signal.aborted) {
+          console.error('Lỗi tải danh sách tỉnh thành:', err);
+        }
       } finally {
-        if (isMounted) setLoadingProvinces(false);
+        if (!controller.signal.aborted && isMountedRef.current) {
+          setLoadingProvinces(false);
+        }
       }
     };
 
     loadProvinces();
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, [isOpen]);
 
   // 2. Điền form khi modal mở hoặc addressData thay đổi
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wardsAbortRef.current?.abort();
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    wardsAbortRef.current?.abort();
+    wardsAbortRef.current = controller;
 
     setError('');
     if (isEdit && addressData) {
@@ -84,8 +105,9 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
       if (initProvinceCode) {
         setLoadingWards(true);
         locationApi
-          .getWards(initProvinceCode)
+          .getWards(initProvinceCode, { signal: controller.signal })
           .then((wardList) => {
+            if (controller.signal.aborted || !isMountedRef.current) return;
             const wList = wardList || [];
             setWards(wList);
 
@@ -99,10 +121,14 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
             setWardCode(initWardCode || '');
           })
           .catch((err) => {
-            console.error('Lỗi khởi tạo phường xã:', err);
+            if (!isCancellation(err) && !controller.signal.aborted) {
+              console.error('Lỗi khởi tạo phường xã:', err);
+            }
           })
           .finally(() => {
-            setLoadingWards(false);
+            if (!controller.signal.aborted && isMountedRef.current && wardsAbortRef.current === controller) {
+              setLoadingWards(false);
+            }
           });
       } else {
         setWards([]);
@@ -119,25 +145,41 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
       setPostalCode('');
       setIsDefault(false);
     }
+
+    return () => {
+      controller.abort();
+    };
   }, [isOpen, addressData, isEdit]);
 
   // 3. Xử lý khi người dùng chọn Tỉnh / Thành phố
   const handleProvinceChange = async (nextProvinceCode) => {
+    wardsAbortRef.current?.abort();
     setProvinceCode(nextProvinceCode);
     setWardCode(''); // Bắt buộc: reset ward khi đổi tỉnh/thành
     setWards([]);
 
-    if (!nextProvinceCode) return;
+    if (!nextProvinceCode) {
+      setLoadingWards(false);
+      return;
+    }
 
+    const controller = new AbortController();
+    wardsAbortRef.current = controller;
     setLoadingWards(true);
     try {
-      const wardList = await locationApi.getWards(nextProvinceCode);
-      setWards(wardList || []);
+      const wardList = await locationApi.getWards(nextProvinceCode, { signal: controller.signal });
+      if (!controller.signal.aborted && isMountedRef.current && wardsAbortRef.current === controller) {
+        setWards(wardList || []);
+      }
     } catch (err) {
-      console.error('Lỗi khi tải danh sách phường xã:', err);
-      setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
+      if (!isCancellation(err) && !controller.signal.aborted && isMountedRef.current) {
+        console.error('Lỗi khi tải danh sách phường xã:', err);
+        setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
+      }
     } finally {
-      setLoadingWards(false);
+      if (!controller.signal.aborted && isMountedRef.current && wardsAbortRef.current === controller) {
+        setLoadingWards(false);
+      }
     }
   };
 

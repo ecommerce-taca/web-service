@@ -14,17 +14,15 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
 
   const requestRef = React.useRef(0);
 
+  const isCountdownActive = countdown > 0;
+
   useEffect(() => {
-    let timer;
-    if (isOpen && countdown > 0) {
-      timer = setInterval(() => {
-        setCountdown(prev => prev - 1);
-      }, 1000);
-    }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  }, [isOpen, countdown]);
+    if (!isOpen || !isCountdownActive) return undefined;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isOpen, isCountdownActive]);
 
   const handleRequestOtp = useCallback(async () => {
     const currentRequest = ++requestRef.current;
@@ -57,11 +55,11 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
   }, [phone]);
 
   useEffect(() => {
-    if (isOpen && phone) {
-      setTimeout(() => {
-        handleRequestOtp();
-      }, 0);
-    }
+    if (!isOpen || !phone) return undefined;
+    const timer = setTimeout(() => {
+      handleRequestOtp();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [isOpen, phone, handleRequestOtp]);
 
   const handleVerify = async (e) => {

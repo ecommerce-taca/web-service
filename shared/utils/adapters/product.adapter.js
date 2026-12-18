@@ -1,3 +1,5 @@
+import { isCancellation } from '../error-normalizer.js';
+
 /**
  * Chuẩn hóa dữ liệu sản phẩm từ Backend NestJS sang Model thống nhất cho Frontend
  * Hỗ trợ tương thích đồng thời cả response Backend chuẩn ({ product_id, title, media, price_summary })
@@ -5,22 +7,6 @@
  * 
  * Đảm bảo tính nhất quán giữa 3 phân hệ: Buyer, Seller, Admin.
  */
-
-export const PRODUCT_STATUS = {
-  DRAFT: 'DRAFT',
-  ACTIVE: 'ACTIVE',
-  INACTIVE: 'INACTIVE',
-  BLOCKED: 'BLOCKED',
-  ARCHIVED: 'ARCHIVED',
-};
-
-export const PRODUCT_STATUS_LABELS = {
-  DRAFT: 'Bản nháp',
-  ACTIVE: 'Đang bán',
-  INACTIVE: 'Tạm dừng bán',
-  BLOCKED: 'Đã bị khóa',
-  ARCHIVED: 'Đã lưu trữ',
-};
 
 /**
  * Trích xuất URL ảnh bìa thật từ response GET /products/{productId} (không fallback placeholder giả).
@@ -41,6 +27,111 @@ export const extractProductCoverUrl = (raw) => {
     (Array.isArray(target.images) ? target.images[0] : '') ||
     ''
   );
+};
+
+const setBoundedCacheEntry = (cache, key, value, maxSize = 500) => {
+  if (!cache || typeof cache.set !== 'function') return;
+  if (cache.size >= maxSize && !cache.has(key)) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+};
+
+/**
+ * Tải batch ảnh cover sản phẩm qua `/products?product_ids=...` (fallback `/products/:id` khi chỉ có 1 ID),
+ * có deduplicate ID, cache giới hạn kích thước và hỗ trợ AbortSignal.
+ */
+export const fetchProductCoverMap = async ({
+  productIds = [],
+  apiClient,
+  signal,
+  cache = new Map(),
+  maxCacheSize = 500,
+  isMock = false,
+  resolveMockCover = null,
+} = {}) => {
+  const uniqueIds = Array.from(
+    new Set((productIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return {};
+
+  const result = {};
+  const missing = [];
+  for (const id of uniqueIds) {
+    if (cache.has(id)) {
+      result[id] = cache.get(id);
+    } else {
+      missing.push(id);
+    }
+  }
+  if (missing.length === 0) return result;
+
+  if (isMock) {
+    if (typeof resolveMockCover === 'function') {
+      for (const id of missing) {
+        const url = resolveMockCover(id) || '';
+        if (url) setBoundedCacheEntry(cache, id, url, maxCacheSize);
+        result[id] = url;
+      }
+    }
+    return result;
+  }
+
+  if (!apiClient || typeof apiClient.get !== 'function') {
+    for (const id of missing) result[id] = '';
+    return result;
+  }
+
+  try {
+    if (missing.length === 1) {
+      const singleId = missing[0];
+      const res = await apiClient.get(`/products/${encodeURIComponent(singleId)}`, {
+        ...(signal ? { signal } : {}),
+      });
+      const cover = extractProductCoverUrl(res);
+      if (cover) setBoundedCacheEntry(cache, singleId, cover, maxCacheSize);
+      result[singleId] = cover || '';
+      return result;
+    }
+
+    const BATCH_SIZE = 100;
+    for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+      if (signal?.aborted) break;
+      const chunk = missing.slice(i, i + BATCH_SIZE);
+      const res = await apiClient.get('/products', {
+        params: {
+          product_ids: chunk.join(','),
+          size: chunk.length,
+        },
+        ...(signal ? { signal } : {}),
+      });
+      const payload = res?.data;
+      const list = Array.isArray(payload?.items)
+        ? payload.items
+        : Array.isArray(payload)
+          ? payload
+          : Array.isArray(res)
+            ? res
+            : [];
+      for (const item of list) {
+        const itemId = String(item?.product_id || item?.id || item?._id || '').trim();
+        if (!itemId) continue;
+        const cover = extractProductCoverUrl(item);
+        if (cover) setBoundedCacheEntry(cache, itemId, cover, maxCacheSize);
+        result[itemId] = cover || '';
+      }
+    }
+  } catch (err) {
+    if (isCancellation(err)) {
+      throw err;
+    }
+  }
+
+  for (const id of missing) {
+    if (!(id in result)) result[id] = '';
+  }
+  return result;
 };
 
 /**

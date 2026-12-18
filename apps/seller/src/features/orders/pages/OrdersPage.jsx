@@ -88,20 +88,37 @@ export default function OrdersPage() {
   const [selectedOrderShipment, setSelectedOrderShipment] = useState(null);
   const [selectedOrderCancel, setSelectedOrderCancel] = useState(null);
 
-  const fetchOrders = useCallback(async () => {
+  const statusCountsLoadedRef = useRef(false);
+  const fetchAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  const fetchOrders = useCallback(async ({ refreshCounts = false } = {}) => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const [listData, countsData] = await Promise.all([
-        getSellerOrders({
-          status: activeTab,
-          page,
-          size,
-        }),
-        getSellerOrderStatusCounts(),
-      ]);
+      const shouldFetchCounts = refreshCounts || !statusCountsLoadedRef.current;
+      const listPromise = getSellerOrders({
+        status: activeTab,
+        page,
+        size,
+        signal: controller.signal,
+      });
+      const countsPromise = shouldFetchCounts
+        ? getSellerOrderStatusCounts(undefined, { signal: controller.signal })
+        : Promise.resolve(null);
+
+      const [listData, countsData] = await Promise.all([listPromise, countsPromise]);
+      if (!isMountedRef.current || controller.signal.aborted) return;
+
       setOrdersData(listData);
-      setStatusCounts(countsData);
+      if (countsData) {
+        statusCountsLoadedRef.current = true;
+        setStatusCounts(countsData);
+      }
       setSelectedIds([]);
       setReconcilingIds((prev) => {
         if (Object.keys(prev).length === 0) return prev;
@@ -114,18 +131,25 @@ export default function OrdersPage() {
         return next;
       });
     } catch (err) {
-      if (isCancellation(err)) return;
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [activeTab, page, size]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const timer = setTimeout(() => {
-      fetchOrders();
+      fetchOrders({ refreshCounts: false });
     }, 100);
-    return () => clearTimeout(timer);
+    return () => {
+      isMountedRef.current = false;
+      clearTimeout(timer);
+      fetchAbortRef.current?.abort();
+    };
   }, [fetchOrders]);
 
   const handleSelectTab = (tabId) => {
@@ -211,7 +235,7 @@ export default function OrdersPage() {
         );
       }
       setBulkConfirmOpen(false);
-      fetchOrders();
+      fetchOrders({ refreshCounts: true });
     } catch (err) {
       if (!isCancellation(err)) {
         toast.error(getSafeErrorMessage(err, 'Lỗi khi thực hiện xác nhận hàng loạt. Vui lòng thử lại.'));
@@ -232,13 +256,13 @@ export default function OrdersPage() {
         version: ord.version ?? 1,
       });
       toast.success(`Đã xác nhận đơn #${ord.orderNumber || ord.id}. Bây giờ bạn có thể chuẩn bị bàn giao vận chuyển.`);
-      fetchOrders();
+      fetchOrders({ refreshCounts: true });
     } catch (err) {
       if (!isCancellation(err)) {
         const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
         if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
           toast.warning('Trạng thái đơn hàng vừa thay đổi trên máy chủ. Đã làm mới danh sách để đồng bộ.');
-          fetchOrders();
+          fetchOrders({ refreshCounts: true });
         } else {
           toast.error(getSafeErrorMessage(err, `Không thể xác nhận đơn ${ord.orderNumber || ord.id}.`));
         }
@@ -267,14 +291,14 @@ export default function OrdersPage() {
       toast.warning(
         `Đơn #${ord.orderNumber || ord.id} đang chờ đối soát tạo vận đơn (HTTP 202). Vui lòng kiểm tra lại sau giây lát.`
       );
-      fetchOrders();
+      fetchOrders({ refreshCounts: true });
       return result;
     }
 
     toast.success(
       `Đơn hàng #${ord.orderNumber || ord.id} đã bàn giao cho ${ord.carrierName || ord.carrier}!`
     );
-    fetchOrders();
+    fetchOrders({ refreshCounts: true });
     return result;
   };
 
@@ -326,7 +350,7 @@ export default function OrdersPage() {
 
   const handleCancelSuccess = (res) => {
     toast.success(`Đã hủy đơn hàng ${res.order_id || ''} thành công!`);
-    fetchOrders();
+    fetchOrders({ refreshCounts: true });
   };
 
   const summaryCards = useMemo(() => {
@@ -378,7 +402,7 @@ export default function OrdersPage() {
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <button
             type="button"
-            onClick={fetchOrders}
+            onClick={() => fetchOrders({ refreshCounts: true })}
             disabled={loading}
             className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >

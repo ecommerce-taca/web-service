@@ -16,6 +16,7 @@ import { queryClient } from '../lib/query-client';
 import { appStorage, STORAGE_KEYS, tokenStorage } from '../lib/storage';
 import {
   evaluateAuthGate,
+  getUserScopeKey,
   hydrateAuthSession,
   performAuthLogout,
   persistAuthSession,
@@ -29,6 +30,12 @@ export function AuthProvider({ children }) {
   const [isHydrating, setIsHydrating] = useState(true);
   const [authGate, setAuthGate] = useState({ visible: false, context: null });
   const pendingActionRef = useRef(null);
+  const pendingActionTimerRef = useRef(null);
+  const userRef = useRef(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   useEffect(() => {
     let mounted = true;
@@ -65,11 +72,16 @@ export function AuthProvider({ children }) {
 
     return () => {
       mounted = false;
+      if (pendingActionTimerRef.current) {
+        clearTimeout(pendingActionTimerRef.current);
+        pendingActionTimerRef.current = null;
+      }
       unsubscribe();
     };
   }, []);
 
   const persistSession = useCallback(async (session) => {
+    const previousScopeKey = getUserScopeKey(userRef.current);
     const { user: resolvedUser, lastAccount: summary } =
       await persistAuthSession({
         session,
@@ -77,9 +89,12 @@ export function AuthProvider({ children }) {
         appStorage,
         authApi,
         lastAccountKey: STORAGE_KEYS.LAST_ACCOUNT,
+        queryClient,
+        previousScopeKey,
       });
 
     if (resolvedUser) {
+      userRef.current = resolvedUser;
       setUser(resolvedUser);
     }
     if (summary) {
@@ -90,7 +105,11 @@ export function AuthProvider({ children }) {
     const pendingAction = pendingActionRef.current;
     pendingActionRef.current = null;
     if (typeof pendingAction === 'function') {
-      setTimeout(() => {
+      if (pendingActionTimerRef.current) {
+        clearTimeout(pendingActionTimerRef.current);
+      }
+      pendingActionTimerRef.current = setTimeout(() => {
+        pendingActionTimerRef.current = null;
         try {
           pendingAction();
         } catch {

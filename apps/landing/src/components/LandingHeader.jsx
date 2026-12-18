@@ -31,7 +31,7 @@ export default function LandingHeader({ activeSection, isScrolled, showMiniSearc
       <div className="spectrum-bar" aria-hidden="true" />
       <div className="head-in mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-3 gap-y-3 px-6 py-4 md:gap-x-6">
         <a href={`#${SECTION_IDS.top}`} aria-label="Taca, trang chủ" className="inline-flex items-center py-1">
-          <img className="head-logo block w-auto" src={tacaLogo} alt="Taca" />
+          <img className="head-logo block w-auto" src={tacaLogo} alt="Taca" width={150} height={34} decoding="async" />
         </a>
 
         <nav

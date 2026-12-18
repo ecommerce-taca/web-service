@@ -299,7 +299,19 @@ export default function OrderDetailModal({
                     >
                       <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                         {thumb ? (
-                          <img src={thumb} alt={it.name} className="w-full h-full object-cover" />
+                          <img
+                            src={thumb}
+                            alt={it.name}
+                            width={56}
+                            height={56}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <Package className="w-6 h-6 text-slate-400" aria-hidden="true" />
                         )}

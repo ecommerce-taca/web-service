@@ -85,6 +85,14 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, mode = 'create', onSucce
         <img
           src={reviewItem.image || 'https://placehold.co/60'}
           alt={reviewItem.name}
+          width={60}
+          height={60}
+          loading="lazy"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.style.display = 'none';
+          }}
           className="w-[60px] h-[60px] rounded object-cover border border-gray-200"
         />
         <div>

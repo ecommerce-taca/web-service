@@ -104,8 +104,13 @@ export default function SearchSuggestDropdown({
                     <img
                       src={prd.thumbnail}
                       alt={prd.title}
+                      width={44}
+                      height={44}
+                      loading="lazy"
+                      decoding="async"
                       className="w-11 h-11 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
                       onError={(e) => {
+                        e.target.onerror = null;
                         e.target.src = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&auto=format&fit=crop&q=80';
                       }}
                     />

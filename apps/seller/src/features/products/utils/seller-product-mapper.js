@@ -3,7 +3,7 @@
  * Keeps raw API fields intact while normalizing price, status, media, stock, and sold count.
  */
 
-export const SELLER_PRODUCT_STATUS_META = {
+const SELLER_PRODUCT_STATUS_META = {
   ACTIVE: { label: 'Đang bán', type: 'active' },
   DRAFT: { label: 'Bản nháp', type: 'pending' },
   INACTIVE: { label: 'Tạm ẩn', type: 'hidden' },

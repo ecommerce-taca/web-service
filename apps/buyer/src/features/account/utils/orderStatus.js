@@ -1,54 +1,36 @@
 import {
   Clock,
+  CreditCard,
   PackageCheck,
   Package,
   Truck,
   CheckCircle2,
   AlertCircle,
-  CreditCard,
 } from 'lucide-react';
+import {
+  ORDER_STATUS_VALUES,
+  isPendingPaymentStatus,
+  isDeliveredStatus,
+  isShippedStatus,
+  isCancellableOrderStatus,
+  canPayOrderWithVnpay,
+  getOrderStatusMeta,
+  getPaymentStatusMeta,
+} from '../../../../../../shared/utils/order-status';
 
-export const ORDER_STATUS_VALUES = Object.freeze([
-  'PENDING_INVENTORY',
-  'PENDING_PAYMENT',
-  'CONFIRMED',
-  'PROCESSING',
-  'SHIPPED',
-  'DELIVERED',
-  'CANCELLED',
-]);
+export {
+  ORDER_STATUS_VALUES,
+  isPendingPaymentStatus,
+  isDeliveredStatus,
+  isShippedStatus,
+  isCancellableOrderStatus,
+  canPayOrderWithVnpay,
+};
 
 const formatTimelineTimestamp = (value) => {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN');
-};
-
-export const isPendingPaymentStatus = (status) => status === 'PENDING_PAYMENT';
-
-export const isDeliveredStatus = (status) =>
-  status === 'DELIVERED' || status === 'COMPLETED';
-
-export const isShippedStatus = (status) =>
-  status === 'SHIPPED' || status === 'SHIPPING';
-
-export const isCancellableOrderStatus = (status) => {
-  const s = String(status || '').trim().toUpperCase();
-  if (!s) return false;
-  return s !== 'CANCELLED' && s !== 'SHIPPED' && s !== 'DELIVERED' && s !== 'COMPLETED';
-};
-
-/**
- * Chỉ cho phép thao tác thanh toán QR khi đơn không hủy, đang ở trạng thái PENDING_PAYMENT
- * và giao dịch thanh toán chưa chuyển sang SUCCESS.
- */
-export const canPayOrderWithVnpay = (order) => {
-  if (!order) return false;
-  const status = String(order.status || '').trim().toUpperCase();
-  const paymentStatus = String(order.payment?.status || order.payment_status || '')
-    .trim()
-    .toUpperCase();
-  return status === 'PENDING_PAYMENT' && paymentStatus !== 'SUCCESS';
 };
 
 /**
@@ -129,52 +111,27 @@ export const getOrderStatusInfo = (status) => {
  * Phân tách rõ trạng thái thanh toán (payment.status) với trạng thái xử lý đơn hàng (order.status).
  */
 export const getPaymentStatusInfo = (paymentStatus, paymentMethod) => {
+  const meta = getPaymentStatusMeta(paymentStatus, paymentMethod, { compactCodLabel: true });
   const status = String(paymentStatus || '').trim().toUpperCase();
-  const method = String(paymentMethod || '').trim().toUpperCase();
-
-  switch (status) {
-    case 'SUCCESS':
-      return {
-        label: 'Đã thanh toán',
-        colorClass: 'font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'PENDING':
-      return {
-        label: 'Chờ thanh toán',
-        colorClass: 'font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'PENDING_COD':
-      return {
-        label: 'Thanh toán khi nhận hàng',
-        colorClass: 'font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'FAILED':
-      return {
-        label: 'Thanh toán thất bại',
-        colorClass: 'font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'EXPIRED':
-      return {
-        label: 'Hết hạn thanh toán',
-        colorClass: 'font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'PARTIALLY_REFUNDED':
-      return {
-        label: 'Hoàn tiền một phần',
-        colorClass: 'font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]',
-      };
-    case 'REFUNDED':
-      return {
-        label: 'Đã hoàn tiền',
-        colorClass: 'font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]',
-      };
-    default:
-      return {
-        label: method === 'COD' ? 'Thanh toán khi nhận hàng' : 'Chưa thanh toán',
-        colorClass: 'font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
-      };
-  }
+  const colorByStatus = {
+    SUCCESS: 'font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]',
+    PENDING: 'font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded text-[11px]',
+    PENDING_COD: 'font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
+    FAILED: 'font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded text-[11px]',
+    EXPIRED: 'font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
+    PARTIALLY_REFUNDED: 'font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]',
+    REFUNDED: 'font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]',
+  };
+  return {
+    label: meta.label,
+    colorClass:
+      colorByStatus[status] ||
+      'font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]',
+  };
 };
+
+// Tham chiếu nhẹ getOrderStatusMeta từ shared/utils/order-status để giữ đồng bộ label Web/Mobile
+export { getOrderStatusMeta };
 
 /**
  * Xây dựng 4 mốc tiến trình fulfillment nhất quán cho cả 6 enum BE và mock schema cũ.

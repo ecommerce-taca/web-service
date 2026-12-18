@@ -884,29 +884,6 @@ export const getShopFollowersCount = async (shopId) => {
   return res?.data ?? res;
 };
 
-// ==========================================
-// 12. GET /shops/{shopId} (§2.45 - Public shop profile)
-// ==========================================
-export const getPublicShopProfile = async (shopIdOrSlug) => {
-  if (isMockMode()) {
-    const shop = getStoredShop();
-    return {
-      id: shop.id,
-      name: shop.name,
-      slug: shop.slug,
-      logo_url: shop.logo_url,
-      description: shop.description,
-      status: shop.status,
-      follower_count: 1284,
-      rating_avg: 4.9,
-      response_rate: '98%',
-      product_count: 42,
-    };
-  }
-  const res = await apiClient.get(`/shops/${shopIdOrSlug}`);
-  return res?.data ?? res;
-};
-
 /**
  * Danh sách Ngân hàng chuẩn phục vụ thanh toán / rút tiền (Tối ưu cho VNPAY Sandbox & VietQR)
  */
@@ -922,15 +899,3 @@ export const VIETNAM_BANK_CATALOG = [
   { code: 'STB', name: 'Ngân hàng TMCP Sài Gòn Thương Tín (Sacombank)' },
   { code: 'NCB', name: 'Ngân hàng TMCP Quốc Dân (NCB)' },
 ];
-
-/**
- * Thông tin tài khoản & thẻ kiểm thử chuẩn cổng thanh toán VNPAY Sandbox
- */
-export const VNPAY_SANDBOX_TEST_ACCOUNT = {
-  bank_code: 'NCB',
-  bank_name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
-  account_number: '9704198526191432198',
-  account_name: 'NGUYEN VAN A',
-  otp: '123456',
-  release_date: '07/15',
-};
