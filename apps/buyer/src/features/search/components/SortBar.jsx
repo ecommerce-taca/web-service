@@ -6,8 +6,8 @@ const SORT_OPTIONS = [
   { id: 'sales', label: 'Bán chạy', icon: Zap },
   { id: 'newest', label: 'Mới nhất', icon: Sparkles },
   { id: 'rating_desc', label: 'Đánh giá cao', icon: Star },
-  { id: 'price-asc', label: 'Giá thấp → cao', icon: ArrowUp },
-  { id: 'price-desc', label: 'Giá cao → thấp', icon: ArrowDown },
+  { id: 'price-asc', label: 'Giá thấp đến cao', icon: ArrowUp },
+  { id: 'price-desc', label: 'Giá cao đến thấp', icon: ArrowDown },
 ];
 
 const SortBar = ({ currentSort = 'popular', onSortChange, totalCount = 0 }) => {

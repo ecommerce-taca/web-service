@@ -8,7 +8,6 @@ import {
   CreditCard, 
   AlertCircle, 
   ShieldCheck, 
-  MessageSquare, 
   Package, 
   RotateCcw,
   FileText,
@@ -280,15 +279,6 @@ const OrderDetailPage = () => {
                   </span>
                   <span className="text-slate-400 text-[12px] shrink-0">({totalItemCount} sản phẩm)</span>
                 </div>
-                <button 
-                  type="button"
-                  disabled
-                  title="Tính năng chat với shop đang được phát triển"
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-400 bg-slate-50 text-[12px] font-medium flex items-center gap-1.5 cursor-not-allowed"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Chat với shop (Sắp ra mắt)</span>
-                </button>
               </div>
 
               <div className="space-y-4">

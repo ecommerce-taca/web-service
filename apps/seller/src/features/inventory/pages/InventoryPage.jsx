@@ -328,8 +328,8 @@ export default function InventoryPage() {
                 type="text"
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
-                placeholder="Tìm theo mã SKU hoặc tên sản phẩm..."
-                aria-label="Tìm theo mã SKU hoặc tên sản phẩm"
+                placeholder="Lọc nhanh theo mã SKU hoặc tên sản phẩm (trên trang hiện tại)..."
+                aria-label="Lọc nhanh theo mã SKU hoặc tên sản phẩm trên trang hiện tại"
                 className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 focus:outline-none focus:border-[#4F46E5]"
               />
               {searchKeyword && (
@@ -350,10 +350,10 @@ export default function InventoryPage() {
                 setSelectedProductId(e.target.value);
                 setPage(1);
               }}
-              aria-label="Lọc theo sản phẩm"
+              aria-label="Lọc theo sản phẩm trên máy chủ"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-[#4F46E5]"
             >
-              <option value="">Tất cả sản phẩm</option>
+              <option value="">Tất cả sản phẩm (lọc toàn kho)</option>
               {productOptions.map((prod) => (
                 <option key={prod.id} value={prod.id}>
                   {prod.title}

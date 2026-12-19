@@ -30,6 +30,8 @@ function WithdrawModalForm({
 
   useEffect(() => {
     isMountedRef.current = true;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !isSubmitting) {
         onClose();
@@ -38,6 +40,7 @@ function WithdrawModalForm({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       isMountedRef.current = false;
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
     };

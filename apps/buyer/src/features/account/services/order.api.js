@@ -451,27 +451,6 @@ export const orderApi = {
       }
       const res = await paymentApi.getPaymentStatus(paymentId);
       const statusData = unwrapApiResponse(res) || {};
-      if (statusData.status === 'SUCCESS') {
-        const stored = getStoredOrders();
-        const updated = stored.map(o => {
-          if (o.id === orderId || o.order_id === orderId || o.order_number === orderId) {
-            return {
-              ...o,
-              status: 'CONFIRMED',
-              payment_status: 'SUCCESS',
-              payment_id: paymentId,
-              payment: {
-                ...(o.payment || {}),
-                payment_id: paymentId,
-                status: 'SUCCESS',
-              },
-              paid_at: new Date().toISOString()
-            };
-          }
-          return o;
-        });
-        saveStoredOrders(updated);
-      }
       return createResponseEnvelope(statusData);
     }
 

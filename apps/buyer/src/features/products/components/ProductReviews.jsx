@@ -111,6 +111,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
             <button
               type="button"
               onClick={resetFilters}
+              aria-pressed={selectedRating === null && !withMediaOnly}
               className={`px-3.5 py-1.5 border text-[13px] rounded-lg transition-colors cursor-pointer ${
                 selectedRating === null && !withMediaOnly
                   ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'
@@ -125,6 +126,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
                 key={star}
                 type="button"
                 onClick={() => toggleRatingFilter(star)}
+                aria-pressed={selectedRating === star}
                 className={`px-3 py-1.5 border text-[13px] rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
                   selectedRating === star
                     ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'
@@ -139,6 +141,7 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
             <button
               type="button"
               onClick={toggleWithMedia}
+              aria-pressed={withMediaOnly}
               className={`px-3 py-1.5 border text-[13px] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 withMediaOnly
                   ? 'border-taca-primary text-taca-primary font-bold bg-taca-primary-light'

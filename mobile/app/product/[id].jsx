@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
-  MessageCircle,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -78,7 +77,6 @@ export default function ProductDetailScreen() {
     handleConfirmSku,
     isLiked,
     handleToggleWishlist,
-    handleChatShop,
     gallery,
   } = useMobileProductDetail();
 
@@ -586,15 +584,17 @@ export default function ProductDetailScreen() {
             className="border-t border-taca-border bg-white px-4 py-2.5"
           >
             <View className="flex-row items-center gap-2.5">
-              <Pressable
-                onPress={handleChatShop}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Chat với Shop"
-                className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
-              >
-                <MessageCircle size={19} color="#0068A0" />
-              </Pressable>
+              {product.shop?.id ? (
+                <Pressable
+                  onPress={() => router.push(`/shop/${product.shop.id}`)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Xem gian hàng"
+                  className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                >
+                  <Store size={19} color="#0068A0" />
+                </Pressable>
+              ) : null}
 
               <View className="flex-1">
                 <Button
