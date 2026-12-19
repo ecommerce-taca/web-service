@@ -114,6 +114,42 @@ const normalizeEnvelope = (res) => {
   return { data: res, meta: {} };
 };
 
+/**
+ * Strict DTO theo checkout-docs/docs/api/voucher.md §3.5
+ * Loại bỏ các trường UI-only (như title) trước khi gửi sang order-service ở Live Mode.
+ */
+const buildAdminVoucherLivePayload = (payload = {}, includeVersion = false) => {
+  const scope = payload.scope === 'FREESHIP' ? 'FREESHIP' : 'PLATFORM';
+  const discountType =
+    scope === 'FREESHIP'
+      ? 'FIXED'
+      : payload.discount_type === 'PERCENT'
+      ? 'PERCENT'
+      : 'FIXED';
+  const maxDiscount = Number(payload.max_discount_amount ?? payload.max_discount);
+
+  const dto = {
+    code: String(payload.code || '').trim().toUpperCase(),
+    scope,
+    discount_type: discountType,
+    value: Number(payload.value) || 0,
+    min_order: Math.max(0, Number(payload.min_order) || 0),
+    usage_limit: Math.max(1, Number(payload.usage_limit) || 1),
+    starts_at: payload.starts_at,
+    expires_at: payload.expires_at,
+  };
+
+  if (discountType === 'PERCENT' && Number.isFinite(maxDiscount) && maxDiscount > 0) {
+    dto.max_discount_amount = maxDiscount;
+  }
+
+  if (includeVersion && payload.version !== undefined && payload.version !== null) {
+    dto.version = Number(payload.version);
+  }
+
+  return dto;
+};
+
 export const adminVoucherApi = {
   /**
    * Danh sách voucher toàn sàn: GET /admin/vouchers
@@ -174,7 +210,11 @@ export const adminVoucherApi = {
         'Idempotency-Key': idempotencyKey,
         ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
       };
-      const response = await apiClient.post('/admin/vouchers', payload, { headers });
+      const response = await apiClient.post(
+        '/admin/vouchers',
+        buildAdminVoucherLivePayload(payload, false),
+        { headers }
+      );
       return normalizeEnvelope(response);
     }
 
@@ -227,7 +267,11 @@ export const adminVoucherApi = {
         'Idempotency-Key': idempotencyKey,
         ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
       };
-      const response = await apiClient.put(`/admin/vouchers/${voucherId}`, payload, { headers });
+      const response = await apiClient.put(
+        `/admin/vouchers/${voucherId}`,
+        buildAdminVoucherLivePayload(payload, true),
+        { headers }
+      );
       return normalizeEnvelope(response);
     }
 

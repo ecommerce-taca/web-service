@@ -101,6 +101,7 @@ export default function ApplyVoucherModal({
   const [inputCode, setInputCode] = useState('');
   const [validatingCode, setValidatingCode] = useState(false);
   const [codeMessage, setCodeMessage] = useState(null);
+  const [ambiguousCandidates, setAmbiguousCandidates] = useState([]);
   const listAbortRef = useRef(null);
   const validateAbortRef = useRef(null);
   const isMountedRef = useRef(true);
@@ -193,6 +194,7 @@ export default function ApplyVoucherModal({
       setTempFreeshipVoucher(selectedFreeshipVoucher ? normalizeVoucher(selectedFreeshipVoucher) : null);
       setInputCode('');
       setCodeMessage(null);
+      setAmbiguousCandidates([]);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, buildInitialShopMap, selectedTacaVoucher, selectedFreeshipVoucher]);
@@ -257,7 +259,7 @@ export default function ApplyVoucherModal({
   };
 
   // Xử lý nhập mã voucher thủ công thông qua GET /vouchers/validate (voucher.md §3.1)
-  const handleApplyInputCode = async () => {
+  const handleApplyInputCode = async (targetShopId = null) => {
     const cleanCode = inputCode.trim().toUpperCase();
     if (!cleanCode || validatingCode) return;
 
@@ -269,9 +271,11 @@ export default function ApplyVoucherModal({
 
     setValidatingCode(true);
     setCodeMessage(null);
+    setAmbiguousCandidates([]);
     try {
       const res = await voucherApi.validateVoucher(cleanCode, {
         cartId: cartId || undefined,
+        shopId: targetShopId || undefined,
         itemIds,
         signal: controller.signal,
       });
@@ -279,6 +283,13 @@ export default function ApplyVoucherModal({
 
       const data = res?.data || res || {};
       if (!data.valid) {
+        if (
+          data.reason === 'AMBIGUOUS_CODE' &&
+          Array.isArray(data.candidates) &&
+          data.candidates.length > 0
+        ) {
+          setAmbiguousCandidates(data.candidates);
+        }
         const reasonText =
           VOUCHER_REASON_LABELS[data.reason] ||
           data.message ||
@@ -372,6 +383,7 @@ export default function ApplyVoucherModal({
               onChange={(e) => {
                 setInputCode(e.target.value);
                 setCodeMessage(null);
+                setAmbiguousCandidates([]);
               }}
               placeholder="VD: APPLE300K, TACA200K, FREESHIP50K..." 
               className="flex-1 border border-taca-border rounded-lg px-3.5 py-2.5 text-[13px] uppercase font-bold focus:outline-none focus:border-taca-primary" 
@@ -380,7 +392,7 @@ export default function ApplyVoucherModal({
               type="button"
               variant="primary" 
               disabled={validatingCode || !inputCode.trim()}
-              onClick={handleApplyInputCode}
+              onClick={() => handleApplyInputCode()}
               className="h-10 px-5 text-[13px] font-bold rounded-lg shrink-0"
             >
               {validatingCode ? 'Đang kiểm...' : 'Áp dụng'}
@@ -393,6 +405,33 @@ export default function ApplyVoucherModal({
               <AlertCircle size={13} />
               {codeMessage.text}
             </p>
+          )}
+          {ambiguousCandidates.length > 0 && (
+            <div className="mt-2.5 p-2.5 rounded-lg border border-amber-200 bg-amber-50/60 space-y-1.5">
+              <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wide m-0">
+                Chọn cửa hàng áp dụng mã {inputCode.trim().toUpperCase()}:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {ambiguousCandidates.map((candidate, idx) => {
+                  const candidateKey = candidate.voucher_id || candidate.shop_id || idx;
+                  const label =
+                    candidate.title ||
+                    candidate.shop_name ||
+                    (candidate.shop_id ? `Shop #${candidate.shop_id}` : candidate.scope || 'Voucher');
+                  return (
+                    <button
+                      key={candidateKey}
+                      type="button"
+                      disabled={validatingCode}
+                      onClick={() => handleApplyInputCode(candidate.shop_id || null)}
+                      className="px-2.5 py-1.5 rounded-md border border-amber-300 bg-white hover:bg-amber-100/60 text-[12px] font-semibold text-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
 

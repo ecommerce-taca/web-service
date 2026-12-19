@@ -1,12 +1,11 @@
 import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { Modal } from '@taca/ui-components';
-import { X, CheckCircle2, Percent, Coins, Truck, Shuffle, AlertCircle } from 'lucide-react';
+import { X, CheckCircle2, Percent, Coins, Shuffle, AlertCircle } from 'lucide-react';
 
 // Gợi ý chương trình nhanh
 const PROGRAM_SUGGESTIONS = [
   { name: 'Ưu đãi khách mới', code: 'WELCOME50K', type: 'FIXED', value: '50000', minOrder: '200000', limit: 500, days: 15 },
-  { name: 'Freeship đơn đầu', code: 'FREESHIP', type: 'SHIPPING', value: '25000', minOrder: '99000', limit: 300, days: 7 },
   { name: 'Flash Sale cuối tuần', code: 'WEEKEND15', type: 'PERCENT', value: '15', minOrder: '250000', limit: 200, days: 3 },
   { name: 'Tri ân khách quen', code: 'VIP100K', type: 'FIXED', value: '100000', minOrder: '499000', limit: 100, days: 30 },
 ];
@@ -24,12 +23,6 @@ const DISCOUNT_BOXES = {
     { label: '15%', val: '15' },
     { label: '20%', val: '20' },
     { label: '30%', val: '30' },
-  ],
-  SHIPPING: [
-    { label: '15.000 ₫', val: '15000' },
-    { label: '25.000 ₫', val: '25000' },
-    { label: '30.000 ₫', val: '30000' },
-    { label: '50.000 ₫', val: '50000' },
   ],
 };
 
@@ -120,7 +113,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
 
   const handleSelectType = (type) => {
     setDiscountType(type);
-    setDiscountValue(type === 'PERCENT' ? '15' : type === 'SHIPPING' ? '25000' : '50000');
+    setDiscountValue(type === 'PERCENT' ? '15' : '50000');
   };
 
   const handleSubmit = (e) => {
@@ -288,11 +281,10 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
             <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
               Loại giảm giá *
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 { id: 'FIXED', label: 'Giảm số tiền', icon: Coins },
                 { id: 'PERCENT', label: 'Giảm theo %', icon: Percent },
-                { id: 'SHIPPING', label: 'Freeship', icon: Truck },
               ].map((item) => {
                 const Icon = item.icon;
                 const isSelected = discountType === item.id;

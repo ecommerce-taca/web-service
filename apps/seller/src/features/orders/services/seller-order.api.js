@@ -396,6 +396,16 @@ export const getSellerOrderShipment = async (orderId, options = {}) => {
   }
 
   await new Promise((r) => setTimeout(r, 150));
+  const mockOrders = getStoredMockOrders();
+  const matchedRaw = (mockOrders.items || []).find(
+    (item) => String(item.order_id || item.id) === String(orderId)
+  );
+  if (matchedRaw) {
+    const normalizedOrder = normalizeSellerOrder(matchedRaw);
+    if (!['SHIPPED', 'SHIPPING', 'DELIVERED', 'COMPLETED'].includes(normalizedOrder.status)) {
+      return null;
+    }
+  }
   return {
     shipment_id: `shp-${orderId}`,
     order_id: String(orderId),

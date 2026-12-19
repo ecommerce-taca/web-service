@@ -9,12 +9,11 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
   const [name, setName] = useState(voucher?.name || '');
   const [code, setCode] = useState(voucher?.code || '');
   const [discountType, setDiscountType] = useState(
-    voucher?.discount_type ||
-      (voucher?.type?.includes('ship')
-        ? 'SHIPPING'
-        : voucher?.type?.includes('Phần trăm') || voucher?.type?.includes('%')
-        ? 'PERCENT'
-        : 'FIXED')
+    voucher?.discount_type === 'PERCENT' ||
+      voucher?.type?.includes('Phần trăm') ||
+      voucher?.type?.includes('%')
+      ? 'PERCENT'
+      : 'FIXED'
   );
   const [discountValue, setDiscountValue] = useState(voucher?.discount || voucher?.value || '');
   const [minOrder, setMinOrder] = useState(
@@ -173,7 +172,6 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
               >
                 <option value="PERCENT">Phần trăm (%)</option>
                 <option value="FIXED">Giảm số tiền cố định (₫)</option>
-                <option value="SHIPPING">Hỗ trợ phí vận chuyển</option>
               </select>
             </div>
 
