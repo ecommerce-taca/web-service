@@ -264,7 +264,13 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
           <div className="flex items-center gap-2 pt-0.5">
             <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded flex items-center gap-1">
               <Check className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-              Giá đã bao gồm thuế VAT {product.tax_rate_bps ? `(${product.tax_rate_bps / 100}%)` : '(10%)'}
+              Giá đã bao gồm thuế VAT
+              {product.tax_rate_bps !== null &&
+              product.tax_rate_bps !== undefined &&
+              product.tax_rate_bps !== '' &&
+              Number.isFinite(Number(product.tax_rate_bps))
+                ? ` (${Number(product.tax_rate_bps) / 100}%)`
+                : ''}
             </span>
           </div>
         </div>

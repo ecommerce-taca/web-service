@@ -236,15 +236,6 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
             </span>
           )}
         </Button>
-
-        <Button
-          variant="primary"
-          disabled
-          title="Tính năng chat với shop đang được phát triển"
-          className="flex-1 sm:flex-none px-4 sm:px-5 h-[40px] rounded-control text-[13px] font-bold opacity-60 cursor-not-allowed"
-        >
-          Chat ngay (Sắp ra mắt)
-        </Button>
       </div>
     </div>
   );

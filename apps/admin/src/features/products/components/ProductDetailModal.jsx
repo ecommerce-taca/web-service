@@ -39,7 +39,7 @@ export default function ProductDetailModal({
       await onUnblock({
         productId: product.product_id,
         version: product.version || 1,
-        reason: unblockReason.trim() || 'Đã xác minh và gỡ bỏ khóa an toàn về trạng thái INACTIVE',
+        reason: unblockReason.trim() || 'Đã xác minh và gỡ bỏ khóa an toàn, chuyển về trạng thái Tạm ẩn',
       });
       setShowUnblockPrompt(false);
       setUnblockReason('');
@@ -289,10 +289,10 @@ export default function ProductDetailModal({
             <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/80 space-y-3">
               <div className="text-xs font-bold text-blue-900 flex items-center gap-2">
                 <Unlock className="w-4 h-4 text-blue-600" />
-                Xác nhận mở khóa sản phẩm về trạng thái INACTIVE
+                Xác nhận mở khóa sản phẩm về trạng thái Tạm ẩn
               </div>
               <p className="text-xs text-blue-800">
-                Sau khi mở khóa, sản phẩm sẽ trở về trạng thái <code>INACTIVE</code> (Tạm ẩn) để Người bán tự kiểm tra lại nội dung trước khi mở bán lại.
+                Sau khi mở khóa, sản phẩm sẽ trở về trạng thái <strong>Tạm ẩn</strong> để Người bán tự kiểm tra lại nội dung trước khi mở bán lại.
               </p>
               <input
                 type="text"

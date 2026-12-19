@@ -29,9 +29,9 @@ export default function LandingHeader({ activeSection, isScrolled, showMiniSearc
   return (
     <header className={`site-head sticky top-0 z-50 ${isScrolled ? 'scrolled' : ''}`}>
       <div className="spectrum-bar" aria-hidden="true" />
-      <div className="head-in mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-3 gap-y-3 px-6 py-4 md:gap-x-6">
-        <a href={`#${SECTION_IDS.top}`} aria-label="Taca, trang chủ" className="inline-flex items-center py-1">
-          <img className="head-logo block w-auto" src={tacaLogo} alt="Taca" width={150} height={34} decoding="async" />
+      <div className="head-in mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-2 gap-y-2.5 px-4 py-3 sm:gap-x-3 sm:gap-y-3 sm:px-6 sm:py-4 md:gap-x-6">
+        <a href={`#${SECTION_IDS.top}`} aria-label="Taca, trang chủ" className="inline-flex shrink-0 items-center py-1">
+          <img className="head-logo block h-7 w-auto sm:h-[34px]" src={tacaLogo} alt="Taca" width={150} height={34} decoding="async" />
         </a>
 
         <nav
@@ -146,17 +146,17 @@ export default function LandingHeader({ activeSection, isScrolled, showMiniSearc
           </form>
         )}
 
-        <div className="ml-auto flex items-center gap-1 sm:gap-3 md:ml-0">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3 md:ml-0">
           {/* Đăng nhập/đăng ký nằm ở cửa hàng (modal của buyer), landing chỉ dẫn sang đó */}
           <a
             href={storeUrl('/')}
-            className="press rounded-[10px] px-2 py-3 text-[15px] font-semibold text-slate-900 no-underline sm:px-4"
+            className="press whitespace-nowrap rounded-[10px] px-2.5 py-2 text-[13px] font-semibold text-slate-900 no-underline sm:px-4 sm:py-3 sm:text-[15px]"
           >
             Đăng nhập
           </a>
           <a
             href={storeUrl('/')}
-            className="press grad-fill rounded-[10px] px-4 py-3 text-[15px] font-bold no-underline sm:px-5"
+            className="press grad-fill whitespace-nowrap rounded-[10px] px-3 py-2 text-[13px] font-bold no-underline sm:px-5 sm:py-3 sm:text-[15px]"
           >
             Đăng ký
           </a>

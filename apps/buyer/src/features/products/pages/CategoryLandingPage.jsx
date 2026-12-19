@@ -58,7 +58,7 @@ const CHIPS = [
   { id: 'popular', label: 'Phổ biến', icon: Flame },
   { id: 'sales', label: 'Bán chạy', icon: Zap },
   { id: 'newest', label: 'Mới nhất', icon: Sparkles },
-  { id: 'price-asc', label: 'Giá thấp → cao', icon: ArrowUp },
+  { id: 'price-asc', label: 'Giá thấp đến cao', icon: ArrowUp },
 ];
 
 const CATEGORY_THEMES = {

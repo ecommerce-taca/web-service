@@ -12,6 +12,7 @@ import { run as runPaymentFinance } from './services/08-payment-finance.mjs';
 import { run as runShipment } from './services/09-shipment.mjs';
 import { run as runRatingComment } from './services/10-rating-comment.mjs';
 import { run as runMessageChat } from './services/11-message-chat.mjs';
+import { run as runNotification } from './services/12-notification.mjs';
 
 const SERVICE_MODULES = [
   { id: '01', name: '01-auth-user', fn: runAuthUser },
@@ -25,6 +26,7 @@ const SERVICE_MODULES = [
   { id: '09', name: '09-shipment', fn: runShipment },
   { id: '10', name: '10-rating-comment', fn: runRatingComment },
   { id: '11', name: '11-message-chat', fn: runMessageChat },
+  { id: '12', name: '12-notification', fn: runNotification },
 ];
 
 function parseOnlyFilter() {

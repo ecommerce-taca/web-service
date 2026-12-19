@@ -27,6 +27,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const [actionNotice, setActionNotice] = useState({ type: '', text: '' });
   const [invoiceData, setInvoiceData] = useState(null);
   const [invoiceNotice, setInvoiceNotice] = useState('');
+  const [invoiceErrorRetryable, setInvoiceErrorRetryable] = useState(false);
   const cancelKeyRef = useRef(createCheckoutIdempotencyKey());
 
   const {
@@ -75,16 +76,19 @@ export function useMobileOrderDetail({ orderId } = {}) {
     mutationFn: () => orderApi.getOrderInvoice(orderId),
     onSuccess: (inv) => {
       setInvoiceNotice('');
+      setInvoiceErrorRetryable(false);
       setInvoiceData(inv);
     },
     onError: (err) => {
       setInvoiceData(null);
       const code = err?.response?.data?.error?.code;
       if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+        setInvoiceErrorRetryable(false);
         setInvoiceNotice(
           'Hóa đơn điện tử chưa phát hành. Hệ thống sẽ phát hành sau khi đơn được xác nhận và thanh toán.'
         );
       } else {
+        setInvoiceErrorRetryable(true);
         setInvoiceNotice(
           getSafeErrorMessage(err, 'Không thể kiểm tra hóa đơn điện tử lúc này.')
         );
@@ -213,6 +217,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     actionNotice,
     invoiceData,
     invoiceNotice,
+    invoiceErrorRetryable,
     cancelKeyRef,
     shipment,
     statusTimeline,

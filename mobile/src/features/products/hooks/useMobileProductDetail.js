@@ -169,24 +169,6 @@ export function useMobileProductDetail() {
     toggleWishlist(product);
   };
 
-  const handleChatShop = () => {
-    if (!product) return;
-    requireAuth(
-      () => {
-        setActionToast({
-          type: 'success',
-          text: `Đã gửi yêu cầu kết nối trò chuyện với ${product.shop?.name}.`,
-          showCartLink: false,
-        });
-      },
-      {
-        heading: 'Đăng nhập để nhắn tin với Shop',
-        title: product.shop?.name || 'Gian hàng Taca',
-        subtitle: `Hỏi nhanh về ${product.name}`,
-      }
-    );
-  };
-
   const gallery =
     product?.images && product.images.length > 0
       ? product.images
@@ -225,7 +207,6 @@ export function useMobileProductDetail() {
     handleConfirmSku,
     isLiked,
     handleToggleWishlist,
-    handleChatShop,
     gallery,
   };
 }

@@ -109,7 +109,7 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
   });
 
   describe('orderApi.markOrderPaid', () => {
-    it('live mode: updates local order to CONFIRMED/SUCCESS only when payment status is SUCCESS', async () => {
+    it('live mode: returns BE payment status SUCCESS without mutating localStorage orders', async () => {
       storage.setItem(
         'taca_user_orders',
         JSON.stringify([{ id: 'ord-pay-1', status: 'PENDING_PAYMENT', payment_status: 'PENDING' }])
@@ -125,8 +125,8 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
       const res = await orderApi.markOrderPaid('ord-pay-1', 'pay-1');
       assert.equal(res.data.status, 'SUCCESS');
       const stored = JSON.parse(storage.getItem('taca_user_orders'));
-      assert.equal(stored[0].status, 'CONFIRMED');
-      assert.equal(stored[0].payment_status, 'SUCCESS');
+      assert.equal(stored[0].status, 'PENDING_PAYMENT');
+      assert.equal(stored[0].payment_status, 'PENDING');
     });
 
     it('live mode: does NOT mark CONFIRMED or SUCCESS when payment status is PENDING', async () => {

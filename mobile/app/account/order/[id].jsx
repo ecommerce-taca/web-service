@@ -68,6 +68,7 @@ function OrderDetailContent({ orderId }) {
     actionNotice,
     invoiceData,
     invoiceNotice,
+    invoiceErrorRetryable,
     cancelKeyRef,
     shipment,
     statusTimeline,
@@ -451,7 +452,11 @@ function OrderDetailContent({ orderId }) {
             </View>
 
             {invoiceNotice ? (
-              <Text className="text-xs leading-5 text-amber-800">
+              <Text
+                className={`text-xs leading-5 ${
+                  invoiceErrorRetryable ? 'text-rose-700' : 'text-amber-800'
+                }`}
+              >
                 {invoiceNotice}
               </Text>
             ) : null}
@@ -482,11 +487,17 @@ function OrderDetailContent({ orderId }) {
               </View>
             ) : (
               <Button
-                title="Kiểm tra thông tin hóa đơn"
+                title={invoiceErrorRetryable ? 'Thử lại' : 'Kiểm tra thông tin hóa đơn'}
                 variant="outline"
                 size="sm"
                 loading={invoiceMutation.isPending}
-                icon={<FileText size={14} color="#0068A0" />}
+                icon={
+                  invoiceErrorRetryable ? (
+                    <RotateCcw size={14} color="#0068A0" />
+                  ) : (
+                    <FileText size={14} color="#0068A0" />
+                  )
+                }
                 onPress={() => invoiceMutation.mutate()}
               />
             )}
