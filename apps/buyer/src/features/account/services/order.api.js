@@ -255,6 +255,25 @@ export const orderApi = {
   },
 
   /**
+   * Kiểm tra trạng thái phiên checkout sau RETRY_LATER: GET /checkout/{checkoutGroupId}/status (checkout.md §3.5)
+   * @param {string} checkoutGroupId
+   */
+  getCheckoutStatus: async (checkoutGroupId, options = {}) => {
+    if (!checkoutGroupId) return null;
+    if (!isMockMode()) {
+      const response = await apiClient.get(
+        `/checkout/${encodeURIComponent(checkoutGroupId)}/status`,
+        { ...(options.signal ? { signal: options.signal } : {}) }
+      );
+      return unwrapApiResponse(response);
+    }
+    return {
+      checkout_group_id: String(checkoutGroupId),
+      payment_next_action: { type: 'NONE', payment_id: null },
+    };
+  },
+
+  /**
    * Kiểm tra trạng thái thanh toán từ Backend Payment: GET /payments/{paymentId}
    * Tái sử dụng paymentApi.getPaymentStatus thay vì gọi sai endpoint /status.
    * @param {string} paymentId

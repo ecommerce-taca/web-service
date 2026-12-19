@@ -535,13 +535,18 @@ export default function SellerRegisterPage() {
 
       {/* Seamless Handover Modal Overlay */}
       {isRedirecting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="seller-register-redirect-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+        >
           <div className="bg-white rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center space-y-4 border border-slate-100">
             <div className="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center mx-auto shadow-inner animate-pulse">
-              <Rocket className="w-8 h-8" />
+              <Rocket className="w-8 h-8" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-lg font-extrabold text-slate-900">
+              <h3 id="seller-register-redirect-title" className="text-lg font-extrabold text-slate-900">
                 Tạo thông tin gian hàng thành công!
               </h3>
               <p className="text-xs text-slate-600 mt-2 leading-relaxed">

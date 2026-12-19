@@ -193,6 +193,28 @@ const Header = () => {
     }
   };
 
+  const handleSelectNotification = (item) => {
+    const refType = String(item?.reference?.type || item?.category || '').toUpperCase();
+    const refId = item?.reference?.id ? String(item.reference.id) : '';
+    if (refType === 'ORDER' && refId) {
+      navigate(`/account/orders/${encodeURIComponent(refId)}`);
+      return;
+    }
+    if (refType === 'VOUCHER') {
+      navigate('/account/vouchers');
+      return;
+    }
+    if (refType === 'REVIEW') {
+      navigate('/account/reviews');
+      return;
+    }
+    if (refType === 'SECURITY') {
+      navigate('/account');
+      return;
+    }
+    navigate('/account/orders');
+  };
+
   return (
     <header className="sticky top-0 z-50">
       {/* Main Header Bar - TACA pastel blue background */}
@@ -294,7 +316,12 @@ const Header = () => {
 
             <span className="hidden sm:block h-5 w-px bg-taca-border" />
 
-            {user && <NotificationBell {...notificationProps} />}
+            {user && (
+              <NotificationBell
+                {...notificationProps}
+                onSelectNotification={handleSelectNotification}
+              />
+            )}
 
             {/* User / Đăng nhập */}
             {user ? (

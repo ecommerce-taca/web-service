@@ -247,6 +247,8 @@ export default function MyReviewsScreen() {
               <Pressable
                 onPress={() => setEditingReview(null)}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
                 className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
               >
                 <X size={18} color="#475569" />

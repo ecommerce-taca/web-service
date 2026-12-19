@@ -22,6 +22,7 @@ import FilterSidebar from '../../search/components/FilterSidebar';
 import { productApi } from '../services/product.api';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { useFavorites } from '../hooks/useFavorites';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -197,24 +198,38 @@ const CategoryLandingPage = () => {
       setCategoryInfo(resolvedCatObj);
 
       const priceBounds = PRICE_MAP[priceRange] || {};
+      const mockActive = isMockMode();
+      const useSearchService = !mockActive && (Boolean(brand) || activeChip === 'rating_desc');
       try {
-        const res = await productApi.getProducts(
-          {
-            category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
-            category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
-            brand: brand || undefined,
-            minPrice: priceBounds.minPrice,
-            maxPrice: priceBounds.maxPrice,
-            isOfficial: isOfficial || undefined,
-            rating: minRating || undefined,
-            sort: activeChip,
-            size: 16,
-          },
-          { signal }
-        );
+        const res = useSearchService
+          ? await productApi.searchProducts(
+              {
+                category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+                brand: brand || undefined,
+                minPrice: priceBounds.minPrice,
+                maxPrice: priceBounds.maxPrice,
+                sort: activeChip,
+                size: 16,
+              },
+              { signal }
+            )
+          : await productApi.getProducts(
+              {
+                category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
+                category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+                brand: brand || undefined,
+                minPrice: priceBounds.minPrice,
+                maxPrice: priceBounds.maxPrice,
+                isOfficial: mockActive ? isOfficial || undefined : undefined,
+                rating: mockActive ? minRating || undefined : undefined,
+                sort: activeChip,
+                size: 16,
+              },
+              { signal }
+            );
         if (signal.aborted) return;
         const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
-        setProducts(normalizeProductList(rawList));
+        setProducts(useSearchService ? rawList : normalizeProductList(rawList));
         setError(null);
         setLoading(false);
       } catch (err) {
@@ -236,18 +251,21 @@ const CategoryLandingPage = () => {
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
 
-  const filteredProducts = products.filter((product) => {
-    if (brand && String(product.brand || '').toLowerCase() !== brand.toLowerCase()) {
-      return false;
-    }
-    if (isOfficial && !product.isOfficial) {
-      return false;
-    }
-    if (minRating > 0 && Number(product.rating || 0) < minRating) {
-      return false;
-    }
-    return true;
-  });
+  const isMock = isMockMode();
+  const filteredProducts = isMock
+    ? products.filter((product) => {
+        if (brand && String(product.brand || '').toLowerCase() !== brand.toLowerCase()) {
+          return false;
+        }
+        if (isOfficial && !product.isOfficial) {
+          return false;
+        }
+        if (minRating > 0 && Number(product.rating || 0) < minRating) {
+          return false;
+        }
+        return true;
+      })
+    : products;
 
   return (
     <div className="py-4 sm:py-6 flex flex-col gap-brand-6">
@@ -281,6 +299,7 @@ const CategoryLandingPage = () => {
             minRating={minRating}
             onRatingChange={(val) => updateParam('rating', val)}
             onResetFilters={handleResetFilters}
+            showUnsupportedSearchFilters={isMock}
           />
         </div>
 

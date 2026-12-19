@@ -10,6 +10,7 @@ const NotificationBell = ({
   onOpen,
   onMarkRead,
   onMarkAllRead,
+  onSelectNotification,
   onRetry,
   className = '',
 }) => {
@@ -122,6 +123,10 @@ const NotificationBell = ({
                     if (!item.read && onMarkRead) {
                       onMarkRead(item.notification_id);
                     }
+                    if (onSelectNotification) {
+                      onSelectNotification(item);
+                      setIsOpen(false);
+                    }
                   }}
                   className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                     item.read ? 'bg-white hover:bg-slate-50' : 'bg-blue-50/40 hover:bg-blue-50/70'
@@ -169,6 +174,7 @@ NotificationBell.propTypes = {
   onOpen: PropTypes.func,
   onMarkRead: PropTypes.func,
   onMarkAllRead: PropTypes.func,
+  onSelectNotification: PropTypes.func,
   onRetry: PropTypes.func,
   className: PropTypes.string,
 };

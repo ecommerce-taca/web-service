@@ -529,6 +529,97 @@ export const orderApi = {
   },
 
   /**
+   * Kiểm tra trạng thái phiên checkout sau RETRY_LATER:
+   * GET /api/v1/checkout/{checkoutGroupId}/status (checkout.md §3.5)
+   */
+  getCheckoutStatus: async (checkoutGroupId, { signal } = {}) => {
+    if (!checkoutGroupId) return null;
+    if (isMockMode()) {
+      await mockDelay(160);
+      return {
+        checkout_group_id: String(checkoutGroupId),
+        payment_next_action: { type: 'NONE', payment_id: null },
+      };
+    }
+    const response = await apiClient.get(
+      `/checkout/${encodeURIComponent(checkoutGroupId)}/status`,
+      { signal }
+    );
+    return unwrapApiResponse(response);
+  },
+
+  /**
+   * Kiểm tra hợp lệ mã voucher nhập tay:
+   * GET /api/v1/vouchers/validate (voucher.md §3.1)
+   */
+  validateVoucher: async ({ code, cartId, selectedItemIds = [] } = {}, { signal } = {}) => {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) {
+      throw new Error('Vui lòng nhập mã giảm giá.');
+    }
+    if (isMockMode()) {
+      await mockDelay(180);
+      const found = DEFAULT_MOCK_VOUCHERS.find((v) => String(v.code || '').toUpperCase() === cleanCode);
+      if (!found) {
+        const err = new Error('Mã giảm giá không tồn tại hoặc đã hết hạn.');
+        err.response = {
+          status: 404,
+          data: { error: { code: 'VOUCHER_NOT_FOUND', message: err.message } },
+        };
+        throw err;
+      }
+      return { valid: true, voucher: normalizeVoucher(found), candidates: [] };
+    }
+
+    const params = {
+      code: cleanCode,
+      ...(cartId ? { cart_id: String(cartId) } : {}),
+      ...(Array.isArray(selectedItemIds) && selectedItemIds.length > 0
+        ? { item_ids: selectedItemIds.map(String).join(',') }
+        : {}),
+    };
+    const response = await apiClient.get('/vouchers/validate', { params, signal });
+    const data = unwrapApiResponse(response) || {};
+    const candidates = Array.isArray(data.candidates)
+      ? data.candidates.map(normalizeVoucher).filter(Boolean)
+      : [];
+    const voucher = data.voucher
+      ? normalizeVoucher(data.voucher)
+      : data.voucher_id
+        ? normalizeVoucher(data)
+        : null;
+    return {
+      valid: data.valid !== false && Boolean(voucher),
+      ambiguous: data.reason === 'AMBIGUOUS_CODE' || candidates.length > 1,
+      voucher,
+      candidates,
+      message: data.message || '',
+    };
+  },
+
+  /**
+   * Tải PDF hóa đơn điện tử kèm Bearer token:
+   * GET /api/v1/orders/{orderId}/invoice/pdf (order.md §3.1)
+   */
+  downloadOrderInvoicePdf: async (orderId, { signal } = {}) => {
+    if (!orderId) throw new Error('Thiếu mã đơn hàng.');
+    if (isMockMode()) {
+      await mockDelay(180);
+      const content = `%PDF-1.4\n% Mock Taca Invoice ${orderId}\n%%EOF`;
+      const blob =
+        typeof Blob !== 'undefined'
+          ? new Blob([content], { type: 'application/pdf' })
+          : content;
+      return { blob, filename: `invoice-${orderId}.pdf` };
+    }
+    const blob = await apiClient.get(
+      `/orders/${encodeURIComponent(orderId)}/invoice/pdf`,
+      { responseType: 'blob', signal }
+    );
+    return { blob, filename: `invoice-${orderId}.pdf` };
+  },
+
+  /**
    * Lấy hành trình vận đơn từ shipment-service:
    * GET /api/v1/orders/{orderId}/shipment (404 -> null)
    */

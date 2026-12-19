@@ -41,7 +41,7 @@ const toFavoriteItem = (p) => ({
   price: p.price?.sale_price ?? p.price?.base_price ?? 0,
   originalPrice: p.price?.base_price,
   image: p.cover_media?.url || '',
-  rating: p.rating_summary?.average_rating ?? 0,
+  rating: p.rating_summary?.avg ?? p.rating_summary?.average_rating ?? 0,
   soldCount: p.rating_summary?.sold_count ?? 0,
 });
 

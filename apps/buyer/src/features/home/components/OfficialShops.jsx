@@ -9,7 +9,7 @@ import {
   ArrowRight,
   Store,
 } from 'lucide-react';
-import { AlertBanner } from '@taca/ui-components';
+import { AlertBanner, Button } from '@taca/ui-components';
 import { shopApi } from '../../shops/services/shop.api';
 import { extractVerifiedMallShops } from '../../shops/utils/mallShops';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -19,37 +19,42 @@ const OfficialShops = ({ fetchMallShops = shopApi.getMallShops }) => {
   const [supported, setSupported] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
-    setError('');
+    const timer = setTimeout(() => {
+      if (!isMounted) return;
+      setLoading(true);
+      setError('');
 
-    Promise.resolve(fetchMallShops())
-      .then((res) => {
-        if (!isMounted) return;
-        const isSupported = res?.supported !== false;
-        const rawList = Array.isArray(res?.shops)
-          ? res.shops
-          : Array.isArray(res?.data)
-            ? res.data
-            : [];
-        const verified = extractVerifiedMallShops(rawList, 6);
-        setSupported(isSupported);
-        setShops(verified);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (!isMounted || isCancellation(err)) return;
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách gian hàng Mall lúc này.'));
-        setShops([]);
-        setLoading(false);
-      });
+      Promise.resolve(fetchMallShops())
+        .then((res) => {
+          if (!isMounted) return;
+          const isSupported = res?.supported !== false;
+          const rawList = Array.isArray(res?.shops)
+            ? res.shops
+            : Array.isArray(res?.data)
+              ? res.data
+              : [];
+          const verified = extractVerifiedMallShops(rawList, 6);
+          setSupported(isSupported);
+          setShops(verified);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (!isMounted || isCancellation(err)) return;
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách gian hàng Mall lúc này.'));
+          setShops([]);
+          setLoading(false);
+        });
+    }, 0);
 
     return () => {
       isMounted = false;
+      clearTimeout(timer);
     };
-  }, [fetchMallShops]);
+  }, [fetchMallShops, retryNonce]);
 
   // Nếu Backend chưa hỗ trợ API Mall hoặc chưa có shop Mall hợp lệ nào, ẩn section thay vì hiển thị dữ liệu giả
   if (!loading && !error && (!supported || shops.length === 0)) {
@@ -114,6 +119,16 @@ const OfficialShops = ({ fetchMallShops = shopApi.getMallShops }) => {
             variant="error"
             title="Không thể tải gian hàng Mall"
             message={error}
+            action={(
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRetryNonce((n) => n + 1)}
+              >
+                Thử lại
+              </Button>
+            )}
           />
         </div>
       ) : (

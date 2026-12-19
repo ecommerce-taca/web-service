@@ -218,30 +218,70 @@ export const reviewApi = {
     const currentUserId = getCurrentUserId();
 
     if (!isMockMode()) {
-      const response = await apiClient.post(`/products/${productId}/reviews`, cleanPayload);
-      const created = response?.data || {};
-      const submittedRecord = {
-        review_id: created.review_id || `rv-${Date.now()}`,
-        user_id: currentUserId,
-        product_id: String(created.product_id || productId),
-        order_id: cleanPayload.order_id,
-        sku_id: String(created.sku_id || cleanPayload.sku_id),
-        rating: Number(created.rating ?? cleanPayload.rating),
-        comment: created.comment ?? cleanPayload.comment ?? '',
-        version: Number(created.version ?? 1),
-        status: created.status || 'PUBLISHED',
-        is_verified_purchase: Boolean(created.is_verified_purchase ?? true),
-        created_at: created.created_at || new Date().toISOString(),
-        edited_at: null,
-        variant_label: reviewData.variant_label || '',
-        product_name: reviewData.product_name || 'Sản phẩm đã mua',
-        product_image: reviewData.product_image || '',
-        shop_name: reviewData.shop_name || 'Gian hàng Taca',
-        author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
-      };
-      const stored = getStoredSubmittedReviews();
-      saveStoredSubmittedReviews([submittedRecord, ...stored]);
-      return response;
+      try {
+        const response = await apiClient.post(`/products/${productId}/reviews`, cleanPayload);
+        const created = response?.data || {};
+        const submittedRecord = {
+          review_id: created.review_id || `rv-${Date.now()}`,
+          user_id: currentUserId,
+          product_id: String(created.product_id || productId),
+          order_id: cleanPayload.order_id,
+          sku_id: String(created.sku_id || cleanPayload.sku_id),
+          rating: Number(created.rating ?? cleanPayload.rating),
+          comment: created.comment ?? cleanPayload.comment ?? '',
+          version: Number(created.version ?? 1),
+          status: created.status || 'PUBLISHED',
+          is_verified_purchase: Boolean(created.is_verified_purchase ?? true),
+          created_at: created.created_at || new Date().toISOString(),
+          edited_at: null,
+          variant_label: reviewData.variant_label || '',
+          product_name: reviewData.product_name || 'Sản phẩm đã mua',
+          product_image: reviewData.product_image || '',
+          shop_name: reviewData.shop_name || 'Gian hàng Taca',
+          author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
+        };
+        const stored = getStoredSubmittedReviews();
+        saveStoredSubmittedReviews([submittedRecord, ...stored]);
+        return response;
+      } catch (err) {
+        const errCode = String(err?.response?.data?.error?.code || err?.normalizedError?.code || '').toUpperCase();
+        if (err?.response?.status === 409 || errCode === 'REVIEW_ALREADY_EXISTS') {
+          // Đồng bộ lại local index khi đơn đã được đánh giá ở thiết bị khác (BE chưa có GET /users/me/reviews)
+          const stored = getStoredSubmittedReviews();
+          const alreadyTracked = stored.some(
+            (r) =>
+              String(r.order_id) === String(cleanPayload.order_id) &&
+              String(r.product_id) === String(productId) &&
+              (!cleanPayload.sku_id || String(r.sku_id) === String(cleanPayload.sku_id))
+          );
+          if (!alreadyTracked) {
+            saveStoredSubmittedReviews([
+              {
+                review_id: `rv-synced-${Date.now()}`,
+                user_id: currentUserId,
+                product_id: String(productId),
+                order_id: cleanPayload.order_id,
+                sku_id: String(cleanPayload.sku_id),
+                rating: cleanPayload.rating,
+                comment: cleanPayload.comment || '',
+                version: 1,
+                status: 'PUBLISHED',
+                is_verified_purchase: true,
+                created_at: new Date().toISOString(),
+                edited_at: null,
+                variant_label: reviewData.variant_label || '',
+                product_name: reviewData.product_name || 'Sản phẩm đã mua',
+                product_image: reviewData.product_image || '',
+                shop_name: reviewData.shop_name || 'Gian hàng Taca',
+                author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
+              },
+              ...stored,
+            ]);
+          }
+          err.isAlreadyReviewed = true;
+        }
+        throw err;
+      }
     }
 
     // Mock Mode

@@ -145,8 +145,10 @@ test('sellerFinanceApi forwards required revenue range/granularity and handles p
     await sellerFinanceApi.getRevenue({ from: '2026-11-01', to: '2026-11-30', granularity: 'DAY' });
     assert.deepEqual(revenueParams, { from: '2026-11-01', to: '2026-11-30', granularity: 'DAY' });
 
-    const payoutRes = await sellerFinanceApi.requestPayout({ amount: 500000, bank_account_id: 'bank-1' }, '123456');
-    assert.equal(payoutRes.data.status, 'SCHEDULED_AUTOMATIC_T2');
+    await assert.rejects(
+      () => sellerFinanceApi.requestPayout({ amount: 500000, bank_account_id: 'bank-1' }, '123456'),
+      (err) => err?.response?.status === 404
+    );
   } finally {
     apiClient.get = originalGet;
     apiClient.post = originalPost;

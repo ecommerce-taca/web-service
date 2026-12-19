@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -69,6 +70,14 @@ function CheckoutScreenContent({ userScopeKey }) {
     setVoucherModalVisible,
     setSelectedVoucherIds,
     setDraftVoucherIds,
+    voucherCodeInput,
+    setVoucherCodeInput,
+    voucherCodeError,
+    setVoucherCodeError,
+    voucherCandidates,
+    validateVoucherMutation,
+    handleValidateVoucherCode,
+    applyValidatedVoucher,
     paymentMethod,
     setPaymentMethod,
     submitError,
@@ -494,7 +503,12 @@ function CheckoutScreenContent({ userScopeKey }) {
               <Text className="text-base font-bold text-taca-text-main">
                 Chọn địa chỉ nhận hàng
               </Text>
-              <Pressable onPress={() => setAddressModalVisible(false)} hitSlop={8}>
+              <Pressable
+                onPress={() => setAddressModalVisible(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
                 <X size={20} color="#475569" />
               </Pressable>
             </View>
@@ -557,9 +571,66 @@ function CheckoutScreenContent({ userScopeKey }) {
                   Tối đa 1 Voucher Sàn + 1 Freeship + 1 Voucher mỗi Shop
                 </Text>
               </View>
-              <Pressable onPress={() => setVoucherModalVisible(false)} hitSlop={8}>
+              <Pressable
+                onPress={() => setVoucherModalVisible(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
                 <X size={20} color="#475569" />
               </Pressable>
+            </View>
+
+            <View className="border-b border-taca-border px-4 py-3">
+              <View className="flex-row items-center gap-2">
+                <TextInput
+                  value={voucherCodeInput}
+                  onChangeText={(text) => {
+                    setVoucherCodeInput(text);
+                    if (voucherCodeError) setVoucherCodeError('');
+                  }}
+                  placeholder="Nhập mã giảm giá (VD: TACA50K)"
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="characters"
+                  returnKeyType="done"
+                  onSubmitEditing={handleValidateVoucherCode}
+                  className="h-10 flex-1 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-semibold text-taca-text-main"
+                />
+                <View className="w-24">
+                  <Button
+                    title="Áp dụng"
+                    size="sm"
+                    loading={validateVoucherMutation.isPending}
+                    onPress={handleValidateVoucherCode}
+                  />
+                </View>
+              </View>
+              {voucherCodeError ? (
+                <Text className="mt-1.5 text-[11px] font-medium text-rose-600">
+                  {voucherCodeError}
+                </Text>
+              ) : null}
+              {voucherCandidates.length > 0 ? (
+                <View className="mt-2 gap-1.5">
+                  {voucherCandidates.map((cand) => (
+                    <Pressable
+                      key={cand.id}
+                      onPress={() => applyValidatedVoucher(cand)}
+                      className="flex-row items-center justify-between rounded-control border border-taca-buyer/40 bg-taca-buyer-light/30 px-3 py-2"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-xs font-bold text-taca-text-main">
+                          {cand.code} · {cand.shopName || 'Cửa hàng'}
+                        </Text>
+                        <Text className="text-[11px] text-taca-text-muted">
+                          {cand.title}
+                        </Text>
+                      </View>
+                      <Text className="text-xs font-bold text-taca-buyer">Chọn</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
             </View>
 
             <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>

@@ -66,6 +66,8 @@ const FilterSidebar = ({
   onRatingChange,
   onResetFilters,
   facets = null,
+  selectedAttributes = {},
+  onAttributeChange,
   showUnsupportedSearchFilters = true,
 }) => {
   const instanceId = useId();
@@ -84,6 +86,40 @@ const FilterSidebar = ({
     }
     return BRANDS.map((b) => ({ value: b, count: null }));
   }, [facets, selectedBrand]);
+
+  const attributeFacetGroups = useMemo(() => {
+    const rawAttrs = facets?.attributes;
+    if (!rawAttrs) return [];
+    if (Array.isArray(rawAttrs)) {
+      return rawAttrs
+        .map((group) => ({
+          key: String(group?.key || group?.name || '').trim(),
+          label: String(group?.label || group?.name || group?.key || '').trim(),
+          options: (Array.isArray(group?.values || group?.buckets) ? (group.values || group.buckets) : [])
+            .map((opt) => ({
+              value: String(opt?.value ?? opt ?? '').trim(),
+              count: Number(opt?.count ?? 0),
+            }))
+            .filter((opt) => opt.value),
+        }))
+        .filter((g) => g.key && g.options.length > 0);
+    }
+    if (typeof rawAttrs === 'object') {
+      return Object.entries(rawAttrs)
+        .map(([key, buckets]) => ({
+          key: String(key).trim(),
+          label: String(key).trim(),
+          options: (Array.isArray(buckets) ? buckets : [])
+            .map((opt) => ({
+              value: String(opt?.value ?? opt ?? '').trim(),
+              count: Number(opt?.count ?? 0),
+            }))
+            .filter((opt) => opt.value),
+        }))
+        .filter((g) => g.key && g.options.length > 0);
+    }
+    return [];
+  }, [facets]);
 
   useEffect(() => {
     let isMounted = true;
@@ -327,6 +363,45 @@ const FilterSidebar = ({
           </div>
         </>
       )}
+
+      {/* THUỘC TÍNH ĐỘNG TỪ SEARCH-SERVICE (facets.attributes -> attribute[k]) */}
+      {attributeFacetGroups.length > 0 && onAttributeChange && (
+        <>
+          <hr className="border-taca-border m-0" />
+          <div className="flex flex-col gap-4">
+            {attributeFacetGroups.map((group) => {
+              const currentVal = selectedAttributes?.[group.key] || '';
+              return (
+                <div key={group.key} className="flex flex-col gap-2">
+                  <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
+                    {group.label}
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.options.slice(0, 12).map((opt) => {
+                      const active = currentVal.toLowerCase() === opt.value.toLowerCase();
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onAttributeChange(group.key, active ? '' : opt.value)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-taca-primary-light text-taca-primary border-taca-primary'
+                              : 'bg-white text-taca-text-main border-taca-border hover:border-taca-primary/50'
+                          }`}
+                        >
+                          {opt.value}
+                          {opt.count > 0 ? ` (${opt.count})` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </aside>
   );
 };
@@ -344,6 +419,8 @@ FilterSidebar.propTypes = {
   onRatingChange: PropTypes.func,
   onResetFilters: PropTypes.func,
   facets: PropTypes.object,
+  selectedAttributes: PropTypes.object,
+  onAttributeChange: PropTypes.func,
   showUnsupportedSearchFilters: PropTypes.bool,
 };
 

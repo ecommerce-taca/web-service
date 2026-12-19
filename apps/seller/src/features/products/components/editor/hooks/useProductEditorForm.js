@@ -669,6 +669,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
         });
         const updateData = updateRes?.data || updateRes;
         ver = Number(updateData?.version) || (ver + 1);
+        setCurrentVersion(ver);
 
         // Gán danh mục (§3.2 PUT /seller/products/{id}/categories)
         if (category) {
@@ -679,6 +680,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
           });
           const assignData = assignRes?.data || assignRes;
           ver = Number(assignData?.version) || (ver + 1);
+          setCurrentVersion(ver);
         }
 
         // Cập nhật ma trận SKU (§3.2 PUT /seller/products/{id}/skus)
@@ -811,6 +813,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
         });
         const updateData = updateRes?.data || updateRes;
         ver = Number(updateData?.version) || (ver + 1);
+        setCurrentVersion(ver);
 
         // Gán danh mục (PUT /seller/products/{id}/categories)
         if (category) {
@@ -821,6 +824,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
           });
           const assignData = assignRes?.data || assignRes;
           ver = Number(assignData?.version) || (ver + 1);
+          setCurrentVersion(ver);
         }
 
         // Cập nhật ma trận SKU (PUT /seller/products/{id}/skus)

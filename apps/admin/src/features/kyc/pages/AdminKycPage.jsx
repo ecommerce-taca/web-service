@@ -12,16 +12,20 @@ import { getKycQueue } from '../../../services/admin-kyc.api';
 import KycReviewModal from '../components/KycReviewModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
-const STATUS_TABS = [
+const LIVE_STATUS_TABS = [
   { key: 'PENDING', label: 'Chờ duyệt' },
   { key: 'NEEDS_INFO', label: 'Cần bổ sung' },
   { key: 'APPROVED', label: 'Đã duyệt' },
   { key: 'REJECTED', label: 'Từ chối' },
-  { key: 'ALL', label: 'Tất cả' },
 ];
 
+const MOCK_STATUS_TABS = [...LIVE_STATUS_TABS, { key: 'ALL', label: 'Tất cả' }];
+
 export default function AdminKycPage() {
+  const mockActive = isMockMode();
+  const statusTabs = mockActive ? MOCK_STATUS_TABS : LIVE_STATUS_TABS;
   const [activeTab, setActiveTab] = useState('PENDING');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -172,22 +176,26 @@ export default function AdminKycPage() {
           <div className="text-[24px] font-black text-[#0A68FF] mt-1">
             {displayedQueue.length.toLocaleString('vi-VN')}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Sau lọc rủi ro & loại hình</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            {mockActive ? 'Sau lọc rủi ro & loại hình' : 'Trên trang hiện tại'}
+          </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Rủi ro cao (trang này)
+        {mockActive && (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              Rủi ro cao (trang này)
+            </div>
+            <div
+              className={`text-[24px] font-black mt-1 ${
+                highRiskCount > 0 ? 'text-rose-600' : 'text-slate-900'
+              }`}
+            >
+              {highRiskCount.toLocaleString('vi-VN')}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Ưu tiên kiểm tra kỹ chứng từ</div>
           </div>
-          <div
-            className={`text-[24px] font-black mt-1 ${
-              highRiskCount > 0 ? 'text-rose-600' : 'text-slate-900'
-            }`}
-          >
-            {highRiskCount.toLocaleString('vi-VN')}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Ưu tiên kiểm tra kỹ chứng từ</div>
-        </div>
+        )}
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
@@ -210,7 +218,7 @@ export default function AdminKycPage() {
         <div className="p-4 sm:p-5 border-b border-slate-200 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
-              {STATUS_TABS.map((tab) => (
+              {statusTabs.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
@@ -273,31 +281,35 @@ export default function AdminKycPage() {
               )}
             </div>
 
-            <select
-              value={riskFilter}
-              aria-label="Lọc theo mức độ rủi ro"
-              onChange={(e) => setRiskFilter(e.target.value)}
-              className="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0A68FF]"
-            >
-              <option value="ALL">Mức rủi ro: Tất cả</option>
-              <option value="HIGH">Rủi ro cao</option>
-              <option value="MEDIUM">Rủi ro trung bình</option>
-              <option value="LOW">Rủi ro thấp</option>
-            </select>
+            {mockActive && (
+              <>
+                <select
+                  value={riskFilter}
+                  aria-label="Lọc theo mức độ rủi ro"
+                  onChange={(e) => setRiskFilter(e.target.value)}
+                  className="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0A68FF]"
+                >
+                  <option value="ALL">Mức rủi ro: Tất cả</option>
+                  <option value="HIGH">Rủi ro cao</option>
+                  <option value="MEDIUM">Rủi ro trung bình</option>
+                  <option value="LOW">Rủi ro thấp</option>
+                </select>
 
-            <select
-              value={businessTypeFilter}
-              aria-label="Lọc theo loại hình kinh doanh"
-              onChange={(e) => setBusinessTypeFilter(e.target.value)}
-              className="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0A68FF]"
-            >
-              <option value="ALL">Loại hình: Tất cả</option>
-              {businessTypes.map((bt) => (
-                <option key={bt} value={bt}>
-                  {bt}
-                </option>
-              ))}
-            </select>
+                <select
+                  value={businessTypeFilter}
+                  aria-label="Lọc theo loại hình kinh doanh"
+                  onChange={(e) => setBusinessTypeFilter(e.target.value)}
+                  className="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0A68FF]"
+                >
+                  <option value="ALL">Loại hình: Tất cả</option>
+                  {businessTypes.map((bt) => (
+                    <option key={bt} value={bt}>
+                      {bt}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
 
             <button
               type="button"

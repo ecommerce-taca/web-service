@@ -667,10 +667,11 @@ export const executeCheckoutSubmit = async ({
       setPendingPayment?.(null);
       setIsVnpayModalOpen?.(false);
       setPendingPaymentNotice?.({
+        checkoutGroupId: responseData?.checkout_group_id || null,
         orderId,
         orderNumber,
         message:
-          'Đơn hàng đã được tạo và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY. Vui lòng thử thanh toán lại sau ít phút trong Chi tiết đơn hàng.',
+          'Đơn hàng đã được tạo và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY. Vui lòng kiểm tra trạng thái thanh toán hoặc xem trong Chi tiết đơn hàng.',
       });
       toast?.warning?.(
         'Đơn hàng đã được tạo, thanh toán VNPAY đang tạm chờ. Vui lòng thử lại sau ít phút.'

@@ -221,6 +221,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
 
   const [pendingPayment, setPendingPayment] = useState(null);
   const [pendingPaymentNotice, setPendingPaymentNotice] = useState(null);
+  const [checkingCheckoutStatus, setCheckingCheckoutStatus] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [previewWarnings, setPreviewWarnings] = useState([]);
   const [previewSummary, setPreviewSummary] = useState(null);
@@ -451,6 +452,37 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     });
   };
 
+  const handleCheckCheckoutStatus = async () => {
+    const groupId = pendingPaymentNotice?.checkoutGroupId;
+    if (!groupId || checkingCheckoutStatus) return;
+    setCheckingCheckoutStatus(true);
+    try {
+      const statusData = await orderApi.getCheckoutStatus(groupId);
+      const nextAction = statusData?.payment_next_action || {};
+      if (nextAction?.type === 'VNPAY_QR' && nextAction?.payment_id) {
+        setPendingPaymentNotice(null);
+        setPendingPayment({
+          paymentId: nextAction.payment_id,
+          orderId: pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id || null,
+          orderNumber: pendingPaymentNotice?.orderNumber || statusData?.orders?.[0]?.order_number || '',
+          amount: breakdown.grandTotal ?? itemsSubtotal,
+          expiresAt: nextAction?.expires_at || statusData?.reservation_expires_at || null,
+          qrPayload: nextAction?.qr_payload || '',
+          paymentUrl: nextAction?.payment_url || '',
+        });
+        setIsVnpayModalOpen(true);
+      } else {
+        toast.info('Giao dịch VNPAY vẫn đang được khởi tạo. Vui lòng thử lại sau ít phút.');
+      }
+    } catch (err) {
+      if (!isCancellation(err)) {
+        toast.error(getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.'));
+      }
+    } finally {
+      setCheckingCheckoutStatus(false);
+    }
+  };
+
   const handlePaymentSuccess = async ({ paymentId, orderId }) => {
     const controller = getSessionController();
     const capturedEpoch = controller.getSessionEpoch();
@@ -580,9 +612,21 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
               message={pendingPaymentNotice.message}
               action={(
                 <div className="flex flex-wrap gap-2">
+                  {pendingPaymentNotice.checkoutGroupId && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={checkingCheckoutStatus}
+                      onClick={handleCheckCheckoutStatus}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${checkingCheckoutStatus ? 'animate-spin' : ''}`} />
+                      {checkingCheckoutStatus ? 'Đang kiểm tra...' : 'Kiểm tra trạng thái thanh toán'}
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="primary"
+                    variant={pendingPaymentNotice.checkoutGroupId ? 'outline' : 'primary'}
                     size="sm"
                     onClick={() =>
                       navigate(

@@ -158,30 +158,11 @@ export const sellerFinanceApi = {
     }
 
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.post('/seller/payouts', payoutData, {
-          headers,
-          signal: options.signal,
-        });
-        return response?.data ?? response;
-      } catch (err) {
-        // ADR-003 Policy: Backend chưa mở rút tiền thủ công -> ghi nhận chu kỳ đối soát tự động T+2 (không hardcode thông tin ngân hàng giả)
-        if (err?.response?.status === 404) {
-          return {
-            data: {
-              payout_id: `scheduled-payout-${Date.now()}`,
-              amount: payoutData.amount,
-              currency: 'VND',
-              status: 'SCHEDULED_AUTOMATIC_T2',
-              message: 'Doanh thu được ghi nhận vào kỳ giải ngân tự động T+2 tiếp theo theo chính sách ADR-003.',
-              bank_account_masked: null,
-              requested_at: new Date().toISOString()
-            },
-            meta: { request_id: `req-${Date.now()}` }
-          };
-        }
-        throw err;
-      }
+      const response = await apiClient.post('/seller/payouts', payoutData, {
+        headers,
+        signal: options.signal,
+      });
+      return response?.data ?? response;
     }
 
     // Mock payout response chuẩn spec §3.6

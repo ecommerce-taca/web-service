@@ -121,7 +121,7 @@ const ProductDetailPage = () => {
           description={product.description} 
           reviewCount={product.reviewCount}
           brand={product.brand}
-          attributes={product.attribute_definitions}
+          attributes={product.attributes?.length ? product.attributes : product.attribute_definitions}
         />
 
         {/* Ratings & Comments */}
