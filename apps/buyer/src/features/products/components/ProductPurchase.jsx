@@ -63,6 +63,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
   // 3. Tìm SKU phù hợp nhất với tổ hợp thuộc tính đang chọn (hỗ trợ cả normalized key & tiếng Việt)
   const activeSku = useMemo(() => {
     if (!product.skus || product.skus.length === 0) return null;
+    if (attributeDefinitions.length === 0) return product.skus[0];
     return product.skus.find(sku => {
       if (!sku.attributes) return false;
       return Object.entries(selectedAttributes).every(([attrName, selectedVal]) => {
@@ -79,7 +80,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
 
         return false;
       });
-    }) || product.skus[0];
+    }) || null;
   }, [product.skus, selectedAttributes, attributeDefinitions]);
 
   // 4. Tính toán giá và tồn kho hiển thị (hỗ trợ cả price số và price object { base_price, sale_price })

@@ -117,30 +117,10 @@ export default function VnpayPaymentScreen() {
     }
     try {
       const returnUrl = Linking.createURL('payment/result');
-      const result = await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
-      if (result?.type === 'success' && result.url) {
-        const parsed = Linking.parse(result.url);
-        const returnedStatus = typeof parsed?.queryParams?.status === 'string'
-          ? parsed.queryParams.status.toUpperCase()
-          : '';
-        if (returnedStatus && returnedStatus !== 'PENDING' && !navigatedRef.current) {
-          navigatedRef.current = true;
-          queryClient.invalidateQueries({ queryKey: ['orders'] });
-          queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
-          router.replace({
-            pathname: '/payment/result',
-            params: {
-              status: returnedStatus,
-              method: 'VNPAY',
-              orderId: payment?.orderId || orderId,
-              paymentId: payment?.paymentId || paymentId,
-              amount: String(payment?.amount || fallbackAmount),
-              ref: payment?.providerRefMasked || '',
-            },
-          });
-          return;
-        }
-      }
+      await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
+      // Luôn xác minh trạng thái giao dịch thật từ BE (GET /payments/{paymentId}), không tin query param deep link
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
       refetch();
     } catch (err) {
       setBrowserError(getSafeErrorMessage(err, 'Không thể mở trình duyệt thanh toán VNPAY.'));

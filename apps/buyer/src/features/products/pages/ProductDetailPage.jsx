@@ -107,6 +107,7 @@ const ProductDetailPage = () => {
       <div className="flex flex-col gap-5 sm:gap-brand-6">
         {/* Product Purchase (Gallery & Info) */}
         <ProductPurchase 
+          key={product.id}
           product={product} 
           isFavorite={isFavorite(product.id)}
           onToggleFavorite={() => toggleFavorite(product)}

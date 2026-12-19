@@ -9,6 +9,8 @@
  * - DELETE /api/v1/cart/items/{itemId}
  */
 
+import { getSafeErrorMessage } from '../../../../../shared/utils/error-normalizer';
+
 const CART_ERROR_MESSAGES = Object.freeze({
   CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
   CART_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
@@ -187,5 +189,5 @@ export const getCartErrorMessage = (error, fallback = 'Không thể cập nhật
   if (code && CART_ERROR_MESSAGES[code]) {
     return CART_ERROR_MESSAGES[code];
   }
-  return error?.response?.data?.error?.message || error?.message || fallback;
+  return getSafeErrorMessage(error, fallback);
 };

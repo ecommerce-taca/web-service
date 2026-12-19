@@ -436,6 +436,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       total: breakdown.grandTotal ?? itemsSubtotal,
       effectiveShippingFee: breakdown.shippingFee ?? 0,
       orderNote,
+      quoteToken: previewSummary?.quote_token || null,
       idempotencyTracker: idempotencyTrackerRef.current,
       orderApi,
       toast,

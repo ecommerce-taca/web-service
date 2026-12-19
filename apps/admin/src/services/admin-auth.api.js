@@ -113,9 +113,12 @@ export const getAdminUser = () => {
       return null;
     }
 
-    // Check JWT expiration
+    // Check JWT expiration — nếu vẫn còn refresh_token thì giữ phiên để apiClient tự refresh trên 401
     if (payload.exp && payload.exp * 1000 < Date.now()) {
-      return null;
+      const hasRefreshToken = Boolean(localStorage.getItem('taca_refresh_token'));
+      if (!hasRefreshToken) {
+        return null;
+      }
     }
 
     // Extract roles from JWT claims (can be payload.roles or payload.role or payload.authorities)

@@ -121,28 +121,27 @@ export default function AdminFeesTaxesPage() {
 
   const handleConfirmApprove = async (stepUpToken) => {
     if (!ruleToApprove) return;
+    const ruleId = ruleToApprove.id || ruleToApprove.version_id;
     try {
       await adminFinanceApi.updateFees(
         {
-          version_id: ruleToApprove.version_id,
-          scope: ruleToApprove.scope || 'PLATFORM',
-          category_id: ruleToApprove.category_id || null,
+          scope: ruleToApprove.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM',
+          category_id: ruleToApprove.scope === 'CATEGORY' ? (ruleToApprove.category_id || null) : null,
           rate_bps: Number(ruleToApprove.rate_bps) || 0,
           effective_from: ruleToApprove.effective_from || new Date().toISOString(),
           note: ruleToApprove.note || `Phê duyệt biểu phí ${ruleToApprove.name || ''}`.trim(),
-          status: 'ACTIVE',
         },
         stepUpToken
       );
 
       setFees((prev) =>
         prev.map((r) =>
-          r.version_id === ruleToApprove.version_id
+          (r.id || r.version_id) === ruleId
             ? { ...r, status: 'ACTIVE', status_label: 'Hoạt động' }
             : r
         )
       );
-      toast.success(`Đã xác thực 2FA và kích hoạt quy tắc biểu phí #${ruleToApprove.version_id}.`);
+      toast.success(`Đã xác thực 2FA và kích hoạt quy tắc biểu phí #${ruleId}.`);
     } catch (err) {
       if (!isCancellation(err)) {
         toast.error(getSafeErrorMessage(err, 'Không thể phê duyệt biểu phí. Vui lòng thử lại.'));
@@ -366,15 +365,22 @@ export default function AdminFeesTaxesPage() {
                   </td>
                 </tr>
               ) : (
-                filteredFees.map((rule) => {
-                  const isApproved = rule.status === 'ACTIVE';
+                filteredFees.map((rule, idx) => {
+                  const ruleId = rule.id || rule.version_id || `fee-row-${idx}`;
+                  const isApproved = !rule.status || rule.status === 'ACTIVE';
                   const isPending = rule.status === 'PENDING';
+                  const displayName =
+                    rule.name ||
+                    rule.note ||
+                    (rule.scope === 'CATEGORY'
+                      ? `Biểu phí danh mục ${rule.category_id || ''}`.trim()
+                      : 'Biểu phí toàn sàn');
                   return (
-                    <tr key={rule.version_id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={ruleId} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3.5 px-6 font-bold text-slate-900">
-                        <div>{rule.name}</div>
+                        <div>{displayName}</div>
                         <div className="text-[11px] font-normal text-slate-400 font-mono">
-                          {rule.version_id}
+                          {ruleId}
                         </div>
                       </td>
                       <td className="py-3.5 px-6 text-slate-700">

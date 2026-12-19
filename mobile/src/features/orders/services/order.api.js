@@ -136,6 +136,10 @@ export const orderApi = {
       tax,
       totalSavings: freeshipDiscount + voucherDiscount,
       grandTotal,
+      quoteToken:
+        typeof data.quote_token === 'string' && data.quote_token.trim()
+          ? data.quote_token.trim()
+          : null,
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
     };
   },
@@ -148,6 +152,7 @@ export const orderApi = {
       addressSummary,
       paymentMethod = 'COD',
       voucherIds = [],
+      quoteToken = null,
       items = [],
       previewTotals = null,
     } = {},
@@ -162,6 +167,7 @@ export const orderApi = {
       addressId,
       paymentMethod,
       voucherIds,
+      quoteToken,
     });
     const resolvedKey = idempotencyKey || createCheckoutIdempotencyKey();
 
