@@ -48,6 +48,10 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const [voucherModalVisible, setVoucherModalVisible] = useState(false);
   const [selectedVoucherIds, setSelectedVoucherIds] = useState([]);
   const [draftVoucherIds, setDraftVoucherIds] = useState([]);
+  const [validatedVouchers, setValidatedVouchers] = useState([]);
+  const [voucherCodeInput, setVoucherCodeInput] = useState('');
+  const [voucherCodeError, setVoucherCodeError] = useState('');
+  const [voucherCandidates, setVoucherCandidates] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('COD'); // 'COD' | 'VNPAY'
   const [submitError, setSubmitError] = useState('');
 
@@ -116,28 +120,39 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   const baseShippingFee = isMockMode() ? Math.max(1, shopGroups.length) * 35000 : 0;
 
+  const mergedVouchers = useMemo(() => {
+    const map = new Map();
+    availableVouchers.forEach((v) => {
+      if (v?.id) map.set(v.id, v);
+    });
+    validatedVouchers.forEach((v) => {
+      if (v?.id && !map.has(v.id)) map.set(v.id, v);
+    });
+    return Array.from(map.values());
+  }, [availableVouchers, validatedVouchers]);
+
   const voucherEval = useMemo(
     () =>
       evaluateVoucherSelection(
-        availableVouchers,
+        mergedVouchers,
         localSubtotal,
         baseShippingFee,
         selectedVoucherIds,
         { shopSubtotals }
       ),
-    [availableVouchers, localSubtotal, baseShippingFee, selectedVoucherIds, shopSubtotals]
+    [mergedVouchers, localSubtotal, baseShippingFee, selectedVoucherIds, shopSubtotals]
   );
 
   const draftVoucherEval = useMemo(
     () =>
       evaluateVoucherSelection(
-        availableVouchers,
+        mergedVouchers,
         localSubtotal,
         baseShippingFee,
         draftVoucherIds,
         { shopSubtotals }
       ),
-    [availableVouchers, localSubtotal, baseShippingFee, draftVoucherIds, shopSubtotals]
+    [mergedVouchers, localSubtotal, baseShippingFee, draftVoucherIds, shopSubtotals]
   );
 
   const canRunPreview =
@@ -168,7 +183,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
           addressId: selectedAddress?.id || null,
           voucherIds: voucherEval.appliedVoucherIds,
           items: checkoutItems,
-          vouchers: availableVouchers,
+          vouchers: mergedVouchers,
         },
         { signal }
       ),
@@ -251,6 +266,64 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     },
   });
 
+  const applyValidatedVoucher = (voucher) => {
+    if (!voucher?.id) return;
+    setValidatedVouchers((prev) =>
+      prev.some((item) => item.id === voucher.id) ? prev : [...prev, voucher]
+    );
+    setDraftVoucherIds((prev) => {
+      const sameSlotIds = new Set(
+        mergedVouchers
+          .filter((v) => v.slotKey === voucher.slotKey)
+          .map((v) => v.id)
+      );
+      return [...prev.filter((id) => !sameSlotIds.has(id)), voucher.id];
+    });
+    setVoucherCandidates([]);
+    setVoucherCodeInput('');
+    setVoucherCodeError('');
+  };
+
+  const validateVoucherMutation = useMutation({
+    mutationFn: (code) =>
+      orderApi.validateVoucher({
+        code,
+        cartId,
+        selectedItemIds,
+      }),
+    onSuccess: (res) => {
+      if (res?.ambiguous && Array.isArray(res.candidates) && res.candidates.length > 0) {
+        setVoucherCandidates(res.candidates);
+        setVoucherCodeError('Mã giảm giá áp dụng cho nhiều cửa hàng. Vui lòng chọn 1 mã bên dưới.');
+        return;
+      }
+      if (res?.valid && res.voucher) {
+        applyValidatedVoucher(res.voucher);
+        return;
+      }
+      setVoucherCodeError(
+        res?.message || 'Mã giảm giá không hợp lệ hoặc chưa đủ điều kiện áp dụng.'
+      );
+    },
+    onError: (err) => {
+      setVoucherCandidates([]);
+      setVoucherCodeError(
+        getSafeErrorMessage(err, 'Mã giảm giá không tồn tại hoặc đã hết hạn.')
+      );
+    },
+  });
+
+  const handleValidateVoucherCode = () => {
+    const clean = voucherCodeInput.trim().toUpperCase();
+    if (!clean) {
+      setVoucherCodeError('Vui lòng nhập mã giảm giá.');
+      return;
+    }
+    setVoucherCodeError('');
+    setVoucherCandidates([]);
+    validateVoucherMutation.mutate(clean);
+  };
+
   const handleToggleDraftVoucher = (voucher) => {
     if (!voucher.eligible) return;
     setDraftVoucherIds((prev) => {
@@ -312,6 +385,14 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     setVoucherModalVisible,
     setSelectedVoucherIds,
     setDraftVoucherIds,
+    voucherCodeInput,
+    setVoucherCodeInput,
+    voucherCodeError,
+    setVoucherCodeError,
+    voucherCandidates,
+    validateVoucherMutation,
+    handleValidateVoucherCode,
+    applyValidatedVoucher,
     paymentMethod,
     setPaymentMethod,
     submitError,

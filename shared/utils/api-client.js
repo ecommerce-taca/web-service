@@ -5,11 +5,15 @@ import {
   unwrapApiResponse,
 } from './create-api-client.js';
 
+const DEFAULT_API_TIMEOUT_MS = 15000;
+
 const resolveConfiguredTimeout = () => {
   const rawTimeout = import.meta.env?.VITE_API_TIMEOUT;
-  if (rawTimeout === undefined || rawTimeout === null || rawTimeout === '') return undefined;
+  if (rawTimeout === undefined || rawTimeout === null || rawTimeout === '') {
+    return DEFAULT_API_TIMEOUT_MS;
+  }
   const parsed = Number(rawTimeout);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_API_TIMEOUT_MS;
 };
 
 const REFRESH_LOCK_NAME = 'taca_auth_refresh_lock';

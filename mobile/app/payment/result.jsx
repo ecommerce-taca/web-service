@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,8 +8,11 @@ import {
   Clock,
   Home,
   Package,
+  RefreshCw,
 } from 'lucide-react-native';
 import { Badge, Button } from '../../src/components/ui';
+import { orderApi } from '../../src/features/orders/services/order.api';
+import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatPriceVnd } from '../../src/lib/format';
 
 export default function PaymentResultScreen() {
@@ -24,6 +28,44 @@ export default function PaymentResultScreen() {
   const amount = Number(params.amount || 0);
   const providerRef = typeof params.ref === 'string' ? params.ref : '';
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
+  const checkoutGroupId =
+    typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [statusNotice, setStatusNotice] = useState('');
+
+  const handleCheckCheckoutStatus = async () => {
+    if (!checkoutGroupId || checkingStatus) return;
+    setCheckingStatus(true);
+    setStatusNotice('');
+    try {
+      const data = await orderApi.getCheckoutStatus(checkoutGroupId);
+      const nextAction = data?.payment_next_action || {};
+      const nextPaymentId =
+        nextAction.payment_id || data?.orders?.[0]?.payment_id || '';
+      if (nextPaymentId) {
+        router.replace({
+          pathname: '/payment/vnpay',
+          params: {
+            paymentId: String(nextPaymentId),
+            orderId: String(orderId || data?.orders?.[0]?.order_id || ''),
+            amount: String(amount || 0),
+            paymentUrl: String(nextAction.payment_url || ''),
+            expiresAt: String(data?.reservation_expires_at || ''),
+          },
+        });
+        return;
+      }
+      setStatusNotice(
+        'Hệ thống vẫn đang khởi tạo phiên thanh toán. Vui lòng thử kiểm tra lại sau ít giây.'
+      );
+    } catch (err) {
+      setStatusNotice(
+        getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.')
+      );
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
 
   const isSuccess = status === 'SUCCESS';
   const isPending = status === 'PENDING';
@@ -120,6 +162,20 @@ export default function PaymentResultScreen() {
       </View>
 
       <View className="gap-2.5">
+        {statusNotice ? (
+          <Text className="text-center text-xs leading-5 text-amber-800">
+            {statusNotice}
+          </Text>
+        ) : null}
+        {isPending && checkoutGroupId ? (
+          <Button
+            title="Kiểm tra lại trạng thái thanh toán"
+            variant="secondary"
+            loading={checkingStatus}
+            icon={<RefreshCw size={15} color="#0068A0" />}
+            onPress={handleCheckCheckoutStatus}
+          />
+        ) : null}
         {orderId ? (
           <Button
             title="Xem chi tiết đơn hàng"

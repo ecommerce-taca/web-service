@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { ShieldCheck, X, AlertCircle } from 'lucide-react';
@@ -19,6 +19,13 @@ export default function StepUpMfaModal({
   const [initializing, setInitializing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const onSuccessRef = useRef(onSuccess);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onCloseRef.current = onClose;
+  }, [onSuccess, onClose]);
 
   useEffect(() => {
     if (!isOpen || externalChallengeId) return;
@@ -29,8 +36,16 @@ export default function StepUpMfaModal({
       setInitializing(true);
       setErrorMessage('');
       requestStepUpChallenge()
-        .then((res) => {
+        .then(async (res) => {
           if (!isMounted) return;
+          if (res?.already_verified) {
+            setInitializing(false);
+            if (onSuccessRef.current) {
+              await onSuccessRef.current(res?.step_up_token || '');
+            }
+            if (onCloseRef.current) onCloseRef.current();
+            return;
+          }
           setChallengeId(res?.challenge_id || '');
           setInitializing(false);
         })
@@ -89,6 +104,13 @@ export default function StepUpMfaModal({
       let activeChallengeId = externalChallengeId || challengeId;
       if (!activeChallengeId) {
         const challengeRes = await requestStepUpChallenge();
+        if (challengeRes?.already_verified) {
+          if (onSuccess) {
+            await onSuccess(challengeRes?.step_up_token || '');
+          }
+          handleClose();
+          return;
+        }
         activeChallengeId = challengeRes?.challenge_id || '';
         setChallengeId(activeChallengeId);
       }
@@ -119,7 +141,6 @@ export default function StepUpMfaModal({
       handleClose();
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('[StepUpMfaModal] Verification failed:', err);
       setErrorMessage(
         getSafeErrorMessage(err, 'Mã xác thực không đúng hoặc đã hết hạn. Vui lòng kiểm tra lại.')
       );

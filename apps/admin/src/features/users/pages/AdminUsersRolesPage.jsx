@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { X, AlertCircle, Shield, Loader2, UserSearch } from 'lucide-react';
 import {
   getUserRoles,
@@ -32,6 +32,22 @@ export default function AdminUsersRolesPage() {
   const [staffShopId, setStaffShopId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (!roleEditorUser) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) {
+        setRoleEditorUser(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [roleEditorUser, loading]);
 
   const [mfaModalConfig, setMfaModalConfig] = useState({
     isOpen: false,

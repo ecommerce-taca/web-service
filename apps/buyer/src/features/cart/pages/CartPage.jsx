@@ -10,7 +10,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
-import { Button } from '@taca/ui-components';
+import { Button, ConfirmDialog } from '@taca/ui-components';
 import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 import {
   CHECKOUT_INTENT_MODES,
@@ -64,6 +64,7 @@ const AVAILABILITY_BADGE = {
 };
 
 export default function CartPage() {
+  const [itemToRemove, setItemToRemove] = useState(null);
   const {
     items,
     loading,
@@ -293,7 +294,7 @@ export default function CartPage() {
                         <div className="flex items-center gap-4 text-[11px] font-semibold text-taca-text-muted pt-1.5">
                           <button
                             type="button"
-                            onClick={() => removeFromCart(item.id)}
+                            onClick={() => setItemToRemove(item)}
                             className="hover:text-taca-sale text-inherit bg-transparent border-none cursor-pointer p-0 inline-flex items-center gap-1"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -383,6 +384,26 @@ export default function CartPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(itemToRemove)}
+        onClose={() => setItemToRemove(null)}
+        onConfirm={() => {
+          if (itemToRemove) {
+            removeFromCart(itemToRemove.id);
+          }
+          setItemToRemove(null);
+        }}
+        title="Xóa sản phẩm khỏi giỏ hàng"
+        message={
+          itemToRemove
+            ? `Bạn có chắc muốn xóa "${itemToRemove.name}" khỏi giỏ hàng?`
+            : 'Bạn có chắc muốn xóa sản phẩm này khỏi giỏ hàng?'
+        }
+        confirmText="Xóa khỏi giỏ"
+        cancelText="Giữ lại"
+        confirmVariant="danger"
+      />
     </div>
   );
 }

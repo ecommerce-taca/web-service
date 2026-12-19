@@ -74,6 +74,7 @@ function OrderDetailContent({ orderId }) {
     handleRefreshAll,
     coverMap,
     invoiceMutation,
+    invoicePdfMutation,
     cancelMutation,
     reorderMutation,
     statusMeta,
@@ -456,18 +457,28 @@ function OrderDetailContent({ orderId }) {
             ) : null}
 
             {invoiceData ? (
-              <View className="gap-1 rounded-control bg-taca-surface p-3">
-                <Text className="text-xs font-semibold text-taca-text-main">
-                  Số hóa đơn: {invoiceData.invoiceNumber || '—'}
-                </Text>
-                <Text className="text-xs text-taca-text-muted">
-                  Tổng tiền: {formatCurrencyVnd(invoiceData.totalAmount)}
-                </Text>
-                {invoiceData.issuedAt ? (
-                  <Text className="text-[11px] text-slate-400">
-                    Ngày phát hành: {formatDateVi(invoiceData.issuedAt)}
+              <View className="gap-2">
+                <View className="gap-1 rounded-control bg-taca-surface p-3">
+                  <Text className="text-xs font-semibold text-taca-text-main">
+                    Số hóa đơn: {invoiceData.invoiceNumber || '—'}
                   </Text>
-                ) : null}
+                  <Text className="text-xs text-taca-text-muted">
+                    Tổng tiền: {formatCurrencyVnd(invoiceData.totalAmount)}
+                  </Text>
+                  {invoiceData.issuedAt ? (
+                    <Text className="text-[11px] text-slate-400">
+                      Ngày phát hành: {formatDateVi(invoiceData.issuedAt)}
+                    </Text>
+                  ) : null}
+                </View>
+                <Button
+                  title="Tải hóa đơn PDF"
+                  variant="outline"
+                  size="sm"
+                  loading={invoicePdfMutation.isPending}
+                  icon={<FileText size={14} color="#0068A0" />}
+                  onPress={() => invoicePdfMutation.mutate()}
+                />
               </View>
             ) : (
               <Button
@@ -538,7 +549,12 @@ function OrderDetailContent({ orderId }) {
               <Text className="text-base font-bold text-taca-text-main">
                 Chọn lý do hủy đơn
               </Text>
-              <Pressable onPress={() => setCancelModalVisible(false)} hitSlop={8}>
+              <Pressable
+                onPress={() => setCancelModalVisible(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
                 <X size={20} color="#475569" />
               </Pressable>
             </View>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Button, ConfirmDialog, Input, useToast } from '@taca/ui-components';
 import AddressCard from '../components/AddressCard';
+import NotificationPreferencesSection from '../components/NotificationPreferencesSection';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { authApi } from '../../auth/services/auth.api';
 import PhoneVerificationModal from '../../auth/components/PhoneVerificationModal';
@@ -528,6 +529,11 @@ const ProfilePage = () => {
             </Button>
           </div>
         </section>
+
+        <div className="w-full h-[1px] bg-taca-border my-8"></div>
+
+        {/* Notification Preferences Section */}
+        <NotificationPreferencesSection />
 
         <div className="w-full h-[1px] bg-taca-border my-8"></div>
 

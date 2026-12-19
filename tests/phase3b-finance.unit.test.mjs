@@ -284,8 +284,10 @@ describe('Phase 3B – Seller Finance Correctness & Export', () => {
       throw makeAxiosRejection(config, 404, { error: { message: 'Not Found' } });
     };
 
-    const payoutRes = await sellerFinanceApi.requestPayout({ amount: 100000 }, '');
-    assert.equal(payoutRes.data.status, 'SCHEDULED_AUTOMATIC_T2');
+    await assert.rejects(
+      () => sellerFinanceApi.requestPayout({ amount: 100000 }, ''),
+      (err) => err?.response?.status === 404
+    );
 
     const listRes = await sellerFinanceApi.getPayouts({ page: 1, size: 20 });
     assert.ok(Array.isArray(listRes.data));

@@ -16,6 +16,7 @@ import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { getInventoryReconciliation } from '../../../services/admin-inventory.api';
 import { getKycQueue } from '../../../services/admin-kyc.api';
+import { getAdminUser, canAccessAdminPath } from '../../../services/admin-auth.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
@@ -62,12 +63,16 @@ export default function AdminInventoryReconciliationPage() {
   const [size, setSize] = useState(20);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Load Shop & SKU names from KYC + Catalog so Admin sees real names instead of UUIDs
+  // Load Shop & SKU names from KYC + Catalog (chỉ gọi các endpoint mà vai trò hiện tại có quyền để tránh 403)
   useEffect(() => {
     let isMounted = true;
+    const adminUser = getAdminUser();
+    const canReadKyc = isMockMode() || canAccessAdminPath(adminUser, '/shops/kyc');
+    const canReadProducts = isMockMode() || canAccessAdminPath(adminUser, '/products');
+
     Promise.allSettled([
-      getKycQueue({ status: 'ALL', size: 100 }),
-      adminCatalogApi.getAdminProducts({ page: 1, size: 100 }),
+      canReadKyc ? getKycQueue({ status: 'PENDING', size: 100 }) : Promise.resolve(null),
+      canReadProducts ? adminCatalogApi.getAdminProducts({ page: 1, size: 100 }) : Promise.resolve(null),
     ]).then(([kycRes, prodRes]) => {
       if (!isMounted) return;
       const nextShops = isMockMode() ? { ...FALLBACK_MOCK_SHOP_NAMES } : {};

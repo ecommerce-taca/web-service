@@ -33,6 +33,15 @@ const SearchPage = () => {
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const pageSize = 20;
 
+  const attributeParamsEntries = [];
+  searchParams.forEach((value, key) => {
+    if (key.startsWith('attr_') && value) {
+      attributeParamsEntries.push([key.slice(5), value]);
+    }
+  });
+  const attributesKey = attributeParamsEntries.map(([k, v]) => `${k}=${v}`).sort().join('&');
+  const selectedAttributes = Object.fromEntries(attributeParamsEntries);
+
   // Local state for fetched products
   const [products, setProducts] = useState([]);
   const [facets, setFacets] = useState(null);
@@ -51,6 +60,15 @@ const SearchPage = () => {
     const controller = new AbortController();
 
     const priceBounds = PRICE_MAP[priceRange] || {};
+    const attrsObj = {};
+    if (attributesKey) {
+      attributesKey.split('&').forEach((pair) => {
+        const idx = pair.indexOf('=');
+        if (idx > 0) {
+          attrsObj[pair.slice(0, idx)] = pair.slice(idx + 1);
+        }
+      });
+    }
     const params = {
       q: query,
       category: category !== 'all' ? category : undefined,
@@ -60,6 +78,7 @@ const SearchPage = () => {
       sort,
       page,
       size: pageSize,
+      attributes: Object.keys(attrsObj).length > 0 ? attrsObj : undefined,
       isOfficial: isOfficial || undefined,
       rating: minRating || undefined,
     };
@@ -87,7 +106,7 @@ const SearchPage = () => {
     return () => {
       controller.abort();
     };
-  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, retryCount]);
+  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, attributesKey, retryCount]);
 
   // Helper to update specific param while keeping other params intact
   const updateParam = (key, value) => {
@@ -235,6 +254,8 @@ const SearchPage = () => {
             onRatingChange={(val) => updateParam('rating', val)}
             onResetFilters={handleResetFilters}
             facets={facets}
+            selectedAttributes={selectedAttributes}
+            onAttributeChange={(k, v) => updateParam(`attr_${k}`, v)}
             showUnsupportedSearchFilters={isMock}
           />
         </div>
@@ -426,6 +447,11 @@ const SearchPage = () => {
                 setIsMobileFilterOpen(false);
               }}
               facets={facets}
+              selectedAttributes={selectedAttributes}
+              onAttributeChange={(k, v) => {
+                updateParam(`attr_${k}`, v);
+                setIsMobileFilterOpen(false);
+              }}
               showUnsupportedSearchFilters={isMock}
             />
           </div>

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, AlertCircle, PackagePlus, PackageMinus, RefreshCw } from 'lucide-react';
@@ -37,6 +37,22 @@ export default function StockAdjustModal({
   const regenerateIdempotencyKey = () => {
     idempotencyKeyRef.current = generateInventoryIdempotencyKey('seller-adj');
   };
+
+  useEffect(() => {
+    if (!isOpen || !item) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, item, loading, onClose]);
 
   if (!isOpen || !item) return null;
 

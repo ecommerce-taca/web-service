@@ -83,6 +83,15 @@ export const productApi = {
       page: params.page,
       size: params.size,
     };
+    if (params.attributes && typeof params.attributes === 'object') {
+      Object.entries(params.attributes).forEach(([attrKey, attrVal]) => {
+        const cleanKey = String(attrKey || '').trim();
+        const cleanVal = String(attrVal || '').trim();
+        if (cleanKey && cleanVal) {
+          query[`attribute[${cleanKey}]`] = cleanVal;
+        }
+      });
+    }
     const res = await apiClient.get('/products/search', { params: query, signal: options.signal });
     const rawItems = Array.isArray(res?.data) ? res.data : [];
 

@@ -15,7 +15,7 @@ import StatusBadge from '../../../components/common/StatusBadge';
 import WithdrawModal from '../components/WithdrawModal';
 import { sellerFinanceApi } from '../services/seller-finance.api';
 import { getShopProfile } from '../../../services/seller-shop.api';
-import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import {
   evaluateSellerFinanceSettledResults,
   formatOrderCountText,
@@ -269,14 +269,24 @@ export default function FinancePage() {
             <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
             <span>{isExporting ? 'Đang xuất...' : 'Tải báo cáo'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setIsWithdrawOpen(true)}
-            className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
-          >
-            <CreditCard className="w-4 h-4 text-white" aria-hidden="true" />
-            <span>Yêu cầu rút tiền</span>
-          </button>
+          {isMockMode() ? (
+            <button
+              type="button"
+              onClick={() => setIsWithdrawOpen(true)}
+              className="px-5 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+            >
+              <CreditCard className="w-4 h-4 text-white" aria-hidden="true" />
+              <span>Yêu cầu rút tiền</span>
+            </button>
+          ) : (
+            <span
+              title="Theo chính sách ADR-003, doanh thu được đối soát và giải ngân tự động theo chu kỳ T+2."
+              className="px-3.5 py-2 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded-lg font-semibold text-[12px] inline-flex items-center gap-1.5"
+            >
+              <CreditCard className="w-4 h-4 text-indigo-600 shrink-0" aria-hidden="true" />
+              <span>Giải ngân tự động T+2</span>
+            </span>
+          )}
         </div>
       </div>
 

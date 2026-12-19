@@ -92,6 +92,46 @@ export function useMobileOrderDetail({ orderId } = {}) {
     },
   });
 
+  const invoicePdfMutation = useMutation({
+    mutationFn: () => orderApi.downloadOrderInvoicePdf(orderId),
+    onSuccess: ({ blob, filename }) => {
+      setInvoiceNotice('');
+      if (
+        typeof window !== 'undefined' &&
+        typeof document !== 'undefined' &&
+        typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function' &&
+        blob instanceof Blob
+      ) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename || `invoice-${orderId}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setInvoiceNotice('Đã tải hóa đơn PDF thành công.');
+        return;
+      }
+      setInvoiceNotice(
+        'Đã xác nhận tệp hóa đơn PDF hợp lệ. Vui lòng mở trên trình duyệt web để lưu tệp về máy.'
+      );
+    },
+    onError: (err) => {
+      const code = err?.response?.data?.error?.code;
+      if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+        setInvoiceNotice(
+          'Hóa đơn PDF chưa sẵn sàng. Vui lòng thử lại sau khi đơn hàng được xác nhận.'
+        );
+      } else {
+        setInvoiceNotice(
+          getSafeErrorMessage(err, 'Không thể tải hóa đơn PDF lúc này.')
+        );
+      }
+    },
+  });
+
   const cancelMutation = useMutation({
     mutationFn: () =>
       orderApi.cancelOrder(order.id, {
@@ -179,6 +219,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     handleRefreshAll,
     coverMap,
     invoiceMutation,
+    invoicePdfMutation,
     cancelMutation,
     reorderMutation,
     statusMeta,

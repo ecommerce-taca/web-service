@@ -8,36 +8,14 @@ import {
   buildShopCategories,
   filterShopProductsByCategory,
 } from '../utils/shopCategories';
+import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const PAGE_SIZE = 20;
 
-const fetchAllShopProducts = async (shopId) => {
-  const firstRes = await productApi.getShopProducts(shopId, { page: 1, size: 100 });
-  const firstItems =
-    firstRes?.data?.items || (Array.isArray(firstRes?.data) ? firstRes.data : []);
-  const totalPages = Math.min(5, Number(firstRes?.meta?.total_pages ?? 1) || 1);
-
-  if (totalPages <= 1) {
-    return firstItems;
-  }
-
-  const extraPages = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, idx) =>
-      productApi.getShopProducts(shopId, { page: idx + 2, size: 100 })
-    )
-  );
-
-  const merged = [...firstItems];
-  for (const pageRes of extraPages) {
-    const pageItems =
-      pageRes?.data?.items || (Array.isArray(pageRes?.data) ? pageRes.data : []);
-    merged.push(...pageItems);
-  }
-  return merged;
-};
-
 const ShopProductList = ({ shopId, profileLoading = false, profileError = false }) => {
   const [products, setProducts] = useState([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [serverTotalPages, setServerTotalPages] = useState(1);
   const [categoryMap, setCategoryMap] = useState(() => new Map());
   const [selectedCategoryId, setSelectedCategoryId] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -51,9 +29,12 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
 
   useEffect(() => {
     let isMounted = true;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
     if (profileError) {
       setProducts([]);
+      setTotalItems(0);
+      setServerTotalPages(1);
       setLoading(false);
       setError('Không thể tải danh sách sản phẩm gian hàng.');
       return () => {
@@ -73,27 +54,43 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
     setLoading(true);
     setError(null);
 
+    const queryParams = {
+      page: currentPage,
+      size: PAGE_SIZE,
+      ...(selectedCategoryId && selectedCategoryId !== 'ALL'
+        ? { category_id: selectedCategoryId }
+        : {}),
+    };
+
     Promise.all([
-      fetchAllShopProducts(shopId),
-      productApi.getCategories().catch(() => null),
+      productApi.getShopProducts(shopId, queryParams, { signal: controller?.signal }),
+      productApi.getCategories({ signal: controller?.signal }).catch(() => null),
     ])
-      .then(([items, categoriesRes]) => {
+      .then(([res, categoriesRes]) => {
         if (!isMounted) return;
+        const items = res?.data?.items || (Array.isArray(res?.data) ? res.data : []);
+        const total = Number(res?.meta?.total ?? items.length) || items.length;
+        const totalPgs = Math.max(
+          1,
+          Number(res?.meta?.total_pages) || Math.ceil(total / PAGE_SIZE) || 1
+        );
         setProducts(Array.isArray(items) ? items : []);
+        setTotalItems(total);
+        setServerTotalPages(totalPgs);
         setCategoryMap(flattenCategoryMap(categoriesRes));
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
-        console.error('[ShopProductList] Lỗi khi tải sản phẩm gian hàng:', err);
+        if (!isMounted || isCancellation(err)) return;
         setError('Không thể tải danh sách sản phẩm gian hàng.');
         setLoading(false);
       });
 
     return () => {
       isMounted = false;
+      controller?.abort();
     };
-  }, [shopId, profileLoading, profileError]);
+  }, [shopId, profileLoading, profileError, currentPage, selectedCategoryId]);
 
   const { validProducts, categories } = useMemo(
     () => buildShopCategories(products, categoryMap),
@@ -105,12 +102,9 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
     [validProducts, selectedCategoryId]
   );
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const totalPages = Math.max(1, serverTotalPages);
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedProducts = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredProducts.slice(start, start + PAGE_SIZE);
-  }, [filteredProducts, safePage]);
+  const paginatedProducts = filteredProducts;
 
   const handleSelectCategory = (categoryId) => {
     setSelectedCategoryId(categoryId);
@@ -135,7 +129,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
         </h2>
         {!loading && !error && (
           <span className="text-[13px] text-taca-text-muted font-medium">
-            {filteredProducts.length} sản phẩm
+            {totalItems || filteredProducts.length} sản phẩm
           </span>
         )}
       </div>

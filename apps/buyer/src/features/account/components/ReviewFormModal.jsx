@@ -66,6 +66,11 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, mode = 'create', onSucce
       }
       onClose();
     } catch (error) {
+      if (error?.isAlreadyReviewed) {
+        onSuccess && onSuccess('Sản phẩm trong đơn này đã được đánh giá trước đó. Đã đồng bộ lại danh sách.');
+        onClose();
+        return;
+      }
       setErrorMsg(extractReviewErrorMessage(error));
     } finally {
       setLoading(false);

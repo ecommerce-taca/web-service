@@ -318,6 +318,8 @@ export default function AddressesScreen() {
             <Pressable
               onPress={() => setFormVisible(false)}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng"
               className="h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
             >
               <X size={19} color="#475569" />

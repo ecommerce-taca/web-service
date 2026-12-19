@@ -231,7 +231,6 @@ export const signinAdmin = async ({ identifier, password, force2fa = false }) =>
         expires_at: details.expires_at,
       };
     }
-    console.error('[AdminAuth] Signin failed:', error);
     throw error;
   }
 };

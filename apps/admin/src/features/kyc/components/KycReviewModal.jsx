@@ -20,6 +20,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isMfaOpen, setIsMfaOpen] = useState(false);
+  const [pendingDecision, setPendingDecision] = useState('REJECTED');
 
   const shopId = item?.shop_id;
   const hasFullData = Boolean(item?.tax_code_masked && item?.documents?.length > 0);
@@ -87,6 +88,13 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
       if (onClose) onClose();
     } catch (err) {
       if (!isCancellation(err)) {
+        const status = err?.response?.status;
+        const errCode = String(err?.response?.data?.error?.code || err?.normalizedError?.code || '').toUpperCase();
+        if (!stepUpToken && (status === 428 || errCode.includes('MFA_REQUIRED'))) {
+          setPendingDecision(decision);
+          setIsMfaOpen(true);
+          return;
+        }
         setErrorMessage(
           getSafeErrorMessage(err, 'Có lỗi xảy ra khi thực hiện quyết định KYC.')
         );
@@ -107,6 +115,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
     setReasonError('');
 
     if (decision === 'REJECTED') {
+      setPendingDecision('REJECTED');
       setIsMfaOpen(true);
       return;
     }
@@ -191,18 +200,24 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
               <span className="text-slate-500 font-bold">Mã số thuế</span>
               <span className="col-span-2 font-mono font-bold text-slate-900">{effectiveItem.tax_code_masked || effectiveItem.tax_code || '---'}</span>
             </div>
-            <div className="grid grid-cols-3 gap-2 py-1.5 border-b border-slate-200/60">
-              <span className="text-slate-500 font-bold">Đại diện</span>
-              <span className="col-span-2 font-bold text-slate-900">{effectiveItem.legal_rep}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 py-1.5 border-b border-slate-200/60">
-              <span className="text-slate-500 font-bold">Địa chỉ</span>
-              <span className="col-span-2 text-slate-800">{effectiveItem.address}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 py-1.5">
-              <span className="text-slate-500 font-bold">Ngân hàng</span>
-              <span className="col-span-2 font-medium text-slate-900">{effectiveItem.bank_account}</span>
-            </div>
+            {effectiveItem.legal_rep && (
+              <div className="grid grid-cols-3 gap-2 py-1.5 border-b border-slate-200/60">
+                <span className="text-slate-500 font-bold">Đại diện</span>
+                <span className="col-span-2 font-bold text-slate-900">{effectiveItem.legal_rep}</span>
+              </div>
+            )}
+            {effectiveItem.address && (
+              <div className="grid grid-cols-3 gap-2 py-1.5 border-b border-slate-200/60">
+                <span className="text-slate-500 font-bold">Địa chỉ</span>
+                <span className="col-span-2 text-slate-800">{effectiveItem.address}</span>
+              </div>
+            )}
+            {effectiveItem.bank_account && (
+              <div className="grid grid-cols-3 gap-2 py-1.5">
+                <span className="text-slate-500 font-bold">Ngân hàng</span>
+                <span className="col-span-2 font-medium text-slate-900">{effectiveItem.bank_account}</span>
+              </div>
+            )}
           </div>
 
           {/* Documents Section matching Penpot */}
@@ -340,12 +355,18 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
       </Modal>
       <StepUpMfaModal
         isOpen={isMfaOpen}
-        title="Xác thực Từ chối Hồ sơ KYC"
-        description={`Thao tác từ chối hồ sơ người bán ${effectiveItem?.shop_name || ''} cần xác thực 2FA để ghi nhận quyết định. Vui lòng nhập mã OTP.`}
+        title={
+          pendingDecision === 'APPROVED'
+            ? 'Xác thực Phê duyệt Hồ sơ KYC'
+            : pendingDecision === 'NEEDS_INFO'
+            ? 'Xác thực Yêu cầu Bổ sung KYC'
+            : 'Xác thực Từ chối Hồ sơ KYC'
+        }
+        description={`Thao tác thẩm định hồ sơ người bán ${effectiveItem?.shop_name || ''} cần xác thực 2FA để ghi nhận quyết định. Vui lòng nhập mã OTP.`}
         onClose={() => setIsMfaOpen(false)}
         onSuccess={(stepUpToken) => {
           setIsMfaOpen(false);
-          executeDecision('REJECTED', stepUpToken);
+          executeDecision(pendingDecision, stepUpToken);
         }}
       />
     </>
