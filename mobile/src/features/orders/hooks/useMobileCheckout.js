@@ -217,6 +217,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
             : null,
           paymentMethod,
           voucherIds: voucherEval.appliedVoucherIds,
+          quoteToken: preview?.quoteToken || null,
           items: checkoutItems,
           previewTotals: displayTotals,
         },

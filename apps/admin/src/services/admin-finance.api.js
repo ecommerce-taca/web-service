@@ -179,7 +179,16 @@ export const adminFinanceApi = {
   updateFees: async (feePayload, stepUpToken) => {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
-      const response = await apiClient.put('/admin/fees', feePayload, { headers });
+      // Strict DTO AdminFeeConfigRequest (payment-wallet-service): chỉ gửi 5 field chuẩn BE
+      const strictScope = feePayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
+      const strictBody = {
+        scope: strictScope,
+        category_id: strictScope === 'CATEGORY' ? (feePayload?.category_id || null) : null,
+        rate_bps: Math.round(Number(feePayload?.rate_bps) || 0),
+        effective_from: feePayload?.effective_from || new Date().toISOString(),
+        note: String(feePayload?.note || '').trim() || 'Cập nhật biểu phí sàn',
+      };
+      const response = await apiClient.put('/admin/fees', strictBody, { headers });
       return response;
     }
     return { data: { success: true, version_id: `fee-${Date.now()}` } };
@@ -211,7 +220,16 @@ export const adminFinanceApi = {
   updateTaxes: async (taxPayload, stepUpToken) => {
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
-      const response = await apiClient.put('/admin/taxes', taxPayload, { headers });
+      // Strict DTO AdminTaxConfigRequest (payment-wallet-service): scope chuẩn PLATFORM / CATEGORY
+      const strictScope = taxPayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
+      const strictBody = {
+        scope: strictScope,
+        category_id: strictScope === 'CATEGORY' ? (taxPayload?.category_id || null) : null,
+        rate_bps: Math.round(Number(taxPayload?.rate_bps) || 0),
+        effective_from: taxPayload?.effective_from || new Date().toISOString(),
+        note: String(taxPayload?.note || '').trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC',
+      };
+      const response = await apiClient.put('/admin/taxes', strictBody, { headers });
       return response;
     }
     return { data: { success: true, version_id: `tax-${Date.now()}` } };

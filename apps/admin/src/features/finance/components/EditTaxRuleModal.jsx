@@ -57,8 +57,8 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
 
       await adminFinanceApi.updateTaxes(
         {
-          scope: currentTax?.scope || 'GLOBAL',
-          category_id: currentTax?.category_id || null,
+          scope: currentTax?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM',
+          category_id: currentTax?.scope === 'CATEGORY' ? (currentTax?.category_id || null) : null,
           rate_bps: rateBps,
           effective_from: new Date(effectiveFrom).toISOString(),
           note: note.trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC'

@@ -15,7 +15,7 @@ export default function PaymentResultScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
 
-  const status = String(params.status || 'SUCCESS').toUpperCase();
+  const status = String(params.status || 'PENDING').toUpperCase();
   const method = String(params.method || 'COD').toUpperCase();
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
   const orderNumber = typeof params.orderNumber === 'string' && params.orderNumber

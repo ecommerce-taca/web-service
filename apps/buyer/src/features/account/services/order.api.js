@@ -195,6 +195,7 @@ export const orderApi = {
       address_id: addressId || 'addr-mock',
       payment_method: paymentMethodStandard,
       voucher_ids: voucherIds,
+      ...(orderData.quote_token ? { quote_token: String(orderData.quote_token) } : {}),
     };
 
     if (!isMockMode()) {

@@ -120,6 +120,7 @@ export const buildCheckoutSubmitBody = ({
   addressId,
   paymentMethod = 'COD',
   voucherIds = [],
+  quoteToken = null,
 } = {}) => {
   const cleanCartId = String(cartId || '').trim();
   const cleanAddressId = String(addressId || '').trim();
@@ -138,6 +139,8 @@ export const buildCheckoutSubmitBody = ({
       ? 'VNPAY'
       : 'COD';
 
+  const cleanQuoteToken = typeof quoteToken === 'string' ? quoteToken.trim() : '';
+
   return {
     cart_id: cleanCartId,
     selected_item_ids: cleanItems,
@@ -146,6 +149,7 @@ export const buildCheckoutSubmitBody = ({
     voucher_ids: (Array.isArray(voucherIds) ? voucherIds : [])
       .map((v) => String(v || '').trim())
       .filter(Boolean),
+    ...(cleanQuoteToken ? { quote_token: cleanQuoteToken } : {}),
   };
 };
 

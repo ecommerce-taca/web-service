@@ -3,6 +3,8 @@ import { MOCK_BUYER_USER, mockDelay } from '../../../lib/mock-data';
 import { tokenStorage } from '../../../lib/storage';
 import { toBackendPhone } from '../../../../../shared/utils/phone';
 
+let pendingVerificationAccessToken = null;
+
 const extractSessionFromResponse = (response) => {
   const payload = unwrapApiResponse(response) || response;
   const user = payload?.user || response?.data?.user || response?.user || null;
@@ -26,6 +28,7 @@ export const authApi = {
    * Đăng nhập thật qua API Gateway: POST /auth/signin
    */
   signIn: async ({ identifier, password, rememberMe = true }) => {
+    pendingVerificationAccessToken = null;
     const rawId = String(identifier || '').trim();
     const isEmail = rawId.includes('@');
 
@@ -73,10 +76,8 @@ export const authApi = {
     const session = extractSessionFromResponse(response);
 
     if (session.user && session.user.email_verified === false) {
-      // Lưu access_token tạm để người dùng có thể gọi POST /auth/email/resend (yêu cầu Bearer JWT)
-      if (session.accessToken) {
-        await tokenStorage.setTokens({ accessToken: session.accessToken });
-      }
+      // Giữ access_token tạm trong RAM (KHÔNG lưu xuống SecureStore) chỉ để gọi POST /auth/email/resend
+      pendingVerificationAccessToken = session.accessToken || null;
       const err = new Error(
         'Tài khoản chưa được xác minh email. Vui lòng kiểm tra hộp thư để kích hoạt.'
       );
@@ -197,9 +198,17 @@ export const authApi = {
       await mockDelay(400);
       return { accepted: true, email };
     }
-    const response = await apiClient.post('/auth/email/resend', {
-      purpose: 'EMAIL_VERIFY',
-    });
+    const config = pendingVerificationAccessToken
+      ? {
+          _preserveAuthHeader: true,
+          headers: { Authorization: `Bearer ${pendingVerificationAccessToken}` },
+        }
+      : undefined;
+    const response = await apiClient.post(
+      '/auth/email/resend',
+      { purpose: 'EMAIL_VERIFY' },
+      config
+    );
     return unwrapApiResponse(response);
   },
 

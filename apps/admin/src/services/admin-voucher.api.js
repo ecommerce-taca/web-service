@@ -122,7 +122,9 @@ const buildAdminVoucherLivePayload = (payload = {}, includeVersion = false) => {
   const scope = payload.scope === 'FREESHIP' ? 'FREESHIP' : 'PLATFORM';
   const discountType =
     scope === 'FREESHIP'
-      ? 'FIXED'
+      ? payload.discount_type === 'PERCENT'
+        ? 'PERCENT'
+        : 'FREESHIP'
       : payload.discount_type === 'PERCENT'
       ? 'PERCENT'
       : 'FIXED';

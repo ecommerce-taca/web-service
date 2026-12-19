@@ -201,7 +201,59 @@ export const catalogApi = {
       signal,
     });
     const unwrapped = unwrapApiResponse(response);
-    return normalizeSuggestResponse(unwrapped);
+    const normalized = normalizeSuggestResponse(unwrapped);
+
+    // Hydrate ảnh bìa & giá thật cho PRODUCT suggestions (search-service chỉ trả { text, type, product_id })
+    const idsToHydrate = (normalized.topProducts || [])
+      .filter((p) => p?.id && (!p.thumbnail || !p.price || p.price <= 0))
+      .map((p) => String(p.id));
+    if (idsToHydrate.length > 0) {
+      try {
+        const uniqueIds = Array.from(new Set(idsToHydrate)).slice(0, 10);
+        const catalogRes = await apiClient.get('/products', {
+          params: sanitizeCatalogQueryParams({
+            product_ids: uniqueIds,
+            size: uniqueIds.length,
+          }),
+          signal,
+        });
+        const hydratedPayload = unwrapApiResponse(catalogRes);
+        const hydratedList = Array.isArray(hydratedPayload)
+          ? hydratedPayload
+          : Array.isArray(hydratedPayload?.items)
+            ? hydratedPayload.items
+            : [];
+        const metaById = new Map();
+        for (const item of hydratedList) {
+          const pid = item?.product_id || item?.id;
+          if (!pid) continue;
+          const card = normalizeCatalogCard(item);
+          metaById.set(String(pid), {
+            thumbnail: card.image || '',
+            price: Number(card.price || 0),
+          });
+        }
+        normalized.topProducts = normalized.topProducts.map((p) => {
+          const meta = metaById.get(String(p.id));
+          if (!meta) return p;
+          return {
+            ...p,
+            thumbnail: p.thumbnail || meta.thumbnail,
+            price: p.price > 0 ? p.price : meta.price,
+          };
+        });
+      } catch (err) {
+        if (
+          err?.name === 'AbortError' ||
+          err?.name === 'CanceledError' ||
+          err?.code === 'ERR_CANCELED'
+        ) {
+          throw err;
+        }
+      }
+    }
+
+    return normalized;
   },
 
   searchProducts: async (params = {}, { signal } = {}) => {

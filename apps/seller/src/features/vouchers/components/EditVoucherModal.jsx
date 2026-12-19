@@ -5,6 +5,13 @@ import { X, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { updateSellerVoucher } from '../services/seller-voucher.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
+const toDateInputValue = (isoOrDate) => {
+  if (!isoOrDate) return '';
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+};
+
 export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }) {
   const [name, setName] = useState(voucher?.name || '');
   const [code, setCode] = useState(voucher?.code || '');
@@ -20,7 +27,8 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
     voucher?.condition ? voucher.condition.replace('Đơn từ ', '') : '0 ₫'
   );
   const [usageLimit, setUsageLimit] = useState(voucher?.total || voucher?.usage_limit || 1000);
-  const [dateRange, setDateRange] = useState(voucher?.time_range || '');
+  const [startsAt, setStartsAt] = useState(() => toDateInputValue(voucher?.starts_at || voucher?.start_date));
+  const [expiresAt, setExpiresAt] = useState(() => toDateInputValue(voucher?.expires_at || voucher?.end_date));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [notification, setNotification] = useState(null);
@@ -38,10 +46,21 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
       setError(`Số lượng phát hành phải lớn hơn hoặc bằng số lượt đã dùng (${usedCount}).`);
       return;
     }
+    if (!startsAt || !expiresAt) {
+      setError('Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc áp dụng.');
+      return;
+    }
+    if (new Date(expiresAt) < new Date(startsAt)) {
+      setError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
+      return;
+    }
     setSubmitting(true);
 
     try {
       const voucherId = voucher.voucher_id || voucher.id || voucher.code;
+      const startsAtIso = new Date(`${startsAt}T00:00:00.000Z`).toISOString();
+      const expiresAtIso = new Date(`${expiresAt}T23:59:59.000Z`).toISOString();
+      const formattedRange = `${new Date(startsAtIso).toLocaleDateString('vi-VN')} – ${new Date(expiresAtIso).toLocaleDateString('vi-VN')}`;
       const payload = {
         code,
         name,
@@ -49,7 +68,9 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
         discountValue,
         minOrder,
         usageLimit: Number(usageLimit) || 1000,
-        dateRange,
+        starts_at: startsAtIso,
+        expires_at: expiresAtIso,
+        dateRange: formattedRange,
         version: voucher.version || 1,
       };
 
@@ -222,19 +243,36 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
             </div>
           </div>
 
-          {/* Time range */}
-          <div>
-            <label htmlFor="edit-voucher-date-range" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Thời gian áp dụng
-            </label>
-            <input
-              id="edit-voucher-date-range"
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              placeholder="01/09/2026 – 30/09/2026"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-            />
+          {/* Time range (ISO-8601 UTC starts_at & expires_at) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <div>
+              <label htmlFor="edit-voucher-starts-at" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Ngày bắt đầu *
+              </label>
+              <input
+                id="edit-voucher-starts-at"
+                type="date"
+                required
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-voucher-expires-at" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Ngày kết thúc *
+              </label>
+              <input
+                id="edit-voucher-expires-at"
+                type="date"
+                required
+                min={startsAt || undefined}
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              />
+            </div>
           </div>
 
           {/* Footer actions */}

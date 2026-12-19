@@ -69,6 +69,10 @@ export const normalizePreviewSummary = (previewData) => {
       ? summarySource.currency.trim()
       : 'VND',
     expires_at: typeof previewData.expires_at === 'string' ? previewData.expires_at : null,
+    quote_token:
+      typeof previewData.quote_token === 'string' && previewData.quote_token.trim()
+        ? previewData.quote_token.trim()
+        : null,
     shops: Array.isArray(previewData.shops) ? previewData.shops : null,
   };
 };
@@ -499,6 +503,7 @@ export const executeCheckoutSubmit = async ({
   total,
   effectiveShippingFee,
   orderNote,
+  quoteToken = null,
   idempotencyTracker,
   orderApi,
   toast,
@@ -635,6 +640,7 @@ export const executeCheckoutSubmit = async ({
         shipping_address: selectedAddress,
         address_id: selectedAddress?.id,
         note: orderNote,
+        ...(quoteToken ? { quote_token: quoteToken } : {}),
       },
       { idempotencyKey }
     );

@@ -43,13 +43,14 @@ export const searchApi = {
             if (type === 'PRODUCT' && item.product_id) {
               const rawThumb = item.cover_url || item.thumbnail || '';
               const isHttpUrl = /^(https?:)?\/\//.test(rawThumb);
-              if (rawThumb && !isHttpUrl) {
+              const rawPrice = Number(item.price || 0);
+              if (!isHttpUrl || rawPrice <= 0) {
                 idsToResolve.push(item.product_id);
               }
               topProducts.push({
                 id: item.product_id,
                 title: item.text || '',
-                price: item.price || 0,
+                price: rawPrice,
                 thumbnail: isHttpUrl ? rawThumb : '',
               });
             } else if (type === 'CATEGORY') {
@@ -64,23 +65,41 @@ export const searchApi = {
 
           if (idsToResolve.length > 0) {
             try {
+              const uniqueIds = Array.from(new Set(idsToResolve)).slice(0, 20);
               const catalogRes = await apiClient.get('/products', {
                 params: {
-                  product_ids: idsToResolve.slice(0, 20).join(','),
-                  size: Math.min(20, idsToResolve.length),
+                  product_ids: uniqueIds.join(','),
+                  size: uniqueIds.length,
                 },
                 signal: options.signal,
               });
-              const hydratedList = Array.isArray(catalogRes?.data) ? catalogRes.data : [];
-              const urlById = new Map();
+              const hydratedList = Array.isArray(catalogRes?.data)
+                ? catalogRes.data
+                : Array.isArray(catalogRes?.data?.items)
+                ? catalogRes.data.items
+                : [];
+              const metaById = new Map();
               for (const prod of hydratedList) {
-                if (prod?.product_id && prod?.cover_media?.url) {
-                  urlById.set(prod.product_id, prod.cover_media.url);
-                }
+                const pid = prod?.product_id || prod?.id;
+                if (!pid) continue;
+                const priceObj = prod?.price;
+                const resolvedPrice =
+                  typeof priceObj === 'object' && priceObj !== null
+                    ? Number(priceObj.sale_price ?? priceObj.base_price ?? priceObj.min_price ?? 0)
+                    : Number(priceObj ?? prod?.min_price ?? 0);
+                metaById.set(String(pid), {
+                  thumbnail: prod?.cover_media?.url || prod?.cover_url || '',
+                  price: Number.isFinite(resolvedPrice) ? resolvedPrice : 0,
+                });
               }
               for (const prod of topProducts) {
-                if (!prod.thumbnail && urlById.has(prod.id)) {
-                  prod.thumbnail = urlById.get(prod.id);
+                const meta = metaById.get(String(prod.id));
+                if (!meta) continue;
+                if (!prod.thumbnail && meta.thumbnail) {
+                  prod.thumbnail = meta.thumbnail;
+                }
+                if ((!prod.price || prod.price <= 0) && meta.price > 0) {
+                  prod.price = meta.price;
                 }
               }
             } catch (hydrateErr) {

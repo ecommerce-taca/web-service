@@ -272,7 +272,7 @@ export default function AdminFinancePage() {
             GMV trong kỳ
           </span>
           <div className="text-[24px] font-black text-slate-900 mt-1">
-            {formatMoneySummary(summary?.gmv)}
+            {formatMoneySummary(summary?.gross_amount ?? summary?.gmv)}
           </div>
           <span className="text-[11px] text-slate-400">Tổng giá trị đơn hàng</span>
         </div>
@@ -282,7 +282,7 @@ export default function AdminFinancePage() {
             Doanh số giải ngân
           </span>
           <div className="text-[24px] font-black text-indigo-600 mt-1">
-            {formatMoneySummary(summary?.payout_volume)}
+            {formatMoneySummary(summary?.completed_payout_amount ?? summary?.payout_volume)}
           </div>
           <span className="text-[11px] text-slate-400">Payout Seller</span>
         </div>
@@ -292,7 +292,7 @@ export default function AdminFinancePage() {
             Thuế khấu trừ
           </span>
           <div className="text-[24px] font-black text-amber-600 mt-1">
-            {formatMoneySummary(summary?.tax_collected)}
+            {formatMoneySummary(summary?.tax_amount ?? summary?.tax_collected)}
           </div>
           <span className="text-[11px] text-slate-400">VAT khấu trừ theo kỳ</span>
         </div>
@@ -302,7 +302,7 @@ export default function AdminFinancePage() {
             Hoàn tiền
           </span>
           <div className="text-[24px] font-black text-rose-600 mt-1">
-            {formatMoneySummary(summary?.refunded)}
+            {formatMoneySummary(summary?.refunded_amount ?? summary?.refunded)}
           </div>
           <span className="text-[11px] text-slate-400">Refund trong kỳ</span>
         </div>
