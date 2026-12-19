@@ -193,7 +193,7 @@ export default function OrdersScreen() {
                     >
                       {order.hasShopName
                         ? order.shopName
-                        : `Đơn #${order.orderNumber}`}
+                        : 'Đơn hàng Taca'}
                     </Text>
                   </View>
                   <Badge label={statusMeta.label} variant={statusMeta.variant} />
@@ -264,7 +264,7 @@ export default function OrdersScreen() {
                       numberOfLines={1}
                       className="text-[11px] text-taca-text-muted"
                     >
-                      #{order.orderNumber} · {formatDateVi(order.createdAt)}
+                      Đặt ngày {formatDateVi(order.createdAt)}
                     </Text>
                     <Text className="mt-0.5 text-sm font-bold text-taca-sale">
                       {formatCurrencyVnd(order.amounts.grandTotal)}

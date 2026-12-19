@@ -24,6 +24,7 @@ import {
   Truck,
   X,
 } from 'lucide-react-native';
+import { formatPhoneDisplay } from '../../../../shared/utils/phone';
 import {
   getCarrierDisplayName,
   getShipmentStatusInfo,
@@ -151,22 +152,19 @@ function OrderDetailContent({ orderId }) {
           {/* Status Hero */}
           <View className="rounded-card border border-taca-border bg-white p-4">
             <View className="flex-row flex-wrap items-center justify-between gap-2">
-              <Text
-                numberOfLines={1}
-                className="flex-1 text-sm font-bold text-taca-text-main"
-              >
-                Đơn #{order.orderNumber}
-              </Text>
-              <Badge label={statusMeta.label} variant={statusMeta.variant} />
-            </View>
-            <View className="mt-2 flex-row flex-wrap items-center gap-2">
-              <Badge label={paymentMeta.label} variant={paymentMeta.variant} />
-              {order.createdAt ? (
-                <Text className="text-xs text-taca-text-muted">
-                  Đặt ngày {formatDateVi(order.createdAt)}
+              <View className="flex-row items-center gap-2">
+                <Package size={18} color="#0068A0" />
+                <Text className="text-base font-bold text-taca-text-main">
+                  {statusMeta.label}
                 </Text>
-              ) : null}
+              </View>
+              <Badge label={paymentMeta.label} variant={paymentMeta.variant} />
             </View>
+            {order.createdAt ? (
+              <Text className="mt-2 text-xs text-taca-text-muted">
+                Đặt ngày {formatDateVi(order.createdAt)}
+              </Text>
+            ) : null}
           </View>
 
           {/* Lịch sử trạng thái đơn hàng (GET /orders/{id}/status) */}
@@ -285,7 +283,9 @@ function OrderDetailContent({ orderId }) {
               </View>
               <Text className="mt-2 text-xs font-bold text-taca-text-main">
                 {order.address.recipientName}
-                {order.address.phoneDisplay ? ` · ${order.address.phoneDisplay}` : ''}
+                {order.address.phoneDisplay
+                  ? ` · ${formatPhoneDisplay(order.address.phoneDisplay)}`
+                  : ''}
               </Text>
               <Text className="mt-1 text-xs leading-5 text-taca-text-muted">
                 {order.address.fullAddress}

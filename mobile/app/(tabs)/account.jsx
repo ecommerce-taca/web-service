@@ -16,6 +16,7 @@ import {
   Ticket,
   User,
 } from 'lucide-react-native';
+import { formatPhoneDisplay } from '../../../shared/utils/phone';
 import { Badge, Button } from '../../src/components/ui';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -84,7 +85,7 @@ export default function AccountScreen() {
               </Text>
               <Text numberOfLines={1} className="mt-0.5 text-xs text-sky-100">
                 {isAuthenticated
-                  ? user?.email || user?.phone
+                  ? user?.email || formatPhoneDisplay(user?.phone)
                   : 'Đăng nhập để đồng bộ giỏ hàng & đơn mua'}
               </Text>
               {isAuthenticated ? (
