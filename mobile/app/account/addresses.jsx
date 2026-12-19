@@ -37,6 +37,7 @@ import {
   Input,
   LoadingState,
 } from '../../src/components/ui';
+import { formatPhoneDisplay } from '../../../shared/utils/phone';
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
@@ -127,7 +128,7 @@ export default function AddressesScreen() {
     setForm({
       id: addr.id,
       recipient: addr.recipient || '',
-      phone: addr.phone || '',
+      phone: formatPhoneDisplay(addr.phone || ''),
       line1: addr.line1 || '',
       line2: addr.line2 || '',
       province_code: addr.province_code || '',
@@ -255,7 +256,7 @@ export default function AddressesScreen() {
                     </Text>
                     <Text className="text-xs text-taca-text-muted">|</Text>
                     <Text className="text-xs font-medium text-taca-text-muted">
-                      {addr.phone}
+                      {formatPhoneDisplay(addr.phone)}
                     </Text>
                   </View>
                   {addr.is_default ? (

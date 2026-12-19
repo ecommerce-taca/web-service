@@ -30,6 +30,7 @@ import {
   LoadingState,
 } from '../src/components/ui';
 import { useMobileCheckout } from '../src/features/orders/hooks/useMobileCheckout';
+import { formatPhoneDisplay } from '../../shared/utils/phone';
 import {
   formatAddressSummary,
 } from '../src/features/account/services/account-mapper';
@@ -250,7 +251,7 @@ function CheckoutScreenContent({ userScopeKey }) {
             {selectedAddress ? (
               <View className="mt-2">
                 <Text className="text-sm font-bold text-taca-text-main">
-                  {selectedAddress.recipient} · {selectedAddress.phone}
+                  {selectedAddress.recipient} · {formatPhoneDisplay(selectedAddress.phone)}
                 </Text>
                 <Text className="mt-1 text-xs leading-5 text-taca-text-muted">
                   {formatAddressSummary(selectedAddress)}
@@ -530,7 +531,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                   >
                     <View className="flex-row items-center justify-between">
                       <Text className="text-sm font-bold text-taca-text-main">
-                        {addr.recipient} · {addr.phone}
+                        {addr.recipient} · {formatPhoneDisplay(addr.phone)}
                       </Text>
                       {addr.is_default ? <Badge label="Mặc định" variant="info" /> : null}
                     </View>

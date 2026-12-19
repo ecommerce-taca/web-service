@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   KeyRound,
   Lock,
@@ -21,8 +22,17 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react-native';
-import { isValidVietnamesePhone } from '../../../shared/utils/phone';
-import { Badge, Button, Input } from '../../src/components/ui';
+import {
+  formatPhoneDisplay,
+  isValidVietnamesePhone,
+} from '../../../shared/utils/phone';
+import {
+  Badge,
+  Button,
+  DateOfBirthPickerModal,
+  formatDisplayDateVi,
+  Input,
+} from '../../src/components/ui';
 import { authApi } from '../../src/features/auth/services/auth.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -35,8 +45,9 @@ export default function ProfileSecurityScreen() {
 
   // Profile state
   const [fullName, setFullName] = useState(user?.full_name || user?.name || '');
-  const [phone, setPhone] = useState(user?.phone || '');
+  const [phone, setPhone] = useState(formatPhoneDisplay(user?.phone || ''));
   const [dateOfBirth, setDateOfBirth] = useState(user?.date_of_birth || '');
+  const [dobPickerVisible, setDobPickerVisible] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Phone OTP verification state
@@ -73,14 +84,18 @@ export default function ProfileSecurityScreen() {
         phone: phone.trim() || undefined,
         date_of_birth: dateOfBirth.trim() || null,
       });
+      const resolvedPhone = updated?.phone ?? (phone.trim() || null);
       await updateUser({
         full_name: updated?.full_name || fullName.trim(),
-        phone: updated?.phone ?? (phone.trim() || null),
+        phone: resolvedPhone,
         date_of_birth: updated?.date_of_birth ?? (dateOfBirth.trim() || null),
         ...(updated?.phone_verified !== undefined
           ? { phone_verified: Boolean(updated.phone_verified) }
           : {}),
       });
+      if (resolvedPhone) {
+        setPhone(formatPhoneDisplay(resolvedPhone));
+      }
       setFeedback({
         type: 'success',
         text: updated?.phone_verification_required
@@ -349,13 +364,29 @@ export default function ProfileSecurityScreen() {
                   </View>
                 ) : null}
 
-                <Input
-                  label="Ngày sinh (YYYY-MM-DD)"
-                  value={dateOfBirth}
-                  onChangeText={setDateOfBirth}
-                  placeholder="1999-09-27"
-                  leftIcon={<Calendar size={17} color="#64748B" />}
-                />
+                <View>
+                  <Text className="mb-1.5 text-xs font-semibold text-taca-text-main">
+                    Ngày sinh
+                  </Text>
+                  <Pressable
+                    onPress={() => setDobPickerVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Chọn ngày sinh"
+                    className="h-12 flex-row items-center rounded-control border border-taca-border bg-white px-3.5"
+                  >
+                    <Calendar size={17} color="#64748B" />
+                    <Text
+                      className={`ml-2.5 flex-1 text-sm ${
+                        dateOfBirth
+                          ? 'font-medium text-taca-text-main'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {formatDisplayDateVi(dateOfBirth) || 'Chọn ngày sinh'}
+                    </Text>
+                    <ChevronDown size={16} color="#64748B" />
+                  </Pressable>
+                </View>
 
                 <Button
                   title="Lưu thay đổi"
@@ -363,6 +394,14 @@ export default function ProfileSecurityScreen() {
                   onPress={handleSaveProfile}
                 />
               </View>
+
+              <DateOfBirthPickerModal
+                visible={dobPickerVisible}
+                value={dateOfBirth}
+                onClose={() => setDobPickerVisible(false)}
+                onConfirm={(isoDate) => setDateOfBirth(isoDate)}
+                onClear={() => setDateOfBirth('')}
+              />
             </>
           ) : (
             <View className="gap-4 rounded-card border border-taca-border bg-white p-4">
