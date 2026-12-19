@@ -426,8 +426,22 @@ const OrderDetailPage = () => {
                   </div>
                 ) : (
                   <div className="text-[13px] text-slate-500 py-2">
-                    <p className="m-0 font-medium text-slate-700">Người bán đang chuẩn bị hàng</p>
-                    <p className="m-0 text-[12px] text-slate-400 mt-0.5">Mã vận đơn sẽ được cập nhật ngay khi bàn giao cho đơn vị vận chuyển.</p>
+                    {order.status === 'CANCELLED' ? (
+                      <>
+                        <p className="m-0 font-medium text-slate-700">Đơn hàng đã bị hủy</p>
+                        <p className="m-0 text-[12px] text-slate-400 mt-0.5">Đơn hàng này không phát sinh vận đơn giao hàng.</p>
+                      </>
+                    ) : order.status === 'PENDING_PAYMENT' || order.status === 'PENDING_INVENTORY' ? (
+                      <>
+                        <p className="m-0 font-medium text-slate-700">Đơn hàng đang chờ xác nhận</p>
+                        <p className="m-0 text-[12px] text-slate-400 mt-0.5">Thông tin vận đơn sẽ được tạo sau khi đơn hàng được xác nhận và bàn giao vận chuyển.</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="m-0 font-medium text-slate-700">Người bán đang chuẩn bị hàng</p>
+                        <p className="m-0 text-[12px] text-slate-400 mt-0.5">Mã vận đơn sẽ được cập nhật ngay khi bàn giao cho đơn vị vận chuyển.</p>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
