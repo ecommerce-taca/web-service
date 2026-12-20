@@ -30,18 +30,28 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   const isShell = location.pathname.startsWith('/admin');
   const basePath = isShell ? '/admin' : '';
 
-  const navItems = [
-    { label: 'Thẩm định KYC', path: `${basePath}/shops/kyc`, icon: Store },
-    { label: 'Danh mục sàn', path: `${basePath}/categories`, icon: Layers },
-    { label: 'Kiểm duyệt SP', path: `${basePath}/products`, icon: Package },
-    { label: 'Đối soát kho', path: `${basePath}/inventory`, icon: Boxes },
-    { label: 'Phí & Thuế', path: `${basePath}/fees`, icon: Receipt },
-    { label: 'Tài chính', path: `${basePath}/finance`, icon: WalletCards },
-    { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
-    { label: 'Chỉ mục tìm kiếm', path: `${basePath}/search-index`, icon: Database },
-    { label: 'Lịch sử thông báo', path: `${basePath}/notifications`, icon: Bell },
-    { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
-    { label: 'Nhật ký kiểm toán', path: `${basePath}/audit-logs`, icon: ScrollText },
+  const navGroups = [
+    {
+      title: 'Quản trị vận hành',
+      items: [
+        { label: 'Thẩm định KYC', path: `${basePath}/shops/kyc`, icon: Store },
+        { label: 'Danh mục sàn', path: `${basePath}/categories`, icon: Layers },
+        { label: 'Kiểm duyệt SP', path: `${basePath}/products`, icon: Package },
+        { label: 'Đối soát kho', path: `${basePath}/inventory`, icon: Boxes },
+        { label: 'Phí & Thuế', path: `${basePath}/fees`, icon: Receipt },
+        { label: 'Tài chính', path: `${basePath}/finance`, icon: WalletCards },
+        { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
+        { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
+      ],
+    },
+    {
+      title: 'Hệ thống & Kỹ thuật',
+      items: [
+        { label: 'Đồng bộ tìm kiếm', path: `${basePath}/search-index`, icon: Database },
+        { label: 'Lịch sử thông báo', path: `${basePath}/notifications`, icon: Bell },
+        { label: 'Nhật ký kiểm toán', path: `${basePath}/audit-logs`, icon: ScrollText },
+      ],
+    },
   ];
 
   const isItemActive = (itemPath) => {
@@ -61,9 +71,14 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   const primaryRole = getAdminRoleLabel(primaryRoleCode);
   const is2faOn = Boolean(user?.two_factor_enabled);
 
-  const visibleNavItems = user
-    ? navItems.filter((item) => canAccessAdminPath(user, item.path))
-    : navItems;
+  const visibleNavGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: user
+        ? group.items.filter((item) => canAccessAdminPath(user, item.path))
+        : group.items,
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <aside className="w-[250px] bg-[#0F172A] text-slate-300 flex flex-col shrink-0 h-full min-h-full select-none overflow-hidden no-scrollbar">
@@ -88,37 +103,41 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
       </div>
 
       {/* Nav Links */}
-      <div className="px-5 pt-4 pb-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-500">
-        Quản trị vận hành
-      </div>
       <nav
         aria-label="Điều hướng Admin"
-        className="flex-1 px-3 py-1 space-y-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className="flex-1 px-3 py-3 space-y-4 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
-        {visibleNavItems.map((item) => {
-          const active = isItemActive(item.path);
-          const IconComponent = item.icon;
+        {visibleNavGroups.map((group) => (
+          <div key={group.title} className="space-y-1">
+            <div className="px-2.5 pb-1 text-[10px] font-bold tracking-wider uppercase text-slate-500">
+              {group.title}
+            </div>
+            {group.items.map((item) => {
+              const active = isItemActive(item.path);
+              const IconComponent = item.icon;
 
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              onClick={() => onClose && onClose()}
-              aria-current={active ? 'page' : undefined}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 no-underline ${
-                active
-                  ? 'bg-[#0A68FF] text-white shadow-md shadow-blue-500/20'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-              }`}
-            >
-              <IconComponent
-                className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`}
-                aria-hidden="true"
-              />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => onClose && onClose()}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 no-underline ${
+                    active
+                      ? 'bg-[#0A68FF] text-white shadow-md shadow-blue-500/20'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                  }`}
+                >
+                  <IconComponent
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Portal Switch */}

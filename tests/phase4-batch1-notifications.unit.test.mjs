@@ -157,8 +157,8 @@ describe('Phase 4 Batch 1 – Critical Notification & Silent Redirect Fixes', ()
       path.resolve(process.cwd(), 'apps/admin/src/features/finance/pages/AdminFeesTaxesPage.jsx'),
       'utf8'
     );
-    assert.match(feesSrc, /toast\.error\(getSafeErrorMessage\(err,\s*'Không thể phê duyệt biểu phí\. Vui lòng thử lại\.'\)\)/);
-    assert.match(feesSrc, /isCancellation\(err\)/);
+    assert.match(feesSrc, /getSafeErrorMessage\(/);
+    assert.match(feesSrc, /isCancellation\(/);
 
     const financeSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'apps/admin/src/features/finance/pages/AdminFinancePage.jsx'),

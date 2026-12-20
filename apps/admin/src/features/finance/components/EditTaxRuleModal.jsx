@@ -6,12 +6,19 @@ import { adminFinanceApi } from '../../../services/admin-finance.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
-  const existingRateBps = currentTax?.rate_bps ?? currentTax?.tax_rate_bps;
-  const initialPercent = existingRateBps != null ? (existingRateBps / 100).toFixed(1) : '1.0';
-  const initialEffective = currentTax?.effective_from ? currentTax.effective_from.slice(0, 10) : '2026-01-01';
-  const initialNote = currentTax?.note || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function EditTaxRuleForm({ onClose, onSuccess, currentTax, categories }) {
+  const existingRateBps = currentTax?.rate_bps ?? currentTax?.tax_rate_bps;
+  const initialPercent = existingRateBps != null ? (Number(existingRateBps) / 100).toFixed(1) : '1.0';
+  const initialEffective = currentTax?.effective_from
+    ? currentTax.effective_from.slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const initialNote =
+    currentTax?.note || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC';
+
+  const [scope, setScope] = useState(currentTax?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM');
+  const [categoryId, setCategoryId] = useState(currentTax?.category_id || '');
   const [taxPercent, setTaxPercent] = useState(initialPercent);
   const [effectiveFrom, setEffectiveFrom] = useState(initialEffective);
   const [note, setNote] = useState(initialNote);
@@ -36,13 +43,24 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (scope === 'CATEGORY') {
+      const trimmedCategoryId = categoryId.trim();
+      if (!trimmedCategoryId) {
+        setError('Vui lòng chọn hoặc nhập mã danh mục áp dụng.');
+        return;
+      }
+      if (!UUID_RE.test(trimmedCategoryId)) {
+        setError('Mã danh mục (UUID) chưa đúng định dạng hợp lệ.');
+        return;
+      }
+    }
     const rateNum = parseFloat(taxPercent);
-    if (isNaN(rateNum) || rateNum < 0 || rateNum > 50) {
-      setError('Vui lòng nhập thuế suất hợp lệ (từ 0% đến 50%)');
+    if (Number.isNaN(rateNum) || rateNum < 0 || rateNum > 50) {
+      setError('Vui lòng nhập thuế suất hợp lệ (từ 0% đến 50%).');
       return;
     }
     if (!effectiveFrom) {
-      setError('Vui lòng chọn ngày có hiệu lực');
+      setError('Vui lòng chọn ngày bắt đầu hiệu lực.');
       return;
     }
     setError('');
@@ -54,14 +72,15 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
       setIsSubmitting(true);
       setError('');
       const rateBps = Math.round(parseFloat(taxPercent) * 100);
+      const normalizedScope = scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
 
       await adminFinanceApi.updateTaxes(
         {
-          scope: currentTax?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM',
-          category_id: currentTax?.scope === 'CATEGORY' ? (currentTax?.category_id || null) : null,
+          scope: normalizedScope,
+          category_id: normalizedScope === 'CATEGORY' ? categoryId.trim() : null,
           rate_bps: rateBps,
-          effective_from: new Date(effectiveFrom).toISOString(),
-          note: note.trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC'
+          effective_from: new Date(`${effectiveFrom}T00:00:00.000Z`).toISOString(),
+          note: note.trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC',
         },
         stepUpToken
       );
@@ -82,13 +101,15 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
     }
   };
 
+  const hasCategoryDropdown = Array.isArray(categories) && categories.length > 0;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-tax-rule-title"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) onClose();
+        if (e.target === e.currentTarget && !isSubmitting && !isMfaOpen) onClose();
       }}
       className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 py-6 sm:py-10 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
     >
@@ -101,10 +122,10 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
             </div>
             <div className="min-w-0">
               <h2 id="edit-tax-rule-title" className="text-[17px] font-black text-slate-900 tracking-tight">
-                Cấu hình Thuế Khấu trừ (Thông tư 40)
+                Cập nhật Thuế GTGT khấu trừ
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">
-                Quy chuẩn thuế suất GTGT khấu trừ tại nguồn theo từng giai đoạn áp dụng
+                Tạo phiên bản thuế suất mới theo phạm vi toàn sàn hoặc từng danh mục
               </p>
             </div>
           </div>
@@ -119,7 +140,7 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           </button>
         </div>
 
-        {/* Form Body with internal scrolling */}
+        {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 text-[13px]">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[12px] font-semibold">
@@ -127,63 +148,121 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
             </div>
           )}
 
-          {/* Tax Rate Input */}
+          {/* Scope */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Thuế suất GTGT khấu trừ (%)
+            <label htmlFor="tax-scope-select" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              Phạm vi áp dụng <span className="text-rose-600">*</span>
             </label>
-            <div className="relative">
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="50"
-                required
-                value={taxPercent}
-                onChange={(e) => setTaxPercent(e.target.value)}
-                placeholder="1.0"
-                className="w-full px-3.5 py-2.5 pr-10 border border-slate-300 rounded-xl font-bold text-slate-900 text-[15px] focus:outline-none focus:border-indigo-600"
-              />
-              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 font-extrabold text-slate-400">
-                %
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Quy chuẩn Thông tư 40/2021/TT-BTC: 1.0% ({Math.round(parseFloat(taxPercent || 0) * 100)} bps)
-            </p>
+            <select
+              id="tax-scope-select"
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value);
+                if (e.target.value !== 'CATEGORY') setCategoryId('');
+              }}
+              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600 font-medium bg-white"
+            >
+              <option value="PLATFORM">Toàn sàn (mặc định)</option>
+              <option value="CATEGORY">Riêng theo danh mục sản phẩm</option>
+            </select>
           </div>
 
-          {/* Effective From */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>Ngày bắt đầu hiệu lực</span>
-            </label>
-            <input
-              type="date"
-              required
-              value={effectiveFrom}
-              onChange={(e) => setEffectiveFrom(e.target.value)}
-              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-800 text-[13px] font-medium focus:outline-none focus:border-indigo-600 bg-slate-50/50"
-            />
+          {/* Category Picker */}
+          {scope === 'CATEGORY' && (
+            <div>
+              <label htmlFor="tax-category-input" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Danh mục sản phẩm <span className="text-rose-600">*</span>
+              </label>
+              {hasCategoryDropdown ? (
+                <select
+                  id="tax-category-input"
+                  required
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600 font-medium bg-white"
+                >
+                  <option value="">-- Chọn danh mục sản phẩm --</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                  {categoryId && !categories.some((c) => c.id === categoryId) && (
+                    <option value={categoryId}>Danh mục hiện tại ({categoryId.slice(0, 8)}...)</option>
+                  )}
+                </select>
+              ) : (
+                <input
+                  id="tax-category-input"
+                  type="text"
+                  required
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  placeholder="Nhập mã UUID danh mục sản phẩm..."
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600 font-mono text-[12px]"
+                />
+              )}
+            </div>
+          )}
+
+          {/* Tax Rate & Effective From */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="tax-rate-input" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Thuế suất GTGT (%) <span className="text-rose-600">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="tax-rate-input"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="50"
+                  required
+                  value={taxPercent}
+                  onChange={(e) => setTaxPercent(e.target.value)}
+                  placeholder="1.0"
+                  className="w-full px-3.5 py-2.5 pr-9 border border-slate-300 rounded-xl font-bold text-slate-900 text-[15px] focus:outline-none focus:border-indigo-600"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 font-extrabold text-slate-400">
+                  %
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="tax-effective-input" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                <span>Ngày bắt đầu hiệu lực</span>
+              </label>
+              <input
+                id="tax-effective-input"
+                type="date"
+                required
+                value={effectiveFrom}
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-800 text-[13px] font-medium focus:outline-none focus:border-indigo-600 bg-slate-50/50"
+              />
+            </div>
           </div>
 
           {/* Note / Legal Basis */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+            <label htmlFor="tax-note-input" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>Căn cứ pháp lý & Ghi chú kiểm toán</span>
+              <span>Căn cứ pháp lý &amp; Ghi chú</span>
             </label>
             <textarea
+              id="tax-note-input"
               rows={3}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Căn cứ Thông tư 40/2021/TT-BTC hướng dẫn thuế GTGT sàn TMĐT..."
+              placeholder="VD: Căn cứ Thông tư 40/2021/TT-BTC hướng dẫn thuế GTGT sàn TMĐT..."
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-800 text-[13px] focus:outline-none focus:border-indigo-600 resize-none"
             />
           </div>
 
-          {/* Security requirement banner */}
+          {/* Security notice */}
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[11.5px] flex items-center gap-2 font-medium">
             <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
             <span>Thao tác này yêu cầu nhập mã xác thực OTP 2FA để bảo vệ cấu hình thuế.</span>
@@ -216,7 +295,7 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           onClose={() => setIsMfaOpen(false)}
           onSuccess={handleMfaSuccess}
           title="Xác thực 2FA Cập nhật Thuế"
-          description={`Thay đổi thuế suất khấu trừ tại nguồn thành ${taxPercent}% yêu cầu xác thực mã OTP 2FA để bảo đảm tính tuân thủ pháp lý tài chính.`}
+          description={`Thay đổi thuế suất khấu trừ tại nguồn thành ${taxPercent}% yêu cầu xác thực mã OTP 2FA.`}
         />
       </div>
     </div>
@@ -226,14 +305,22 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
 EditTaxRuleForm.propTypes = {
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func,
-  currentTax: PropTypes.object
+  currentTax: PropTypes.object,
+  categories: PropTypes.arrayOf(PropTypes.object),
 };
 
-export default function EditTaxRuleModal({ isOpen, onClose, onSuccess, currentTax }) {
+export default function EditTaxRuleModal({ isOpen, onClose, onSuccess, currentTax, categories = [] }) {
   if (!isOpen) return null;
+  const formKey = currentTax?.id || currentTax?.version_id || 'new-tax';
 
   return createPortal(
-    <EditTaxRuleForm onClose={onClose} onSuccess={onSuccess} currentTax={currentTax} />,
+    <EditTaxRuleForm
+      key={formKey}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      currentTax={currentTax}
+      categories={categories}
+    />,
     document.body
   );
 }
@@ -242,5 +329,6 @@ EditTaxRuleModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func,
-  currentTax: PropTypes.object
+  currentTax: PropTypes.object,
+  categories: PropTypes.arrayOf(PropTypes.object),
 };
