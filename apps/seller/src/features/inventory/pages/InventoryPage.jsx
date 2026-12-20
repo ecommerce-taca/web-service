@@ -97,6 +97,9 @@ export default function InventoryPage() {
     };
   }, []);
 
+  const trimmedSearch = searchKeyword.trim();
+  const serverSkuId = isValidUuid(trimmedSearch) ? trimmedSearch : '';
+
   const fetchInventory = useCallback(
     async (signal) => {
       try {
@@ -109,6 +112,9 @@ export default function InventoryPage() {
         }
         if (selectedProductId && isValidUuid(selectedProductId)) {
           params.product_id = selectedProductId;
+        }
+        if (serverSkuId) {
+          params.sku_id = serverSkuId;
         }
 
         const res = await getSellerInventory(params, { signal });
@@ -128,7 +134,7 @@ export default function InventoryPage() {
         setLoading(false);
       }
     },
-    [statusTab, page, size, selectedProductId]
+    [statusTab, page, size, selectedProductId, serverSkuId]
   );
 
   useEffect(() => {
@@ -270,12 +276,12 @@ export default function InventoryPage() {
           subtitle={`Trên ${items.length} phân loại đang hiển thị`}
         />
         <MetricCard
-          label="Đang giữ cho đơn chờ"
+          label="Đang giữ cho đơn chờ (trang này)"
           value={pageReservedTotal.toLocaleString('vi-VN')}
           subtitle="Tự động cập nhật khi phát sinh đơn hàng"
         />
         <MetricCard
-          label="Cảnh báo sắp hết hàng"
+          label="Cảnh báo sắp hết (trang này)"
           value={pageLowStockCount.toLocaleString('vi-VN')}
           isWarning={pageLowStockCount > 0}
           trend={pageLowStockCount > 0 ? 'Cần nhập thêm hàng' : 'Ổn định'}
@@ -327,15 +333,25 @@ export default function InventoryPage() {
               <input
                 type="text"
                 value={searchKeyword}
-                onChange={(e) => setSearchKeyword(e.target.value)}
-                placeholder="Lọc nhanh theo mã SKU hoặc tên sản phẩm (trên trang hiện tại)..."
-                aria-label="Lọc nhanh theo mã SKU hoặc tên sản phẩm trên trang hiện tại"
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setSearchKeyword(nextVal);
+                  if (isValidUuid(nextVal.trim()) || isValidUuid(searchKeyword.trim())) {
+                    setPage(1);
+                  }
+                }}
+                placeholder="Lọc mã SKU / tên SP (trang hiện tại) hoặc dán UUID SKU để tìm toàn kho..."
+                aria-label="Lọc theo mã SKU hoặc tên sản phẩm trên trang hiện tại, hoặc nhập UUID SKU để tìm toàn kho"
                 className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 focus:outline-none focus:border-[#4F46E5]"
               />
               {searchKeyword && (
                 <button
                   type="button"
-                  onClick={() => setSearchKeyword('')}
+                  onClick={() => {
+                    const wasUuid = isValidUuid(searchKeyword.trim());
+                    setSearchKeyword('');
+                    if (wasUuid) setPage(1);
+                  }}
                   aria-label="Xóa từ khóa tìm kiếm"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >

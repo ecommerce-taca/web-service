@@ -285,6 +285,9 @@ export const formatCheckoutSubmitError = (err, fallback = 'Không thể đặt h
     case 'INVENTORY_SKU_DISABLED':
     case 'INVENTORY_SKU_NOT_FOUND':
       return 'Phân loại sản phẩm hiện đã ngừng kinh doanh. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+    case 'INVENTORY_RESERVATION_EXPIRED':
+    case 'CHECKOUT_RESERVATION_EXPIRED':
+      return 'Thời gian giữ hàng đã hết hạn. Vui lòng kiểm tra lại giỏ hàng và đặt lại.';
     default:
       if (err?.response?.status === 409) {
         return 'Giá sản phẩm hoặc tồn kho vừa thay đổi. Vui lòng kiểm tra lại đơn hàng trước khi đặt.';
