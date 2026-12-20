@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useParams } from 'react-router-dom';
-import { Star, Check, Plus } from 'lucide-react';
+import { Star, Check, Plus, MessageCircle } from 'lucide-react';
 import { AlertBanner, Button, Badge, useToast } from '@taca/ui-components';
+import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import { shopApi } from '../services/shop.api';
 import { createShopHeroCoordinator } from '../utils/shopProfileLoader';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -23,6 +24,7 @@ const formatFollowersCount = (count) => {
 
 const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
   const { toast } = useToast();
+  const buyerChat = useBuyerChat();
   const routeParams = useParams();
   const effectiveShopId = shopId || routeParams?.shopId || routeParams?.id || DEFAULT_SHOP_ID;
 
@@ -236,6 +238,27 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
             </span>
           )}
         </Button>
+
+        {buyerChat && resolvedShopId && (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() =>
+              buyerChat.openChatWithShop({
+                shopId: resolvedShopId,
+                shopName,
+                sellerUserId: shop?.owner_user_id || shop?.seller_user_id || null,
+                contextType: 'SHOP',
+                contextId: resolvedShopId,
+                contextLabel: shopName,
+              })
+            }
+            className="flex-1 sm:flex-none px-4 sm:px-5 h-[40px] rounded-control text-[13px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
+          >
+            <MessageCircle className="w-4 h-4" aria-hidden="true" />
+            <span>Chat ngay</span>
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -546,6 +546,65 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'server',
     retryable: true,
   }),
+
+  // MESSAGE SERVICE (ecommerce-taca/message-service specs/openapi.yaml)
+  MESSAGE_INVALID_INPUT: createEntry('Nội dung hoặc thông tin tin nhắn không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  MESSAGE_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để sử dụng tính năng nhắn tin.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  MESSAGE_FORBIDDEN: createEntry('Bạn không có quyền truy cập hoặc thao tác trong cuộc trò chuyện này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  CONVERSATION_NOT_FOUND: createEntry('Không tìm thấy cuộc trò chuyện này hoặc đã bị gỡ bỏ.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CONVERSATION_CLOSED: createEntry('Cuộc trò chuyện này đã đóng nên không thể gửi thêm tin nhắn mới.', {
+    category: 'business',
+    retryable: false,
+  }),
+  MESSAGE_NOT_FOUND: createEntry('Không tìm thấy tin nhắn yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  MESSAGE_EDIT_EXPIRED: createEntry('Đã quá thời hạn 15 phút để chỉnh sửa tin nhắn này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  MESSAGE_IDEMPOTENCY_CONFLICT: createEntry('Tin nhắn đang được xử lý hoặc bị trùng yêu cầu. Vui lòng chờ giây lát.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  MESSAGE_VERSION_CONFLICT: createEntry('Tin nhắn vừa được cập nhật ở nơi khác. Hệ thống đang đồng bộ lại nội dung mới nhất.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  MESSAGE_ATTACHMENT_INVALID: createEntry('Tệp đính kèm không hợp lệ hoặc sai định dạng (chỉ hỗ trợ JPG, PNG, WEBP, GIF, PDF, TXT tối đa 20MB).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  MESSAGE_ATTACHMENT_LIMIT_EXCEEDED: createEntry('Bạn đã vượt quá số lượng tệp đính kèm cho phép trong một tin nhắn.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  MESSAGE_RATE_LIMITED: createEntry('Bạn đang gửi tin nhắn quá nhanh. Vui lòng thử lại sau ít giây.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  MESSAGE_DEPENDENCY_UNAVAILABLE: createEntry('Dịch vụ tin nhắn tạm thời gián đoạn. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  MESSAGE_INTERNAL_ERROR: createEntry('Hệ thống nhắn tin đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
 });
 
 /**

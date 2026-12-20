@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
+  MessageCircle,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -29,6 +30,12 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { useMobileProductDetail } from '../../src/features/products/hooks/useMobileProductDetail';
+import {
+  generateMessageIdempotencyKey,
+  mobileMessageApi,
+  resolveShopConversationParticipantId,
+} from '../../src/features/messages/services/message.api';
+import { useAuth } from '../../src/providers/AuthProvider';
 import { SkuBottomSheet } from '../../src/features/products/components/SkuBottomSheet';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import {
@@ -48,6 +55,7 @@ const REVIEW_FILTERS = [
 ];
 
 export default function ProductDetailScreen() {
+  const { requireAuth } = useAuth();
   const {
     product,
     isLoading,
@@ -585,15 +593,67 @@ export default function ProductDetailScreen() {
           >
             <View className="flex-row items-center gap-2.5">
               {product.shop?.id ? (
-                <Pressable
-                  onPress={() => router.push(`/shop/${product.shop.id}`)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel="Xem gian hàng"
-                  className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
-                >
-                  <Store size={19} color="#0068A0" />
-                </Pressable>
+                <>
+                  <Pressable
+                    onPress={() => router.push(`/shop/${product.shop.id}`)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem gian hàng"
+                    className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                  >
+                    <Store size={19} color="#0068A0" />
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      requireAuth(
+                        async () => {
+                          try {
+                            const conv = await mobileMessageApi.createOrGetConversation(
+                              {
+                                type: 'BUYER_SELLER',
+                                participant_user_ids: [
+                                  resolveShopConversationParticipantId({
+                                    shopId: product.shop.id,
+                                    sellerUserId:
+                                      product.shop.owner_user_id || product.shop.seller_user_id,
+                                  }),
+                                ],
+                                shop_id: String(product.shop.id),
+                                shop_name: product.shop.name || 'Gian hàng Taca',
+                                context_type: 'PRODUCT',
+                                context_id: String(product.id),
+                                context_label: product.name,
+                              },
+                              { idempotencyKey: generateMessageIdempotencyKey('conv') }
+                            );
+                            if (conv?.conversation_id) {
+                              router.push({
+                                pathname: '/messages/[id]',
+                                params: {
+                                  id: conv.conversation_id,
+                                  title: product.shop.name || 'Gian hàng Taca',
+                                },
+                              });
+                            }
+                          } catch {
+                            router.push('/messages');
+                          }
+                        },
+                        {
+                          heading: 'Đăng nhập để nhắn tin với gian hàng',
+                          title: product.shop.name || 'Gian hàng Taca',
+                          subtitle: product.name,
+                        }
+                      )
+                    }
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Chat với gian hàng"
+                    className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                  >
+                    <MessageCircle size={19} color="#0068A0" />
+                  </Pressable>
+                </>
               ) : null}
 
               <View className="flex-1">

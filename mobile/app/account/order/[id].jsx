@@ -17,6 +17,7 @@ import {
   CreditCard,
   FileText,
   MapPin,
+  MessageCircle,
   Package,
   RotateCcw,
   Star,
@@ -36,6 +37,11 @@ import {
   LoadingState,
 } from '../../../src/components/ui';
 import { useMobileOrderDetail } from '../../../src/features/orders/hooks/useMobileOrderDetail';
+import {
+  generateMessageIdempotencyKey,
+  mobileMessageApi,
+  resolveShopConversationParticipantId,
+} from '../../../src/features/messages/services/message.api';
 import {
   CANCEL_ORDER_REASONS,
   canPayOrderWithVnpay,
@@ -295,14 +301,58 @@ function OrderDetailContent({ orderId }) {
 
           {/* Danh sách sản phẩm */}
           <View className="overflow-hidden rounded-card border border-taca-border bg-white">
-            <View className="flex-row items-center gap-2 border-b border-slate-100 px-4 py-3">
-              <Store size={15} color="#0068A0" />
-              <Text
-                numberOfLines={1}
-                className="flex-1 text-sm font-bold text-taca-text-main"
-              >
-                {order.shopName}
-              </Text>
+            <View className="flex-row items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+              <View className="flex-1 flex-row items-center gap-2">
+                <Store size={15} color="#0068A0" />
+                <Text
+                  numberOfLines={1}
+                  className="flex-1 text-sm font-bold text-taca-text-main"
+                >
+                  {order.shopName}
+                </Text>
+              </View>
+              {order.shopId ? (
+                <Pressable
+                  onPress={async () => {
+                    try {
+                      const conv = await mobileMessageApi.createOrGetConversation(
+                        {
+                          type: 'ORDER_CONTEXT',
+                          participant_user_ids: [
+                            resolveShopConversationParticipantId({ shopId: order.shopId }),
+                          ],
+                          shop_id: String(order.shopId),
+                          shop_name: order.shopName || 'Gian hàng Taca',
+                          context_type: 'ORDER',
+                          context_id: String(order.id),
+                          context_label: order.orderNumber || String(order.id),
+                        },
+                        { idempotencyKey: generateMessageIdempotencyKey('conv') }
+                      );
+                      if (conv?.conversation_id) {
+                        router.push({
+                          pathname: '/messages/[id]',
+                          params: {
+                            id: conv.conversation_id,
+                            title: order.shopName || 'Gian hàng Taca',
+                          },
+                        });
+                        return;
+                      }
+                      router.push('/messages');
+                    } catch {
+                      router.push('/messages');
+                    }
+                  }}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chat với shop"
+                  className="flex-row items-center gap-1 rounded-control border border-taca-buyer/30 bg-taca-buyer-light/60 px-2.5 py-1.5"
+                >
+                  <MessageCircle size={13} color="#0068A0" />
+                  <Text className="text-xs font-semibold text-taca-buyer">Chat shop</Text>
+                </Pressable>
+              ) : null}
             </View>
 
             {order.items.length === 0 ? (
