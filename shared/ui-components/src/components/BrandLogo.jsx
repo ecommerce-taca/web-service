@@ -10,6 +10,18 @@ const BrandLogo = ({
   src = tacaLogo,
   ...props
 }) => {
+  const hasWidthClass = /(?:^|\s)(?:[a-z0-9-]+:)*w-/.test(className);
+  const hasHeightClass = /(?:^|\s)(?:[a-z0-9-]+:)*h-/.test(className);
+  const baseClassName = [
+    'block',
+    hasHeightClass ? '' : 'h-auto',
+    hasWidthClass ? '' : 'w-auto',
+    'max-w-full',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <img
       src={src}
@@ -18,7 +30,7 @@ const BrandLogo = ({
       width={width}
       height={height}
       decoding="async"
-      className={`block h-auto w-auto max-w-full ${className}`.trim()}
+      className={baseClassName}
       draggable="false"
       {...props}
     />
