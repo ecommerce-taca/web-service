@@ -176,7 +176,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
                     : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <span>Toàn sàn (PLATFORM)</span>
+                <span>Toàn sàn</span>
                 <span className="text-[10px] font-normal opacity-80">Trừ vào tiền hàng</span>
               </button>
               <button
@@ -188,7 +188,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
                     : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <span>Vận chuyển (FREESHIP)</span>
+                <span>Hỗ trợ vận chuyển</span>
                 <span className="text-[10px] font-normal opacity-80">Trừ vào phí ship</span>
               </button>
             </div>

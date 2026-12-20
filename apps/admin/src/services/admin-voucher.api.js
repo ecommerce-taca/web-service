@@ -114,11 +114,40 @@ const normalizeEnvelope = (res) => {
   return { data: res, meta: {} };
 };
 
+const ALLOWED_ADMIN_VOUCHER_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'EXPIRED']);
+const ALLOWED_ADMIN_VOUCHER_SCOPES = new Set(['PLATFORM', 'FREESHIP', 'SHOP']);
+
 /**
- * Strict DTO theo checkout-docs/docs/api/voucher.md §3.5
- * Loại bỏ các trường UI-only (như title) trước khi gửi sang order-service ở Live Mode.
+ * Chuẩn hóa query params cho GET /admin/vouchers ở Live mode (không gửi status=ALL / scope=ALL).
  */
-const buildAdminVoucherLivePayload = (payload = {}, includeVersion = false) => {
+export const buildAdminVoucherQueryParams = (params = {}) => {
+  const query = {};
+  const rawStatus = String(params.status || '').trim().toUpperCase();
+  if (ALLOWED_ADMIN_VOUCHER_STATUSES.has(rawStatus)) {
+    query.status = rawStatus;
+  }
+  const rawScope = String(params.scope || '').trim().toUpperCase();
+  if (ALLOWED_ADMIN_VOUCHER_SCOPES.has(rawScope)) {
+    query.scope = rawScope;
+  }
+  const rawCode = String(params.code || '').trim();
+  if (rawCode) {
+    query.code = rawCode;
+  }
+  if (params.page !== undefined) {
+    query.page = Math.max(1, Number(params.page) || 1);
+  }
+  if (params.size !== undefined) {
+    query.size = Math.min(100, Math.max(1, Number(params.size) || 20));
+  }
+  return query;
+};
+
+/**
+ * Strict DTO theo checkout-service VoucherManagementService.java (nhánh develop).
+ * Giữ trường title (tối đa 128 ký tự) khi có để hỗ trợ hiển thị candidates[] khi AMBIGUOUS_CODE.
+ */
+export const buildAdminVoucherLivePayload = (payload = {}, includeVersion = false) => {
   const scope = payload.scope === 'FREESHIP' ? 'FREESHIP' : 'PLATFORM';
   const discountType =
     scope === 'FREESHIP'
@@ -141,6 +170,11 @@ const buildAdminVoucherLivePayload = (payload = {}, includeVersion = false) => {
     expires_at: payload.expires_at,
   };
 
+  const rawTitle = String(payload.title || '').trim();
+  if (rawTitle) {
+    dto.title = rawTitle.slice(0, 128);
+  }
+
   if (discountType === 'PERCENT' && Number.isFinite(maxDiscount) && maxDiscount > 0) {
     dto.max_discount_amount = maxDiscount;
   }
@@ -159,7 +193,8 @@ export const adminVoucherApi = {
    */
   getAdminVouchers: async (params = {}) => {
     if (!isMockMode()) {
-      const response = await apiClient.get('/admin/vouchers', { params });
+      const liveParams = buildAdminVoucherQueryParams(params);
+      const response = await apiClient.get('/admin/vouchers', { params: liveParams });
       return normalizeEnvelope(response);
     }
 

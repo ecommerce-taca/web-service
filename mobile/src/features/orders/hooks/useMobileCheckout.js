@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { formatAddressSummary } from '../../account/services/account-mapper';
@@ -54,6 +54,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const [voucherCandidates, setVoucherCandidates] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('COD'); // 'COD' | 'VNPAY'
   const [submitError, setSubmitError] = useState('');
+  const [quoteNowMs, setQuoteNowMs] = useState(() => Date.now());
 
   // Giữ Idempotency-Key ổn định theo payload cho retry an toàn
   const idempotencyRef = useRef({ fingerprint: '', key: '' });
@@ -190,6 +191,38 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     enabled: canRunPreview,
   });
 
+  const codDisabled =
+    Array.isArray(preview?.shops) &&
+    preview.shops.some((shop) => shop && shop.cod_enabled === false);
+
+  const effectivePaymentMethod =
+    codDisabled && paymentMethod === 'COD' ? 'VNPAY' : paymentMethod;
+
+  const handleSelectPaymentMethod = (nextMethod) => {
+    if (codDisabled && nextMethod === 'COD') return;
+    setPaymentMethod(nextMethod);
+  };
+
+  const previewExpiresAt = preview?.expiresAt || null;
+
+  useEffect(() => {
+    if (isMockMode() || !previewExpiresAt) return undefined;
+    const timer = setInterval(() => {
+      setQuoteNowMs(Date.now());
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [previewExpiresAt]);
+
+  const parsedPreviewExpiresAt = previewExpiresAt ? Date.parse(previewExpiresAt) : NaN;
+  const isQuoteExpired =
+    !isMockMode() &&
+    Boolean(previewExpiresAt) &&
+    Number.isFinite(parsedPreviewExpiresAt) &&
+    parsedPreviewExpiresAt <= quoteNowMs;
+
+  const hasValidQuote =
+    isMockMode() || (Boolean(preview?.quoteToken) && !isQuoteExpired);
+
   const displayTotals = preview || {
     subtotal: voucherEval.subtotal,
     shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
@@ -208,7 +241,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
         cartId,
         selectedItemIds,
         addressId: selectedAddress?.id,
-        paymentMethod,
+        paymentMethod: effectivePaymentMethod,
         vouchers: voucherEval.appliedVoucherIds,
       });
       if (idempotencyRef.current.fingerprint !== fingerprint || !idempotencyRef.current.key) {
@@ -230,7 +263,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
                 detail_address: formatAddressSummary(selectedAddress),
               }
             : null,
-          paymentMethod,
+          paymentMethod: effectivePaymentMethod,
           voucherIds: voucherEval.appliedVoucherIds,
           quoteToken: preview?.quoteToken || null,
           items: checkoutItems,
@@ -248,7 +281,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
       const nextRoute = resolveCheckoutNextRoute(
         result,
-        paymentMethod,
+        effectivePaymentMethod,
         displayTotals.grandTotal
       );
       router.replace(nextRoute);
@@ -356,6 +389,20 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       setSubmitError('Vui lòng chờ hoặc tải lại tạm tính từ máy chủ trước khi đặt hàng.');
       return;
     }
+    if (!isMockMode() && !preview?.quoteToken) {
+      setSubmitError('Chưa có mã báo giá hợp lệ từ máy chủ. Vui lòng cập nhật báo giá trước khi đặt hàng.');
+      return;
+    }
+    const expiredNow =
+      !isMockMode() &&
+      Boolean(previewExpiresAt) &&
+      Number.isFinite(parsedPreviewExpiresAt) &&
+      parsedPreviewExpiresAt <= Date.now();
+    if (!isMockMode() && (isQuoteExpired || expiredNow)) {
+      setQuoteNowMs(Date.now());
+      setSubmitError('Báo giá đơn hàng đã hết hạn. Vui lòng nhấn "Cập nhật báo giá" trước khi đặt hàng.');
+      return;
+    }
     submittingRef.current = true;
     checkoutMutation.mutate();
   };
@@ -393,8 +440,11 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     validateVoucherMutation,
     handleValidateVoucherCode,
     applyValidatedVoucher,
-    paymentMethod,
-    setPaymentMethod,
+    paymentMethod: effectivePaymentMethod,
+    setPaymentMethod: handleSelectPaymentMethod,
+    codDisabled,
+    isQuoteExpired,
+    hasValidQuote,
     submitError,
     selectedAddress,
     voucherEval,

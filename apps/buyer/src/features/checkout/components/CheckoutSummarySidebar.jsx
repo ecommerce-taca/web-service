@@ -13,6 +13,8 @@ export default function CheckoutSummarySidebar({
   isSubmitting,
   pendingPaymentNotice,
   pendingPayment,
+  quoteExpired = false,
+  missingQuoteToken = false,
   onOpenVoucherModal,
   onPlaceOrder,
   formatCurrency,
@@ -106,10 +108,23 @@ export default function CheckoutSummarySidebar({
             <Button 
               variant="primary"
               onClick={onPlaceOrder}
-              disabled={items.length === 0 || isSubmitting || Boolean(pendingPaymentNotice) || Boolean(pendingPayment?.paymentId)}
+              disabled={
+                items.length === 0 ||
+                isSubmitting ||
+                Boolean(pendingPaymentNotice) ||
+                Boolean(pendingPayment?.paymentId) ||
+                quoteExpired ||
+                missingQuoteToken
+              }
               className="w-full h-12 text-[14px] font-bold rounded-[8px] uppercase tracking-wider"
             >
-              {isSubmitting ? 'Đang xử lý...' : !canFetchAccountData ? 'Đăng nhập để đặt hàng' : 'Đặt hàng ngay'}
+              {isSubmitting
+                ? 'Đang xử lý...'
+                : !canFetchAccountData
+                  ? 'Đăng nhập để đặt hàng'
+                  : quoteExpired
+                    ? 'Báo giá đã hết hạn'
+                    : 'Đặt hàng ngay'}
             </Button>
             
             <p className="text-[11px] font-medium text-taca-text-muted text-center mt-4">

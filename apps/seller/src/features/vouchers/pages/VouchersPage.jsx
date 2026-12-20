@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '@taca/ui-components';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   X,
@@ -46,18 +47,28 @@ export default function VouchersPage() {
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [deactivating, setDeactivating] = useState(false);
 
+  const liveMode = !isMockMode();
+
   const fetchVouchers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await getSellerVouchers({
-        status: activeTab,
-        search: searchQuery.trim() || undefined,
-        discountType: discountTypeFilter !== 'ALL' ? discountTypeFilter : undefined,
-        sort,
-        page,
-        size,
-      });
+      const requestParams = liveMode
+        ? {
+            status: activeTab !== 'all' ? activeTab : undefined,
+            code: searchQuery.trim() || undefined,
+            page,
+            size,
+          }
+        : {
+            status: activeTab,
+            search: searchQuery.trim() || undefined,
+            discountType: discountTypeFilter !== 'ALL' ? discountTypeFilter : undefined,
+            sort,
+            page,
+            size,
+          };
+      const data = await getSellerVouchers(requestParams);
       setVouchersData(data);
     } catch (err) {
       if (isCancellation(err)) return;
@@ -66,7 +77,7 @@ export default function VouchersPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchQuery, discountTypeFilter, sort, page, size]);
+  }, [liveMode, activeTab, searchQuery, discountTypeFilter, sort, page, size]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -75,27 +86,49 @@ export default function VouchersPage() {
     return () => clearTimeout(timer);
   }, [fetchVouchers]);
 
-  const tabs = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'active', label: 'Đang chạy' },
-    { id: 'upcoming', label: 'Sắp diễn ra' },
-    { id: 'expired', label: 'Đã kết thúc' },
-  ];
+  const tabs = liveMode
+    ? [
+        { id: 'all', label: 'Tất cả' },
+        { id: 'ACTIVE', label: 'Đang chạy' },
+        { id: 'INACTIVE', label: 'Tạm dừng' },
+        { id: 'EXPIRED', label: 'Đã kết thúc' },
+      ]
+    : [
+        { id: 'all', label: 'Tất cả' },
+        { id: 'active', label: 'Đang chạy' },
+        { id: 'upcoming', label: 'Sắp diễn ra' },
+        { id: 'expired', label: 'Đã kết thúc' },
+      ];
+
+  const displayedItems = useMemo(() => {
+    const baseItems = Array.isArray(vouchersData.items) ? [...vouchersData.items] : [];
+    if (!liveMode) return baseItems;
+
+    let filtered = baseItems;
+    if (discountTypeFilter && discountTypeFilter !== 'ALL') {
+      filtered = filtered.filter((item) => {
+        const dt = String(item.discount_type || '').toUpperCase();
+        return dt === discountTypeFilter;
+      });
+    }
+
+    if (sort === 'code_asc') {
+      filtered.sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+    } else if (sort === 'used_desc') {
+      filtered.sort((a, b) => (Number(b.used ?? b.used_count) || 0) - (Number(a.used ?? a.used_count) || 0));
+    } else if (sort === 'oldest') {
+      filtered.reverse();
+    }
+    return filtered;
+  }, [vouchersData.items, liveMode, discountTypeFilter, sort]);
+
+  const isClientSideScoped = liveMode && (discountTypeFilter !== 'ALL' || sort !== 'newest');
 
   const handleCreateVoucher = async (formData) => {
     setFeedback(null);
-    try {
-      await createSellerVoucher(formData);
-      toast.success(`Đã tạo thành công voucher "${formData.code || 'Mới'}" cho gian hàng!`);
-      fetchVouchers();
-    } catch (err) {
-      if (!isCancellation(err)) {
-        setFeedback({
-          type: 'error',
-          text: getSafeErrorMessage(err, 'Không thể tạo voucher mới. Vui lòng thử lại.'),
-        });
-      }
-    }
+    await createSellerVoucher(formData);
+    toast.success(`Đã tạo thành công voucher "${formData.code || 'Mới'}" cho gian hàng!`);
+    fetchVouchers();
   };
 
   const handleEditSuccess = (updated) => {
@@ -218,8 +251,8 @@ export default function VouchersPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
-              placeholder="Tìm mã hoặc tên voucher..."
-              aria-label="Tìm mã hoặc tên voucher"
+              placeholder={liveMode ? 'Tìm theo mã voucher...' : 'Tìm mã hoặc tên voucher...'}
+              aria-label={liveMode ? 'Tìm theo mã voucher' : 'Tìm mã hoặc tên voucher'}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -234,14 +267,14 @@ export default function VouchersPage() {
             aria-label="Lọc theo loại giảm giá"
             onChange={(e) => {
               setDiscountTypeFilter(e.target.value);
-              setPage(1);
+              if (!liveMode) setPage(1);
             }}
             className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
           >
             <option value="ALL">Tất cả loại</option>
             <option value="FIXED">Giảm số tiền</option>
             <option value="PERCENT">Giảm theo %</option>
-            <option value="SHIPPING">Freeship</option>
+            {!liveMode && <option value="SHIPPING">Freeship</option>}
           </select>
 
           <select
@@ -249,7 +282,7 @@ export default function VouchersPage() {
             aria-label="Sắp xếp voucher"
             onChange={(e) => {
               setSort(e.target.value);
-              setPage(1);
+              if (!liveMode) setPage(1);
             }}
             className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-[#4F46E5]"
           >
@@ -261,6 +294,12 @@ export default function VouchersPage() {
           </select>
         </div>
       </div>
+
+      {isClientSideScoped && (
+        <p className="text-[12px] text-slate-500 -mt-5 px-1">
+          Lưu ý: Bộ lọc loại giảm giá và sắp xếp đang áp dụng trên trang hiện tại.
+        </p>
+      )}
 
       {/* Vouchers Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -283,7 +322,7 @@ export default function VouchersPage() {
               Thử lại
             </button>
           </div>
-        ) : (vouchersData.items || []).length === 0 ? (
+        ) : displayedItems.length === 0 ? (
           <div className="p-12 text-center text-slate-500 text-[13px]">
             <Ticket className="w-10 h-10 mx-auto mb-2 text-slate-300" aria-hidden="true" />
             <p className="font-semibold text-slate-700">Chưa có voucher nào</p>
@@ -305,20 +344,20 @@ export default function VouchersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(vouchersData.items || []).map((v) => {
+                {displayedItems.map((v) => {
                   const usedCount = typeof v.used === 'number' ? v.used : (v.used_count || 0);
                   const totalCount = typeof v.total === 'number' && v.total > 0 ? v.total : (v.usage_limit || 1000);
                   const percentUsed = Math.min(100, Math.round((usedCount / totalCount) * 100));
-                  const isExpired = v.status_type === 'expired' || v.status === 'Đã kết thúc' || v.status === 'INACTIVE';
+                  const isExpired = v.status_type === 'expired' || v.status === 'Đã kết thúc' || v.status === 'EXPIRED' || v.status === 'INACTIVE';
 
                   return (
-                    <tr key={v.code} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={v.voucher_id || v.code} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-4 px-6">
                         <div className="font-mono font-bold text-slate-900 text-[14px]">
                           {v.code}
                         </div>
                         <div className="text-[12px] text-slate-500 mt-0.5">
-                          {v.name}
+                          {v.title || v.name}
                         </div>
                       </td>
                       <td className="py-4 px-6 text-slate-700 font-medium">

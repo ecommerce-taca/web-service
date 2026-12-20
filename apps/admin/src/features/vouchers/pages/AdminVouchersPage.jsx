@@ -34,9 +34,9 @@ export default function AdminVouchersPage() {
 
   const [vouchers, setVouchers] = useState([]);
   const [meta, setMeta] = useState({
-    active_count: 0,
-    freeship_count: 0,
-    total_redemptions: 0,
+    active_count: null,
+    freeship_count: null,
+    total_redemptions: null,
     total: 0,
     total_pages: 1,
   });
@@ -209,17 +209,21 @@ export default function AdminVouchersPage() {
           <div className="text-[24px] font-black text-blue-600 mt-1">
             {(meta.active_count ?? vouchers.filter((v) => v.status === 'ACTIVE').length).toLocaleString('vi-VN')}
           </div>
-          <span className="text-[11px] text-slate-400">Mã ACTIVE</span>
+          <span className="text-[11px] text-slate-400">
+            {meta.active_count != null ? 'Đang phát hành' : 'Đang hoạt động (trang hiện tại)'}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Voucher Freeship
+            Voucher vận chuyển
           </span>
           <div className="text-[24px] font-black text-emerald-600 mt-1">
             {(meta.freeship_count ?? vouchers.filter((v) => v.scope === 'FREESHIP').length).toLocaleString('vi-VN')}
           </div>
-          <span className="text-[11px] text-slate-400">Trợ giá vận chuyển</span>
+          <span className="text-[11px] text-slate-400">
+            {meta.freeship_count != null ? 'Hỗ trợ vận chuyển' : 'Hỗ trợ vận chuyển (trang hiện tại)'}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -227,9 +231,14 @@ export default function AdminVouchersPage() {
             Lượt đã áp dụng
           </span>
           <div className="text-[24px] font-black text-indigo-600 mt-1">
-            {Number(meta.total_redemptions || 0).toLocaleString('vi-VN')}
+            {(
+              meta.total_redemptions ??
+              vouchers.reduce((sum, v) => sum + (Number(v.used_count) || 0), 0)
+            ).toLocaleString('vi-VN')}
           </div>
-          <span className="text-[11px] text-slate-400">Tổng lượt sử dụng</span>
+          <span className="text-[11px] text-slate-400">
+            {meta.total_redemptions != null ? 'Tổng lượt sử dụng' : 'Trên trang hiện tại'}
+          </span>
         </div>
       </div>
 
@@ -297,8 +306,8 @@ export default function AdminVouchersPage() {
                 className="px-3 py-1.5 text-[12px] font-semibold bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none"
               >
                 <option value="ALL">Phạm vi: Tất cả</option>
-                <option value="PLATFORM">Toàn sàn (PLATFORM)</option>
-                <option value="FREESHIP">Miễn phí ship (FREESHIP)</option>
+                <option value="PLATFORM">Toàn sàn</option>
+                <option value="FREESHIP">Hỗ trợ vận chuyển</option>
               </select>
 
               <button

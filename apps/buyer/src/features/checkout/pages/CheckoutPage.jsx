@@ -26,6 +26,8 @@ import {
   createCheckoutSessionController,
   executeCheckoutPreview,
   executeCheckoutSubmit,
+  isCodDisabledByPreview,
+  isPreviewQuoteExpired,
   loadAddressesData,
   resolveCheckoutBreakdown,
 } from '../utils/checkoutSubmission';
@@ -228,7 +230,35 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
   const [previewRetryNonce, setPreviewRetryNonce] = useState(0);
+  const [quoteNowMs, setQuoteNowMs] = useState(() => Date.now());
   const manualPreviewRetryRef = useRef(false);
+
+  const codDisabled = useMemo(() => isCodDisabledByPreview(previewSummary), [previewSummary]);
+  const effectivePaymentMethod = codDisabled && paymentMethod === 'COD' ? 'VNPAY QR' : paymentMethod;
+  const codDisabledReason = codDisabled
+    ? 'Một số gian hàng trong đơn hàng này không hỗ trợ thanh toán khi nhận hàng (COD). Hệ thống đã tự động chuyển sang VNPAY QR.'
+    : '';
+
+  useEffect(() => {
+    if (isMockMode() || !previewSummary?.expires_at) return undefined;
+    const timer = setInterval(() => {
+      setQuoteNowMs(Date.now());
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [previewSummary?.expires_at]);
+
+  const isQuoteExpired =
+    !isMockMode() &&
+    Boolean(previewSummary?.expires_at) &&
+    isPreviewQuoteExpired(previewSummary.expires_at, quoteNowMs);
+  const missingQuoteToken =
+    !isMockMode() &&
+    canFetchAccountData &&
+    items.length > 0 &&
+    !previewLoading &&
+    !previewError &&
+    Boolean(previewSummary) &&
+    !previewSummary.quote_token;
 
   const breakdown = useMemo(
     () =>
@@ -433,11 +463,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       selectedShopVouchers,
       selectedTacaVoucher,
       selectedFreeshipVoucher,
-      paymentMethod,
+      paymentMethod: effectivePaymentMethod,
       total: breakdown.grandTotal ?? itemsSubtotal,
       effectiveShippingFee: breakdown.shippingFee ?? 0,
       orderNote,
       quoteToken: previewSummary?.quote_token || null,
+      quoteExpiresAt: previewSummary?.expires_at || null,
+      codDisabled,
       idempotencyTracker: idempotencyTrackerRef.current,
       orderApi,
       toast,
@@ -458,7 +490,20 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     setCheckingCheckoutStatus(true);
     try {
       const statusData = await orderApi.getCheckoutStatus(groupId);
+      const checkoutStatus = String(statusData?.status || '').toUpperCase();
       const nextAction = statusData?.payment_next_action || {};
+
+      if (checkoutStatus === 'FAILED' || checkoutStatus === 'COMPENSATED') {
+        setPendingPaymentNotice(null);
+        setPendingPayment(null);
+        setIsVnpayModalOpen(false);
+        const failMsg =
+          'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi khởi tạo thanh toán. Vui lòng kiểm tra lại giỏ hàng và đặt lại đơn mới.';
+        setCheckoutError(failMsg);
+        toast.error(failMsg);
+        return;
+      }
+
       if (nextAction?.type === 'VNPAY_QR' && nextAction?.payment_id) {
         setPendingPaymentNotice(null);
         setPendingPayment({
@@ -471,6 +516,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           paymentUrl: nextAction?.payment_url || '',
         });
         setIsVnpayModalOpen(true);
+      } else if (checkoutStatus === 'ORDERS_CREATED' && nextAction?.type === 'NONE') {
+        setPendingPaymentNotice(null);
+        toast.success('Đơn hàng đã được khởi tạo thành công.');
+        const createdOrderId = pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id;
+        navigate(createdOrderId ? `/account/orders/${createdOrderId}` : '/account/orders');
+      } else if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
+        toast.info('Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.');
       } else {
         toast.info('Giao dịch VNPAY vẫn đang được khởi tạo. Vui lòng thử lại sau ít phút.');
       }
@@ -734,6 +786,31 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           </div>
         )}
 
+        {(isQuoteExpired || missingQuoteToken) && !previewLoading && !previewError && (
+          <div className="mb-6">
+            <AlertBanner
+              variant="warning"
+              title="Báo giá đơn hàng đã hết hạn"
+              message={
+                isQuoteExpired
+                  ? 'Báo giá tạm tính đã quá thời hạn hiệu lực. Vui lòng cập nhật báo giá mới trước khi đặt hàng.'
+                  : 'Chưa nhận được mã báo giá hợp lệ từ máy chủ. Vui lòng cập nhật báo giá trước khi đặt hàng.'
+              }
+              action={(
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleRetryPreview}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Cập nhật báo giá
+                </Button>
+              )}
+            />
+          </div>
+        )}
+
         {checkoutError && (
           <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 animate-in fade-in">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -844,10 +921,12 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
             />
 
             <CheckoutPaymentSection
-              paymentMethod={paymentMethod}
+              paymentMethod={effectivePaymentMethod}
               setPaymentMethod={setPaymentMethod}
               orderNote={orderNote}
               setOrderNote={setOrderNote}
+              codDisabled={codDisabled}
+              codDisabledReason={codDisabledReason}
             />
           </div>
 
@@ -864,6 +943,8 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
             isSubmitting={isSubmitting}
             pendingPaymentNotice={pendingPaymentNotice}
             pendingPayment={pendingPayment}
+            quoteExpired={isQuoteExpired}
+            missingQuoteToken={missingQuoteToken}
             onOpenVoucherModal={() => setIsVoucherModalOpen(true)}
             onPlaceOrder={handlePlaceOrder}
             formatCurrency={formatCurrency}

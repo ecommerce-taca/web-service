@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { Modal } from '@taca/ui-components';
 import { X, CheckCircle2, Percent, Coins, Shuffle, AlertCircle } from 'lucide-react';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 // Gợi ý chương trình nhanh
 const PROGRAM_SUGGESTIONS = [
@@ -84,6 +85,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
   const [endDate, setEndDate] = useState(defaultRange.endDate);
   const [formError, setFormError] = useState(null);
   const [notification, setNotification] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const estimatedBudget = useMemo(() => {
     const limitNum = Number(usageLimit) || 0;
@@ -116,8 +118,9 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
     setDiscountValue(type === 'PERCENT' ? '15' : '50000');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!name.trim()) {
@@ -155,11 +158,13 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
     const formattedMinOrder = `${(Number(minOrder) || 0).toLocaleString('vi-VN')} ₫`;
     const formattedDateRange = `${formatViDate(startDate)} – ${formatViDate(endDate)}`;
 
+    setSubmitting(true);
     setNotification('Đang tạo voucher cho cửa hàng...');
-    setTimeout(() => {
+    try {
       if (onCreate) {
-        onCreate({
+        await onCreate({
           name: name.trim(),
+          title: name.trim(),
           code: cleanCode,
           discountType,
           discountValue: formattedValue,
@@ -173,8 +178,16 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
           targetAudience: 'ALL',
         });
       }
+      setNotification(null);
       onClose();
-    }, 600);
+    } catch (err) {
+      setNotification(null);
+      if (!isCancellation(err)) {
+        setFormError(getSafeErrorMessage(err, 'Không thể tạo voucher mới. Vui lòng thử lại.'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -464,16 +477,18 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
           <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
-              className="px-4 py-2 text-slate-500 hover:text-slate-800 text-[12px] font-semibold cursor-pointer"
+              className="px-4 py-2 text-slate-500 hover:text-slate-800 disabled:opacity-50 text-[12px] font-semibold cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors cursor-pointer"
+              disabled={submitting}
+              className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-50 text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors cursor-pointer"
             >
-              Tạo voucher
+              {submitting ? 'Đang tạo...' : 'Tạo voucher'}
             </button>
           </div>
         </form>

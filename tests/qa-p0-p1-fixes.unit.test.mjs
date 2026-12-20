@@ -203,9 +203,14 @@ describe('QA P0 & P1 Regression Suite', () => {
     const normalized = normalizeVoucher({ voucher_id: 'v1', scope: 'FREESHIP', discount_type: 'FREESHIP', value: 30000 });
     assert.equal(normalized.scope, 'FREESHIP');
 
-    const valRes = await voucherApi.validateVoucher('taca100', '');
+    const missingCartRes = await voucherApi.validateVoucher('taca100', '');
+    assert.equal(requests.length, 1);
+    assert.equal(missingCartRes.data.valid, false);
+    assert.equal(missingCartRes.data.reason, 'CART_REQUIRED');
+
+    const valRes = await voucherApi.validateVoucher('taca100', 'cart-99');
     assert.equal(requests[1].url, '/vouchers/validate');
-    assert.equal(Object.hasOwn(requests[1].params, 'cart_id'), false);
+    assert.equal(requests[1].params.cart_id, 'cart-99');
     assert.equal(valRes.data.valid, true);
   });
 

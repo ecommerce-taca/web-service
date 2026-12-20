@@ -13,7 +13,7 @@ const toDateInputValue = (isoOrDate) => {
 };
 
 export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }) {
-  const [name, setName] = useState(voucher?.name || '');
+  const [name, setName] = useState(voucher?.title || voucher?.name || '');
   const [code, setCode] = useState(voucher?.code || '');
   const [discountType, setDiscountType] = useState(
     voucher?.discount_type === 'PERCENT' ||
@@ -23,8 +23,15 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
       : 'FIXED'
   );
   const [discountValue, setDiscountValue] = useState(voucher?.discount || voucher?.value || '');
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState(
+    voucher?.max_discount_amount != null ? String(voucher.max_discount_amount) : ''
+  );
   const [minOrder, setMinOrder] = useState(
-    voucher?.condition ? voucher.condition.replace('Đơn từ ', '') : '0 ₫'
+    voucher?.min_order != null
+      ? String(voucher.min_order)
+      : voucher?.condition
+        ? voucher.condition.replace('Đơn từ ', '')
+        : '0'
   );
   const [usageLimit, setUsageLimit] = useState(voucher?.total || voucher?.usage_limit || 1000);
   const [startsAt, setStartsAt] = useState(() => toDateInputValue(voucher?.starts_at || voucher?.start_date));
@@ -63,9 +70,13 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
       const formattedRange = `${new Date(startsAtIso).toLocaleDateString('vi-VN')} – ${new Date(expiresAtIso).toLocaleDateString('vi-VN')}`;
       const payload = {
         code,
-        name,
+        name: name.trim(),
+        title: name.trim(),
         discountType,
         discountValue,
+        ...(discountType === 'PERCENT' && Number(maxDiscountAmount) > 0
+          ? { max_discount_amount: Number(maxDiscountAmount) }
+          : {}),
         minOrder,
         usageLimit: Number(usageLimit) || 1000,
         starts_at: startsAtIso,
@@ -211,6 +222,23 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
               />
             </div>
           </div>
+
+          {discountType === 'PERCENT' && (
+            <div>
+              <label htmlFor="edit-voucher-max-discount" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Giảm tối đa (₫)
+              </label>
+              <input
+                id="edit-voucher-max-discount"
+                type="number"
+                min={0}
+                value={maxDiscountAmount}
+                onChange={(e) => setMaxDiscountAmount(e.target.value)}
+                placeholder="VD: 100000 (để trống nếu không giới hạn)"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              />
+            </div>
+          )}
 
           {/* Min order & Usage limit */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
