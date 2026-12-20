@@ -141,6 +141,124 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     requiresAuth: true,
     retryable: false,
   }),
+  AUTH_MFA_REQUIRED: createEntry('Thao tác này yêu cầu xác thực 2 lớp (2FA). Vui lòng nhập mã OTP để tiếp tục.', {
+    category: 'authentication',
+    requiresMfa: true,
+    retryable: false,
+  }),
+  RBAC_MFA_REQUIRED: createEntry('Thao tác quản trị nhạy cảm yêu cầu xác thực 2 lớp (Step-Up 2FA).', {
+    category: 'authentication',
+    requiresMfa: true,
+    retryable: false,
+  }),
+  AUTH_MFA_ALREADY_ENABLED: createEntry('Tài khoản đã được bật xác thực 2 lớp (2FA) trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_MFA_INVALID: createEntry('Mã xác thực 2FA hoặc mã khôi phục không chính xác.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_MFA_CHALLENGE_EXPIRED: createEntry('Phiên xác thực 2FA đã hết hạn. Vui lòng thử lại.', {
+    category: 'validation',
+    retryable: true,
+  }),
+  AUTH_MFA_ATTEMPTS_EXCEEDED: createEntry('Bạn đã nhập sai mã 2FA quá nhiều lần. Vui lòng thử lại sau ít phút.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  AUTH_CURRENT_PASSWORD_INVALID: createEntry('Mật khẩu hiện tại không chính xác.', {
+    category: 'validation',
+    requiresAuth: false,
+    retryable: false,
+  }),
+  AUTH_PASSWORD_REUSE: createEntry('Mật khẩu mới không được trùng với mật khẩu gần đây. Vui lòng chọn mật khẩu khác.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_RESET_INVALID: createEntry('Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  AUTH_REFRESH_REUSED: createEntry('Phiên đăng nhập bị thu hồi vì phát hiện bất thường. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  AUTH_OTP_RATE_LIMITED: createEntry('Bạn đã yêu cầu gửi mã OTP quá nhanh. Vui lòng chờ giây lát rồi thử lại.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  AUTH_OTP_ATTEMPTS_EXCEEDED: createEntry('Bạn đã nhập sai mã OTP quá số lần cho phép. Vui lòng yêu cầu mã mới.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  AUTH_GOOGLE_TOKEN_INVALID: createEntry('Mã xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng thử đăng nhập lại.', {
+    category: 'authentication',
+    retryable: true,
+  }),
+  AUTH_GOOGLE_UNAVAILABLE: createEntry('Dịch vụ đăng nhập Google tạm thời gián đoạn. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  AUTH_GOOGLE_LINK_REQUIRED: createEntry(
+    'Email này đã đăng ký bằng mật khẩu. Vui lòng đăng nhập bằng mật khẩu rồi liên kết tài khoản Google trong mục Hồ sơ.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  AUTH_GOOGLE_IDENTITY_LINKED: createEntry('Tài khoản Google này đã được liên kết với một tài khoản khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  AUTH_TAX_CODE_EXISTS: createEntry('Mã số thuế này đã được đăng ký cho một gian hàng khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PROFILE_INVALID: createEntry('Thông tin hồ sơ không hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  ADDRESS_LIMIT_REACHED: createEntry('Bạn đã đạt giới hạn tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ADDRESS_NOT_FOUND: createEntry('Không tìm thấy địa chỉ nhận hàng yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  ADDRESS_DEFAULT_REQUIRED: createEntry(
+    'Tài khoản cần giữ ít nhất một địa chỉ nhận hàng mặc định. Hãy chọn địa chỉ khác làm mặc định trước khi thay đổi hoặc xóa.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  ADDRESS_LOCATION_INVALID: createEntry('Thông tin Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ. Vui lòng chọn lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  LOCATION_PROVINCE_NOT_FOUND: createEntry('Không tìm thấy Tỉnh/Thành phố tương ứng trong danh mục hành chính.', {
+    category: 'business',
+    retryable: false,
+  }),
+  RBAC_PERMISSION_DENIED: createEntry('Tài khoản của bạn không có đủ quyền để thực hiện thao tác này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  RBAC_INVALID_ROLE: createEntry('Vai trò được chọn không hợp lệ hoặc không thể gán trực tiếp ở màn hình này.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  RBAC_ASSIGNMENT_EXISTS: createEntry('Người dùng đã được cấp vai trò này trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  RBAC_ASSIGNMENT_NOT_FOUND: createEntry('Người dùng không sở hữu vai trò này để thu hồi.', {
+    category: 'conflict',
+    retryable: false,
+  }),
 
   // CART (apps/buyer/src/features/cart/services/cart.api.js)
   CART_INVALID_INPUT: createEntry('Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).', {
@@ -559,13 +677,117 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     retryable: false,
   }),
 
-  // KYC (docs/api/error-handling.md)
+  // SELLER SHOP & KYC (ecommerce-taca/user-auth-service@main GlobalExceptionHandler.java)
+  SHOP_ALREADY_EXISTS: createEntry('Tài khoản này đã đăng ký gian hàng trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  SHOP_SLUG_EXISTS: createEntry('Đường dẫn (slug) gian hàng này đã được sử dụng. Vui lòng chọn tên hoặc đường dẫn khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  SHOP_NOT_FOUND: createEntry('Không tìm thấy thông tin gian hàng trên hệ thống.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SHOP_INVALID_STATE: createEntry('Trạng thái gian hàng hiện tại không cho phép thực hiện thao tác này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  SHOP_WAREHOUSE_MISSING: createEntry('Gian hàng chưa hoàn tất địa chỉ kho lấy hàng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  BANK_ACCOUNT_INVALID: createEntry('Thông tin ngân hàng hoặc số tài khoản thụ hưởng không hợp lệ theo danh mục hệ thống.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  SELLER_PROFILE_INCOMPLETE: createEntry('Vui lòng hoàn tất thông tin hồ sơ gian hàng trước khi nộp xét duyệt KYC.', {
+    category: 'business',
+    retryable: false,
+  }),
   KYC_ALREADY_SUBMITTED: createEntry('Hồ sơ KYC đang chờ duyệt, không thể gửi trùng lặp.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_ALREADY_PENDING: createEntry('Hồ sơ KYC của gian hàng đang trong trạng thái chờ duyệt.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_CASE_NOT_FOUND: createEntry('Không tìm thấy hồ sơ xét duyệt KYC tương ứng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  KYC_DECISION_INVALID: createEntry('Quyết định thẩm định KYC không hợp lệ hoặc hồ sơ không còn ở trạng thái chờ duyệt.', {
     category: 'conflict',
     retryable: false,
   }),
   KYC_DOCUMENT_BLURRY: createEntry('Ảnh chụp giấy tờ chưa rõ nét. Vui lòng chụp lại rõ thông tin.', {
     category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_REQUIRED: createEntry('Vui lòng tải lên đầy đủ giấy tờ pháp lý bắt buộc trước khi gửi xét duyệt.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_REQUEST_INVALID: createEntry('Thông tin tệp tài liệu KYC không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_TYPE_UNSUPPORTED: createEntry('Loại giấy tờ KYC này hiện chưa được hệ thống hỗ trợ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_FILENAME_INVALID: createEntry('Tên tệp tài liệu KYC không hợp lệ. Vui lòng đổi tên tệp không chứa ký tự đặc biệt.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_CONTENT_TYPE_UNSUPPORTED: createEntry('Định dạng tệp không được hỗ trợ. Chỉ chấp nhận PDF, JPG hoặc PNG.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_SIZE_INVALID: createEntry('Kích thước tệp tài liệu KYC không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_TOO_LARGE: createEntry('Dung lượng tệp vượt quá giới hạn cho phép (tối đa 10MB).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_CHECKSUM_INVALID: createEntry('Mã kiểm tra toàn vẹn tệp (SHA-256) không khớp. Vui lòng tải lại tệp.', {
+    category: 'validation',
+    retryable: true,
+  }),
+  KYC_DOCUMENT_DUPLICATE: createEntry('Tài liệu này đã được tải lên trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_STATE_INVALID: createEntry('Trạng thái tài liệu KYC không cho phép thực hiện thao tác này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_VERIFICATION_FAILED: createEntry('Xác minh tệp tài liệu KYC thất bại. Vui lòng kiểm tra lại tệp và tải lên lại.', {
+    category: 'validation',
+    retryable: true,
+  }),
+  KYC_DOCUMENT_UPLOAD_INCOMPLETE: createEntry('Quá trình tải tệp lên máy chủ lưu trữ chưa hoàn tất. Vui lòng thử lại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  KYC_DOCUMENT_LIMIT_REACHED: createEntry('Bạn đã đạt giới hạn số lượng tài liệu KYC tối đa cho hồ sơ này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_NOT_FOUND: createEntry('Không tìm thấy tài liệu KYC yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_DELETE_NOT_ALLOWED: createEntry('Không thể xóa tài liệu khi hồ sơ đang chờ duyệt hoặc đã được phê duyệt.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  KYC_DOCUMENT_ALREADY_COMPLETED: createEntry('Tài liệu KYC này đã hoàn tất tải lên trước đó.', {
+    category: 'conflict',
     retryable: false,
   }),
 

@@ -20,7 +20,12 @@ export default function VerifyEmailScreen() {
   const params = useLocalSearchParams();
 
   const targetEmail = typeof params?.email === 'string' ? params.email : '';
-  const deepLinkToken = typeof params?.token === 'string' ? params.token : '';
+  const deepLinkToken =
+    typeof params?.t === 'string' && params.t
+      ? params.t
+      : typeof params?.token === 'string'
+        ? params.token
+        : '';
 
   const [token, setToken] = useState(deepLinkToken);
   const [status, setStatus] = useState(deepLinkToken ? 'verifying' : 'idle'); // 'idle' | 'verifying' | 'verified'
@@ -155,19 +160,19 @@ export default function VerifyEmailScreen() {
             </Text>
             <Text className="mt-2 text-center text-sm leading-5 text-taca-text-muted">
               {targetEmail
-                ? `Liên kết xác minh (hiệu lực 24 giờ) đã được gửi tới ${targetEmail}.`
-                : 'Liên kết xác minh (hiệu lực 24 giờ) đã được gửi tới email đăng ký của bạn.'}
+                ? `Liên kết xác minh (hiệu lực 30 phút) đã được gửi tới ${targetEmail}.`
+                : 'Liên kết xác minh (hiệu lực 30 phút) đã được gửi tới email đăng ký của bạn.'}
             </Text>
 
-            {/* Soft Email Verification info card */}
+            {/* Verification guidance card */}
             <View className="mt-5 w-full rounded-card border border-taca-buyer-border bg-taca-buyer-light p-4">
               <Text className="mb-2 text-xs font-bold text-taca-buyer">
-                Bạn vẫn có thể dùng ngay:
+                Lưu ý khi kích hoạt tài khoản:
               </Text>
               {[
-                'Xem sản phẩm, lưu yêu thích và thêm vào giỏ hàng',
-                'Nhắn tin trao đổi trực tiếp với cửa hàng',
-                'Chỉ cần hoàn tất xác minh email trước khi đặt hàng',
+                'Mở email từ Taca và bấm liên kết xác minh hoặc nhập mã bên dưới',
+                'Kiểm tra mục Thư rác (Spam) nếu chưa thấy email trong 1–2 phút',
+                'Sau khi xác minh xong, đăng nhập để đồng bộ giỏ hàng và đặt mua',
               ].map((line) => (
                 <View key={line} className="mt-1.5 flex-row items-center gap-2">
                   <Check size={14} color="#0068A0" strokeWidth={2.5} />

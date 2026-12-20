@@ -53,7 +53,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         }
       } catch (err) {
         if (!isCancellation(err) && !controller.signal.aborted) {
-          console.error('Lỗi tải danh sách tỉnh thành:', err);
+          setError('Không thể tải danh sách tỉnh/thành phố. Vui lòng thử lại.');
         }
       } finally {
         if (!controller.signal.aborted && isMountedRef.current) {
@@ -122,7 +122,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
           })
           .catch((err) => {
             if (!isCancellation(err) && !controller.signal.aborted) {
-              console.error('Lỗi khởi tạo phường xã:', err);
+              setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
             }
           })
           .finally(() => {
@@ -173,7 +173,6 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
       }
     } catch (err) {
       if (!isCancellation(err) && !controller.signal.aborted && isMountedRef.current) {
-        console.error('Lỗi khi tải danh sách phường xã:', err);
         setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
       }
     } finally {
@@ -390,17 +389,25 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         </div>
 
         {/* Checkbox Đặt làm mặc định */}
-        <div className="flex items-center gap-2 pt-2">
-          <input
-            type="checkbox"
-            id="is_default_addr"
-            checked={isDefault}
-            onChange={(e) => setIsDefault(e.target.checked)}
-            className="w-4 h-4 text-taca-primary border-taca-border rounded focus:ring-taca-primary cursor-pointer"
-          />
-          <label htmlFor="is_default_addr" className="text-[14px] text-taca-text-main cursor-pointer select-none">
-            Đặt làm địa chỉ nhận hàng mặc định
-          </label>
+        <div className="pt-2 space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="is_default_addr"
+              checked={isDefault}
+              disabled={isEdit && Boolean(addressData?.is_default)}
+              onChange={(e) => setIsDefault(e.target.checked)}
+              className="w-4 h-4 text-taca-primary border-taca-border rounded focus:ring-taca-primary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="is_default_addr" className="text-[14px] text-taca-text-main cursor-pointer select-none">
+              Đặt làm địa chỉ nhận hàng mặc định
+            </label>
+          </div>
+          {isEdit && Boolean(addressData?.is_default) && (
+            <p className="text-[12px] text-taca-text-muted pl-6">
+              Hãy chọn địa chỉ khác làm mặc định nếu bạn muốn thay đổi địa chỉ mặc định hiện tại.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-3 mt-4 pt-4 border-t border-taca-border">

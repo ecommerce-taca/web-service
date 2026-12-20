@@ -13,6 +13,14 @@ const QUICK_REASONS = [
   'Tài khoản ngân hàng không chính chủ hoặc không khớp doanh nghiệp.',
 ];
 
+const KYC_STATUS_LABELS_VI = {
+  PENDING: 'Chờ duyệt',
+  NEEDS_INFO: 'Cần bổ sung',
+  APPROVED: 'Đã phê duyệt',
+  REJECTED: 'Đã từ chối',
+  EXPIRED: 'Đã hết hạn',
+};
+
 export default function KycReviewModal({ isOpen, onClose, item, onDecisionSuccess }) {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
@@ -25,13 +33,16 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
   const shopId = item?.shop_id;
   const hasFullData = Boolean(item?.tax_code_masked && item?.documents?.length > 0);
   const [loadingDetail, setLoadingDetail] = useState(() => !hasFullData);
+  const [detailError, setDetailError] = useState('');
+  const [detailReloadKey, setDetailReloadKey] = useState(0);
   const [detail, setDetail] = useState(null);
 
   useEffect(() => {
     if (!isOpen || !shopId || hasFullData) return;
 
     let ignore = false;
-    getKycDetail(shopId)
+    const controller = new AbortController();
+    getKycDetail(shopId, { signal: controller.signal })
       .then((res) => {
         if (!ignore && res?.data) {
           const shop = res.data.shop || {};
@@ -41,16 +52,22 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             shop_name: shop.name || item.shop_name,
             business_name: shop.business_name || item.business_name,
             tax_code_masked: shop.tax_code_masked || item.tax_code_masked || '---',
+            status: kycCase.status || item.status,
             documents: kycCase.documents || item.documents || [],
             legal_rep: kycCase.legal_rep || item.legal_rep,
             address: kycCase.address || item.address,
             bank_account: kycCase.bank_account || item.bank_account,
+            risk_level: kycCase.risk_level ?? item.risk_level,
             risk_signal: kycCase.risk_signal || item.risk_signal,
           });
+          setDetailError('');
         }
       })
       .catch((err) => {
-        console.warn('Lỗi tải chi tiết KYC:', err);
+        if (ignore || isCancellation(err)) return;
+        setDetailError(
+          getSafeErrorMessage(err, 'Không thể tải đầy đủ chi tiết chứng từ KYC. Vui lòng thử lại.')
+        );
       })
       .finally(() => {
         if (!ignore) setLoadingDetail(false);
@@ -58,23 +75,25 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
 
     return () => {
       ignore = true;
+      controller.abort();
     };
-  }, [isOpen, shopId, hasFullData, item]);
+  }, [isOpen, shopId, hasFullData, item, detailReloadKey]);
 
   if (!isOpen || !item) return null;
 
   const effectiveItem = detail || item;
+  const effectiveStatus = effectiveItem.status || 'PENDING';
+  const canReviewDecision = effectiveStatus === 'PENDING';
 
   const executeDecision = async (decision, stepUpToken = '') => {
     setLoading(true);
     setErrorMessage('');
     setReasonError('');
     try {
-      const effectiveReason = reason.trim() || (
-        decision === 'REJECTED'
-          ? 'Hồ sơ không đáp ứng đầy đủ tiêu chuẩn thẩm định của sàn Taca.'
-          : 'Hồ sơ và tài liệu đầy đủ, hợp lệ.'
-      );
+      const trimmedReason = reason.trim();
+      const effectiveReason =
+        trimmedReason ||
+        (decision === 'APPROVED' ? 'Hồ sơ và tài liệu đầy đủ, hợp lệ.' : '');
 
       await reviewKyc(
         item.shop_id,
@@ -105,13 +124,36 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
   };
 
   const handleDecision = (decision) => {
-    if (decision === 'NEEDS_INFO' && (!reason || !reason.trim())) {
-      const msg = 'Vui lòng nhập lý do để người bán biết cần bổ sung tài liệu gì.';
-      setReasonError(msg);
+    if (!canReviewDecision) {
+      setErrorMessage('Chỉ hồ sơ đang ở trạng thái Chờ duyệt mới có thể thẩm định.');
+      return;
+    }
+
+    const trimmedReason = reason.trim();
+    if (decision === 'NEEDS_INFO' || decision === 'REJECTED') {
+      if (trimmedReason.length < 10) {
+        setReasonError(
+          decision === 'REJECTED'
+            ? 'Vui lòng nhập lý do từ chối tối thiểu 10 ký tự trước khi xác thực 2FA.'
+            : 'Vui lòng nhập lý do yêu cầu bổ sung tối thiểu 10 ký tự để người bán khắc phục.'
+        );
+        setErrorMessage('');
+        reasonRef.current?.focus();
+        return;
+      }
+      if (trimmedReason.length > 1000) {
+        setReasonError('Lý do thẩm định không được vượt quá 1.000 ký tự.');
+        setErrorMessage('');
+        reasonRef.current?.focus();
+        return;
+      }
+    } else if (trimmedReason.length > 1000) {
+      setReasonError('Ghi chú thẩm định không được vượt quá 1.000 ký tự.');
       setErrorMessage('');
       reasonRef.current?.focus();
       return;
     }
+
     setReasonError('');
 
     if (decision === 'REJECTED') {
@@ -124,6 +166,7 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
   };
 
   const getRiskBadge = (level) => {
+    if (!level) return null;
     switch (level) {
       case 'HIGH':
         return (
@@ -137,12 +180,14 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             Rủi ro trung bình
           </span>
         );
-      default:
+      case 'LOW':
         return (
           <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
             Rủi ro thấp
           </span>
         );
+      default:
+        return null;
     }
   };
 
@@ -184,9 +229,33 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
 
         {/* Modal Scrollable Body */}
         <div className="p-6 space-y-6 overflow-y-auto text-[13px]">
+          {detailError && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[12px] text-amber-900 flex items-center justify-between gap-3">
+              <span>{detailError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadingDetail(true);
+                  setDetailError('');
+                  setDetailReloadKey((v) => v + 1);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
+
           {errorMessage && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-[12px] text-rose-700 font-medium">
               {errorMessage}
+            </div>
+          )}
+
+          {!canReviewDecision && (
+            <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl text-[12px] text-slate-700 font-medium">
+              Hồ sơ này đang ở trạng thái{' '}
+              <strong>{KYC_STATUS_LABELS_VI[effectiveStatus] || effectiveStatus}</strong>. Chỉ hồ sơ ở trạng thái Chờ duyệt mới có thể phê duyệt, yêu cầu bổ sung hoặc từ chối.
             </div>
           )}
 
@@ -236,14 +305,20 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
                       <span className="font-semibold text-slate-800 truncate">{doc.original_file_name || doc.title || doc.file_name || doc.document_type}</span>
                     </div>
-                    <a
-                      href={doc.download_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
-                    >
-                      Xem
-                    </a>
+                    {doc.download_url ? (
+                      <a
+                        href={doc.download_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
+                      >
+                        Xem
+                      </a>
+                    ) : (
+                      <span className="px-3 py-1 bg-slate-50 text-slate-400 text-[11px] font-semibold rounded-lg shrink-0">
+                        Chưa có liên kết
+                      </span>
+                    )}
                   </div>
                 ))
               ) : (
@@ -264,92 +339,107 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
           )}
 
           {/* Reason Input Field */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="kyc-reason-textarea" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                Lý do hoặc ghi chú thẩm định (Tùy chọn):
-              </label>
-              <span className="text-[11px] font-semibold text-slate-400">
-                {reason.trim().length} / 500 ký tự
-              </span>
-            </div>
-            <textarea
-              id="kyc-reason-textarea"
-              ref={reasonRef}
-              rows={3}
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                if (reasonError) setReasonError('');
-                if (errorMessage) setErrorMessage('');
-              }}
-              placeholder="Nhập ghi chú hoặc lý do cần bổ sung tài liệu..."
-              aria-invalid={Boolean(reasonError)}
-              className={`w-full px-3.5 py-2.5 border rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none text-[12px] transition-colors ${
-                reasonError
-                  ? 'border-rose-400 focus:border-rose-500 focus:ring-1 focus:ring-rose-200 bg-rose-50/20'
-                  : 'border-slate-300 focus:border-[#0A68FF]'
-              }`}
-            />
-            {reasonError && (
-              <p className="mt-1 text-[11px] font-semibold text-rose-600 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{reasonError}</span>
-              </p>
-            )}
+          {canReviewDecision && (
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="kyc-reason-textarea" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  Lý do hoặc ghi chú thẩm định (Bắt buộc ≥ 10 ký tự khi Yêu cầu bổ sung / Từ chối):
+                </label>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {reason.trim().length} / 1000 ký tự
+                </span>
+              </div>
+              <textarea
+                id="kyc-reason-textarea"
+                ref={reasonRef}
+                rows={3}
+                maxLength={1000}
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  if (reasonError) setReasonError('');
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="Nhập ghi chú hoặc lý do cần bổ sung / từ chối (tối thiểu 10 ký tự)..."
+                aria-invalid={Boolean(reasonError)}
+                className={`w-full px-3.5 py-2.5 border rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none text-[12px] transition-colors ${
+                  reasonError
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-1 focus:ring-rose-200 bg-rose-50/20'
+                    : 'border-slate-300 focus:border-[#0A68FF]'
+                }`}
+              />
+              {reasonError && (
+                <p className="mt-1 text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{reasonError}</span>
+                </p>
+              )}
 
-            {/* Quick Reason Suggestion Chips */}
-            <div className="mt-2.5">
-              <span className="text-[11px] font-bold text-slate-500 block mb-1">
-                Gợi ý lý do chuẩn hóa (Click chọn nhanh):
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_REASONS.map((chip, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      setReason(chip);
-                      setReasonError('');
-                      if (errorMessage) setErrorMessage('');
-                      reasonRef.current?.focus();
-                    }}
-                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium rounded-lg border border-slate-200 hover:border-slate-300 transition-colors cursor-pointer text-left"
-                  >
-                    {chip.replace(/\.$/, '')}
-                  </button>
-                ))}
+              {/* Quick Reason Suggestion Chips */}
+              <div className="mt-2.5">
+                <span className="text-[11px] font-bold text-slate-500 block mb-1">
+                  Gợi ý lý do chuẩn hóa (Click chọn nhanh):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REASONS.map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setReason(chip);
+                        setReasonError('');
+                        if (errorMessage) setErrorMessage('');
+                        reasonRef.current?.focus();
+                      }}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium rounded-lg border border-slate-200 hover:border-slate-300 transition-colors cursor-pointer text-left"
+                    >
+                      {chip.replace(/\.$/, '')}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Modal Action Buttons matching Penpot */}
         <div className="p-6 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleDecision('NEEDS_INFO')}
-            className="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-[12px] transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Yêu cầu bổ sung
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleDecision('REJECTED')}
-            className="px-4 py-2.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold text-[12px] transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Từ chối
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleDecision('APPROVED')}
-            className="px-6 py-2.5 rounded-xl bg-[#0A68FF] hover:bg-[#0855D2] text-white font-bold text-[12px] shadow-sm shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
-          >
-            {loading ? 'Đang cập nhật...' : 'Phê duyệt KYC'}
-          </button>
+          {canReviewDecision ? (
+            <>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleDecision('NEEDS_INFO')}
+                className="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-[12px] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Yêu cầu bổ sung
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleDecision('REJECTED')}
+                className="px-4 py-2.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold text-[12px] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Từ chối
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleDecision('APPROVED')}
+                className="px-6 py-2.5 rounded-xl bg-[#0A68FF] hover:bg-[#0855D2] text-white font-bold text-[12px] shadow-sm shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {loading ? 'Đang cập nhật...' : 'Phê duyệt KYC'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[12px] transition-colors cursor-pointer"
+            >
+              Đóng
+            </button>
+          )}
         </div>
         </div>
       </Modal>

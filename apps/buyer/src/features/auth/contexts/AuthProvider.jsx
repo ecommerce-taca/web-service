@@ -44,10 +44,16 @@ function authReducer(state, action) {
       localStorage.removeItem('taca_user');
       localStorage.removeItem('taca_access_token');
       localStorage.removeItem('taca_refresh_token');
-      localStorage.removeItem('taca_seller_kyc_documents');
-      localStorage.removeItem('taca_seller_onboarding_data');
-      localStorage.removeItem('taca_seller_shop_data');
       localStorage.removeItem('taca_buyer_submitted_reviews');
+      try {
+        Object.keys(localStorage).forEach((key) => {
+          if (key.startsWith('taca_seller_')) {
+            localStorage.removeItem(key);
+          }
+        });
+      } catch {
+        // Ignore storage enumeration errors
+      }
       return {
         ...state,
         user: null,
@@ -83,8 +89,8 @@ export const AuthProvider = ({ children }) => {
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
-    } catch (error) {
-      console.error('Logout error:', error);
+    } catch {
+      // Đảm bảo vẫn đăng xuất cục bộ ngay cả khi BE signout thất bại
     } finally {
       broadcastAuthLogout();
       dispatch({ type: 'LOGOUT' });

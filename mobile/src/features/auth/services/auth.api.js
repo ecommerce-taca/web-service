@@ -133,13 +133,22 @@ export const authApi = {
       ...(normalizedPhone ? { phone: normalizedPhone } : {}),
     });
 
-    return extractSessionFromResponse(response);
+    const session = extractSessionFromResponse(response);
+    if (session.user && session.user.email_verified === false && session.accessToken) {
+      // Giữ access_token tạm trong RAM để người dùng bấm "Gửi lại email xác minh" không bị 401
+      pendingVerificationAccessToken = session.accessToken;
+    } else {
+      pendingVerificationAccessToken = null;
+    }
+
+    return session;
   },
 
   /**
    * Đăng nhập Google OAuth: POST /auth/google
    */
   signInWithGoogle: async (idToken) => {
+    pendingVerificationAccessToken = null;
     const response = await apiClient.post('/auth/google', {
       id_token: idToken,
     });
@@ -150,14 +159,14 @@ export const authApi = {
    * Đăng xuất phía Backend: POST /auth/signout
    */
   signOut: async () => {
+    pendingVerificationAccessToken = null;
     if (isMockMode()) {
       await mockDelay(150);
       return;
     }
     const refreshToken = await tokenStorage.getRefreshToken();
-    if (!refreshToken) return;
     try {
-      await apiClient.post('/auth/signout', { refresh_token: refreshToken });
+      await apiClient.post('/auth/signout', refreshToken ? { refresh_token: refreshToken } : {});
     } catch {
       // Vẫn tiếp tục xóa phiên cục bộ nếu token đã hết hạn hoặc mất mạng
     }
@@ -180,6 +189,7 @@ export const authApi = {
    * Xác thực email từ mã / link: POST /auth/email/verify
    */
   verifyEmail: async (token) => {
+    pendingVerificationAccessToken = null;
     if (isMockMode()) {
       await mockDelay(400);
       return { verified: true, token };
@@ -254,8 +264,9 @@ export const authApi = {
     if (full_name !== undefined && String(full_name).trim()) {
       cleanPayload.full_name = String(full_name).trim();
     }
-    if (phone !== undefined && String(phone).trim()) {
-      cleanPayload.phone = toBackendPhone(String(phone).trim());
+    if (phone !== undefined) {
+      const trimmedPhone = phone === null ? '' : String(phone).trim();
+      cleanPayload.phone = trimmedPhone ? toBackendPhone(trimmedPhone) : null;
     }
     if (date_of_birth !== undefined) {
       cleanPayload.date_of_birth = date_of_birth ? String(date_of_birth).trim() : null;
@@ -284,8 +295,8 @@ export const authApi = {
    * Contract BE: { current_password, new_password } (12-72 ký tự)
    */
   changePassword: async ({ currentPassword, newPassword, allSessions = false }) => {
-    const cleanCurrent = String(currentPassword || '').trim();
-    const cleanNew = String(newPassword || '').trim();
+    const cleanCurrent = String(currentPassword ?? '');
+    const cleanNew = String(newPassword ?? '');
 
     if (isMockMode()) {
       await mockDelay(400);

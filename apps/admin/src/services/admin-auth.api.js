@@ -26,7 +26,7 @@ export const ADMIN_ROLE_LABELS_VI = {
 export const getAdminRoleLabel = (role) => ADMIN_ROLE_LABELS_VI[role] || role || 'Quản trị viên';
 
 const ADMIN_ROUTE_ROLE_MAP = [
-  { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
+  { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'RISK_MANAGER'] },
   { match: '/categories', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
   { match: '/products', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/inventory', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN', 'FINANCE_OPS'] },
@@ -35,9 +35,16 @@ const ADMIN_ROUTE_ROLE_MAP = [
   { match: '/vouchers', roles: ['SUPER_ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
   { match: '/search-index', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
   { match: '/notifications', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
-  { match: '/users/roles', roles: ['SUPER_ADMIN', 'RISK_MANAGER'] },
+  { match: '/users/roles', roles: ['SUPER_ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/audit-logs', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
 ];
+
+export const SYSTEM_AUDIT_ALLOWED_ROLES = ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'];
+
+export const canReadSystemAuditLogs = (user) => {
+  if (!user || !Array.isArray(user.roles)) return false;
+  return user.roles.some((r) => SYSTEM_AUDIT_ALLOWED_ROLES.includes(r));
+};
 
 export const canAccessAdminPath = (user, pathname = '') => {
   if (!user || !Array.isArray(user.roles)) return false;
@@ -97,8 +104,8 @@ export const getAdminUser = () => {
     const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) return null;
 
-    // Chỉ chấp nhận mock token khi ở chế độ mock hoặc môi trường dev
-    const allowMockToken = isMockMode() || (!import.meta.env?.PROD && token.startsWith('mock-admin-'));
+    // Chỉ chấp nhận mock token khi ứng dụng đang chạy ở Mock mode
+    const allowMockToken = isMockMode();
     if (allowMockToken) {
       const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
       if (!raw) return DEMO_ADMIN;
@@ -236,8 +243,8 @@ export const signinAdmin = async ({ identifier, password, force2fa = false }) =>
 };
 
 export const quickDemoAdminLogin = () => {
-  if (import.meta.env?.PROD && !isMockMode()) {
-    throw new Error('Demo admin login is disabled in production.');
+  if (!isMockMode()) {
+    throw new Error('Đăng nhập quản trị mẫu chỉ khả dụng ở chế độ Mock.');
   }
   const token = 'mock-admin-jwt-token-' + Date.now();
   const refreshToken = 'mock-admin-refresh-token-' + Date.now();
@@ -251,14 +258,16 @@ export const quickDemoAdminLogin = () => {
 export const signoutAdmin = async () => {
   const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   try {
-    if (!isMockMode() && refreshToken) {
-      await apiClient.post('/auth/signout', {
-        refresh_token: refreshToken,
-        all_sessions: false,
-      });
+    if (!isMockMode()) {
+      await apiClient.post(
+        '/auth/signout',
+        refreshToken
+          ? { refresh_token: refreshToken, all_sessions: false }
+          : { all_sessions: false }
+      );
     }
-  } catch (err) {
-    console.warn('[AdminAuth] Signout request error, clearing local state anyway:', err);
+  } catch {
+    // Luôn dọn sạch phiên cục bộ kể cả khi máy chủ không phản hồi
   } finally {
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
@@ -303,24 +312,39 @@ export const requestStepUpChallenge = async () => {
   try {
     const res = await apiClient.post('/auth/2fa/step-up/check');
     const payload = res?.data || res;
-    if (payload?.verified) {
+    if (payload?.step_up_valid || payload?.verified) {
       return { already_verified: true, challenge_id: null, methods: [] };
     }
     return {
       already_verified: false,
+      enrollment_required: false,
       challenge_id: payload?.challenge_id || null,
       methods: payload?.methods || ['TOTP', 'RECOVERY_CODE'],
     };
   } catch (err) {
     const errBody = err?.response?.data?.error || err?.response?.data;
+    const errCode = String(errBody?.code || '').toUpperCase();
     const details = errBody?.details || {};
     const challengeId = details.challenge_id || errBody?.challenge_id;
     if (challengeId) {
       return {
         already_verified: false,
+        enrollment_required: false,
         challenge_id: challengeId,
         methods: details.methods || ['TOTP', 'RECOVERY_CODE'],
         expires_at: details.expires_at,
+      };
+    }
+    if (
+      err?.response?.status === 428 ||
+      errCode === 'RBAC_MFA_REQUIRED' ||
+      errCode === 'AUTH_MFA_REQUIRED'
+    ) {
+      return {
+        already_verified: false,
+        enrollment_required: true,
+        challenge_id: null,
+        methods: [],
       };
     }
     throw err;
@@ -390,9 +414,27 @@ export const verify2FA = async ({ purpose, challenge_id, setup_id, method = 'TOT
       }
     }
     if (user) {
-      localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(user));
+      localStorage.setItem(
+        ADMIN_STORAGE_KEY,
+        JSON.stringify({ ...user, two_factor_enabled: true })
+      );
     }
     window.dispatchEvent(new Event('auth:login'));
+  }
+
+  if (purpose === 'ENROLL' && (payload?.verified || payload?.status === 'ENABLED')) {
+    try {
+      const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        localStorage.setItem(
+          ADMIN_STORAGE_KEY,
+          JSON.stringify({ ...cached, two_factor_enabled: true })
+        );
+      }
+    } catch {
+      // ignore storage error
+    }
   }
 
   return res?.data ?? res;

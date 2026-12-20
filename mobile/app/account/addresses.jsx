@@ -50,11 +50,13 @@ const EMPTY_FORM = {
   phone: '',
   line1: '',
   line2: '',
+  postal_code: '',
   province_code: '',
   province_name: '',
   ward_code: '',
   ward_name: '',
   is_default: false,
+  was_default: false,
 };
 
 export default function AddressesScreen() {
@@ -115,11 +117,17 @@ export default function AddressesScreen() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account', 'addresses'] });
     },
+    onError: (err) => {
+      Alert.alert(
+        'Không thể xóa địa chỉ',
+        getSafeErrorMessage(err, 'Không thể xóa địa chỉ này. Vui lòng thử lại.')
+      );
+    },
   });
 
   const openCreateForm = () => {
     setFormError('');
-    setForm({ ...EMPTY_FORM, is_default: addresses.length === 0 });
+    setForm({ ...EMPTY_FORM, is_default: addresses.length === 0, was_default: false });
     setFormVisible(true);
   };
 
@@ -131,11 +139,13 @@ export default function AddressesScreen() {
       phone: formatPhoneDisplay(addr.phone || ''),
       line1: addr.line1 || '',
       line2: addr.line2 || '',
+      postal_code: addr.postal_code || '',
       province_code: addr.province_code || '',
       province_name: addr.province || '',
       ward_code: addr.ward_code || '',
       ward_name: addr.ward || '',
       is_default: Boolean(addr.is_default),
+      was_default: Boolean(addr.is_default),
     });
     setFormVisible(true);
   };
@@ -276,16 +286,18 @@ export default function AddressesScreen() {
                   >
                     <Edit3 size={16} color="#0068A0" />
                   </Pressable>
-                  <Pressable
-                    onPress={() => handleDelete(addr)}
-                    disabled={deleteMutation.isPending}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Xóa địa chỉ"
-                    className="h-9 w-9 items-center justify-center rounded-control bg-rose-50"
-                  >
-                    <Trash2 size={16} color="#E11D48" />
-                  </Pressable>
+                  {addresses.length > 1 && !addr.is_default ? (
+                    <Pressable
+                      onPress={() => handleDelete(addr)}
+                      disabled={deleteMutation.isPending}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Xóa địa chỉ"
+                      className="h-9 w-9 items-center justify-center rounded-control bg-rose-50"
+                    >
+                      <Trash2 size={16} color="#E11D48" />
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
 
@@ -430,9 +442,11 @@ export default function AddressesScreen() {
               />
 
               <Pressable
-                onPress={() =>
-                  setForm((prev) => ({ ...prev, is_default: !prev.is_default }))
-                }
+                disabled={Boolean(form.id && form.was_default)}
+                onPress={() => {
+                  if (form.id && form.was_default) return;
+                  setForm((prev) => ({ ...prev, is_default: !prev.is_default }));
+                }}
                 className="flex-row items-center gap-2.5 py-1"
               >
                 <View
@@ -440,7 +454,7 @@ export default function AddressesScreen() {
                     form.is_default
                       ? 'border-taca-buyer bg-taca-buyer'
                       : 'border-slate-300 bg-white'
-                  }`}
+                  } ${form.id && form.was_default ? 'opacity-60' : ''}`}
                 >
                   {form.is_default ? (
                     <Check size={13} color="#FFFFFF" strokeWidth={3} />
@@ -450,6 +464,11 @@ export default function AddressesScreen() {
                   Đặt làm địa chỉ nhận hàng mặc định
                 </Text>
               </Pressable>
+              {form.id && form.was_default ? (
+                <Text className="text-xs text-taca-text-muted">
+                  Hãy đặt một địa chỉ khác làm mặc định nếu muốn thay đổi.
+                </Text>
+              ) : null}
 
               <View className="pt-2">
                 <Button

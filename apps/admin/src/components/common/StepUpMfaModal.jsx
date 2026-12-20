@@ -15,6 +15,8 @@ export default function StepUpMfaModal({
 }) {
   const [code, setCode] = useState('');
   const [method, setMethod] = useState('TOTP');
+  const [supportedMethods, setSupportedMethods] = useState(['TOTP', 'RECOVERY_CODE']);
+  const [enrollmentRequired, setEnrollmentRequired] = useState(false);
   const [challengeId, setChallengeId] = useState(externalChallengeId);
   const [initializing, setInitializing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -35,6 +37,7 @@ export default function StepUpMfaModal({
       if (!isMounted) return;
       setInitializing(true);
       setErrorMessage('');
+      setEnrollmentRequired(false);
       requestStepUpChallenge()
         .then(async (res) => {
           if (!isMounted) return;
@@ -45,6 +48,25 @@ export default function StepUpMfaModal({
             }
             if (onCloseRef.current) onCloseRef.current();
             return;
+          }
+          if (res?.enrollment_required) {
+            setEnrollmentRequired(true);
+            setChallengeId('');
+            setErrorMessage(
+              'Tài khoản quản trị của bạn chưa bật bảo mật 2 lớp (2FA). Vui lòng mở mục Thiết lập 2FA trên thanh điều hướng để kích hoạt trước khi thực hiện thao tác này.'
+            );
+            setInitializing(false);
+            return;
+          }
+          const nextMethods =
+            Array.isArray(res?.methods) && res.methods.length > 0
+              ? res.methods
+              : ['TOTP', 'RECOVERY_CODE'];
+          setSupportedMethods(nextMethods);
+          if (!nextMethods.includes('TOTP') && nextMethods.includes('RECOVERY_CODE')) {
+            setMethod('RECOVERY_CODE');
+          } else {
+            setMethod('TOTP');
           }
           setChallengeId(res?.challenge_id || '');
           setInitializing(false);
@@ -70,7 +92,13 @@ export default function StepUpMfaModal({
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !loading) {
-        onClose?.();
+        setCode('');
+        setMethod('TOTP');
+        setSupportedMethods(['TOTP', 'RECOVERY_CODE']);
+        setEnrollmentRequired(false);
+        setChallengeId('');
+        setErrorMessage('');
+        onCloseRef.current?.();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -78,13 +106,15 @@ export default function StepUpMfaModal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, loading, onClose]);
+  }, [isOpen, loading]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
     setCode('');
     setMethod('TOTP');
+    setSupportedMethods(['TOTP', 'RECOVERY_CODE']);
+    setEnrollmentRequired(false);
     setChallengeId('');
     setErrorMessage('');
     if (onClose) onClose();
@@ -114,6 +144,13 @@ export default function StepUpMfaModal({
             await onSuccess(challengeRes?.step_up_token || '');
           }
           handleClose();
+          return;
+        }
+        if (challengeRes?.enrollment_required) {
+          setEnrollmentRequired(true);
+          setErrorMessage(
+            'Tài khoản quản trị của bạn chưa bật bảo mật 2 lớp (2FA). Vui lòng kích hoạt 2FA trước khi thực hiện thao tác này.'
+          );
           return;
         }
         activeChallengeId = challengeRes?.challenge_id || '';
@@ -205,17 +242,19 @@ export default function StepUpMfaModal({
               <label htmlFor="stepup-totp-input" className="block text-[11px] font-black uppercase text-slate-700 tracking-wider">
                 {method === 'TOTP' ? 'Mã xác thực 2FA / TOTP (6 chữ số)' : 'Mã khôi phục (Recovery Code)'}
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setMethod((m) => (m === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
-                  setCode('');
-                  setErrorMessage('');
-                }}
-                className="text-[11px] font-semibold text-[#0A68FF] hover:underline cursor-pointer"
-              >
-                {method === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã TOTP 6 số'}
-              </button>
+              {supportedMethods.length > 1 && !enrollmentRequired && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMethod((m) => (m === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
+                    setCode('');
+                    setErrorMessage('');
+                  }}
+                  className="text-[11px] font-semibold text-[#0A68FF] hover:underline cursor-pointer"
+                >
+                  {method === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã TOTP 6 số'}
+                </button>
+              )}
             </div>
             <input
               id="stepup-totp-input"
@@ -228,12 +267,14 @@ export default function StepUpMfaModal({
               }
               placeholder={method === 'TOTP' ? '000000' : 'XXXX-XXXX-XXXX'}
               autoFocus
-              disabled={initializing || loading}
+              disabled={initializing || loading || enrollmentRequired}
               className="w-full px-4 py-3 border border-slate-300 rounded-xl text-[20px] font-mono font-bold tracking-[0.25em] text-center text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 disabled:bg-slate-50"
             />
             <p className="text-[11px] text-slate-400 mt-1.5 text-center">
               {initializing
                 ? 'Đang khởi tạo phiên xác thực với máy chủ...'
+                : enrollmentRequired
+                ? 'Đóng hộp thoại này và chọn mục Bảo mật 2FA ở thanh bên để thiết lập.'
                 : method === 'TOTP'
                 ? 'Nhập mã 6 số từ ứng dụng xác thực (Authenticator) để xác nhận thao tác.'
                 : 'Nhập một mã khôi phục chưa sử dụng để xác nhận thao tác.'}
@@ -247,15 +288,17 @@ export default function StepUpMfaModal({
               disabled={loading}
               className="px-4 py-2.5 text-[13px] font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
             >
-              Hủy bỏ
+              {enrollmentRequired ? 'Đóng' : 'Hủy bỏ'}
             </button>
-            <button
-              type="submit"
-              disabled={initializing || loading || (method === 'TOTP' ? code.trim().length < 6 : !code.trim())}
-              className="px-5 py-2.5 text-[13px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors shadow-xs cursor-pointer"
-            >
-              {loading ? 'Đang xác thực...' : 'Xác nhận Thao tác'}
-            </button>
+            {!enrollmentRequired && (
+              <button
+                type="submit"
+                disabled={initializing || loading || (method === 'TOTP' ? code.trim().length < 6 : !code.trim())}
+                className="px-5 py-2.5 text-[13px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors shadow-xs cursor-pointer"
+              >
+                {loading ? 'Đang xác thực...' : 'Xác nhận Thao tác'}
+              </button>
+            )}
           </div>
         </form>
       </div>

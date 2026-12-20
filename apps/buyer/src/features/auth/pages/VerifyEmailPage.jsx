@@ -29,14 +29,17 @@ const VerifyEmailPage = () => {
 
       try {
         const res = await authApi.verifyEmail(token);
-        const email = res.data?.user?.email || '';
+        const payload = res?.data?.data || res?.data || res || {};
+        const email = payload?.user?.email || payload?.email || '';
+        const userId = payload?.user_id || payload?.user?.id || '';
         if (email) {
           setVerifiedEmail(email);
         }
 
-        // Broadcast sự kiện kích hoạt thành công sang các tab/modal khác kèm email
-        window.dispatchEvent(new CustomEvent('auth:email_verified', { detail: { email } }));
-        localStorage.setItem('taca_auth_verified_event', JSON.stringify({ email, time: Date.now() }));
+        // Broadcast sự kiện kích hoạt thành công sang các tab/modal khác (BE trả user_id, không trả user.email)
+        const eventDetail = { email, userId, verified: true, time: Date.now() };
+        window.dispatchEvent(new CustomEvent('auth:email_verified', { detail: eventDetail }));
+        localStorage.setItem('taca_auth_verified_event', JSON.stringify(eventDetail));
 
         setStatus('success');
         setMessage('Xác thực email thành công! Tài khoản của bạn đã được kích hoạt. Vui lòng bấm Đăng nhập bên dưới.');

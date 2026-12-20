@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Button, ConfirmDialog, Input, useToast } from '@taca/ui-components';
 import AddressCard from '../components/AddressCard';
 import NotificationPreferencesSection from '../components/NotificationPreferencesSection';
@@ -7,6 +7,7 @@ import { authApi } from '../../auth/services/auth.api';
 import PhoneVerificationModal from '../../auth/components/PhoneVerificationModal';
 import { addressApi } from '../services/address.api';
 import { getAuthErrorMessage } from '../../auth/utils/authError';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 import PropTypes from 'prop-types';
@@ -214,8 +215,11 @@ DateInput.propTypes = {
 };
 
 const ProfilePage = () => {
-  const { user, updateUser } = useAuth();
+  const { user, isAuthenticated, updateUser, openAuthModal } = useAuth();
   const { toast } = useToast();
+  const canLoadAccount = isAuthenticated || isMockMode();
+  const currentUserKey = user?.id || user?.user_id || user?.email || '';
+  const prevUserKeyRef = useRef(currentUserKey);
   
   const [formData, setFormData] = useState({
     full_name: '',
@@ -227,6 +231,8 @@ const ProfilePage = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [googleLinked, setGoogleLinked] = useState(false);
 
   const [isPhoneModalOpen, setPhoneModalOpen] = useState(false);
   const [isNewPhoneVerified, setIsNewPhoneVerified] = useState(false);
@@ -243,10 +249,15 @@ const ProfilePage = () => {
   const formDisplayPhone = formatPhoneDisplay(formData.phone || '');
   const isPhoneChanged = Boolean(formDisplayPhone && formDisplayPhone !== userDisplayPhone);
   const needsPhoneVerification = isPhoneChanged && !isNewPhoneVerified;
+  const isExistingPhoneUnverified = Boolean(
+    formDisplayPhone && !isPhoneChanged && user?.phone_verified === false && !isNewPhoneVerified
+  );
+  const showVerifyPhoneButton = needsPhoneVerification || isExistingPhoneUnverified;
   const needsVerification = needsPhoneVerification;
 
   // Lấy dữ liệu profile đầy đủ từ server và đồng bộ vào Context + localStorage
   const fetchProfile = useCallback(async () => {
+    if (!canLoadAccount) return;
     try {
       const response = await authApi.getProfile();
       const fetchedUser = response?.data?.user || response?.data?.data || response?.data || response?.user || response;
@@ -260,37 +271,127 @@ const ProfilePage = () => {
         });
         updateUser?.(fetchedUser);
       }
-    } catch (err) {
-      console.error('Failed to fetch profile', err);
+    } catch {
+      // Giữ trạng thái lỗi an toàn, không log raw Axios error chứa JWT
     }
-  }, [updateUser]);
+  }, [canLoadAccount, updateUser]);
 
   const fetchAddresses = useCallback(async () => {
+    if (!canLoadAccount) return;
     try {
       const response = await addressApi.getAddresses();
       setAddresses(response?.data?.data || response?.data || []);
-    } catch (err) {
-      console.error('Failed to fetch addresses', err);
+    } catch {
+      // Giữ trạng thái an toàn, không log raw Axios error
     }
-  }, []);
+  }, [canLoadAccount]);
 
-  // Đồng bộ từ user khi đăng nhập hoặc dữ liệu user thay đổi
+  // Đồng bộ & cô lập state khi đổi tài khoản (User A -> Guest -> User B)
   useEffect(() => {
-    if (user) {
-      setFormData(prev => ({
+    if (!canLoadAccount || !user) {
+      prevUserKeyRef.current = '';
+      setFormData({ full_name: '', email: '', phone: '', date_of_birth: '' });
+      setAddresses([]);
+      setIsNewPhoneVerified(false);
+      setGoogleLinked(false);
+      setMessage('');
+      setError('');
+      return;
+    }
+
+    const userSwitched = prevUserKeyRef.current && prevUserKeyRef.current !== currentUserKey;
+    prevUserKeyRef.current = currentUserKey;
+    const dob = user.date_of_birth ? String(user.date_of_birth).split('T')[0] : '';
+
+    if (userSwitched) {
+      setFormData({
+        full_name: user.full_name || '',
+        email: user.email || '',
+        phone: formatPhoneDisplay(user.phone || ''),
+        date_of_birth: dob,
+      });
+      setAddresses([]);
+      setIsNewPhoneVerified(false);
+      setGoogleLinked(false);
+      setMessage('');
+      setError('');
+    } else {
+      setFormData((prev) => ({
         full_name: prev.full_name || user.full_name || '',
         email: user.email || prev.email || '',
         phone: prev.phone || formatPhoneDisplay(user.phone || ''),
-        date_of_birth: prev.date_of_birth || (user.date_of_birth ? String(user.date_of_birth).split('T')[0] : '')
+        date_of_birth: prev.date_of_birth || dob,
       }));
     }
-  }, [user]);
+  }, [canLoadAccount, user, currentUserKey]);
 
-  // Luôn tải bản cập nhật mới nhất từ backend khi reload trang
+  // Luôn tải bản cập nhật mới nhất từ backend khi đã đăng nhập hoặc đổi tài khoản
   useEffect(() => {
+    if (!canLoadAccount) return;
     fetchProfile();
     fetchAddresses();
-  }, [fetchProfile, fetchAddresses]);
+  }, [canLoadAccount, currentUserKey, fetchProfile, fetchAddresses]);
+
+  const handleLinkGoogle = async () => {
+    if (linkingGoogle) return;
+    if (isMockMode()) {
+      setLinkingGoogle(true);
+      try {
+        await authApi.linkGoogleIdentity('mock-link');
+        setGoogleLinked(true);
+        toast.success('Đã liên kết tài khoản Google thành công.');
+      } catch (err) {
+        toast.error(getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google.'));
+      } finally {
+        setLinkingGoogle(false);
+      }
+      return;
+    }
+
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    if (!clientId || typeof window === 'undefined' || !window.google?.accounts?.id) {
+      toast.error('Google Sign-In chưa được cấu hình trên môi trường này.');
+      return;
+    }
+
+    setLinkingGoogle(true);
+    try {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async (credentialResponse) => {
+          const idToken = credentialResponse?.credential;
+          if (!idToken) {
+            setLinkingGoogle(false);
+            toast.error('Không nhận được mã xác thực từ Google.');
+            return;
+          }
+          try {
+            await authApi.linkGoogleIdentity(idToken);
+            setGoogleLinked(true);
+            toast.success('Đã liên kết tài khoản Google thành công.');
+          } catch (err) {
+            toast.error(getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google.'));
+          } finally {
+            setLinkingGoogle(false);
+          }
+        },
+        auto_select: false,
+      });
+      window.google.accounts.id.prompt((notification) => {
+        if (
+          notification.isNotDisplayed() ||
+          notification.isSkippedMoment() ||
+          notification.isDismissedMoment()
+        ) {
+          setLinkingGoogle(false);
+          toast.error('Trình duyệt đang tạm ẩn hộp thoại Google. Vui lòng bật pop-up và thử lại.');
+        }
+      });
+    } catch {
+      setLinkingGoogle(false);
+      toast.error('Không thể khởi tạo liên kết Google lúc này.');
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -404,13 +505,26 @@ const ProfilePage = () => {
       fetchAddresses();
     } catch (err) {
       if (!isCancellation(err)) {
-        console.error('Lỗi xóa địa chỉ:', err);
         toast.error(getSafeErrorMessage(err, 'Không thể xóa địa chỉ. Vui lòng thử lại.'));
       }
     } finally {
       setDeletingAddress(false);
     }
   };
+
+  if (!canLoadAccount) {
+    return (
+      <div className="p-8 text-center">
+        <h1 className="text-[18px] font-bold text-taca-text-main mb-2">Vui lòng đăng nhập</h1>
+        <p className="text-[14px] text-taca-text-muted mb-5">
+          Đăng nhập tài khoản Taca để xem và quản lý hồ sơ, sổ địa chỉ cũng như bảo mật tài khoản.
+        </p>
+        <Button type="button" onClick={() => openAuthModal()}>
+          Đăng nhập ngay
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full">
@@ -468,7 +582,7 @@ const ProfilePage = () => {
                   placeholder="Nhập số điện thoại"
                   className="!rounded-lg flex-1 min-w-0"
                 />
-                {needsPhoneVerification && (
+                {showVerifyPhoneButton && (
                   <Button 
                     type="button" 
                     variant="secondary"
@@ -511,10 +625,10 @@ const ProfilePage = () => {
         <div className="w-full h-[1px] bg-taca-border my-8"></div>
 
         {/* Password & Security Section */}
-        <section className="max-w-[500px]">
+        <section className="max-w-[500px] space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[16px] font-bold text-taca-text-main">Mật khẩu & Bảo mật</h2>
+              <h2 className="text-[16px] font-bold text-taca-text-main">Mật khẩu &amp; Bảo mật</h2>
               <p className="text-[13px] text-taca-text-muted mt-1">
                 Quản lý mật khẩu đăng nhập để bảo vệ an toàn cho tài khoản của bạn.
               </p>
@@ -526,6 +640,26 @@ const ProfilePage = () => {
               className="!w-full sm:!w-auto !py-2 !px-4 text-[14px] !rounded-lg border-taca-border bg-white text-taca-text-main hover:border-taca-primary hover:text-taca-primary cursor-pointer whitespace-nowrap"
             >
               Đổi mật khẩu
+            </Button>
+          </div>
+
+          <div className="pt-4 border-t border-taca-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-semibold text-taca-text-main">Tài khoản Google</h3>
+              <p className="text-[13px] text-taca-text-muted mt-0.5">
+                {googleLinked
+                  ? 'Tài khoản Google đã được liên kết để đăng nhập nhanh.'
+                  : 'Liên kết Google để đăng nhập một chạm bằng cùng địa chỉ email.'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={linkingGoogle || googleLinked}
+              onClick={handleLinkGoogle}
+              className="!w-full sm:!w-auto !py-2 !px-4 text-[14px] !rounded-lg border-taca-border bg-white text-taca-text-main hover:border-taca-primary hover:text-taca-primary cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              {googleLinked ? 'Đã liên kết' : linkingGoogle ? 'Đang liên kết...' : 'Liên kết Google'}
             </Button>
           </div>
         </section>

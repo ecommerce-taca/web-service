@@ -33,29 +33,27 @@ const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
     setError('');
     setSuccessMessage('');
 
-    const cleanCurrent = currentPassword.trim();
-    if (!cleanCurrent) {
+    if (!currentPassword) {
       setError('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
 
-    const cleanNew = newPassword.trim();
-    if (!cleanNew) {
+    if (!newPassword) {
       setError('Vui lòng nhập mật khẩu mới.');
       return;
     }
 
-    if (cleanNew.length < 12 || cleanNew.length > 72) {
+    if (newPassword.length < 12 || newPassword.length > 72) {
       setError('Mật khẩu mới phải có độ dài từ 12 đến 72 ký tự.');
       return;
     }
 
-    if (cleanNew === cleanCurrent) {
+    if (newPassword === currentPassword) {
       setError('Mật khẩu mới không được trùng với mật khẩu hiện tại.');
       return;
     }
 
-    if (cleanNew !== confirmPassword.trim()) {
+    if (newPassword !== confirmPassword) {
       setError('Mật khẩu xác nhận không khớp.');
       return;
     }
@@ -63,9 +61,9 @@ const ChangePasswordModal = ({ isOpen, onClose, onSuccess }) => {
     setLoading(true);
     try {
       await authApi.changePassword({
-        currentPassword: cleanCurrent,
-        oldPassword: cleanCurrent,
-        newPassword: cleanNew
+        currentPassword,
+        oldPassword: currentPassword,
+        newPassword
       });
 
       setSuccessMessage('Đổi mật khẩu thành công!');

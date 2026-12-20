@@ -337,8 +337,44 @@ export default function SellerRegisterPage() {
     );
   }
 
-  // 4.2. Trường hợp đã được phê duyệt (APPROVED) hoặc tài khoản đã có quyền SELLER
-  if (user?.role === 'SELLER' || (registrationStatus.hasShop && registrationStatus.kycStatus === 'APPROVED')) {
+  // 4.1c. Hồ sơ hết hạn nộp (EXPIRED) hoặc gian hàng bị tạm đình chỉ (SUSPENDED)
+  if (registrationStatus.hasShop && registrationStatus.kycStatus === 'EXPIRED') {
+    const shop = registrationStatus.shop;
+    return (
+      <div className="p-6 sm:p-8 space-y-6">
+        <div className="p-6 rounded-2xl bg-amber-50 border border-amber-200 max-w-xl mx-auto space-y-4 text-center">
+          <h2 className="text-[20px] font-black text-slate-900">Hồ sơ đăng ký gian hàng đã hết hạn</h2>
+          <p className="text-[13px] text-slate-600">
+            Hồ sơ KYC của gian hàng <strong>{shop?.name}</strong> đã quá thời hạn hiệu lực. Bạn có thể vào lại trang hoàn thiện hồ sơ để tải mới giấy tờ và nộp lại xét duyệt.
+          </p>
+          <a
+            href={getSellerUrl('/seller/onboarding')}
+            className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-xl font-bold text-[13px] shadow-sm transition-colors no-underline inline-flex items-center gap-1.5"
+          >
+            <span>Nộp lại hồ sơ gian hàng</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (registrationStatus.hasShop && registrationStatus.kycStatus === 'SUSPENDED') {
+    const shop = registrationStatus.shop;
+    return (
+      <div className="p-6 sm:p-8 space-y-6">
+        <div className="p-6 rounded-2xl bg-rose-50 border border-rose-200 max-w-xl mx-auto space-y-3 text-center">
+          <h2 className="text-[20px] font-black text-rose-900">Gian hàng đang tạm đình chỉ</h2>
+          <p className="text-[13px] text-rose-800">
+            Gian hàng <strong>{shop?.name}</strong> hiện đang ở trạng thái tạm đình chỉ. Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để được kiểm tra và mở lại.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 4.2. Trường hợp đã được phê duyệt (APPROVED)
+  if (registrationStatus.hasShop && registrationStatus.kycStatus === 'APPROVED') {
     const shop = registrationStatus.shop || { name: user?.full_name || 'của bạn' };
     return (
       <div className="p-8 space-y-6 text-center">

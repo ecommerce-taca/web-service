@@ -19,6 +19,7 @@ export default function AdminAuditLogsPage() {
   const {
     scope,
     setScope,
+    canViewSystemAudit,
     loading,
     error,
     search,
@@ -125,22 +126,24 @@ export default function AdminAuditLogsPage() {
             <span>Kiểm toán Catalog</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setScope('SYSTEM');
-              setActionFilter('ALL');
-              setPage(1);
-            }}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
-              scope === 'SYSTEM'
-                ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Kiểm toán Hệ thống & KYC</span>
-          </button>
+          {canViewSystemAudit && (
+            <button
+              type="button"
+              onClick={() => {
+                setScope('SYSTEM');
+                setActionFilter('ALL');
+                setPage(1);
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border ${
+                scope === 'SYSTEM'
+                  ? 'bg-[#0A68FF] text-white border-[#0A68FF] shadow-xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>Kiểm toán Hệ thống & KYC</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

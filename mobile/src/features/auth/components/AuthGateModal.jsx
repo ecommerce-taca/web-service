@@ -1,13 +1,12 @@
 import { useRouter } from 'expo-router';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { Mail, ShoppingCart, X } from 'lucide-react-native';
-import { BrandLogo, Button, GoogleLogo } from '../../../components/ui';
+import { BrandLogo, Button } from '../../../components/ui';
 
 export function AuthGateModal({
   visible,
   context,
   onClose,
-  onGooglePress,
 }) {
   const router = useRouter();
 
@@ -78,12 +77,6 @@ export function AuthGateModal({
           </Text>
 
           <View className="mt-5 gap-3">
-            <Button
-              title="Tiếp tục với Google"
-              variant="outline"
-              onPress={onGooglePress || handleOpenLogin}
-              icon={<GoogleLogo size={18} />}
-            />
             <Button
               title="Đăng nhập bằng Email / SĐT"
               variant="primary"

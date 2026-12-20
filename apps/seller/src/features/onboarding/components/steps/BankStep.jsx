@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import { Check, AlertTriangle, ClipboardList, ArrowLeft, ArrowRight, Clock } from 'lucide-react';
 import { Button } from '@taca/ui-components';
-import { VIETNAM_BANK_CATALOG } from '../../../../services/seller-shop.api';
+import { getAvailableBankCatalog } from '../../../../services/seller-shop.api';
 
 export default function BankStep({
   bankForm,
@@ -16,6 +16,7 @@ export default function BankStep({
   onBackToWarehouse,
   onSubmitKyc
 }) {
+  const bankCatalog = getAvailableBankCatalog();
   return (
     <div className="space-y-8 max-w-3xl">
       <form onSubmit={onSaveBank} className="space-y-6 text-[13px]">
@@ -55,7 +56,7 @@ export default function BankStep({
               id="onb-bank-code"
               value={bankForm.bank_code}
               onChange={(e) => {
-                const b = VIETNAM_BANK_CATALOG.find((x) => x.code === e.target.value);
+                const b = bankCatalog.find((x) => x.code === e.target.value);
                 setBankForm({
                   ...bankForm,
                   bank_code: e.target.value,
@@ -64,7 +65,7 @@ export default function BankStep({
               }}
               className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-[#4F46E5]"
             >
-              {VIETNAM_BANK_CATALOG.map((b) => (
+              {bankCatalog.map((b) => (
                 <option key={b.code} value={b.code}>
                   {b.name} ({b.code})
                 </option>

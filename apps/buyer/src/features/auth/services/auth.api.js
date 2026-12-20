@@ -351,6 +351,35 @@ export const authApi = {
   },
 
   /**
+   * Liên kết tài khoản Google với tài khoản hiện tại: POST /auth/identities/google/link
+   * Yêu cầu Bearer JWT và Google ID Token.
+   */
+  linkGoogleIdentity: async (idToken) => {
+    if (isMockMode()) {
+      await delay(400);
+      return {
+        data: {
+          provider: 'GOOGLE',
+          linked: true,
+        },
+      };
+    }
+
+    if (typeof idToken !== 'string' || !idToken.trim()) {
+      throw new Error('Không nhận được Google ID Token. Vui lòng thử lại.');
+    }
+
+    if (idToken.startsWith('mock_google_id_token')) {
+      throw new Error('Không được sử dụng Mock Google Token khi kết nối Backend thật.');
+    }
+
+    const response = await apiClient.post('/auth/identities/google/link', {
+      id_token: idToken.trim(),
+    });
+    return response;
+  },
+
+  /**
    * Đăng ký tài khoản: POST /auth/signup
    * Tạo tài khoản với email_verified: false và gửi link kích hoạt đến email
    */
@@ -675,8 +704,8 @@ export const authApi = {
    * @param {{ currentPassword?: string, oldPassword?: string, newPassword: string }}
    */
   changePassword: async ({ currentPassword, oldPassword, newPassword }) => {
-    const cleanOld = String(currentPassword || oldPassword || '').trim();
-    const cleanNew = String(newPassword || '').trim();
+    const cleanOld = String(currentPassword ?? oldPassword ?? '');
+    const cleanNew = String(newPassword ?? '');
 
     if (isMockMode()) {
       await delay(500);

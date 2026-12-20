@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import { Check } from 'lucide-react';
 import { Button } from '@taca/ui-components';
-import { VIETNAM_BANK_CATALOG } from '../../../../services/seller-shop.api';
+import { getAvailableBankCatalog } from '../../../../services/seller-shop.api';
 
 /**
  * Tab 3: Tài khoản ngân hàng nhận tiền đối soát
@@ -11,8 +11,10 @@ export default function PaymentTab({
   bankForm,
   setBankForm,
   saving,
+  readOnly = false,
   onSaveBank
 }) {
+  const bankCatalog = getAvailableBankCatalog();
   return (
     <form onSubmit={onSaveBank} className="space-y-6 text-[13px]">
       <div>
@@ -42,85 +44,93 @@ export default function PaymentTab({
         </div>
       )}
 
-      <div className="space-y-4 pt-2">
-        <h3 className="font-bold text-slate-800 text-[14px]">Cập nhật tài khoản thụ hưởng</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div className="sm:col-span-2">
-            <label htmlFor="settings-bank-code" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Ngân hàng thụ hưởng <span className="text-rose-600">*</span>
-            </label>
-            <select
-              id="settings-bank-code"
-              value={bankForm.bank_code}
-              onChange={(e) => {
-                const b = VIETNAM_BANK_CATALOG.find((x) => x.code === e.target.value);
-                setBankForm({
-                  ...bankForm,
-                  bank_code: e.target.value,
-                  bank_name: b ? b.name : '',
-                });
-              }}
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-            >
-              {VIETNAM_BANK_CATALOG.map((b) => (
-                <option key={b.code} value={b.code}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="settings-bank-number" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Số tài khoản (8–20 chữ số) <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="settings-bank-number"
-              type="text"
-              required
-              minLength={8}
-              maxLength={20}
-              value={bankForm.account_number}
-              onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value.replace(/\D/g, '') })}
-              placeholder="Nhập 8–20 chữ số"
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="settings-bank-holder" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
-              Tên chủ tài khoản (viết hoa không dấu) <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="settings-bank-holder"
-              type="text"
-              required
-              value={bankForm.account_name}
-              onChange={(e) => setBankForm({ ...bankForm, account_name: e.target.value.toUpperCase() })}
-              placeholder="VD: NGUYEN VAN A"
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="inline-flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={Boolean(bankForm.confirm_account_name)}
-                onChange={(e) => setBankForm({ ...bankForm, confirm_account_name: e.target.checked })}
-                className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
-              />
-              <span>Tôi xác nhận tên chủ tài khoản khớp với chủ thể đăng ký gian hàng.</span>
-            </label>
-          </div>
+      {readOnly ? (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-[12px] text-amber-900 leading-relaxed">
+          Tài khoản ngân hàng thụ hưởng đã được khóa sau khi gian hàng được phê duyệt hoạt động (theo quy chuẩn bảo mật đối soát T+2). Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để xác minh khi cần thay đổi tài khoản nhận tiền.
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="space-y-4 pt-2">
+            <h3 className="font-bold text-slate-800 text-[14px]">Cập nhật tài khoản thụ hưởng</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="sm:col-span-2">
+                <label htmlFor="settings-bank-code" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+                  Ngân hàng thụ hưởng <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  id="settings-bank-code"
+                  value={bankForm.bank_code}
+                  onChange={(e) => {
+                    const b = bankCatalog.find((x) => x.code === e.target.value);
+                    setBankForm({
+                      ...bankForm,
+                      bank_code: e.target.value,
+                      bank_name: b ? b.name : '',
+                    });
+                  }}
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+                >
+                  {bankCatalog.map((b) => (
+                    <option key={b.code} value={b.code}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-      <div className="pt-4 border-t border-slate-200 flex justify-end">
-        <Button type="submit" variant="primary" loading={saving}>
-          {saving ? 'Đang lưu...' : 'Lưu tài khoản ngân hàng'}
-        </Button>
-      </div>
+              <div>
+                <label htmlFor="settings-bank-number" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+                  Số tài khoản (8–20 chữ số) <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="settings-bank-number"
+                  type="text"
+                  required
+                  minLength={8}
+                  maxLength={20}
+                  value={bankForm.account_number}
+                  onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value.replace(/\D/g, '') })}
+                  placeholder="Nhập 8–20 chữ số"
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="settings-bank-holder" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">
+                  Tên chủ tài khoản (viết hoa không dấu) <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="settings-bank-holder"
+                  type="text"
+                  required
+                  value={bankForm.account_name}
+                  onChange={(e) => setBankForm({ ...bankForm, account_name: e.target.value.toUpperCase() })}
+                  placeholder="VD: NGUYEN VAN A"
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="inline-flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(bankForm.confirm_account_name)}
+                    onChange={(e) => setBankForm({ ...bankForm, confirm_account_name: e.target.checked })}
+                    className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+                  />
+                  <span>Tôi xác nhận tên chủ tài khoản khớp với chủ thể đăng ký gian hàng.</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 flex justify-end">
+            <Button type="submit" variant="primary" loading={saving}>
+              {saving ? 'Đang lưu...' : 'Lưu tài khoản ngân hàng'}
+            </Button>
+          </div>
+        </>
+      )}
     </form>
   );
 }
@@ -141,5 +151,6 @@ PaymentTab.propTypes = {
   }).isRequired,
   setBankForm: PropTypes.func.isRequired,
   saving: PropTypes.bool.isRequired,
+  readOnly: PropTypes.bool,
   onSaveBank: PropTypes.func.isRequired,
 };

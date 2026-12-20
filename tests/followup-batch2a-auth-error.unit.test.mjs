@@ -276,13 +276,15 @@ describe('Follow-up Batch 2A – B2-01 Auth Error Normalization', () => {
     assert.equal(getAuthErrorMessage(makeAxiosErr(400, {}), 'resend'), 'Không thể gửi lại email xác thực. Vui lòng thử lại sau.');
     assert.equal(getAuthErrorMessage(makeAxiosErr(400, {}), 'unknown_ctx'), 'Đã có lỗi xảy ra. Vui lòng thử lại sau.');
 
-    // 8. AuthModal.jsx wires both GIS callback and completeGoogleLogin to executeGoogleLogin without `||` fallback
+    // 8. AuthModal.jsx wires Google login callbacks to shared executeGoogleLogin handler without `||` fallback
     const authModalSrc = fs.readFileSync(
       new URL('../apps/buyer/src/features/auth/components/AuthModal.jsx', import.meta.url),
       'utf8'
     );
-    const matches = authModalSrc.match(/executeGoogleLogin\(/g) || [];
-    assert.equal(matches.length, 2, 'Both Google login callbacks must invoke executeGoogleLogin');
+    const executeMatches = authModalSrc.match(/executeGoogleLogin\(/g) || [];
+    const handlerInvocations = authModalSrc.match(/googleCredentialHandlerRef\.current\?\.\(/g) || [];
+    assert.ok(executeMatches.length >= 1, 'AuthModal must invoke executeGoogleLogin');
+    assert.equal(handlerInvocations.length, 2, 'Both GIS initialize callbacks must delegate to googleCredentialHandlerRef');
     assert.doesNotMatch(authModalSrc, /getAuthErrorMessage\(err,\s*'google'\)\s*\|\|/);
   });
 
