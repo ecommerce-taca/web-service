@@ -484,4 +484,35 @@ describe('Phase 3B – Seller Finance Correctness & Export', () => {
       assert.ok(entry.message.length > 5);
     }
   });
+
+  it('derives ACTIVE / SCHEDULED / SUPERSEDED statuses per scope+category from effective_from', async () => {
+    const { computeVersionStatuses, flattenCategoryOptions } = await import(
+      '../apps/admin/src/features/finance/utils/feeTaxVersioning.js'
+    );
+    const nowMs = Date.parse('2026-06-15T00:00:00Z');
+    const result = computeVersionStatuses(
+      [
+        { id: 'p-old', scope: 'PLATFORM', category_id: null, rate_bps: 400, effective_from: '2025-01-01T00:00:00Z' },
+        { id: 'p-now', scope: 'PLATFORM', category_id: null, rate_bps: 500, effective_from: '2026-01-01T00:00:00Z' },
+        { id: 'p-fut', scope: 'PLATFORM', category_id: null, rate_bps: 600, effective_from: '2027-01-01T00:00:00Z' },
+        { id: 'c-now', scope: 'CATEGORY', category_id: 'cat-1', rate_bps: 450, effective_from: '2026-03-01T00:00:00Z' },
+      ],
+      nowMs
+    );
+    const statusById = Object.fromEntries(result.map((r) => [r.id, r.version_status]));
+    assert.deepEqual(statusById, {
+      'p-old': 'SUPERSEDED',
+      'p-now': 'ACTIVE',
+      'p-fut': 'SCHEDULED',
+      'c-now': 'ACTIVE',
+    });
+
+    const flat = flattenCategoryOptions([
+      { id: 'c1', name: 'Điện tử', children: [{ category_id: 'c2', name: 'Điện thoại' }] },
+    ]);
+    assert.deepEqual(flat, [
+      { id: 'c1', name: 'Điện tử' },
+      { id: 'c2', name: 'Điện tử › Điện thoại' },
+    ]);
+  });
 });

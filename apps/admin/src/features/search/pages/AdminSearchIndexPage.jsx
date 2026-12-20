@@ -1,16 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   RefreshCw,
-  Database,
   AlertTriangle,
   Play,
   XCircle,
   CheckCircle2,
   Clock,
-  Layers,
   Zap,
   History,
   ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { AlertBanner, Button, useToast } from '@taca/ui-components';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
@@ -20,28 +21,28 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 
 const REINDEX_MODES = [
   {
-    id: 'INDEX_COPY',
-    title: 'Đồng bộ nhanh (Sao chép từ chỉ mục hiện tại)',
+    id: 'KAFKA_REPLAY',
+    title: 'Khôi phục sản phẩm thiếu, sai giá hoặc lệch tồn kho',
     description:
-      'Tạo bản chỉ mục mới trực tiếp từ dữ liệu tìm kiếm hiện có. Thời gian chạy nhanh, phù hợp khi cần cập nhật cấu trúc bộ lọc hoặc sắp xếp.',
-    badge: 'Khuyên dùng',
-    icon: Zap,
+      'Quét lại dữ liệu từ kho sản phẩm gốc để cập nhật đầy đủ sản phẩm mới đăng, giá bán và tồn kho lên thanh tìm kiếm.',
+    badge: 'Khuyên dùng khi có lỗi',
+    icon: History,
   },
   {
-    id: 'KAFKA_REPLAY',
-    title: 'Đồng bộ toàn bộ (Phát lại từ lịch sử sự kiện)',
+    id: 'INDEX_COPY',
+    title: 'Làm mới bộ lọc & tối ưu tìm kiếm nhanh',
     description:
-      'Đọc lại toàn bộ sự kiện thay đổi sản phẩm từ hệ thống gốc. Dùng khi phát hiện sản phẩm bị thiếu, sai giá hoặc lệch tồn kho trên trang tìm kiếm.',
-    badge: 'Khôi phục sâu',
-    icon: History,
+      'Tạo lại bản tìm kiếm nhanh từ dữ liệu hiện có. Phù hợp sau khi chỉnh sửa danh mục, thuộc tính lọc hoặc sắp xếp.',
+    badge: 'Chạy nhanh',
+    icon: Zap,
   },
 ];
 
 const QUICK_REASONS = [
   'Khắc phục sản phẩm mới đăng chưa hiển thị trên tìm kiếm',
-  'Đồng bộ lại giá và tồn kho bị lệch sau chiến dịch khuyến mãi',
-  'Cập nhật cấu trúc bộ lọc và thuộc tính ngành hàng mới',
-  'Xử lý tồn đọng sự kiện lỗi trên hệ thống tìm kiếm',
+  'Đồng bộ lại giá và tồn kho bị lệch sau khuyến mãi',
+  'Cập nhật bộ lọc và thuộc tính danh mục mới',
+  'Xử lý các sự cố đồng bộ tìm kiếm bị lỗi',
 ];
 
 const REINDEX_STATE_VI = {
@@ -58,9 +59,10 @@ export default function AdminSearchIndexPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [source, setSource] = useState('INDEX_COPY');
+  const [source, setSource] = useState('KAFKA_REPLAY');
   const [mappingVersion, setMappingVersion] = useState('');
   const [reason, setReason] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [activeJob, setActiveJob] = useState(null);
 
   const [pendingAction, setPendingAction] = useState(null); // 'REINDEX' | 'CANCEL'
@@ -95,11 +97,12 @@ export default function AdminSearchIndexPage() {
   const handleRequestReindex = (e) => {
     e.preventDefault();
     if (!reason.trim() || reason.trim().length < 3) {
-      toast.error('Vui lòng nhập hoặc chọn lý do đồng bộ lại (tối thiểu 3 ký tự).');
+      toast.error('Vui lòng chọn hoặc nhập ngắn gọn lý do đồng bộ (tối thiểu 3 ký tự).');
       return;
     }
-    if (!mappingVersion || Number.isNaN(Number(mappingVersion))) {
-      toast.error('Vui lòng kiểm tra phiên bản cấu trúc chỉ mục hợp lệ.');
+    const resolvedVersion = Number(mappingVersion || status?.mapping_version || 1);
+    if (!Number.isFinite(resolvedVersion) || resolvedVersion < 1) {
+      toast.error('Phiên bản cấu trúc kỹ thuật không hợp lệ.');
       return;
     }
     setPendingAction('REINDEX');
@@ -116,10 +119,11 @@ export default function AdminSearchIndexPage() {
     setSubmitting(true);
     try {
       if (pendingAction === 'REINDEX') {
+        const resolvedVersion = Number(mappingVersion || status?.mapping_version || 1);
         const res = await adminSearchApi.triggerReindex(
           {
             source,
-            mapping_version: Number(mappingVersion),
+            mapping_version: resolvedVersion,
             reason: reason.trim(),
           },
           stepUpToken
@@ -127,11 +131,11 @@ export default function AdminSearchIndexPage() {
         const job = res?.data ?? res;
         setActiveJob(job);
         setReason('');
-        toast.success('Đã khởi chạy tác vụ đồng bộ lại chỉ mục tìm kiếm.');
+        toast.success('Đã bắt đầu đồng bộ lại dữ liệu tìm kiếm.');
         loadStatus();
       } else if (pendingAction === 'CANCEL' && activeJob?.job_id) {
         await adminSearchApi.cancelReindexJob(activeJob.job_id, stepUpToken);
-        toast.success('Đã gửi yêu cầu dừng tác vụ đồng bộ.');
+        toast.success('Đã gửi yêu cầu dừng đồng bộ.');
         const refreshed = await adminSearchApi.getReindexJob(activeJob.job_id);
         setActiveJob(refreshed?.data ?? refreshed);
         loadStatus();
@@ -171,30 +175,14 @@ export default function AdminSearchIndexPage() {
   return (
     <div className="space-y-5">
       <AdminPageGuide
-        title="Chỉ mục tìm kiếm dùng để làm gì?"
-        description="Hệ thống tìm kiếm lưu bản sao tối ưu của toàn bộ sản phẩm để người mua tìm kiếm nhanh trong tích tắc. Trang này giúp bạn theo dõi xem dữ liệu tìm kiếm có đang khớp với kho sản phẩm hay không và chạy đồng bộ lại khi cần."
-        items={[
-          {
-            label: 'Theo dõi độ trễ & lỗi đồng bộ',
-            detail: 'Kiểm tra số sản phẩm đang hiển thị trên thanh tìm kiếm, lượng cập nhật đang chờ xử lý và sự kiện bị lỗi.',
-            tone: 'positive',
-          },
-          {
-            label: 'Khi nào cần đồng bộ lại?',
-            detail: 'Chạy đồng bộ khi sản phẩm mới/sửa giá không hiện trên tìm kiếm, hoặc sau khi thay đổi cấu trúc bộ lọc ngành hàng.',
-            tone: 'warning',
-          },
-          {
-            label: 'An toàn, không gián đoạn sàn',
-            detail: 'Hệ thống tạo chỉ mục mới song song rồi tự động chuyển đổi, yêu cầu xác thực 2FA để tránh thao tác nhầm.',
-          },
-        ]}
+        title="Khi nào cần dùng trang Đồng bộ tìm kiếm?"
+        description="Bình thường hệ thống tự động cập nhật sản phẩm mới và giá bán lên thanh tìm kiếm trong vài giây. Bạn chỉ cần thao tác tại đây khi người mua phản ánh tìm không ra sản phẩm, thấy giá/tồn kho cũ, hoặc khi hệ thống báo có sự cố đồng bộ."
       />
 
       {error && (
         <AlertBanner
           variant="error"
-          title="Không thể kết nối máy chủ tìm kiếm"
+          title="Không thể kết nối dịch vụ tìm kiếm"
           message={error}
           action={
             <Button type="button" variant="outline" size="sm" onClick={loadStatus}>
@@ -226,13 +214,13 @@ export default function AdminSearchIndexPage() {
             <div>
               <div className="text-[14px] font-extrabold">
                 {healthLevel === 'error'
-                  ? `Phát hiện ${dlq.toLocaleString('vi-VN')} sự kiện đồng bộ lỗi cần kiểm tra`
+                  ? `Có ${dlq.toLocaleString('vi-VN')} sự cố đồng bộ — nên chạy đồng bộ lại bên dưới`
                   : healthLevel === 'warning'
-                  ? `Đang có ${lag.toLocaleString('vi-VN')} thay đổi sản phẩm chờ đồng bộ`
-                  : 'Hệ thống tìm kiếm đang hoạt động ổn định'}
+                  ? `Đang có ${lag.toLocaleString('vi-VN')} thay đổi sản phẩm chờ cập nhật`
+                  : 'Thanh tìm kiếm đang hoạt động bình thường (không cần thao tác)'}
               </div>
               <p className="text-[12px] opacity-85 m-0 mt-0.5">
-                Cập nhật dữ liệu gần nhất:{' '}
+                Lần cập nhật gần nhất:{' '}
                 <strong>
                   {status.last_event_at ? new Date(status.last_event_at).toLocaleString('vi-VN') : 'Chưa ghi nhận'}
                 </strong>
@@ -242,20 +230,20 @@ export default function AdminSearchIndexPage() {
 
           <Button type="button" variant="outline" size="sm" onClick={loadStatus} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Làm mới trạng thái
+            Kiểm tra lại
           </Button>
         </div>
       )}
 
-      {/* Human-friendly Metric Cards */}
+      {/* 3 Human-friendly Metric Cards */}
       {loading && !status ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
-          {[1, 2, 3, 4].map((i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-pulse">
+          {[1, 2, 3].map((i) => (
             <div key={i} className="h-28 bg-white rounded-2xl border border-slate-200" />
           ))}
         </div>
       ) : status ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
             <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               Sản phẩm trên tìm kiếm
@@ -270,173 +258,185 @@ export default function AdminSearchIndexPage() {
 
           <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
             <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Thay đổi đang chờ đồng bộ
+              Thay đổi chờ cập nhật
             </div>
             <div className={`text-[26px] font-black mt-1 ${lag > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
               {lag.toLocaleString('vi-VN')}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">
-              {lag === 0 ? 'Dữ liệu đã đồng bộ tức thì' : 'Đang tự động xử lý từ hàng đợi'}
-            </div>
-          </div>
-
-          <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Sự kiện đồng bộ bị lỗi
-            </div>
-            <div className={`text-[26px] font-black mt-1 ${dlq > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-              {dlq.toLocaleString('vi-VN')}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1">
-              {dlq === 0 ? 'Không có bản ghi lỗi' : 'Nên chạy đồng bộ toàn bộ để khôi phục'}
+              {lag === 0 ? 'Dữ liệu đang khớp tức thì' : 'Hệ thống đang tự động cập nhật'}
             </div>
           </div>
 
           <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                Trạng thái chỉ mục
+                Sự cố đồng bộ
               </span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${currentStateInfo.badge}`}>
                 {currentStateInfo.label}
               </span>
             </div>
-            <div className="text-[14px] font-bold text-slate-900 mt-2 flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
-              <span>Phiên bản cấu trúc v{status.mapping_version ?? '—'}</span>
+            <div className={`text-[26px] font-black mt-1 ${dlq > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+              {dlq.toLocaleString('vi-VN')}
             </div>
-            <div className="text-[11px] text-slate-400 font-mono truncate mt-1" title={status.active_index}>
-              {status.active_index || '—'}
+            <div className="text-[11px] text-slate-400 mt-1">
+              {dlq === 0 ? 'Không có bản ghi lỗi' : 'Khuyên chạy khôi phục dữ liệu bên dưới'}
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* Reindex Control Panel */}
+      {/* Scenario-driven Reindex Form */}
       <form
         onSubmit={handleRequestReindex}
         className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5 shadow-2xs"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0A68FF] flex items-center justify-center shrink-0">
-              <Database className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="text-[16px] font-extrabold text-slate-900 m-0">
-                Chạy đồng bộ lại dữ liệu tìm kiếm
-              </h2>
-              <p className="text-[12px] text-slate-500 m-0 mt-0.5">
-                Chọn chế độ phù hợp và ghi rõ lý do để lưu vào nhật ký vận hành.
-              </p>
-            </div>
+          <div>
+            <h2 className="text-[16px] font-extrabold text-slate-900 m-0">
+              Khắc phục lệch dữ liệu tìm kiếm
+            </h2>
+            <p className="text-[12px] text-slate-500 m-0 mt-0.5">
+              Quá trình chạy ngầm không làm gián đoạn khách mua hàng. Chọn đúng tình huống bạn gặp phải:
+            </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold self-start sm:self-auto">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold self-start sm:self-auto shrink-0">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            Yêu cầu xác thực 2FA
+            Bảo vệ bằng 2FA
           </span>
         </div>
 
         {/* Mode Selection Cards */}
-        <div className="space-y-2">
-          <div className="text-[12px] font-bold text-slate-700">1. Chọn phương thức đồng bộ</div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {REINDEX_MODES.map((mode) => {
-              const Icon = mode.icon;
-              const selected = source === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setSource(mode.id)}
-                  className={`text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
-                    selected
-                      ? 'border-[#0A68FF] bg-blue-50/50 ring-2 ring-[#0A68FF]/15'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {REINDEX_MODES.map((mode) => {
+            const Icon = mode.icon;
+            const selected = source === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setSource(mode.id)}
+                className={`text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
+                  selected
+                    ? 'border-[#0A68FF] bg-blue-50/50 ring-2 ring-[#0A68FF]/15'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    selected ? 'bg-[#0A68FF] text-white' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                      selected ? 'bg-[#0A68FF] text-white' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[13px] font-bold text-slate-900">{mode.title}</span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        selected ? 'bg-[#0A68FF] text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {mode.badge}
+                    </span>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[13px] font-bold text-slate-900">{mode.title}</span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          selected ? 'bg-[#0A68FF] text-white' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {mode.badge}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-slate-500 mt-1 mb-0 leading-relaxed">
-                      {mode.description}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
+                  <p className="text-[12px] text-slate-500 mt-1 mb-0 leading-relaxed">
+                    {mode.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Reason Input */}
+        <div className="space-y-2 text-[13px]">
+          <label htmlFor="reindex-reason" className="block text-[12px] font-bold text-slate-700">
+            Lý do chạy đồng bộ (lưu vào nhật ký quản trị) <span className="text-rose-600">*</span>
+          </label>
+          <input
+            id="reindex-reason"
+            type="text"
+            required
+            minLength={3}
+            maxLength={200}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Chọn nhanh lý do bên dưới hoặc mô tả ngắn tình huống..."
+            className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0A68FF]"
+          />
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {QUICK_REASONS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => setReason(chip)}
+                className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#0A68FF] text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
+              >
+                + {chip}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Reason & Mapping Version */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 text-[13px]">
-          <div className="lg:col-span-3 space-y-2">
-            <label htmlFor="reindex-reason" className="block text-[12px] font-bold text-slate-700">
-              2. Lý do chạy đồng bộ *
-            </label>
-            <input
-              id="reindex-reason"
-              type="text"
-              required
-              minLength={3}
-              maxLength={200}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Mô tả ngắn lý do cần đồng bộ lại dữ liệu tìm kiếm..."
-              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0A68FF]"
-            />
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {QUICK_REASONS.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => setReason(chip)}
-                  className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#0A68FF] text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
-                >
-                  + {chip}
-                </button>
-              ))}
+        {/* Collapsible Technical Options */}
+        <div className="border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Cấu hình kỹ thuật nâng cao (mặc định tự động)</span>
+            {showAdvanced ? (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-3 p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 text-[12px]">
+              <div>
+                <label htmlFor="mapping-version" className="block font-bold text-slate-700 mb-1">
+                  Phiên bản cấu trúc (Mapping)
+                </label>
+                <input
+                  id="mapping-version"
+                  type="number"
+                  min={1}
+                  required
+                  value={mappingVersion}
+                  onChange={(e) => setMappingVersion(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none focus:border-[#0A68FF]"
+                />
+                <p className="text-[11px] text-slate-500 mt-1 mb-0">
+                  Giữ nguyên nếu không nâng cấp schema.
+                </p>
+              </div>
+              <div>
+                <div className="font-bold text-slate-700 mb-1">Chỉ mục đang phục vụ</div>
+                <div className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-700 truncate">
+                  {status?.active_index || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold text-slate-700 mb-1">Tên bí danh đọc (Alias)</div>
+                <div className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-700 truncate">
+                  {status?.alias || '—'}
+                </div>
+              </div>
             </div>
-          </div>
-
-          <div>
-            <label htmlFor="mapping-version" className="block text-[12px] font-bold text-slate-700 mb-2">
-              Phiên bản cấu trúc
-            </label>
-            <input
-              id="mapping-version"
-              type="number"
-              min={1}
-              required
-              value={mappingVersion}
-              onChange={(e) => setMappingVersion(e.target.value)}
-              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-900 font-semibold focus:outline-none focus:border-[#0A68FF]"
-            />
-            <p className="text-[11px] text-slate-400 mt-1 mb-0">
-              Tự động điền theo cấu hình hiện hành.
-            </p>
-          </div>
+          )}
         </div>
 
-        <div className="flex justify-end pt-2 border-t border-slate-100">
+        <div className="flex justify-end pt-1">
           <Button type="submit" variant="primary" disabled={submitting}>
             <Play className="w-4 h-4 mr-1.5" aria-hidden="true" />
-            {submitting ? 'Đang khởi chạy...' : 'Bắt đầu đồng bộ lại'}
+            {submitting ? 'Đang khởi chạy...' : 'Đồng bộ lại dữ liệu tìm kiếm'}
           </Button>
         </div>
       </form>
@@ -449,14 +449,16 @@ export default function AdminSearchIndexPage() {
               <span className="text-[11px] font-bold uppercase text-slate-500">
                 Tiến trình đồng bộ gần nhất
               </span>
-              <div className="flex items-center gap-2 mt-1">
-                <span className="font-mono font-bold text-slate-900 text-[13px]">{activeJob.job_id}</span>
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                     (REINDEX_STATE_VI[activeJob.state] || REINDEX_STATE_VI.IDLE).badge
                   }`}
                 >
                   {(REINDEX_STATE_VI[activeJob.state] || { label: activeJob.state }).label}
+                </span>
+                <span className="text-[12px] text-slate-500">
+                  Mã tác vụ: <strong className="font-mono text-slate-700">{activeJob.job_id}</strong>
                 </span>
               </div>
             </div>
@@ -468,35 +470,40 @@ export default function AdminSearchIndexPage() {
               {activeJob.state === 'RUNNING' && (
                 <Button type="button" variant="danger" size="sm" onClick={handleRequestCancel}>
                   <XCircle className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                  Dừng tác vụ
+                  Dừng đồng bộ
                 </Button>
               )}
             </div>
           </div>
 
-          {jobTotal > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[12px] font-semibold text-slate-600">
-                <span>Tiến độ xử lý sản phẩm</span>
-                <span>
-                  {jobProcessed.toLocaleString('vi-VN')} / {jobTotal.toLocaleString('vi-VN')} ({jobProgressPercent}%)
-                </span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[12px] font-semibold text-slate-600">
+              <span>Tiến độ xử lý sản phẩm</span>
+              <span>
+                {jobTotal > 0
+                  ? `${jobProcessed.toLocaleString('vi-VN')} / ${jobTotal.toLocaleString('vi-VN')} (${jobProgressPercent}%)`
+                  : activeJob.state === 'RUNNING'
+                  ? 'Đang chuẩn bị và quét dữ liệu...'
+                  : `${jobProcessed.toLocaleString('vi-VN')} sản phẩm`}
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              {jobTotal > 0 ? (
                 <div
                   className="h-full bg-[#0A68FF] transition-all duration-300"
                   style={{ width: `${jobProgressPercent}%` }}
                 />
-              </div>
+              ) : activeJob.state === 'RUNNING' ? (
+                <div className="h-full w-1/3 bg-[#0A68FF] rounded-full animate-pulse" />
+              ) : (
+                <div className="h-full w-full bg-emerald-500" />
+              )}
             </div>
-          )}
+          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-[12px] text-slate-600 pt-1">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[12px] text-slate-600">
             <div>
-              Chỉ mục đích: <strong className="font-mono text-slate-900">{activeJob.target_index || '—'}</strong>
-            </div>
-            <div>
-              Đã xử lý: <strong className="text-emerald-700">{jobProcessed.toLocaleString('vi-VN')}</strong>
+              Đã đồng bộ: <strong className="text-emerald-700">{jobProcessed.toLocaleString('vi-VN')}</strong>
             </div>
             <div>
               Bản ghi lỗi:{' '}
@@ -504,6 +511,11 @@ export default function AdminSearchIndexPage() {
                 {Number(activeJob.failed_count || 0).toLocaleString('vi-VN')}
               </strong>
             </div>
+            {showAdvanced && activeJob.target_index && (
+              <div>
+                Chỉ mục đích: <strong className="font-mono text-slate-700">{activeJob.target_index}</strong>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -516,7 +528,7 @@ export default function AdminSearchIndexPage() {
         }}
         onSuccess={handleMfaSuccess}
         title={pendingAction === 'CANCEL' ? 'Xác thực 2FA Dừng đồng bộ' : 'Xác thực 2FA Đồng bộ tìm kiếm'}
-        description="Thao tác thay đổi dữ liệu chỉ mục tìm kiếm toàn sàn yêu cầu xác thực 2FA Step-Up."
+        description="Thao tác đồng bộ lại dữ liệu tìm kiếm toàn sàn yêu cầu xác thực 2FA."
       />
     </div>
   );
