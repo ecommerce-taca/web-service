@@ -267,14 +267,17 @@ export default function WarehouseTab({
                 <button
                   key={carrier}
                   type="button"
+                  disabled={readOnly}
+                  aria-pressed={isSelected}
                   onClick={() => {
+                    if (readOnly) return;
                     if (isSelected) {
                       setCarrierPreferences(carrierPreferences.filter((c) => c !== carrier));
                     } else {
                       setCarrierPreferences([...carrierPreferences, carrier]);
                     }
                   }}
-                  className={`p-3 rounded-lg border text-left font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                  className={`p-3 rounded-lg border text-left font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                     isSelected
                       ? 'bg-indigo-50 border-[#4F46E5] text-[#4F46E5]'
                       : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'

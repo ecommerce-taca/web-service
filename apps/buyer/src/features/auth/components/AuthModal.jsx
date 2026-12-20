@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, Check, Mail } from 'lucide-react';
+import { Loader2, Check, Mail, ArrowLeft } from 'lucide-react';
 import { Modal, Input, Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
@@ -293,8 +293,9 @@ const AuthModal = () => {
       if (!emailRegex.test(trimmedId)) return 'Email không đúng định dạng.';
       return null;
     }
+    const compactPhone = trimmedId.replace(/\s+/g, '');
     const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(trimmedId)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
     return null;
   };
 
@@ -306,10 +307,10 @@ const AuthModal = () => {
   };
 
   const validatePhoneOnly = (phone) => {
-    const trimmedPhone = phone.trim();
-    if (!trimmedPhone) return null; // Không bắt buộc
+    const compactPhone = phone.trim().replace(/\s+/g, '');
+    if (!compactPhone) return null; // Không bắt buộc
     const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(trimmedPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
     return null;
   };
 
@@ -343,8 +344,11 @@ const AuthModal = () => {
     setLoading(true);
     setVerifiedBanner('');
     let finalIdentifier = identifier.trim();
-    if (!finalIdentifier.includes('@') && finalIdentifier.startsWith('0')) {
-      finalIdentifier = '+84' + finalIdentifier.slice(1);
+    if (!finalIdentifier.includes('@')) {
+      finalIdentifier = finalIdentifier.replace(/\s+/g, '');
+      if (finalIdentifier.startsWith('0')) {
+        finalIdentifier = '+84' + finalIdentifier.slice(1);
+      }
     }
 
     const reqEpoch = requestEpochRef.current;
@@ -570,6 +574,15 @@ const AuthModal = () => {
     <Modal
       isOpen={isAuthModalOpen}
       onClose={handleClose}
+      title={
+        isWaitingEmailLink
+          ? 'Xác thực email'
+          : isForgot
+          ? 'Quên mật khẩu'
+          : isSignIn
+          ? 'Đăng nhập'
+          : 'Đăng ký tài khoản'
+      }
       width="max-w-[500px]"
       hideHeader={true}
     >
@@ -802,7 +815,7 @@ const AuthModal = () => {
             <div className="text-center text-[13px] text-slate-600 pt-3 border-t border-slate-100">
               {isForgot ? (
                 <button type="button" onClick={() => switchMode('signin')} className="font-bold cursor-pointer hover:text-taca-primary focus:outline-none flex items-center justify-center mx-auto gap-1">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   Quay lại đăng nhập
                 </button>
               ) : (

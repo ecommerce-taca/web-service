@@ -2,18 +2,26 @@ import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { AuthContext } from './AuthContext';
 import { authApi } from '../services/auth.api';
-import { broadcastAuthLogout } from '../../../../../../shared/utils/api-client';
+import { broadcastAuthLogout, isMockMode } from '../../../../../../shared/utils/api-client';
 
-const initialState = {
-  user: (() => {
-    try {
-      const savedUser = localStorage.getItem('taca_user');
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
+const getInitialUser = () => {
+  try {
+    const savedUser = localStorage.getItem('taca_user');
+    if (!savedUser) return null;
+    if (!isMockMode() && !localStorage.getItem('taca_access_token')) {
       return null;
     }
-  })(),
-  isAuthenticated: !!localStorage.getItem('taca_user'),
+    return JSON.parse(savedUser);
+  } catch {
+    return null;
+  }
+};
+
+const initialUser = getInitialUser();
+
+const initialState = {
+  user: initialUser,
+  isAuthenticated: Boolean(initialUser),
   isAuthModalOpen: false,
 };
 

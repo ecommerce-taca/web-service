@@ -35,8 +35,14 @@ const resolveSellerAuthStatus = () => {
 export default function SellerLayout() {
   const location = useLocation();
   const isShell = location.pathname.startsWith('/seller');
-  const buyerHomeUrl = isShell ? '/' : '/';
-  const buyerRegisterUrl = isShell ? '/account/seller-register' : '/account/seller-register';
+  const buyerOrigin =
+    !isShell && typeof window !== 'undefined' && window.location.port === '5175'
+      ? import.meta.env.VITE_BUYER_URL || `http://${window.location.hostname}:5173`
+      : '';
+  const buyerHomeUrl = buyerOrigin ? `${buyerOrigin}/` : '/';
+  const buyerRegisterUrl = buyerOrigin
+    ? `${buyerOrigin}/account/seller-register`
+    : '/account/seller-register';
 
   const [shop, setShop] = useState(null);
   const [authStatus, setAuthStatus] = useState(() => resolveSellerAuthStatus());
