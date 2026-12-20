@@ -455,7 +455,49 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     retryable: true,
   }),
 
-  // PAYMENT & WALLET (docs/api/error-handling.md)
+  // PAYMENT & WALLET (ecommerce-taca/payment-wallet-service@main GlobalRestExceptionHandler.java)
+  AUTH_MFA_REQUIRED: createEntry('Thao tác tài chính này yêu cầu xác thực 2 lớp (2FA Step-Up). Vui lòng nhập mã OTP để tiếp tục.', {
+    category: 'authentication',
+    requiresMfa: true,
+    retryable: false,
+  }),
+  PAYMENT_UNAUTHENTICATED: createEntry('Phiên đăng nhập đã hết hạn hoặc thiếu xác thực thanh toán. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  PAYMENT_FORBIDDEN: createEntry('Bạn không có quyền thực hiện thao tác thanh toán/tài chính này (cần đúng phạm vi hoặc vai trò Vận hành tài chính).', {
+    category: 'permission',
+    retryable: false,
+  }),
+  PAYMENT_INVALID_INPUT: createEntry('Thông tin yêu cầu thanh toán không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PAYMENT_NOT_FOUND: createEntry('Không tìm thấy giao dịch thanh toán yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PAYMENT_ATTEMPT_NOT_FOUND: createEntry('Không tìm thấy lượt giao dịch thanh toán tương ứng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PAYMENT_AMOUNT_MISMATCH: createEntry('Số tiền thanh toán không khớp với giá trị đơn hàng. Vui lòng kiểm tra lại.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PAYMENT_IDEMPOTENCY_CONFLICT: createEntry('Yêu cầu thanh toán/hoàn tiền bị xung đột khóa giao dịch trước đó. Vui lòng tải lại và thử lại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  UNSUPPORTED_PAYMENT_METHOD: createEntry('Phương thức thanh toán này hiện không được hệ thống hỗ trợ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  INVALID_VNPAY_SIGNATURE: createEntry('Chữ ký xác thực phản hồi từ cổng VNPAY không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
   PAYMENT_EXPIRED: createEntry('Phiên thanh toán VNPAY QR đã hết hạn. Vui lòng tạo lại mã QR.', {
     category: 'business',
     retryable: false,
@@ -464,12 +506,56 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'conflict',
     retryable: false,
   }),
+  REFUND_AMOUNT_INVALID: createEntry('Số tiền hoàn trả vượt quá số tiền có thể hoàn của giao dịch.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REFUND_STATE_INVALID: createEntry('Trạng thái giao dịch hiện tại không cho phép tạo lệnh hoàn tiền.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REFUND_NOT_FOUND: createEntry('Không tìm thấy yêu cầu hoàn tiền tương ứng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  REFUND_AMOUNT_MISMATCH: createEntry('Số tiền hoàn trả không khớp với dữ liệu đối soát.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  WALLET_NOT_FOUND: createEntry('Không tìm thấy ví doanh thu của gian hàng trong hệ thống.', {
+    category: 'business',
+    retryable: false,
+  }),
   WALLET_INSUFFICIENT_BALANCE: createEntry('Số dư khả dụng trong ví không đủ để thực hiện yêu cầu.', {
     category: 'business',
     retryable: false,
   }),
   WALLET_BANK_ACCOUNT_UNVERIFIED: createEntry('Tài khoản ngân hàng chưa được phê duyệt, không thể rút tiền.', {
     category: 'business',
+    retryable: false,
+  }),
+  SETTLEMENT_BATCH_NOT_FOUND: createEntry('Không tìm thấy đợt quyết toán yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SETTLEMENT_BATCH_INVALID_STATE: createEntry('Trạng thái đợt quyết toán hiện tại không cho phép thử lại.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  FINANCE_EXPORT_NOT_FOUND: createEntry('Tệp báo cáo tài chính không tồn tại hoặc đường dẫn tải đã hết hạn. Vui lòng xuất lại.', {
+    category: 'business',
+    retryable: true,
+  }),
+  REQUEST_ALREADY_PROCESSING: createEntry('Yêu cầu trước đó đang được hệ thống xử lý. Vui lòng đợi giây lát rồi thử lại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  MISSING_REQUIRED_PARAMETER: createEntry('Thiếu tham số truy vấn bắt buộc. Vui lòng tải lại trang và thử lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  MISSING_REQUIRED_HEADER: createEntry('Thiếu thông tin xác thực yêu cầu bắt buộc. Vui lòng thử lại.', {
+    category: 'validation',
     retryable: false,
   }),
 

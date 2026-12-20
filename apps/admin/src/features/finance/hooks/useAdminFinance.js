@@ -1,8 +1,12 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
-import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { getAdminUser } from '../../../services/admin-auth.api';
+import { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { evaluateAdminFinanceSettledResults } from '../utils/adminFinanceState';
+import {
+  evaluateAdminFinanceSettledResults,
+  normalizeSettlementDetail,
+} from '../utils/adminFinanceState';
 
 export function useAdminFinance({ showNotice, setNotice }) {
   const loadAbortRef = useRef(null);
@@ -19,6 +23,14 @@ export function useAdminFinance({ showNotice, setNotice }) {
   }, []);
   const [summary, setSummary] = useState(null);
   const [reconciliation, setReconciliation] = useState([]);
+  const [reconPage, setReconPage] = useState(1);
+  const [reconMeta, setReconMeta] = useState({
+    page: 1,
+    size: 20,
+    total: 0,
+    total_pages: 1,
+    mismatch_count: 0,
+  });
   const [settlements, setSettlements] = useState([]);
   const [selectedBatchDetail, setSelectedBatchDetail] = useState(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -30,6 +42,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
   const [isRetryMfaOpen, setIsRetryMfaOpen] = useState(false);
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [selectedPaymentForRefund, setSelectedPaymentForRefund] = useState(null);
+
+  const currentAdmin = getAdminUser();
+  const hasFinanceOpsRole =
+    isMockMode() ||
+    Boolean(Array.isArray(currentAdmin?.roles) && currentAdmin.roles.includes('FINANCE_OPS'));
 
   // Filters for Settlement Batches & VNPAY Reconciliation
   const [batchSearch, setBatchSearch] = useState('');
@@ -86,17 +103,28 @@ export function useAdminFinance({ showNotice, setNotice }) {
         const summaryParams = customParams || { from: fromDate, to: toDate };
         const [sumRes, reconRes, setRes] = await Promise.allSettled([
           adminFinanceApi.getFinanceSummary(summaryParams, { signal: controller.signal }),
-          adminFinanceApi.getPaymentReconciliation(undefined, { signal: controller.signal }),
+          adminFinanceApi.getPaymentReconciliation(
+            { page: reconPage, size: 20 },
+            { signal: controller.signal }
+          ),
           adminFinanceApi.getSettlements(undefined, { signal: controller.signal }),
         ]);
         if (!isMountedRef.current || controller.signal.aborted) return;
 
-        const evaluated = evaluateAdminFinanceSettledResults({ sumRes, reconRes, setRes });
+        const evaluated = evaluateAdminFinanceSettledResults({
+          sumRes,
+          reconRes,
+          setRes,
+          reconPage,
+        });
         if (evaluated.summary !== undefined) {
           setSummary(evaluated.summary);
         }
         if (evaluated.reconciliation !== undefined) {
           setReconciliation(evaluated.reconciliation);
+        }
+        if (evaluated.reconciliationMeta !== undefined) {
+          setReconMeta(evaluated.reconciliationMeta);
         }
         if (evaluated.settlements !== undefined) {
           setSettlements(evaluated.settlements);
@@ -115,7 +143,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
         }
       }
     },
-    [fromDate, toDate]
+    [fromDate, toDate, reconPage]
   );
 
   useEffect(() => {
@@ -130,7 +158,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
     return settlements.filter((b) => {
       if (batchStatusFilter !== 'ALL' && b.status !== batchStatusFilter) return false;
       if (q) {
-        const hay = `${b.batch_id || ''} ${b.period || ''}`.toLowerCase();
+        const hay = `${b.id || b.batch_id || ''} ${b.period || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -217,8 +245,34 @@ export function useAdminFinance({ showNotice, setNotice }) {
       if (!url) {
         throw new Error('EXPORT_URL_MISSING');
       }
-      window.open(url, '_blank', 'noopener,noreferrer');
-      showNotice({ type: 'success', text: `Đã xuất báo cáo tài chính (.${exportFormat}).` }, 4000);
+
+      if (isMockMode() || /^https?:\/\//i.test(url)) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else {
+        const downloaded = await adminFinanceApi.downloadFinanceExport(url);
+        if (downloaded?.externalUrl) {
+          window.open(downloaded.externalUrl, '_blank', 'noopener,noreferrer');
+        } else if (downloaded?.blob) {
+          const blobUrl = URL.createObjectURL(downloaded.blob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = downloaded.filename || `bao-cao-tai-chinh-${today}.csv`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+        }
+      }
+
+      showNotice(
+        {
+          type: 'success',
+          text: isMockMode()
+            ? `Đã xuất báo cáo tài chính (.${exportFormat}).`
+            : 'Đã tải xuống tệp báo cáo tài chính toàn sàn.',
+        },
+        4000
+      );
     } catch (err) {
       if (!isCancellation(err)) {
         showNotice({
@@ -232,13 +286,17 @@ export function useAdminFinance({ showNotice, setNotice }) {
   };
 
   const handleViewBatchDetail = async (batchId) => {
+    if (!batchId) {
+      showNotice({ type: 'error', text: 'Mã đợt quyết toán không hợp lệ.' }, 4000);
+      return;
+    }
     detailAbortRef.current?.abort();
     const controller = new AbortController();
     detailAbortRef.current = controller;
     try {
       const res = await adminFinanceApi.getSettlementDetail(batchId, { signal: controller.signal });
       if (!isMountedRef.current || controller.signal.aborted) return;
-      const detail = unwrapApiResponse(res);
+      const detail = normalizeSettlementDetail(unwrapApiResponse(res));
       if (detail) {
         setSelectedBatchDetail(detail);
         setIsDetailModalOpen(true);
@@ -256,6 +314,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
   };
 
   const handleOpenRetryMfa = (batchId) => {
+    if (!batchId) return;
     setRetryBatchId(batchId);
     setIsRetryMfaOpen(true);
   };
@@ -286,7 +345,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
   return {
     summary,
     reconciliation,
+    reconPage,
+    setReconPage,
+    reconMeta,
     settlements,
+    hasFinanceOpsRole,
     selectedBatchDetail,
     isDetailModalOpen,
     setIsDetailModalOpen,

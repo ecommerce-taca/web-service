@@ -29,6 +29,51 @@ function formatVnd(value) {
   return `${num.toLocaleString('vi-VN')} ₫`;
 }
 
+function formatPayoutDateTime(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return parsed.toLocaleString('vi-VN');
+}
+
+function formatPayoutBankAccount(payout, fallbackText) {
+  const snapshot = payout?.bank_account_snapshot;
+  if (typeof snapshot === 'string' && snapshot.trim()) {
+    return snapshot.trim();
+  }
+  if (snapshot && typeof snapshot === 'object') {
+    const bankName = snapshot.bank_name || snapshot.bankName || snapshot.bank_code || '';
+    const accountNum =
+      snapshot.account_number_masked ||
+      snapshot.masked_account_number ||
+      snapshot.account_number ||
+      snapshot.accountNumber ||
+      '';
+    const joined = [bankName, accountNum].filter(Boolean).join(' · ');
+    if (joined) return joined;
+  }
+  return payout?.account || payout?.bank_account_masked || fallbackText;
+}
+
+const PAYOUT_STATUS_META = {
+  REQUESTED: { label: 'Đã tiếp nhận', type: 'processing' },
+  PENDING: { label: 'Đang chờ xử lý', type: 'processing' },
+  PROCESSING: { label: 'Đang chuyển tiền', type: 'processing' },
+  COMPLETED: { label: 'Đã chuyển tiền', type: 'success' },
+  PAID: { label: 'Đã chuyển tiền', type: 'success' },
+  FAILED: { label: 'Thất bại', type: 'error' },
+  CANCELLED: { label: 'Đã hủy', type: 'error' },
+};
+
+function getPayoutStatusMeta(payout) {
+  const upper = String(payout?.status || '').toUpperCase();
+  const mapped = PAYOUT_STATUS_META[upper];
+  return {
+    label: payout?.status_label || mapped?.label || 'Đang xử lý',
+    type: payout?.status_type || mapped?.type || 'processing',
+  };
+}
+
 function getDefaultDateRange(days = 30) {
   const end = new Date();
   const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
@@ -168,6 +213,13 @@ export default function FinancePage() {
   };
 
   const handleExport = async () => {
+    if (!isMockMode()) {
+      showExportNotice({
+        type: 'error',
+        text: 'Tính năng xuất báo cáo doanh thu hiện chưa được mở trên hệ thống.',
+      });
+      return;
+    }
     try {
       setIsExporting(true);
       setExportNotice(null);
@@ -260,15 +312,17 @@ export default function FinancePage() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Làm mới</span>
           </button>
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={handleExport}
-            className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
-            <span>{isExporting ? 'Đang xuất...' : 'Tải báo cáo'}</span>
-          </button>
+          {isMockMode() && (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleExport}
+              className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg font-bold text-[13px] shadow-sm transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 text-slate-600" aria-hidden="true" />
+              <span>{isExporting ? 'Đang xuất...' : 'Tải báo cáo'}</span>
+            </button>
+          )}
           {isMockMode() ? (
             <button
               type="button"
@@ -646,14 +700,18 @@ export default function FinancePage() {
                     </td>
                   </tr>
                 ) : (
-                  payouts.map((w) => (
+                  payouts.map((w) => {
+                    const statusMeta = getPayoutStatusMeta(w);
+                    return (
                     <tr key={w.id || w.payout_id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-4 px-6 font-mono font-bold text-slate-900">
                         {w.id || w.payout_id}
                       </td>
-                      <td className="py-4 px-6 text-slate-600">{w.created_at || w.requested_at || '—'}</td>
+                      <td className="py-4 px-6 text-slate-600">
+                        {formatPayoutDateTime(w.requested_at || w.created_at)}
+                      </td>
                       <td className="py-4 px-6 font-medium text-slate-800">
-                        {w.account || w.bank_account_masked || displayBankInfo}
+                        {formatPayoutBankAccount(w, displayBankInfo)}
                       </td>
                       <td className="py-4 px-6 font-extrabold text-slate-900">
                         {formatVnd(w.amount)}
@@ -663,12 +721,18 @@ export default function FinancePage() {
                       </td>
                       <td className="py-4 px-6">
                         <StatusBadge
-                          status={w.status_label || w.status || 'Đã xử lý'}
-                          type={w.status_type || (w.status === 'COMPLETED' ? 'success' : 'processing')}
+                          status={statusMeta.label}
+                          type={statusMeta.type}
                         />
+                        {w.failure_reason && (
+                          <div className="text-[11px] text-rose-600 mt-1 max-w-[240px]">
+                            {w.failure_reason}
+                          </div>
+                        )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

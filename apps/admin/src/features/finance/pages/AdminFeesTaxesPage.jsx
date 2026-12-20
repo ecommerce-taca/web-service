@@ -3,6 +3,7 @@ import {
   Plus,
   Edit2,
   ShieldCheck,
+  ShieldAlert,
   Percent,
   FileText,
   Search,
@@ -11,7 +12,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getAdminUser } from '../../../services/admin-auth.api';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import CreateFeeRuleModal from '../components/CreateFeeRuleModal';
 import EditTaxRuleModal from '../components/EditTaxRuleModal';
@@ -37,6 +40,11 @@ export default function AdminFeesTaxesPage() {
   const [isMfaOpen, setIsMfaOpen] = useState(false);
   const loadAbortRef = useRef(null);
   const isMountedRef = useRef(true);
+  const mockMode = isMockMode();
+  const currentAdmin = getAdminUser();
+  const hasFinanceOpsRole =
+    mockMode ||
+    Boolean(Array.isArray(currentAdmin?.roles) && currentAdmin.roles.includes('FINANCE_OPS'));
 
   const loadData = useCallback(async () => {
     loadAbortRef.current?.abort();
@@ -90,10 +98,11 @@ export default function AdminFeesTaxesPage() {
   const filteredFees = useMemo(() => {
     const q = feeSearch.trim().toLowerCase();
     return fees.filter((r) => {
-      if (feeStatusFilter !== 'ALL' && r.status !== feeStatusFilter) return false;
+      const effectiveStatus = r.status || 'ACTIVE';
+      if (feeStatusFilter !== 'ALL' && effectiveStatus !== feeStatusFilter) return false;
       if (feeScopeFilter !== 'ALL' && r.scope !== feeScopeFilter) return false;
       if (q) {
-        const hay = `${r.name || ''} ${r.version_id || ''} ${r.scope_label || ''}`.toLowerCase();
+        const hay = `${r.id || ''} ${r.name || ''} ${r.version_id || ''} ${r.note || ''} ${r.scope || ''} ${r.scope_label || ''} ${r.category_id || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -101,7 +110,7 @@ export default function AdminFeesTaxesPage() {
   }, [fees, feeSearch, feeStatusFilter, feeScopeFilter]);
 
   const activeFeesCount = useMemo(
-    () => fees.filter((r) => r.status === 'ACTIVE').length,
+    () => fees.filter((r) => !r.status || r.status === 'ACTIVE').length,
     [fees]
   );
   const pendingFeesCount = useMemo(
@@ -205,6 +214,18 @@ export default function AdminFeesTaxesPage() {
         </button>
       </div>
 
+      {!hasFinanceOpsRole && (
+        <div
+          role="alert"
+          className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] font-semibold flex items-start gap-2.5"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa có quyền này nên thao tác xem hoặc cập nhật có thể bị từ chối (403).
+          </span>
+        </div>
+      )}
+
       {loadError && (
         <div
           role="alert"
@@ -240,7 +261,7 @@ export default function AdminFeesTaxesPage() {
             Đang hoạt động
           </span>
           <div className="text-[24px] font-black text-emerald-600 mt-1">{activeFeesCount}</div>
-          <span className="text-[11px] text-slate-400">Trạng thái ACTIVE</span>
+          <span className="text-[11px] text-slate-400">Quy tắc đang áp dụng</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -248,7 +269,7 @@ export default function AdminFeesTaxesPage() {
             Chờ duyệt (2FA)
           </span>
           <div className="text-[24px] font-black text-amber-600 mt-1">{pendingFeesCount}</div>
-          <span className="text-[11px] text-slate-400">Trạng thái PENDING</span>
+          <span className="text-[11px] text-slate-400">Quy tắc chờ kích hoạt</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -269,12 +290,14 @@ export default function AdminFeesTaxesPage() {
                 Biểu phí hoa hồng sàn ({filteredFees.length}/{fees.length})
               </h2>
               <p className="text-[11px] text-slate-500 m-0 mt-0.5">
-                Quy tắc commission, phí thanh toán và VAT theo phiên bản hiệu lực.
+                {mockMode
+                  ? 'Quy tắc commission, phí thanh toán và VAT theo phiên bản hiệu lực.'
+                  : 'Cấu hình tỷ lệ hoa hồng (bps) theo phạm vi toàn sàn hoặc từng danh mục sản phẩm.'}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${mockMode ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-2.5`}>
             <div className="relative">
               <Search
                 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -284,7 +307,7 @@ export default function AdminFeesTaxesPage() {
                 type="text"
                 value={feeSearch}
                 onChange={(e) => setFeeSearch(e.target.value)}
-                placeholder="Tìm theo tên quy tắc, phạm vi..."
+                placeholder="Tìm theo ghi chú, mã cấu hình, danh mục..."
                 aria-label="Tìm quy tắc biểu phí"
                 className="w-full pl-8 pr-7 py-2 border border-slate-200 rounded-xl text-[12px] bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500"
               />
@@ -300,17 +323,19 @@ export default function AdminFeesTaxesPage() {
               )}
             </div>
 
-            <select
-              value={feeStatusFilter}
-              aria-label="Lọc trạng thái biểu phí"
-              onChange={(e) => setFeeStatusFilter(e.target.value)}
-              className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-indigo-500"
-            >
-              <option value="ALL">Trạng thái: Tất cả</option>
-              <option value="ACTIVE">Hoạt động (ACTIVE)</option>
-              <option value="PENDING">Chờ duyệt (PENDING)</option>
-              <option value="DRAFT">Bản nháp (DRAFT)</option>
-            </select>
+            {mockMode && (
+              <select
+                value={feeStatusFilter}
+                aria-label="Lọc trạng thái biểu phí"
+                onChange={(e) => setFeeStatusFilter(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-indigo-500"
+              >
+                <option value="ALL">Trạng thái: Tất cả</option>
+                <option value="ACTIVE">Hoạt động</option>
+                <option value="PENDING">Chờ duyệt</option>
+                <option value="DRAFT">Bản nháp</option>
+              </select>
+            )}
 
             <select
               value={feeScopeFilter}
@@ -319,10 +344,10 @@ export default function AdminFeesTaxesPage() {
               className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-indigo-500"
             >
               <option value="ALL">Phạm vi: Tất cả</option>
-              <option value="CATEGORY">Ngành hàng (CATEGORY)</option>
-              <option value="SELLER_TIER">Hạng người bán (SELLER_TIER)</option>
-              <option value="CAMPAIGN">Chiến dịch (CAMPAIGN)</option>
-              <option value="PLATFORM">Toàn sàn (PLATFORM)</option>
+              <option value="PLATFORM">Toàn sàn</option>
+              <option value="CATEGORY">Danh mục sản phẩm</option>
+              {mockMode && <option value="SELLER_TIER">Hạng người bán</option>}
+              {mockMode && <option value="CAMPAIGN">Chiến dịch</option>}
             </select>
 
             <button
@@ -339,12 +364,12 @@ export default function AdminFeesTaxesPage() {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">Quy tắc</th>
+                <th className="py-3 px-6">Quy tắc / Ghi chú</th>
                 <th className="py-3 px-6">Phạm vi</th>
-                <th className="py-3 px-6 text-right">Commission</th>
-                <th className="py-3 px-6 text-right">Payment</th>
-                <th className="py-3 px-6 text-right">VAT</th>
-                <th className="py-3 px-6 text-center">Hiệu lực</th>
+                <th className="py-3 px-6 text-right">Hoa hồng</th>
+                {mockMode && <th className="py-3 px-6 text-right">Phí thanh toán</th>}
+                {mockMode && <th className="py-3 px-6 text-right">VAT</th>}
+                <th className="py-3 px-6 text-center">Hiệu lực từ</th>
                 <th className="py-3 px-6 text-center">Trạng thái</th>
                 <th className="py-3 px-6 text-center">Thao tác</th>
               </tr>
@@ -353,14 +378,14 @@ export default function AdminFeesTaxesPage() {
               {loading && filteredFees.length === 0 ? (
                 Array.from({ length: 3 }).map((_, idx) => (
                   <tr key={`fee-skel-${idx}`} className="animate-pulse">
-                    <td colSpan="8" className="py-4 px-6">
+                    <td colSpan={mockMode ? 8 : 6} className="py-4 px-6">
                       <div className="h-4 bg-slate-100 rounded w-full" />
                     </td>
                   </tr>
                 ))
               ) : filteredFees.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
+                  <td colSpan={mockMode ? 8 : 6} className="py-10 text-center text-slate-400 text-[12px]">
                     Không có quy tắc biểu phí phù hợp bộ lọc.
                   </td>
                 </tr>
@@ -375,6 +400,13 @@ export default function AdminFeesTaxesPage() {
                     (rule.scope === 'CATEGORY'
                       ? `Biểu phí danh mục ${rule.category_id || ''}`.trim()
                       : 'Biểu phí toàn sàn');
+                  const scopeText =
+                    rule.scope_label ||
+                    (rule.scope === 'CATEGORY'
+                      ? 'Danh mục sản phẩm'
+                      : rule.scope === 'PLATFORM'
+                        ? 'Toàn sàn'
+                        : rule.scope || 'Toàn sàn');
                   return (
                     <tr key={ruleId} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3.5 px-6 font-bold text-slate-900">
@@ -384,25 +416,32 @@ export default function AdminFeesTaxesPage() {
                         </div>
                       </td>
                       <td className="py-3.5 px-6 text-slate-700">
-                        <span className="font-medium text-slate-800">
-                          {rule.scope_label || rule.scope}
-                        </span>
+                        <span className="font-medium text-slate-800">{scopeText}</span>
+                        {rule.scope === 'CATEGORY' && rule.category_id && (
+                          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                            {rule.category_id}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600">
                         {Number.isFinite(Number(rule.rate_bps))
-                          ? `${(Number(rule.rate_bps) / 100).toFixed(1)}%`
+                          ? `${(Number(rule.rate_bps) / 100).toFixed(2)}%`
                           : '—'}
                       </td>
-                      <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {Number.isFinite(Number(rule.payment_rate_bps ?? 0))
-                          ? `${(Number(rule.payment_rate_bps || 0) / 100).toFixed(1)}%`
-                          : '—'}
-                      </td>
-                      <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {Number.isFinite(Number(rule.vat_rate_bps ?? 0))
-                          ? `${(Number(rule.vat_rate_bps || 0) / 100).toFixed(0)}%`
-                          : '—'}
-                      </td>
+                      {mockMode && (
+                        <td className="py-3.5 px-6 text-right font-bold text-slate-700">
+                          {Number.isFinite(Number(rule.payment_rate_bps ?? 0))
+                            ? `${(Number(rule.payment_rate_bps || 0) / 100).toFixed(1)}%`
+                            : '—'}
+                        </td>
+                      )}
+                      {mockMode && (
+                        <td className="py-3.5 px-6 text-right font-bold text-slate-700">
+                          {Number.isFinite(Number(rule.vat_rate_bps ?? 0))
+                            ? `${(Number(rule.vat_rate_bps || 0) / 100).toFixed(0)}%`
+                            : '—'}
+                        </td>
+                      )}
                       <td className="py-3.5 px-6 text-center text-slate-600 font-medium">
                         {rule.effective_range ||
                           (rule.effective_from
@@ -510,14 +549,22 @@ export default function AdminFeesTaxesPage() {
                   </td>
                 </tr>
               ) : (
-                taxes.map((t) => {
+                taxes.map((t, idx) => {
+                  const taxId = t.id || t.version_id || `tax-row-${idx}`;
                   const rawBps = t.tax_rate_bps ?? t.rate_bps;
                   const bpsNum = Number(rawBps);
                   const hasValidBps = rawBps != null && Number.isFinite(bpsNum);
+                  const taxScopeLabel =
+                    t.scope === 'CATEGORY'
+                      ? `Danh mục${t.category_id ? ` (${String(t.category_id).slice(0, 8)}...)` : ''}`
+                      : 'Toàn sàn';
                   return (
-                  <tr key={t.version_id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3.5 px-6 font-mono font-bold text-slate-900">
-                      {t.version_id}
+                  <tr key={taxId} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3.5 px-6">
+                      <div className="font-mono font-bold text-slate-900 text-[12px]" title={taxId}>
+                        {taxId.length > 18 ? `${taxId.slice(0, 8)}...${taxId.slice(-4)}` : taxId}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{taxScopeLabel}</div>
                     </td>
                     <td className="py-3.5 px-6 text-center font-black text-rose-600 text-[15px]">
                       {hasValidBps ? `${(bpsNum / 100).toFixed(1)}%` : '—'}

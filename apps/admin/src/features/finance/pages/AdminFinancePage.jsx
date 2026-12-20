@@ -6,9 +6,12 @@ import {
   Calendar,
   Filter,
   RotateCcw,
+  RefreshCw,
   X,
   ArrowRight,
+  ShieldAlert,
 } from 'lucide-react';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { useAdminFinance } from '../hooks/useAdminFinance';
 import SettlementBatchesTable from '../components/SettlementBatchesTable';
 import VnpayReconciliationTable from '../components/VnpayReconciliationTable';
@@ -46,6 +49,10 @@ export default function AdminFinancePage() {
   const {
     summary,
     reconciliation,
+    reconPage,
+    setReconPage,
+    reconMeta,
+    hasFinanceOpsRole,
     selectedBatchDetail,
     isDetailModalOpen,
     setIsDetailModalOpen,
@@ -123,84 +130,109 @@ export default function AdminFinancePage() {
         ]}
       />
 
-      {/* Compact Date Toolbar + Export */}
+      {/* Compact Date Toolbar (Mock) / Snapshot Bar (Live) + Export */}
       <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[
-              { key: 'today', label: 'Hôm nay' },
-              { key: '7d', label: '7 ngày' },
-              { key: '30d', label: '30 ngày' },
-              { key: 'month', label: 'Tháng này' },
-            ].map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => handleSelectPreset(p.key)}
-                className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-                  isPresetActive(p.key)
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        {isMockMode() ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { key: 'today', label: 'Hôm nay' },
+                { key: '7d', label: '7 ngày' },
+                { key: '30d', label: '30 ngày' },
+                { key: 'month', label: 'Tháng này' },
+              ].map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => handleSelectPreset(p.key)}
+                  className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
+                    isPresetActive(p.key)
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
 
-          <form
-            onSubmit={handleFilter}
-            className="flex items-center gap-2 flex-wrap sm:flex-nowrap bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200"
-          >
-            <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
-            <input
-              type="date"
-              max={toDate < today ? toDate : today}
-              aria-label="Từ ngày"
-              value={fromDate}
-              onChange={(e) => handleFromDateChange(e.target.value)}
-              className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
-            />
-            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-            <input
-              type="date"
-              max={today}
-              min={fromDate}
-              aria-label="Đến ngày"
-              value={toDate}
-              onChange={(e) => handleToDateChange(e.target.value)}
-              className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
-            />
-            <button
-              type="submit"
-              disabled={loadingSummary}
-              className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-indigo-200/50"
+            <form
+              onSubmit={handleFilter}
+              className="flex items-center gap-2 flex-wrap sm:flex-nowrap bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200"
             >
-              <Filter className="w-3 h-3" aria-hidden="true" />
-              <span>{loadingSummary ? 'Đang lọc...' : 'Áp dụng'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleResetFilter}
-              title="Đặt lại 30 ngày gần nhất"
-              aria-label="Đặt lại 30 ngày gần nhất"
-              className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </form>
-        </div>
+              <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+              <input
+                type="date"
+                max={toDate < today ? toDate : today}
+                aria-label="Từ ngày"
+                value={fromDate}
+                onChange={(e) => handleFromDateChange(e.target.value)}
+                className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
+              />
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+              <input
+                type="date"
+                max={today}
+                min={fromDate}
+                aria-label="Đến ngày"
+                value={toDate}
+                onChange={(e) => handleToDateChange(e.target.value)}
+                className="text-[12px] font-medium text-slate-800 bg-transparent border-0 focus:outline-none cursor-pointer"
+              />
+              <button
+                type="submit"
+                disabled={loadingSummary}
+                className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-indigo-200/50"
+              >
+                <Filter className="w-3 h-3" aria-hidden="true" />
+                <span>{loadingSummary ? 'Đang lọc...' : 'Áp dụng'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleResetFilter}
+                title="Đặt lại 30 ngày gần nhất"
+                aria-label="Đặt lại 30 ngày gần nhất"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2.5 text-[12px] text-slate-600">
+            <Calendar className="w-4 h-4 text-indigo-600 shrink-0" aria-hidden="true" />
+            <span>
+              Ảnh chụp tổng hợp toàn sàn
+              {summary?.as_of
+                ? ` tính đến ${new Date(summary.as_of).toLocaleString('vi-VN')}`
+                : ' (tích lũy hiện tại)'}
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center gap-2 self-start xl:self-auto">
-          <select
-            aria-label="Định dạng xuất báo cáo tài chính"
-            value={exportFormat}
-            onChange={(e) => setExportFormat(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold focus:outline-none"
-          >
-            <option value="xlsx">Excel (.xlsx)</option>
-            <option value="csv">CSV (.csv)</option>
-          </select>
+          {!isMockMode() && (
+            <button
+              type="button"
+              disabled={loadingSummary}
+              onClick={() => loadData()}
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingSummary ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Làm mới</span>
+            </button>
+          )}
+          {isMockMode() && (
+            <select
+              aria-label="Định dạng xuất báo cáo tài chính"
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold focus:outline-none"
+            >
+              <option value="xlsx">Excel (.xlsx)</option>
+              <option value="csv">CSV (.csv)</option>
+            </select>
+          )}
           <button
             type="button"
             disabled={isExporting}
@@ -212,6 +244,18 @@ export default function AdminFinancePage() {
           </button>
         </div>
       </div>
+
+      {!hasFinanceOpsRole && (
+        <div
+          role="alert"
+          className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] font-semibold flex items-start gap-2.5"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa có quyền này nên các thao tác tải dữ liệu hoặc phê duyệt có thể bị từ chối (403).
+          </span>
+        </div>
+      )}
 
       {loadError && (
         <div
@@ -269,7 +313,7 @@ export default function AdminFinancePage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            GMV trong kỳ
+            Tổng giá trị giao dịch
           </span>
           <div className="text-[24px] font-black text-slate-900 mt-1">
             {formatMoneySummary(summary?.gross_amount ?? summary?.gmv)}
@@ -284,7 +328,7 @@ export default function AdminFinancePage() {
           <div className="text-[24px] font-black text-indigo-600 mt-1">
             {formatMoneySummary(summary?.completed_payout_amount ?? summary?.payout_volume)}
           </div>
-          <span className="text-[11px] text-slate-400">Payout Seller</span>
+          <span className="text-[11px] text-slate-400">Đã chi trả cho cửa hàng</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -294,7 +338,7 @@ export default function AdminFinancePage() {
           <div className="text-[24px] font-black text-amber-600 mt-1">
             {formatMoneySummary(summary?.tax_amount ?? summary?.tax_collected)}
           </div>
-          <span className="text-[11px] text-slate-400">VAT khấu trừ theo kỳ</span>
+          <span className="text-[11px] text-slate-400">Thuế GTGT khấu trừ tại nguồn</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -304,7 +348,7 @@ export default function AdminFinancePage() {
           <div className="text-[24px] font-black text-rose-600 mt-1">
             {formatMoneySummary(summary?.refunded_amount ?? summary?.refunded)}
           </div>
-          <span className="text-[11px] text-slate-400">Refund trong kỳ</span>
+          <span className="text-[11px] text-slate-400">Tổng giá trị đã hoàn trả</span>
         </div>
       </div>
 
@@ -326,6 +370,9 @@ export default function AdminFinancePage() {
         setReconSearch={setReconSearch}
         reconMatchFilter={reconMatchFilter}
         setReconMatchFilter={setReconMatchFilter}
+        reconPage={reconPage}
+        setReconPage={setReconPage}
+        reconMeta={reconMeta}
         loadingSummary={loadingSummary}
         onOpenRefund={(payment) => {
           setSelectedPaymentForRefund(payment);

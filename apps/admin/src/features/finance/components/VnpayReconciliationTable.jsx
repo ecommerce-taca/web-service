@@ -1,4 +1,31 @@
-import { Search, X, CheckCircle2, AlertTriangle, RotateCw } from 'lucide-react';
+import { Search, X, CheckCircle2, AlertTriangle, RotateCw, ChevronLeft, ChevronRight } from 'lucide-react';
+
+const RECON_STATUS_META = {
+  SUCCESS: { label: 'Thành công', className: 'bg-emerald-50 text-emerald-700' },
+  PAID: { label: 'Thành công', className: 'bg-emerald-50 text-emerald-700' },
+  COMPLETED: { label: 'Thành công', className: 'bg-emerald-50 text-emerald-700' },
+  PENDING: { label: 'Đang chờ', className: 'bg-amber-50 text-amber-700' },
+  PENDING_COD: { label: 'Chờ thu COD', className: 'bg-sky-50 text-sky-700' },
+  FAILED: { label: 'Thất bại', className: 'bg-rose-50 text-rose-700' },
+  ERROR: { label: 'Thất bại', className: 'bg-rose-50 text-rose-700' },
+  EXPIRED: { label: 'Hết hạn', className: 'bg-rose-50 text-rose-700' },
+  CANCELLED: { label: 'Đã hủy', className: 'bg-slate-100 text-slate-600' },
+  PARTIALLY_REFUNDED: { label: 'Hoàn một phần', className: 'bg-indigo-50 text-indigo-700' },
+  REFUNDED: { label: 'Đã hoàn tiền', className: 'bg-indigo-50 text-indigo-700' },
+};
+
+const resolveReconStatusMeta = (rawStatus) => {
+  const upper = String(rawStatus || '').trim().toUpperCase();
+  if (!upper) {
+    return { label: '—', className: 'bg-slate-100 text-slate-500' };
+  }
+  return (
+    RECON_STATUS_META[upper] || {
+      label: 'Đang cập nhật',
+      className: 'bg-amber-50 text-amber-700',
+    }
+  );
+};
 
 export default function VnpayReconciliationTable({
   reconciliation,
@@ -8,9 +35,14 @@ export default function VnpayReconciliationTable({
   setReconSearch,
   reconMatchFilter,
   setReconMatchFilter,
+  reconPage = 1,
+  setReconPage,
+  reconMeta,
   loadingSummary,
   onOpenRefund,
 }) {
+  const totalPages = Math.max(1, Number(reconMeta?.total_pages) || 1);
+  const totalItems = Number(reconMeta?.total ?? reconciliation.length) || 0;
   return (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
@@ -78,7 +110,7 @@ export default function VnpayReconciliationTable({
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">Mã Payment</th>
+                <th className="py-3 px-6">Mã giao dịch</th>
                 <th className="py-3 px-6">Cổng thanh toán</th>
                 <th className="py-3 px-6">Trạng thái Taca</th>
                 <th className="py-3 px-6">Trạng thái VNPAY</th>
@@ -105,16 +137,8 @@ export default function VnpayReconciliationTable({
                 </tr>
               ) : (
                 filteredReconciliation.map((r, i) => {
-                  const getStatusBadgeStyle = (st) => {
-                    const upper = String(st || '').toUpperCase();
-                    if (upper === 'SUCCESS' || upper === 'COMPLETED') {
-                      return 'bg-emerald-50 text-emerald-700';
-                    }
-                    if (upper === 'FAILED' || upper === 'ERROR' || upper === 'EXPIRED') {
-                      return 'bg-rose-50 text-rose-700';
-                    }
-                    return 'bg-amber-50 text-amber-700';
-                  };
+                  const localMeta = resolveReconStatusMeta(r.local_status);
+                  const providerMeta = resolveReconStatusMeta(r.provider_status);
                   const numericAmt = Number(r.amount);
                   return (
                   <tr key={r.payment_id || i} className="hover:bg-slate-50/60 transition-colors">
@@ -123,13 +147,13 @@ export default function VnpayReconciliationTable({
                     </td>
                     <td className="py-3.5 px-6 font-semibold text-slate-700">{r.provider}</td>
                     <td className="py-3.5 px-6">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${getStatusBadgeStyle(r.local_status)}`}>
-                        {r.local_status || '—'}
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${localMeta.className}`}>
+                        {localMeta.label}
                       </span>
                     </td>
                     <td className="py-3.5 px-6">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${getStatusBadgeStyle(r.provider_status)}`}>
-                        {r.provider_status || '—'}
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${providerMeta.className}`}>
+                        {providerMeta.label}
                       </span>
                     </td>
                     <td className="py-3.5 px-6 text-right font-extrabold text-slate-900">
@@ -149,7 +173,7 @@ export default function VnpayReconciliationTable({
                       ) : (
                         <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 text-[12px]">
                           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span>Lệch ({r.mismatch_reason || 'N/A'})</span>
+                          <span>{r.mismatch_reason ? `Lệch (${r.mismatch_reason})` : 'Lệch dữ liệu'}</span>
                         </span>
                       )}
                     </td>
@@ -175,6 +199,35 @@ export default function VnpayReconciliationTable({
             </tbody>
           </table>
         </div>
+
+        {setReconPage && totalPages > 1 && (
+          <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between text-[12px] text-slate-600">
+            <span>
+              Trang <strong>{reconPage}</strong> / <strong>{totalPages}</strong> · Tổng{' '}
+              <strong>{totalItems.toLocaleString('vi-VN')}</strong> giao dịch
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={loadingSummary || reconPage <= 1}
+                onClick={() => setReconPage((prev) => Math.max(1, prev - 1))}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-200 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Trước</span>
+              </button>
+              <button
+                type="button"
+                disabled={loadingSummary || reconPage >= totalPages}
+                onClick={() => setReconPage((prev) => Math.min(totalPages, prev + 1))}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-200 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>Sau</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
   );
 }
