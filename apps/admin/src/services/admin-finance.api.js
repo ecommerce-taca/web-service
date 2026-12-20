@@ -237,16 +237,17 @@ export const adminFinanceApi = {
 
   /**
    * Danh sách đợt quyết toán cho Shop: GET /admin/settlements (#15)
-   * Khớp Penpot Board Taca Admin / Finance
+   * BE AdminSettlementController không nhận query params phân trang.
    */
   getSettlements: async (params = { page: 1, size: 20 }, options = {}) => {
     if (!isMockMode()) {
       const response = await apiClient.get('/admin/settlements', {
-        params,
         signal: options?.signal,
       });
       return response;
     }
+    const page = Number(params?.page) || 1;
+    const size = Number(params?.size) || 20;
     return {
       data: [
         {
@@ -280,7 +281,7 @@ export const adminFinanceApi = {
           status_label: 'Lỗi quyết toán'
         }
       ],
-      meta: { page: 1, size: 20, total: 3, total_pages: 1 }
+      meta: { page, size, total: 3, total_pages: 1 }
     };
   },
 
@@ -364,11 +365,12 @@ export const adminFinanceApi = {
 
   /**
    * Báo cáo tài chính toàn sàn: GET /admin/finance/summary (#18)
+   * BE AdminFinanceSummaryController trả ảnh chụp tích lũy toàn sàn (không nhận from/to).
    */
-  getFinanceSummary: async (params = {}, options = {}) => {
+  getFinanceSummary: async (...args) => {
+    const options = args[1] || {};
     if (!isMockMode()) {
       const response = await apiClient.get('/admin/finance/summary', {
-        params,
         signal: options?.signal,
       });
       return response;
@@ -385,17 +387,15 @@ export const adminFinanceApi = {
   },
 
   /**
-   * Xuất báo cáo tài chính toàn sàn ra Excel/CSV: GET /admin/finance/summary/export (#18a)
+   * Xuất báo cáo tài chính toàn sàn: GET /admin/finance/summary/export (#18a)
+   * BE trả { download_url: "/api/v1/admin/finance/summary/exports/{token}", expires_at } (không nhận from/to/format).
    */
-  exportFinanceSummary: async (params = { format: 'xlsx' }) => {
+  exportFinanceSummary: async (params = { format: 'xlsx' }, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/finance/summary/export', { params });
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/finance/summary/export failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/finance/summary/export', {
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: {
@@ -404,6 +404,40 @@ export const adminFinanceApi = {
         generated_at: new Date().toISOString()
       }
     };
+  },
+
+  /**
+   * Tải tệp báo cáo tài chính qua API Gateway có đính kèm Bearer token (GET /admin/finance/summary/exports/{token}).
+   * Tránh dùng window.open trực tiếp gây 401 PAYMENT_UNAUTHENTICATED trên endpoint có bảo vệ FINANCE_OPS.
+   */
+  downloadFinanceExport: async (downloadUrl, options = {}) => {
+    if (!downloadUrl || typeof downloadUrl !== 'string') {
+      throw new Error('EXPORT_URL_MISSING');
+    }
+    const trimmed = downloadUrl.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+      return { externalUrl: trimmed };
+    }
+    const normalizedPath = trimmed.replace(/^\/api\/v1(?=\/)/i, '');
+    const response = await apiClient.get(normalizedPath, {
+      responseType: 'blob',
+      signal: options?.signal,
+    });
+    const blob =
+      response instanceof Blob
+        ? response
+        : response?.data instanceof Blob
+          ? response.data
+          : new Blob([response?.data ?? response ?? ''], { type: 'text/csv;charset=utf-8' });
+    const disposition =
+      response?.headers?.['content-disposition'] ||
+      response?.headers?.['Content-Disposition'] ||
+      '';
+    const fileMatch = /filename\*?=(?:UTF-8''|")?([^";\n]+)/i.exec(disposition);
+    const filename = fileMatch
+      ? decodeURIComponent(fileMatch[1].replace(/"/g, '').trim())
+      : `bao-cao-tai-chinh-${new Date().toISOString().slice(0, 10)}.csv`;
+    return { blob, filename };
   },
 
   /**

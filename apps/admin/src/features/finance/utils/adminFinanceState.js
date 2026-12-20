@@ -8,16 +8,108 @@ const extractListPayload = (resValue) => {
   return null;
 };
 
+const formatDateShortVi = (value) => {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return parsed.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+/**
+ * Chuẩn hóa kỳ quyết toán từ DTO Live BE (period_start, period_end) hoặc mock (period).
+ */
+export const formatSettlementPeriod = (batch) => {
+  if (!batch || typeof batch !== 'object') return '—';
+  if (typeof batch.period === 'string' && batch.period.trim()) {
+    return batch.period.trim();
+  }
+  const start = formatDateShortVi(batch.period_start);
+  const end = formatDateShortVi(batch.period_end);
+  if (start && end) return `${start} – ${end}`;
+  return start || end || '—';
+};
+
+/**
+ * Chuẩn hóa 1 bản ghi đợt quyết toán từ AdminSettlementBatchData (payment-wallet-service@main)
+ * hoặc dữ liệu mock cũ để UI luôn đọc nhất quán.
+ */
+export const normalizeSettlementBatch = (batch) => {
+  if (!batch || typeof batch !== 'object') return null;
+  const resolvedId = batch.id || batch.batch_id || '';
+  return {
+    ...batch,
+    id: resolvedId,
+    batch_id: resolvedId,
+    period: formatSettlementPeriod(batch),
+    shop_count: Number(batch.shop_count ?? batch.sellers_count ?? 0) || 0,
+    sellers_count: Number(batch.shop_count ?? batch.sellers_count ?? 0) || 0,
+    total_gross: Number(batch.total_gross ?? 0) || 0,
+    total_commission: Number(batch.total_commission ?? 0) || 0,
+    total_tax: Number(batch.total_tax ?? 0) || 0,
+    total_net: Number(batch.total_net ?? 0) || 0,
+    total_released: Number(batch.total_released ?? 0) || 0,
+    total_held: Number(batch.total_held ?? 0) || 0,
+  };
+};
+
+/**
+ * Chuẩn hóa chi tiết đợt quyết toán từ AdminSettlementDetailData (payment-wallet-service@main)
+ * (BE trả id + items[] thay vì batch_id + shops[]).
+ */
+export const normalizeSettlementDetail = (detail) => {
+  if (!detail || typeof detail !== 'object') return null;
+  const resolvedId = detail.id || detail.batch_id || '';
+  const rawItems = Array.isArray(detail.items)
+    ? detail.items
+    : Array.isArray(detail.shops)
+      ? detail.shops
+      : [];
+
+  const normalizedItems = rawItems.map((item, idx) => ({
+    ...item,
+    id: item.id || item.shop_id || `item-${idx}`,
+    shop_id: item.shop_id || '',
+    shop_name: item.shop_name || (item.shop_id ? `Gian hàng ${String(item.shop_id).slice(0, 8)}` : 'Gian hàng'),
+    wallet_id: item.wallet_id || '',
+    bank_masked: item.bank_masked || (item.wallet_id ? `Ví ${String(item.wallet_id).slice(0, 8)}...` : 'Ví người bán'),
+    gross: Number(item.gross ?? 0) || 0,
+    commission: Number(item.commission ?? 0) || 0,
+    tax: Number(item.tax ?? 0) || 0,
+    net: Number(item.net ?? 0) || 0,
+    released_amount: Number(item.released_amount ?? 0) || 0,
+    held_amount: Number(item.held_amount ?? 0) || 0,
+    status: item.status || 'PENDING',
+    lines_count: Array.isArray(item.lines) ? item.lines.length : 0,
+  }));
+
+  return {
+    ...detail,
+    id: resolvedId,
+    batch_id: resolvedId,
+    period: formatSettlementPeriod(detail),
+    shop_count: Number(detail.shop_count ?? detail.sellers_count ?? normalizedItems.length) || 0,
+    total_gross: Number(detail.total_gross ?? 0) || 0,
+    total_commission: Number(detail.total_commission ?? 0) || 0,
+    total_tax: Number(detail.total_tax ?? 0) || 0,
+    total_net: Number(detail.total_net ?? 0) || 0,
+    total_released: Number(detail.total_released ?? 0) || 0,
+    total_held: Number(detail.total_held ?? 0) || 0,
+    items: normalizedItems,
+    shops: normalizedItems,
+  };
+};
+
 /**
  * Evaluate Promise.allSettled results for AdminFinancePage without discarding partial data
  * or silently ignoring rejected requests.
  */
-export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes }) => {
+export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes, reconPage = 1 }) => {
   const failedSections = [];
   const failedReasons = [];
 
   let summary = undefined;
   let reconciliation = undefined;
+  let reconciliationMeta = undefined;
   let settlements = undefined;
 
   if (sumRes?.status === 'fulfilled') {
@@ -37,6 +129,16 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes })
     const list = extractListPayload(reconRes.value);
     if (list !== null) {
       reconciliation = list;
+      const rawMeta = reconRes.value?.meta || reconRes.value?.data?.meta || {};
+      const total = Number(rawMeta.total ?? list.length) || 0;
+      const size = Number(rawMeta.size ?? 20) || 20;
+      reconciliationMeta = {
+        page: Number(rawMeta.page) || reconPage,
+        size,
+        total,
+        total_pages: Math.max(1, Number(rawMeta.total_pages) || Math.ceil(total / size) || 1),
+        mismatch_count: Number(rawMeta.mismatch_count ?? list.filter((r) => !r.match).length) || 0,
+      };
     } else {
       failedSections.push('đối soát VNPAY');
       failedReasons.push(new Error('INVALID_RECONCILIATION_PAYLOAD'));
@@ -49,7 +151,7 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes })
   if (setRes?.status === 'fulfilled') {
     const list = extractListPayload(setRes.value);
     if (list !== null) {
-      settlements = list;
+      settlements = list.map(normalizeSettlementBatch).filter(Boolean);
     } else {
       failedSections.push('đợt quyết toán');
       failedReasons.push(new Error('INVALID_SETTLEMENTS_PAYLOAD'));
@@ -65,6 +167,7 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes })
       status: 'success',
       summary,
       reconciliation,
+      reconciliationMeta,
       settlements,
       failedSections,
       errorMessage: '',
@@ -76,6 +179,7 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes })
       status: 'error',
       summary,
       reconciliation,
+      reconciliationMeta,
       settlements,
       failedSections,
       errorMessage: getSafeErrorMessage(
@@ -89,6 +193,7 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes })
     status: 'partial',
     summary,
     reconciliation,
+    reconciliationMeta,
     settlements,
     failedSections,
     errorMessage: `Chỉ tải được một phần dữ liệu tài chính (không thể tải: ${failedSections.join(', ')}). Dữ liệu hiển thị có thể chưa đầy đủ.`,

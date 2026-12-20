@@ -110,9 +110,10 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -156,7 +157,7 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           <div>
             <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>Ngày bắt đầu hiệu lực (Effective From)</span>
+              <span>Ngày bắt đầu hiệu lực</span>
             </label>
             <input
               type="date"
@@ -192,8 +193,9 @@ function EditTaxRuleForm({ onClose, onSuccess, currentTax }) {
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 text-slate-600 hover:text-slate-800 text-[12px] font-semibold cursor-pointer"
+              className="px-4 py-2 text-slate-600 hover:text-slate-800 disabled:opacity-40 text-[12px] font-semibold cursor-pointer"
             >
               Hủy
             </button>

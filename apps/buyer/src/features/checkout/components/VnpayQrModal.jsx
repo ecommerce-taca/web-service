@@ -18,7 +18,7 @@ export default function VnpayQrModal({
   onPaymentSuccess
 }) {
   const [timeLeft, setTimeLeft] = useState(15 * 60);
-  const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | SUCCESS | EXPIRED | FAILED
+  const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | PENDING_COD | SUCCESS | EXPIRED | FAILED | REFUNDED
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState('');
   const [liveQrPayload, setLiveQrPayload] = useState(qrPayload || '');
@@ -148,9 +148,19 @@ export default function VnpayQrModal({
       } else if (currentStatus === 'EXPIRED') {
         setPaymentStatus('EXPIRED');
         setVerifyMessage('Mã QR đã hết hạn hiệu lực.');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
       } else if (currentStatus === 'FAILED') {
         setPaymentStatus('FAILED');
         setVerifyMessage('Giao dịch thanh toán không thành công.');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
+      } else if (currentStatus === 'REFUNDED' || currentStatus === 'PARTIALLY_REFUNDED') {
+        setPaymentStatus('REFUNDED');
+        setVerifyMessage('Giao dịch này đã được hoàn tiền. Vui lòng kiểm tra Chi tiết đơn hàng.');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
+      } else if (currentStatus === 'PENDING_COD') {
+        setPaymentStatus('PENDING_COD');
+        setVerifyMessage('Đơn hàng sử dụng phương thức thanh toán khi nhận hàng (COD), không cần quét mã VNPAY.');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
       } else if (manual) {
         setVerifyMessage('Chưa nhận được giao dịch từ ngân hàng. Vui lòng hoàn tất thanh toán trên ứng dụng ngân hàng.');
       }
@@ -270,6 +280,18 @@ export default function VnpayQrModal({
               <AlertCircle className="w-14 h-14 text-rose-500 mb-2" />
               <span className="text-rose-800 font-extrabold text-[13px]">Thanh toán thất bại</span>
               <span className="text-rose-700 text-[11px] mt-1">Giao dịch bị từ chối hoặc gián đoạn. Vui lòng thử thanh toán lại từ Chi tiết đơn hàng.</span>
+            </div>
+          ) : paymentStatus === 'REFUNDED' ? (
+            <div className="w-full h-full bg-indigo-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <CheckCircle2 className="w-14 h-14 text-indigo-600 mb-2" />
+              <span className="text-indigo-900 font-extrabold text-[13px]">Giao dịch đã hoàn tiền</span>
+              <span className="text-indigo-700 text-[11px] mt-1">Vui lòng kiểm tra trạng thái đơn hàng trong mục Đơn hàng của tôi.</span>
+            </div>
+          ) : paymentStatus === 'PENDING_COD' ? (
+            <div className="w-full h-full bg-sky-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <CheckCircle2 className="w-14 h-14 text-sky-600 mb-2" />
+              <span className="text-sky-900 font-extrabold text-[13px]">Thanh toán khi nhận hàng (COD)</span>
+              <span className="text-sky-700 text-[11px] mt-1">Bạn sẽ thanh toán trực tiếp cho đơn vị vận chuyển khi nhận hàng.</span>
             </div>
           ) : (
             <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative text-center">
