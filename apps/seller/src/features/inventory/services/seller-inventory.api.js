@@ -322,6 +322,12 @@ export const adjustSellerInventory = async (
     err.status = 400;
     throw err;
   }
+  if (!isMockMode() && !isValidUuid(cleanSkuId)) {
+    const err = new Error('Mã sku_id phải đúng định dạng UUID.');
+    err.code = 'INVENTORY_INVALID_INPUT';
+    err.status = 400;
+    throw err;
+  }
 
   const delta = Number(delta_available);
   if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > INVENTORY_QTY_MAX) {
