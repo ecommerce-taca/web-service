@@ -214,13 +214,22 @@ export default function AddressesScreen() {
           Sổ địa chỉ nhận hàng
         </Text>
         <Pressable
-          onPress={openCreateForm}
+          onPress={() => {
+            if (addresses.length >= 20) {
+              Alert.alert(
+                'Đã đạt giới hạn địa chỉ',
+                'Tài khoản chỉ lưu tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ trước khi thêm mới.'
+              );
+              return;
+            }
+            openCreateForm();
+          }}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Thêm địa chỉ mới"
           className="h-11 w-11 items-center justify-center rounded-control"
         >
-          <Plus size={22} color="#0068A0" />
+          <Plus size={22} color={addresses.length >= 20 ? '#94A3B8' : '#0068A0'} />
         </Pressable>
       </View>
 

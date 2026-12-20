@@ -232,7 +232,7 @@ export default function AdminKycPage() {
               ? Number(meta.total || 0).toLocaleString('vi-VN')
               : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Hàng đợi PENDING</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Hàng đợi chờ duyệt</div>
         </div>
       </div>
 
@@ -247,6 +247,7 @@ export default function AdminKycPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => {
+                    setLoading(true);
                     setActiveTab(tab.key);
                     setPage(1);
                   }}
@@ -263,7 +264,10 @@ export default function AdminKycPage() {
 
             <button
               type="button"
-              onClick={() => setReloadTrigger((v) => v + 1)}
+              onClick={() => {
+                setLoading(true);
+                setReloadTrigger((v) => v + 1);
+              }}
               disabled={loading}
               className="self-start lg:self-auto px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
@@ -364,10 +368,17 @@ export default function AdminKycPage() {
             </button>
           </div>
         ) : displayedQueue.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-[13px] space-y-2">
+          <div className="p-12 text-center text-slate-400 text-[13px] space-y-3">
             <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" aria-hidden="true" />
             <div className="font-bold text-slate-700">Không có hồ sơ KYC phù hợp</div>
             <div className="text-[12px]">Thử đổi trạng thái hoặc đặt lại bộ lọc tìm kiếm.</div>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-bold cursor-pointer"
+            >
+              Đặt lại bộ lọc
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">

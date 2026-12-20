@@ -12,17 +12,17 @@ Toàn bộ hệ thống sử dụng cơ chế xác thực không trạng thái (
 ```text
   [Client] (Buyer / Seller / Admin)
      │
-     ├── 1. POST /auth/signin { email, password }
+     ├── 1. POST /api/v1/auth/signin { identifier, password, remember_me? }
      ▼
   [API Gateway] ──(Proxy)──► [Auth & User Service]
                                   │
                                   ├─ Xác thực mật khẩu (Argon2id/Bcrypt)
-                                  ├─ Tạo cặp Access Token + Refresh Token
+                                  ├─ Tạo cặp access_token + refresh_token
                                   ▼
-  [Client] ◄────── Nhận { accessToken, refreshToken, user }
+  [Client] ◄────── Nhận { data: { user, tokens: { access_token, refresh_token } } }
      │
      ├── 2. Mọi Request kế tiếp kèm Header:
-     │      Authorization: Bearer <accessToken>
+     │      Authorization: Bearer <access_token>
      ▼
   [API Gateway]
      │
@@ -62,14 +62,13 @@ Access Token có thời hạn ngắn (mặc định **15 phút**) để giảm t
 ```
 
 ### 2.2 Refresh Token Flow & Tự Động Làm Mới Phiên
-- Refresh Token có thời hạn dài (**7 ngày**) và chỉ được dùng duy nhất để gọi endpoint `POST /auth/refresh`.
-- **Cơ chế Silent Refresh trong `shared/utils/api-client.js`**:
-  1. Khi Access Token hết hạn, API Gateway trả về mã `401 GATEWAY_TOKEN_EXPIRED`.
-  2. Axios response interceptor bắt lỗi này, tạm thời xếp các request gửi sau vào một hàng đợi (Queue).
-  3. Kích hoạt request làm mới token: `POST /auth/refresh` kèm `refreshToken`.
-  4. Nhận Access Token mới, cập nhật vào bộ nhớ Client.
-  5. Phát lại (Replay) tất cả các request trong hàng đợi với token mới mà người dùng không bị gián đoạn thao tác.
-  6. Nếu Refresh Token cũng hết hạn: Xóa sạch bộ nhớ phiên và điều hướng về trang đăng nhập tương ứng.
+- Refresh Token có thời hạn dài (**7 ngày**) và chỉ được dùng duy nhất để gọi endpoint `POST /api/v1/auth/refresh`.
+- **Cơ chế Silent Refresh trong `shared/utils/create-api-client.js`**:
+  1. Khi Access Token hết hạn, API Gateway trả về `401` (không kích hoạt refresh cho lỗi nghiệp vụ như `AUTH_INVALID_CREDENTIALS`, `AUTH_MFA_REQUIRED`, `CART_UNAUTHENTICATED`).
+  2. Axios response interceptor đồng bộ khóa làm mới token đa tab (Cross-Tab Lock), kiểm tra JWT `sub` để tránh ghi đè chéo khi đổi tài khoản (`User A → Guest → User B`).
+  3. Gọi `POST /api/v1/auth/refresh` với `{ refresh_token }` để nhận cặp token mới.
+  4. Phát lại (Replay) tất cả các request trong hàng đợi với `access_token` mới.
+  5. Chỉ đăng xuất cục bộ khi máy chủ xác nhận refresh token hết hạn/không hợp lệ (`401`/`403`); không xóa nhầm phiên trên lỗi mạng hoặc `5xx` tạm thời.
 
 ---
 
@@ -88,16 +87,21 @@ Hệ thống định nghĩa 4 cấp độ vai trò chính:
 
 ---
 
-## 4. Xác Thực Hai Yếu Tố (Two-Factor Authentication - 2FA)
+## 4. Xác Thực Hai Yếu Tố (Two-Factor Authentication - 2FA & Step-Up MFA)
 
-Áp dụng bắt buộc cho các tài khoản Quản trị viên (`ADMIN`) khi thực hiện các thao tác nhạy cảm:
+Áp dụng bắt buộc cho các tài khoản Quản trị viên (`SUPER_ADMIN`, `RISK_MANAGER`, `CATALOG_ADMIN`, `FINANCE_OPS`, `SUPPORT_VIEWER`) khi đăng nhập và thực hiện thao tác nhạy cảm:
 
-1. **Khởi tạo 2FA (`POST /admin/auth/2fa/setup`)**:
-   - Backend sinh khóa bí mật và mã QR chuẩn TOTP.
-   - Quản trị viên quét mã QR bằng ứng dụng Authenticator (Google Authenticator, Microsoft Authenticator).
-2. **Xác thực và Kích hoạt (`POST /admin/auth/2fa/verify`)**:
-   - Nhập mã 6 chữ số sinh ra từ ứng dụng.
-   - Khi kích hoạt thành công, các hành động như: **Duyệt/từ chối KYC**, **Thay đổi biểu phí sàn**, **Khóa tài khoản người dùng**, **Quyết toán tiền ví** đều yêu cầu kèm mã OTP qua header `X-2FA-Code`.
+1. **Khởi tạo 2FA (`POST /api/v1/auth/2fa/setup`)**:
+   - Backend sinh `setup_id` và `otpauth_uri` chuẩn RFC 6238 TOTP (trả `409 AUTH_MFA_ALREADY_ENABLED` nếu đã bật).
+   - Client hiển thị khóa bí mật cục bộ (tuyệt đối không gửi `otpauth_uri` lên dịch vụ tạo QR bên thứ ba).
+2. **Kích hoạt 2FA (`POST /api/v1/auth/2fa/verify` với `purpose: "ENROLL"`)**:
+   - Nhập mã TOTP 6 chữ số → nhận danh sách `recovery_codes` hiển thị một lần duy nhất.
+3. **Xác thực Step-Up MFA trước thao tác nhạy cảm**:
+   - Gọi `POST /api/v1/auth/2fa/step-up/check`:
+     - Nếu phiên Step-Up còn hiệu lực: nhận `200 { data: { step_up_valid: true } }`.
+     - Nếu cần nhập mã: nhận `428 RBAC_MFA_REQUIRED` kèm `details: { challenge_id, methods, expires_at }` (hoặc `details: null` nếu tài khoản chưa bật 2FA).
+   - Gọi `POST /api/v1/auth/2fa/verify` với `purpose: "STEP_UP"` → nhận `step_up_token`.
+   - Đính kèm header **`X-MFA-Step-Up: <step_up_token>`** cho các thao tác nhạy cảm: **Thẩm định KYC**, **Cấp/Thu hồi vai trò**, **Đình chỉ/Khôi phục tài khoản**, **Điều chỉnh phí/thuế/hoàn tiền/quyết toán**.
 
 ---
 

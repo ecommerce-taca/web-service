@@ -9,7 +9,7 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [challengeId, setChallengeId] = useState(null);
-  const [countdown, setCountdown] = useState(60);
+  const [countdown, setCountdown] = useState(0);
   const [isResending, setIsResending] = useState(false);
 
   const requestRef = React.useRef(0);
@@ -86,7 +86,7 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
     setOtp('');
     setError('');
     setChallengeId(null);
-    setCountdown(60);
+    setCountdown(0);
     onClose();
   };
 
@@ -94,6 +94,7 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
     <Modal 
       isOpen={isOpen} 
       onClose={handleClose} 
+      title="Xác thực số điện thoại"
       width="max-w-[400px]"
       hideHeader={true}
     >

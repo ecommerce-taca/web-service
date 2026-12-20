@@ -24,6 +24,9 @@ export default function SellerRegisterPage() {
   const [agreed, setAgreed] = useState(false);
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(Boolean(user?.id));
+  const [statusError, setStatusError] = useState('');
+  const [statusReloadKey, setStatusReloadKey] = useState(0);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [registrationStatus, setRegistrationStatus] = useState(() => getSellerRegistrationStatus(user?.id));
@@ -44,10 +47,17 @@ export default function SellerRegisterPage() {
       }));
     }
 
+    if (!user?.id) {
+      setStatusLoading(false);
+      setStatusError('');
+      return undefined;
+    }
+
     fetchSellerRegistrationStatus(user?.id)
       .then((status) => {
         if (!ignore && status) {
           setRegistrationStatus(status);
+          setStatusError('');
           if (status.shop) {
             const s = status.shop;
             setForm((prev) => ({
@@ -62,13 +72,20 @@ export default function SellerRegisterPage() {
         }
       })
       .catch((err) => {
-        console.warn('Lỗi kiểm tra trạng thái seller từ API:', err);
+        if (!ignore && !isCancellation(err)) {
+          setStatusError(
+            getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái đăng ký gian hàng. Vui lòng thử lại.')
+          );
+        }
+      })
+      .finally(() => {
+        if (!ignore) setStatusLoading(false);
       });
 
     return () => {
       ignore = true;
     };
-  }, [user?.id]);
+  }, [user?.id, statusReloadKey]);
 
   useEffect(() => {
     const handleKycUpdated = () => {
@@ -180,6 +197,36 @@ export default function SellerRegisterPage() {
     );
   }
 
+  if (statusLoading) {
+    return (
+      <div className="p-8 text-center space-y-3" aria-busy="true">
+        <div className="inline-block w-6 h-6 border-2 border-[#0A68FF] border-t-transparent rounded-full animate-spin" />
+        <p className="text-[13px] text-slate-500">Đang kiểm tra trạng thái đăng ký người bán...</p>
+      </div>
+    );
+  }
+
+  if (statusError && !registrationStatus.hasShop) {
+    return (
+      <div className="p-8 text-center space-y-4">
+        <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" aria-hidden="true" />
+        <h2 className="text-[18px] font-bold text-slate-900">Không thể tải trạng thái gian hàng</h2>
+        <p className="text-[13px] text-rose-700 max-w-md mx-auto">{statusError}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setStatusLoading(true);
+            setStatusError('');
+            setStatusReloadKey((v) => v + 1);
+          }}
+          className="px-5 py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl font-bold text-[13px] cursor-pointer"
+        >
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
   // 3. Trường hợp vừa tạo Shop và đang ở trạng thái DRAFT (Cần vào Seller Onboarding hoàn thành KYC)
   if (registrationStatus.hasShop && registrationStatus.kycStatus === 'DRAFT') {
     const shop = registrationStatus.shop;
@@ -196,7 +243,7 @@ export default function SellerRegisterPage() {
                   Gian hàng đã được tạo thành công!
                 </span>
                 <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-300">
-                  DRAFT
+                  Bản nháp
                 </span>
               </div>
               <p className="text-[12px] text-slate-600 mt-1">
@@ -248,7 +295,7 @@ export default function SellerRegisterPage() {
                   Hồ sơ gian hàng đang chờ Admin phê duyệt
                 </span>
                 <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-                  PENDING
+                  Đang chờ duyệt
                 </span>
               </div>
               <p className="text-[12px] text-slate-600 mt-1">
@@ -295,11 +342,11 @@ export default function SellerRegisterPage() {
                 <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
                   isNeedsInfo ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300'
                 }`}>
-                  {registrationStatus.kycStatus}
+                  {isNeedsInfo ? 'Cần bổ sung' : 'Từ chối'}
                 </span>
               </div>
               <p className="text-[12px] text-slate-600 mt-1 leading-relaxed">
-                Ban Quản Trị đã phản hồi về hồ sơ của bạn. Toàn bộ thông tin bạn đã thiết lập trước đó (Hồ sơ, 3 giấy tờ KYC, Kho hàng, Ngân hàng) vẫn được <strong>bảo toàn nguyên vẹn dưới dạng Bản nháp (Draft)</strong>. Bạn không cần đăng ký lại từ đầu!
+                Ban Quản Trị đã phản hồi về hồ sơ của bạn. Toàn bộ thông tin bạn đã thiết lập trước đó (Hồ sơ, giấy tờ pháp lý KYC, Kho hàng, Ngân hàng) vẫn được <strong>bảo toàn nguyên vẹn dưới dạng Bản nháp</strong>. Bạn không cần đăng ký lại từ đầu!
               </p>
             </div>
           </div>
@@ -426,10 +473,11 @@ export default function SellerRegisterPage() {
       <form onSubmit={handleSubmit} className="space-y-5 text-[13px] max-w-2xl">
         {/* Tên gian hàng */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
+          <label htmlFor="seller-reg-name" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
             Tên hiển thị gian hàng <span className="text-rose-500">*</span>
           </label>
           <input
+            id="seller-reg-name"
             type="text"
             required
             name="name"
@@ -442,10 +490,11 @@ export default function SellerRegisterPage() {
 
         {/* Tên pháp nhân */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
+          <label htmlFor="seller-reg-business-name" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
             Tên doanh nghiệp / Hộ kinh doanh đại diện <span className="text-rose-500">*</span>
           </label>
           <input
+            id="seller-reg-business-name"
             type="text"
             required
             name="business_name"
@@ -458,10 +507,11 @@ export default function SellerRegisterPage() {
 
         {/* Mã số thuế */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
+          <label htmlFor="seller-reg-tax-code" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
             Mã số thuế doanh nghiệp / hộ kinh doanh <span className="text-rose-500">*</span>
           </label>
           <input
+            id="seller-reg-tax-code"
             type="text"
             required
             name="tax_code"
@@ -474,10 +524,11 @@ export default function SellerRegisterPage() {
 
         {/* Đường dẫn tùy chỉnh */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
+          <label htmlFor="seller-reg-slug" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
             Đường dẫn gian hàng (Slug - Tùy chọn)
           </label>
           <input
+            id="seller-reg-slug"
             type="text"
             name="slug"
             value={form.slug}
@@ -489,10 +540,11 @@ export default function SellerRegisterPage() {
 
         {/* Giới thiệu */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
+          <label htmlFor="seller-reg-description" className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5 tracking-wider">
             Giới thiệu gian hàng
           </label>
           <textarea
+            id="seller-reg-description"
             rows={3}
             name="description"
             value={form.description}
@@ -586,7 +638,7 @@ export default function SellerRegisterPage() {
                 Tạo thông tin gian hàng thành công!
               </h3>
               <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                Hệ thống đang tự động chuyển tiếp bạn sang <strong>Kênh Người Bán (Seller Onboarding)</strong> để hoàn tất nộp CCCD, Tài khoản ngân hàng và Địa chỉ kho...
+                Hệ thống đang tự động chuyển tiếp bạn sang <strong>Kênh Người Bán (Seller Onboarding)</strong> để hoàn tất tải lên giấy tờ pháp lý (ĐKKD / Hộ kinh doanh), Tài khoản ngân hàng và Địa chỉ kho...
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 text-indigo-600 text-xs font-bold pt-2">

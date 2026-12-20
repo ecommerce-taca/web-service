@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Button, ConfirmDialog, Input, useToast } from '@taca/ui-components';
 import AddressCard from '../components/AddressCard';
 import NotificationPreferencesSection from '../components/NotificationPreferencesSection';
@@ -156,15 +157,14 @@ const DateInput = ({ value, onChange }) => {
             ))}
           </select>
           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
+            <ChevronDown className="w-4 h-4" aria-hidden="true" />
           </div>
         </div>
 
         {/* Tháng */}
         <div className="relative">
           <select
+            aria-label="Tháng sinh"
             value={month}
             onChange={handleMonthSelect}
             className="w-full h-11 px-3 pr-8 border border-taca-border rounded-lg text-[14px] bg-white text-taca-text-main outline-none focus:border-taca-primary focus:ring-1 focus:ring-taca-primary cursor-pointer transition-all appearance-none"
@@ -177,15 +177,14 @@ const DateInput = ({ value, onChange }) => {
             ))}
           </select>
           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
+            <ChevronDown className="w-4 h-4" aria-hidden="true" />
           </div>
         </div>
 
         {/* Năm */}
         <div className="relative">
           <select
+            aria-label="Năm sinh"
             value={year}
             onChange={handleYearSelect}
             className="w-full h-11 px-3 pr-8 border border-taca-border rounded-lg text-[14px] bg-white text-taca-text-main outline-none focus:border-taca-primary focus:ring-1 focus:ring-taca-primary cursor-pointer transition-all appearance-none"
@@ -198,9 +197,7 @@ const DateInput = ({ value, onChange }) => {
             ))}
           </select>
           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
+            <ChevronDown className="w-4 h-4" aria-hidden="true" />
           </div>
         </div>
       </div>
@@ -238,6 +235,9 @@ const ProfilePage = () => {
   const [isNewPhoneVerified, setIsNewPhoneVerified] = useState(false);
   
   const [addresses, setAddresses] = useState([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [addressesError, setAddressesError] = useState('');
+  const [profileLoadError, setProfileLoadError] = useState('');
   const [deleteTargetAddress, setDeleteTargetAddress] = useState(null);
   const [deletingAddress, setDeletingAddress] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
@@ -258,6 +258,7 @@ const ProfilePage = () => {
   // Lấy dữ liệu profile đầy đủ từ server và đồng bộ vào Context + localStorage
   const fetchProfile = useCallback(async () => {
     if (!canLoadAccount) return;
+    setProfileLoadError('');
     try {
       const response = await authApi.getProfile();
       const fetchedUser = response?.data?.user || response?.data?.data || response?.data || response?.user || response;
@@ -271,18 +272,30 @@ const ProfilePage = () => {
         });
         updateUser?.(fetchedUser);
       }
-    } catch {
-      // Giữ trạng thái lỗi an toàn, không log raw Axios error chứa JWT
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setProfileLoadError(
+          getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ từ máy chủ. Vui lòng thử lại.')
+        );
+      }
     }
   }, [canLoadAccount, updateUser]);
 
   const fetchAddresses = useCallback(async () => {
     if (!canLoadAccount) return;
+    setLoadingAddresses(true);
+    setAddressesError('');
     try {
       const response = await addressApi.getAddresses();
       setAddresses(response?.data?.data || response?.data || []);
-    } catch {
-      // Giữ trạng thái an toàn, không log raw Axios error
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setAddressesError(
+          getSafeErrorMessage(err, 'Không thể tải sổ địa chỉ nhận hàng. Vui lòng thử lại.')
+        );
+      }
+    } finally {
+      setLoadingAddresses(false);
     }
   }, [canLoadAccount]);
 
@@ -547,10 +560,24 @@ const ProfilePage = () => {
             </div>
           )}
 
+          {profileLoadError && (
+            <div className="bg-amber-50 text-amber-800 p-3 text-[13px] rounded-lg font-medium border border-amber-200 mb-4 max-w-[500px] flex items-center justify-between gap-3">
+              <span>{profileLoadError}</span>
+              <button
+                type="button"
+                onClick={fetchProfile}
+                className="px-3 py-1 rounded-md bg-amber-600 text-white text-[12px] font-semibold hover:bg-amber-700 shrink-0 cursor-pointer"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="flex flex-col gap-4 sm:gap-5 max-w-[500px]">
             <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] items-start sm:items-center gap-1.5 sm:gap-4">
-              <label className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Họ và tên</label>
+              <label htmlFor="profile-full-name" className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Họ và tên</label>
               <Input 
+                id="profile-full-name"
                 name="full_name"
                 value={formData.full_name}
                 onChange={handleChange}
@@ -560,8 +587,9 @@ const ProfilePage = () => {
             </div>
             
             <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] items-start sm:items-center gap-1.5 sm:gap-4">
-              <label className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Email</label>
+              <label htmlFor="profile-email" className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Email</label>
               <Input 
+                id="profile-email"
                 name="email"
                 type="email"
                 value={formData.email}
@@ -572,9 +600,10 @@ const ProfilePage = () => {
             </div>
             
             <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] items-start sm:items-center gap-1.5 sm:gap-4">
-              <label className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Số điện thoại</label>
+              <label htmlFor="profile-phone" className="text-[14px] text-taca-text-muted font-medium sm:font-normal">Số điện thoại</label>
               <div className="flex items-center gap-2 sm:gap-3 w-full">
                 <Input 
+                  id="profile-phone"
                   name="phone"
                   type="tel"
                   value={formData.phone}
@@ -673,19 +702,39 @@ const ProfilePage = () => {
 
         {/* Address Book Section */}
         <section>
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-[16px] font-bold text-taca-text-main">Sổ địa chỉ</h2>
+          <div className="flex items-center justify-between mb-6 gap-2 flex-wrap">
+            <div>
+              <h2 className="text-[16px] font-bold text-taca-text-main">Sổ địa chỉ</h2>
+              {addresses.length >= 20 && (
+                <p className="text-[12px] text-amber-700 mt-0.5">
+                  Đã đạt giới hạn tối đa 20 địa chỉ nhận hàng. Hãy xóa bớt trước khi thêm mới.
+                </p>
+              )}
+            </div>
             <Button 
               variant="secondary" 
+              disabled={addresses.length >= 20}
               onClick={handleAddAddress}
-              className="!py-1.5 !px-4 text-[14px] !rounded-lg border-taca-border bg-white text-taca-text-main"
+              className="!py-1.5 !px-4 text-[14px] !rounded-lg border-taca-border bg-white text-taca-text-main disabled:opacity-50"
             >
               + Thêm địa chỉ
             </Button>
           </div>
 
           <div className="flex flex-col gap-4">
-            {addresses.length > 0 ? (
+            {loadingAddresses ? (
+              <div className="space-y-3" aria-busy="true">
+                <div className="h-24 rounded-xl bg-gray-100 animate-pulse" />
+                <div className="h-24 rounded-xl bg-gray-100 animate-pulse" />
+              </div>
+            ) : addressesError ? (
+              <div className="p-5 rounded-xl border border-rose-200 bg-rose-50 text-center space-y-2.5">
+                <p className="text-[13px] font-medium text-rose-700">{addressesError}</p>
+                <Button type="button" variant="secondary" onClick={fetchAddresses}>
+                  Thử lại
+                </Button>
+              </div>
+            ) : addresses.length > 0 ? (
               addresses.map((address) => (
                 <AddressCard 
                   key={address.id}
@@ -698,8 +747,11 @@ const ProfilePage = () => {
                 />
               ))
             ) : (
-              <div className="text-center py-8 text-taca-text-muted bg-gray-50 rounded-xl border border-dashed border-gray-200">
-                Bạn chưa lưu địa chỉ nào.
+              <div className="text-center py-8 px-4 text-taca-text-muted bg-gray-50 rounded-xl border border-dashed border-gray-200 space-y-3">
+                <p className="text-[14px]">Bạn chưa lưu địa chỉ nhận hàng nào.</p>
+                <Button type="button" variant="secondary" onClick={handleAddAddress}>
+                  + Thêm địa chỉ ngay
+                </Button>
               </div>
             )}
           </div>

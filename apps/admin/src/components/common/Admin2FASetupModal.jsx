@@ -10,6 +10,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   const [verifying, setVerifying] = useState(false);
   const [setupData, setSetupData] = useState(null);
   const [alreadyEnabled, setAlreadyEnabled] = useState(false);
+  const [setupReloadKey, setSetupReloadKey] = useState(0);
   const [totpCode, setTotpCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [success, setSuccess] = useState(false);
@@ -77,7 +78,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
     return () => {
       isMounted = false;
     };
-  }, [isOpen, onEnrollSuccess]);
+  }, [isOpen, onEnrollSuccess, setupReloadKey]);
 
   if (!isOpen) return null;
 
@@ -271,8 +272,21 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
           ) : (
             <>
               {errorMessage && (
-                <div className="p-3 bg-rose-950/60 border border-rose-800/60 rounded-xl text-[12px] text-rose-300">
-                  {errorMessage}
+                <div className="p-3 bg-rose-950/60 border border-rose-800/60 rounded-xl text-[12px] text-rose-300 flex items-center justify-between gap-3">
+                  <span>{errorMessage}</span>
+                  {!setupData && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoading(true);
+                        setErrorMessage('');
+                        setSetupReloadKey((v) => v + 1);
+                      }}
+                      className="px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -316,10 +330,11 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
               {/* Step 2 Form: Verify code */}
               <form onSubmit={handleVerifyEnroll} className="space-y-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5 tracking-wider">
+                  <label htmlFor="admin-2fa-enroll-code" className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5 tracking-wider">
                     2. Nhập mã 6 số từ ứng dụng để kích hoạt
                   </label>
                   <input
+                    id="admin-2fa-enroll-code"
                     type="text"
                     maxLength={6}
                     required

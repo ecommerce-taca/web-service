@@ -13,6 +13,13 @@ const QUICK_REASONS = [
   'Tài khoản ngân hàng không chính chủ hoặc không khớp doanh nghiệp.',
 ];
 
+const KYC_DOC_TYPE_LABELS_VI = {
+  BUSINESS_REGISTRATION: 'Giấy phép ĐKKD / Hộ kinh doanh',
+  TAX_CERTIFICATE: 'Giấy chứng nhận mã số thuế',
+  BANK_STATEMENT: 'Sao kê tài khoản ngân hàng',
+  AUTHORIZATION_LETTER: 'Giấy ủy quyền',
+};
+
 const KYC_STATUS_LABELS_VI = {
   PENDING: 'Chờ duyệt',
   NEEDS_INFO: 'Cần bổ sung',
@@ -303,7 +310,13 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                   >
                     <div className="flex items-center gap-2.5 truncate">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-                      <span className="font-semibold text-slate-800 truncate">{doc.original_file_name || doc.title || doc.file_name || doc.document_type}</span>
+                      <span className="font-semibold text-slate-800 truncate">
+                        {doc.original_file_name ||
+                          doc.title ||
+                          doc.file_name ||
+                          KYC_DOC_TYPE_LABELS_VI[doc.document_type] ||
+                          'Tài liệu pháp lý'}
+                      </span>
                     </div>
                     {doc.download_url ? (
                       <a

@@ -16,6 +16,7 @@ export default function OnboardingStepper({ stepsList, stepStatuses, currentStep
             <button
               key={step.key}
               type="button"
+              aria-current={isActive ? 'step' : undefined}
               onClick={() => onSelectStep(step.key)}
               className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                 isActive

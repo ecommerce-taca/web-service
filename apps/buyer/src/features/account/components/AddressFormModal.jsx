@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
+import { ChevronDown } from 'lucide-react';
 import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
@@ -296,11 +297,12 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Tỉnh / Thành phố */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[14px] font-medium text-taca-text-main">
+            <label htmlFor="addr-province" className="text-[14px] font-medium text-taca-text-main">
               Tỉnh / Thành phố <span className="text-taca-sale">*</span>
             </label>
             <div className="relative">
               <select
+                id="addr-province"
                 value={provinceCode}
                 onChange={(e) => handleProvinceChange(e.target.value)}
                 disabled={loadingProvinces}
@@ -317,20 +319,19 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
                 ))}
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
+                <ChevronDown className="w-4 h-4" aria-hidden="true" />
               </div>
             </div>
           </div>
 
           {/* Phường / Xã */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[14px] font-medium text-taca-text-main">
+            <label htmlFor="addr-ward" className="text-[14px] font-medium text-taca-text-main">
               Phường / Xã <span className="text-taca-sale">*</span>
             </label>
             <div className="relative">
               <select
+                id="addr-ward"
                 value={wardCode}
                 onChange={(e) => setWardCode(e.target.value)}
                 disabled={!provinceCode || loadingWards}
@@ -351,9 +352,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
                 ))}
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
+                <ChevronDown className="w-4 h-4" aria-hidden="true" />
               </div>
             </div>
           </div>
