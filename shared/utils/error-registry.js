@@ -323,6 +323,48 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
       retryable: true,
     }
   ),
+  CHECKOUT_COD_UNAVAILABLE: createEntry(
+    'Một số gian hàng trong đơn hàng này không hỗ trợ thanh toán khi nhận hàng (COD). Vui lòng chọn VNPAY.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_SHOP_WAREHOUSE_MISSING: createEntry(
+    'Gian hàng chưa cấu hình địa chỉ kho lấy hàng. Vui lòng liên hệ cửa hàng hoặc thử lại sau.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_GROUP_NOT_FOUND: createEntry(
+    'Không tìm thấy phiên thanh toán này. Vui lòng kiểm tra lại trong mục Đơn hàng của tôi.',
+    {
+      category: 'not_found',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_VOUCHER_CODE_EXISTS: createEntry(
+    'Mã giảm giá này đã tồn tại. Vui lòng chọn mã khác.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_VOUCHER_CODE_LOCKED: createEntry(
+    'Mã giảm giá đã có lượt sử dụng nên không thể đổi mã (code).',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_FAILED: createEntry(
+    'Đặt hàng không thành công. Vui lòng kiểm tra lại giỏ hàng và thử lại.',
+    {
+      category: 'business',
+      retryable: true,
+    }
+  ),
   ORDER_PRICE_CHANGED: createEntry('Đơn giá sản phẩm đã thay đổi trong lúc đặt hàng. Vui lòng kiểm tra và xác nhận lại.', {
     category: 'conflict',
     retryable: false,

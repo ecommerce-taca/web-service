@@ -81,6 +81,9 @@ function CheckoutScreenContent({ userScopeKey }) {
     applyValidatedVoucher,
     paymentMethod,
     setPaymentMethod,
+    codDisabled,
+    isQuoteExpired,
+    hasValidQuote,
     submitError,
     selectedAddress,
     voucherEval,
@@ -181,6 +184,22 @@ function CheckoutScreenContent({ userScopeKey }) {
                 className="rounded-control bg-white px-2.5 py-1.5"
               >
                 <Text className="text-xs font-bold text-taca-buyer">Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {!isMockMode() && !isPreviewing && !isPreviewError && preview && (isQuoteExpired || !preview.quoteToken) ? (
+            <View className="flex-row items-center justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
+              <Text className="flex-1 text-xs leading-4 text-amber-800">
+                {isQuoteExpired
+                  ? 'Báo giá đơn hàng đã hết hạn. Vui lòng cập nhật báo giá mới trước khi đặt hàng.'
+                  : 'Chưa nhận được mã báo giá hợp lệ từ máy chủ. Vui lòng cập nhật báo giá.'}
+              </Text>
+              <Pressable
+                onPress={() => refetchPreview()}
+                className="rounded-control bg-white px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-bold text-taca-buyer">Cập nhật báo giá</Text>
               </Pressable>
             </View>
           ) : null}
@@ -367,24 +386,30 @@ function CheckoutScreenContent({ userScopeKey }) {
                 color: '#0068A0',
               },
             ].map((opt) => {
+              const isDisabled = opt.id === 'COD' && codDisabled;
               const selected = paymentMethod === opt.id;
               const IconComp = opt.Icon;
               return (
                 <Pressable
                   key={opt.id}
-                  onPress={() => setPaymentMethod(opt.id)}
+                  disabled={isDisabled}
+                  onPress={() => {
+                    if (!isDisabled) setPaymentMethod(opt.id);
+                  }}
                   className={`flex-row items-center gap-3 rounded-control border p-3 ${
-                    selected
-                      ? 'border-taca-buyer bg-taca-buyer-light/40'
-                      : 'border-taca-border bg-white'
+                    isDisabled
+                      ? 'border-slate-200 bg-slate-100 opacity-60'
+                      : selected
+                        ? 'border-taca-buyer bg-taca-buyer-light/40'
+                        : 'border-taca-border bg-white'
                   }`}
                 >
                   <View className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface">
-                    <IconComp size={18} color={opt.color} />
+                    <IconComp size={18} color={isDisabled ? '#94A3B8' : opt.color} />
                   </View>
                   <View className="flex-1">
                     <Text className="text-xs font-bold text-taca-text-main">
-                      {opt.title}
+                      {opt.title}{isDisabled ? ' (Không khả dụng)' : ''}
                     </Text>
                     <Text className="mt-0.5 text-[11px] text-taca-text-muted">
                       {opt.subtitle}
@@ -402,6 +427,15 @@ function CheckoutScreenContent({ userScopeKey }) {
                 </Pressable>
               );
             })}
+
+            {codDisabled ? (
+              <View className="flex-row items-start gap-2 rounded-control border border-amber-200 bg-amber-50 p-2.5">
+                <AlertCircle size={15} color="#D97706" />
+                <Text className="flex-1 text-[11px] leading-4 text-amber-800">
+                  Một số gian hàng trong đơn hàng này không hỗ trợ COD. Hệ thống đã tự động chuyển sang VNPAY.
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {/* Chi tiết thanh toán (checkout.md §3.2) */}
@@ -475,14 +509,16 @@ function CheckoutScreenContent({ userScopeKey }) {
                 title={
                   isPreviewing && !isMockMode()
                     ? 'Đang tạm tính...'
-                    : paymentMethod === 'VNPAY'
-                      ? 'Thanh toán VNPAY'
-                      : 'Đặt hàng'
+                    : isQuoteExpired
+                      ? 'Báo giá hết hạn'
+                      : paymentMethod === 'VNPAY'
+                        ? 'Thanh toán VNPAY'
+                        : 'Đặt hàng'
                 }
                 loading={checkoutMutation.isPending}
                 disabled={
                   checkoutMutation.isPending ||
-                  (!isMockMode() && (isPreviewing || isPreviewError || !preview))
+                  (!isMockMode() && (isPreviewing || isPreviewError || !hasValidQuote))
                 }
                 onPress={handlePlaceOrder}
               />

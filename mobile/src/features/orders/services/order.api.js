@@ -25,38 +25,74 @@ import {
 
 const mobileProductCoverCache = new Map();
 
+const isDependencyUnavailable503 = (err) => {
+  const status = err?.response?.status ?? err?.status;
+  const code = err?.response?.data?.error?.code || err?.response?.data?.code;
+  return status === 503 || code === 'CHECKOUT_DEPENDENCY_UNAVAILABLE';
+};
+
+const extractVoucherArray = (response) => {
+  const payload = unwrapApiResponse(response);
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.items)
+      ? payload.items
+      : [];
+  return list.map(normalizeVoucher);
+};
+
 export const orderApi = {
   /**
    * Lấy danh sách voucher khả dụng: GET /api/v1/vouchers (voucher.md §3.2)
-   * Truyền `cart_id` và `item_ids` (CSV) khi gọi từ Checkout để BE tính `eligible` & `discount_amount`.
+   * Chỉ gửi `item_ids` khi có `cart_id`, tuyệt đối không gửi `product_id` ở Live mode.
+   * Fallback gọi song song scope=PLATFORM và scope=SHOP nếu BE trả 503 CHECKOUT_DEPENDENCY_UNAVAILABLE.
    */
-  getAvailableVouchers: async ({ cartId, itemIds } = {}) => {
+  getAvailableVouchers: async ({ cartId, itemIds, scope } = {}) => {
     if (isMockMode()) {
       await mockDelay(140);
       return DEFAULT_MOCK_VOUCHERS.map(normalizeVoucher);
     }
 
+    const cleanCartId = cartId ? String(cartId).trim() : '';
+    const cleanItemIds = Array.isArray(itemIds)
+      ? itemIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : [];
+    const params = {
+      page: 1,
+      size: 50,
+      ...(scope ? { scope: String(scope).toUpperCase() } : {}),
+      ...(cleanCartId ? { cart_id: cleanCartId } : {}),
+      ...(cleanCartId && cleanItemIds.length > 0 ? { item_ids: cleanItemIds.join(',') } : {}),
+    };
+
     try {
-      const cleanItemIds = Array.isArray(itemIds)
-        ? itemIds.map((id) => String(id || '').trim()).filter(Boolean)
-        : [];
-      const params = {
-        page: 1,
-        size: 50,
-        ...(cartId ? { cart_id: String(cartId) } : {}),
-        ...(cleanItemIds.length > 0 ? { item_ids: cleanItemIds.join(',') } : {}),
-      };
       const response = await apiClient.get('/vouchers', { params });
-      const payload = unwrapApiResponse(response);
-      const list = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.items)
-          ? payload.items
-          : [];
-      return list.map(normalizeVoucher);
+      return extractVoucherArray(response);
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
         throw err;
+      }
+      if (!scope && isDependencyUnavailable503(err)) {
+        const [platformRes, shopRes] = await Promise.allSettled([
+          apiClient.get('/vouchers', { params: { ...params, scope: 'PLATFORM' } }),
+          apiClient.get('/vouchers', { params: { ...params, scope: 'SHOP' } }),
+        ]);
+        const mergedMap = new Map();
+        let anyFulfilled = false;
+        [platformRes, shopRes].forEach((result) => {
+          if (result.status === 'fulfilled') {
+            anyFulfilled = true;
+            extractVoucherArray(result.value).forEach((v) => {
+              const key = String(v?.id || v?.voucher_id || v?.code || '');
+              if (key && !mergedMap.has(key)) {
+                mergedMap.set(key, v);
+              }
+            });
+          }
+        });
+        if (anyFulfilled) {
+          return Array.from(mergedMap.values());
+        }
       }
       throw err;
     }
@@ -140,6 +176,8 @@ export const orderApi = {
         typeof data.quote_token === 'string' && data.quote_token.trim()
           ? data.quote_token.trim()
           : null,
+      expiresAt: typeof data.expires_at === 'string' ? data.expires_at : null,
+      shops: Array.isArray(data.shops) ? data.shops : [],
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
     };
   },
@@ -571,9 +609,20 @@ export const orderApi = {
       return { valid: true, voucher: normalizeVoucher(found), candidates: [] };
     }
 
+    const cleanCartId = cartId ? String(cartId).trim() : '';
+    if (!cleanCartId) {
+      return {
+        valid: false,
+        ambiguous: false,
+        voucher: null,
+        candidates: [],
+        message: 'Vui lòng đồng bộ giỏ hàng trước khi kiểm tra mã giảm giá.',
+      };
+    }
+
     const params = {
       code: cleanCode,
-      ...(cartId ? { cart_id: String(cartId) } : {}),
+      cart_id: cleanCartId,
       ...(Array.isArray(selectedItemIds) && selectedItemIds.length > 0
         ? { item_ids: selectedItemIds.map(String).join(',') }
         : {}),

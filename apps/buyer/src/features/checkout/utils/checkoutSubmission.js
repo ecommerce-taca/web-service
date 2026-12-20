@@ -78,6 +78,25 @@ export const normalizePreviewSummary = (previewData) => {
 };
 
 /**
+ * Kiểm tra xem có gian hàng nào trong kết quả preview không hỗ trợ COD (shops[].cod_enabled === false).
+ */
+export const isCodDisabledByPreview = (previewSummary) => {
+  const shops = previewSummary?.shops;
+  if (!Array.isArray(shops) || shops.length === 0) return false;
+  return shops.some((shop) => shop && shop.cod_enabled === false);
+};
+
+/**
+ * Kiểm tra xem báo giá preview (expires_at) đã hết hạn chưa.
+ */
+export const isPreviewQuoteExpired = (expiresAt, nowMs = Date.now()) => {
+  if (!expiresAt || typeof expiresAt !== 'string') return false;
+  const parsed = Date.parse(expiresAt);
+  if (!Number.isFinite(parsed)) return false;
+  return parsed <= nowMs;
+};
+
+/**
  * Tổng hợp breakdown hiển thị từ server preview làm nguồn chân lý duy nhất.
  * Khi preview chưa sẵn sàng hoặc lỗi, không dùng công thức client hay shipping quote để ghi đè hoặc giả lập tổng tiền.
  */
@@ -504,6 +523,8 @@ export const executeCheckoutSubmit = async ({
   effectiveShippingFee,
   orderNote,
   quoteToken = null,
+  quoteExpiresAt = null,
+  codDisabled = false,
   idempotencyTracker,
   orderApi,
   toast,
@@ -556,6 +577,30 @@ export const executeCheckoutSubmit = async ({
       refreshCart();
     }
     return { blocked: 'missing_cart_id' };
+  }
+
+  const normalizedQuoteToken =
+    typeof quoteToken === 'string' && quoteToken.trim() ? quoteToken.trim() : null;
+
+  if (!mockActive && codDisabled && paymentMethod !== 'VNPAY QR' && paymentMethod !== 'VNPAY') {
+    setCheckoutError?.(
+      'Một số gian hàng trong đơn hàng này không hỗ trợ thanh toán khi nhận hàng (COD). Vui lòng chọn VNPAY.'
+    );
+    return { blocked: 'cod_unavailable' };
+  }
+
+  if (!mockActive && !normalizedQuoteToken) {
+    setCheckoutError?.(
+      'Chưa có báo giá hợp lệ từ máy chủ. Vui lòng cập nhật báo giá trước khi đặt hàng.'
+    );
+    return { blocked: 'missing_quote_token' };
+  }
+
+  if (!mockActive && quoteExpiresAt && isPreviewQuoteExpired(quoteExpiresAt)) {
+    setCheckoutError?.(
+      'Báo giá đơn hàng đã hết hạn. Vui lòng bấm "Cập nhật báo giá" trước khi đặt hàng.'
+    );
+    return { blocked: 'quote_expired' };
   }
 
   const resolvedSessionId = sessionId ? String(sessionId) : 'authenticated';
@@ -640,7 +685,7 @@ export const executeCheckoutSubmit = async ({
         shipping_address: selectedAddress,
         address_id: selectedAddress?.id,
         note: orderNote,
-        ...(quoteToken ? { quote_token: quoteToken } : {}),
+        ...(normalizedQuoteToken ? { quote_token: normalizedQuoteToken } : {}),
       },
       { idempotencyKey }
     );

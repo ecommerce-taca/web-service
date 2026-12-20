@@ -23,13 +23,37 @@ const saveStoredMockVouchers = (vouchersData) => {
   }
 };
 
+const ALLOWED_SELLER_VOUCHER_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'EXPIRED']);
+
+/**
+ * Chuẩn hóa query params cho GET /seller/vouchers ở Live mode (VoucherManagementController.java).
+ * Chỉ cho phép: status (ACTIVE|INACTIVE|EXPIRED), code, page, size.
+ */
+export const buildSellerVoucherQueryParams = (params = {}) => {
+  const query = {};
+  const rawStatus = String(params.status || '').trim().toUpperCase();
+  if (ALLOWED_SELLER_VOUCHER_STATUSES.has(rawStatus)) {
+    query.status = rawStatus;
+  }
+  const rawCode = String(params.code ?? params.search ?? '').trim();
+  if (rawCode) {
+    query.code = rawCode;
+  }
+  const pageNum = Math.max(1, Number(params.page) || 1);
+  const sizeNum = Math.min(100, Math.max(1, Number(params.size) || 20));
+  query.page = pageNum;
+  query.size = sizeNum;
+  return query;
+};
+
 /**
  * Lấy danh sách voucher của cửa hàng
- * @param {Object} params - { status, page, size, search }
+ * @param {Object} params - { status, page, size, code, search }
  */
 export const getSellerVouchers = async (params = {}) => {
   if (!isMockMode()) {
-    const res = await apiClient.get('/seller/vouchers', { params });
+    const liveParams = buildSellerVoucherQueryParams(params);
+    const res = await apiClient.get('/seller/vouchers', { params: liveParams });
     const raw = res?.data || res || {};
     const items = Array.isArray(raw)
       ? raw
@@ -41,8 +65,8 @@ export const getSellerVouchers = async (params = {}) => {
       ? raw.data
       : [];
     const total = Number(raw.total ?? raw.meta?.total ?? items.length) || 0;
-    const size = Number(raw.size ?? raw.meta?.size ?? params.size ?? 20) || 20;
-    const page = Number(raw.page ?? raw.meta?.page ?? params.page ?? 1) || 1;
+    const size = Number(raw.size ?? raw.meta?.size ?? liveParams.size ?? 20) || 20;
+    const page = Number(raw.page ?? raw.meta?.page ?? liveParams.page ?? 1) || 1;
     const totalPages = Math.max(1, Number(raw.total_pages ?? raw.meta?.total_pages) || Math.ceil(total / size) || 1);
     return {
       metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
@@ -130,7 +154,7 @@ const toIsoTimestamp = (raw, endOfDay = false) => {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 };
 
-const normalizeSellerVoucherPayload = (voucherData = {}, includeVersion = false) => {
+export const normalizeSellerVoucherPayload = (voucherData = {}, includeVersion = false) => {
   const rawType = String(voucherData.discount_type || voucherData.discountType || 'FIXED').toUpperCase();
   const discountType = rawType === 'PERCENT' ? 'PERCENT' : 'FIXED';
   const payload = {
@@ -142,6 +166,10 @@ const normalizeSellerVoucherPayload = (voucherData = {}, includeVersion = false)
     starts_at: toIsoTimestamp(voucherData.starts_at ?? voucherData.start_date, false),
     expires_at: toIsoTimestamp(voucherData.expires_at ?? voucherData.end_date, true),
   };
+  const rawTitle = String(voucherData.title ?? voucherData.name ?? '').trim();
+  if (rawTitle) {
+    payload.title = rawTitle.slice(0, 128);
+  }
   const maxDiscount = toNumericAmount(voucherData.max_discount_amount ?? voucherData.maxDiscountAmount);
   if (discountType === 'PERCENT' && maxDiscount > 0) {
     payload.max_discount_amount = maxDiscount;

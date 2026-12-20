@@ -692,6 +692,7 @@ describe('BUY_NOW Reload & Single-POST Idempotency Regression', () => {
       total: 230000,
       effectiveShippingFee: 30000,
       orderNote: '',
+      quoteToken: 'qt-test-intent',
       idempotencyTracker: tracker,
       orderApi: mockOrderApi,
       setCheckoutError: (msg) => { checkoutErrorMsg = msg; },
@@ -715,6 +716,7 @@ describe('BUY_NOW Reload & Single-POST Idempotency Regression', () => {
       total: 230000,
       effectiveShippingFee: 30000,
       orderNote: '',
+      quoteToken: 'qt-test-intent',
       idempotencyTracker: tracker,
       orderApi: mockOrderApi,
     });

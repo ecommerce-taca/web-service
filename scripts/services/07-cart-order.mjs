@@ -14,6 +14,8 @@ export async function run(ctx = {}) {
 
   let cartId = null;
   let selectedItemIds = [];
+  let previewQuoteToken = null;
+  let checkoutGroupId = null;
   let buyerOrderId = null;
   let sellerOrderId = null;
   let sellerOrderVersion = 1;
@@ -64,7 +66,7 @@ export async function run(ctx = {}) {
     }
   });
 
-  await runner.test('Buyer: POST /checkout/preview — tạm tính với voucher_ids chuẩn contract', async () => {
+  await runner.test('Buyer: POST /checkout/preview — tạm tính với voucher_ids và lấy quote_token', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
     const addressId = state.addresses?.[0]?.id;
     if (!addressId && !CONFIG.dryRun) skip('Chưa có địa chỉ giao hàng của Buyer');
@@ -80,9 +82,13 @@ export async function run(ctx = {}) {
       { role: 'buyer' }
     );
     assertOk(res, 'POST /checkout/preview');
+    if (!CONFIG.dryRun) {
+      previewQuoteToken = res.data?.quote_token || null;
+      assert(Boolean(previewQuoteToken), 'Thiếu quote_token từ POST /checkout/preview');
+    }
   });
 
-  await runner.test('Buyer: POST /checkout — đặt hàng COD (strict 5-field payload + Idempotency-Key)', async () => {
+  await runner.test('Buyer: POST /checkout — đặt hàng COD (kèm quote_token + Idempotency-Key)', async () => {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
     const addressId = state.addresses?.[0]?.id;
     if (!addressId && !CONFIG.dryRun) skip('Chưa có địa chỉ giao hàng của Buyer');
@@ -96,12 +102,14 @@ export async function run(ctx = {}) {
         address_id: addressId || 'addr-demo',
         payment_method: 'COD',
         voucher_ids: [],
+        quote_token: previewQuoteToken || 'quote-demo',
       },
       { role: 'buyer', idempotent: true }
     );
     assertOk(res, 'POST /checkout');
 
     if (!CONFIG.dryRun) {
+      checkoutGroupId = res.data?.checkout_group_id || null;
       const rawOrders = res.data?.orders || (res.data?.order_id ? [res.data] : []);
       const normalizedOrders = rawOrders.map((o) => ({
         ...o,
@@ -112,6 +120,18 @@ export async function run(ctx = {}) {
         state.orders = normalizedOrders;
         buyerOrderId = normalizedOrders[0].order_id;
       }
+    }
+  });
+
+  await runner.test('Buyer: GET /checkout/{id}/status — kiểm tra trạng thái phiên thanh toán', async () => {
+    if (!client.getToken('buyer')) skip('Chưa có token Buyer');
+    const targetGroupId = checkoutGroupId || 'chk-group-demo';
+    if (!checkoutGroupId && !CONFIG.dryRun) skip('Không có checkout_group_id sau POST /checkout');
+
+    const statusRes = await client.get(`/checkout/${targetGroupId}/status`, { role: 'buyer' });
+    assertOk(statusRes, 'GET /checkout/{checkoutGroupId}/status');
+    if (!CONFIG.dryRun) {
+      assert(Boolean(statusRes.data?.status), 'Thiếu status trong GET /checkout/{id}/status');
     }
   });
 

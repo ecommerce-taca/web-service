@@ -230,11 +230,30 @@ const MOCK_REDEMPTIONS = [
   }
 ];
 
+const isDependencyUnavailable503 = (err) => {
+  const status = err?.response?.status ?? err?.status;
+  const code = err?.response?.data?.error?.code || err?.response?.data?.code || err?.normalizedError?.code;
+  return status === 503 || code === 'CHECKOUT_DEPENDENCY_UNAVAILABLE';
+};
+
+const extractVoucherList = (response) => {
+  const rawPayload = unwrapApiResponse(response);
+  const rawList = Array.isArray(rawPayload)
+    ? rawPayload
+    : Array.isArray(rawPayload?.items)
+      ? rawPayload.items
+      : [];
+  return {
+    items: rawList.map(normalizeVoucher),
+    metaObj: response?.meta || rawPayload?.meta || {},
+  };
+};
+
 export const voucherApi = {
   /**
    * Lấy danh sách voucher khả dụng: GET /vouchers
-   * Spec: order-commerce-docs §3.2a
-   * @param {Object} params - { scope, shop_id, product_id, cart_id, status, page, size }
+   * Spec: checkout-service BuyerVoucherController
+   * @param {Object} params - { scope, shop_id, cart_id, item_ids, status, page, size }
    */
   getVouchers: async (params = {}, options = {}) => {
     if (!isMockMode()) {
@@ -246,32 +265,81 @@ export const voucherApi = {
         apiParams.scope = apiParams.provider === 'SHOP' ? 'SHOP' : 'PLATFORM';
       }
       delete apiParams.provider;
-      if (Array.isArray(apiParams.item_ids)) {
-        apiParams.item_ids = apiParams.item_ids.map(String).filter(Boolean).join(',');
-        if (!apiParams.item_ids) delete apiParams.item_ids;
+      // BE BuyerVoucherService trả 503 nếu gửi product_id ở Live mode
+      delete apiParams.product_id;
+
+      const cleanCartId = apiParams.cart_id ? String(apiParams.cart_id).trim() : '';
+      if (cleanCartId) {
+        apiParams.cart_id = cleanCartId;
+      } else {
+        delete apiParams.cart_id;
       }
 
-      const response = await apiClient.get('/vouchers', {
-        params: apiParams,
-        signal: options?.signal,
-      });
-      const rawPayload = unwrapApiResponse(response);
-      const rawList = Array.isArray(rawPayload)
-        ? rawPayload
-        : Array.isArray(rawPayload?.items)
-          ? rawPayload.items
-          : [];
-      const items = rawList.map(normalizeVoucher);
-      const metaObj = response?.meta || rawPayload?.meta || {};
-      return {
-        data: {
-          data: items,
-          total: metaObj.total || items.length,
-          page: metaObj.page || apiParams.page || 1,
-          size: metaObj.size || apiParams.size || 20,
-        },
-        meta: metaObj,
-      };
+      if (Array.isArray(apiParams.item_ids)) {
+        apiParams.item_ids = apiParams.item_ids.map(String).filter(Boolean).join(',');
+      }
+      // BE yêu cầu có cart_id mới được gửi item_ids (400 CHECKOUT_INVALID_INPUT nếu thiếu cart_id)
+      if (!cleanCartId || !apiParams.item_ids) {
+        delete apiParams.item_ids;
+      }
+
+      try {
+        const response = await apiClient.get('/vouchers', {
+          params: apiParams,
+          signal: options?.signal,
+        });
+        const { items, metaObj } = extractVoucherList(response);
+        return {
+          data: {
+            data: items,
+            total: metaObj.total || items.length,
+            page: metaObj.page || apiParams.page || 1,
+            size: metaObj.size || apiParams.size || 20,
+          },
+          meta: metaObj,
+        };
+      } catch (err) {
+        // Fallback khi GET /vouchers (không có scope) gặp 503 do BE BuyerVoucherService có voucher FREESHIP chưa có shipment quote
+        if (!apiParams.scope && isDependencyUnavailable503(err)) {
+          const [platformRes, shopRes] = await Promise.allSettled([
+            apiClient.get('/vouchers', {
+              params: { ...apiParams, scope: 'PLATFORM' },
+              signal: options?.signal,
+            }),
+            apiClient.get('/vouchers', {
+              params: { ...apiParams, scope: 'SHOP' },
+              signal: options?.signal,
+            }),
+          ]);
+          const mergedMap = new Map();
+          let anyFulfilled = false;
+          [platformRes, shopRes].forEach((result) => {
+            if (result.status === 'fulfilled') {
+              anyFulfilled = true;
+              const { items } = extractVoucherList(result.value);
+              items.forEach((v) => {
+                const key = String(v?.voucher_id || v?.id || v?.code || '');
+                if (key && !mergedMap.has(key)) {
+                  mergedMap.set(key, v);
+                }
+              });
+            }
+          });
+          if (anyFulfilled) {
+            const mergedItems = Array.from(mergedMap.values());
+            return {
+              data: {
+                data: mergedItems,
+                total: mergedItems.length,
+                page: apiParams.page || 1,
+                size: apiParams.size || 20,
+              },
+              meta: { total: mergedItems.length, degraded_freeship_fallback: true },
+            };
+          }
+        }
+        throw err;
+      }
     }
 
     await delay(300);
@@ -320,8 +388,17 @@ export const voucherApi = {
         : '';
 
     if (!isMockMode()) {
-      const queryParams = { code: normalizedCode };
-      if (cleanCartId) queryParams.cart_id = cleanCartId;
+      if (!cleanCartId) {
+        return {
+          data: {
+            valid: false,
+            code: normalizedCode,
+            reason: 'CART_REQUIRED',
+            message: 'Vui lòng đồng bộ giỏ hàng trước khi kiểm tra mã giảm giá.',
+          },
+        };
+      }
+      const queryParams = { code: normalizedCode, cart_id: cleanCartId };
       if (cleanShopId) queryParams.shop_id = cleanShopId;
       if (cleanItemIds) queryParams.item_ids = cleanItemIds;
 

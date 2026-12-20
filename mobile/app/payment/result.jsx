@@ -32,6 +32,9 @@ export default function PaymentResultScreen() {
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
+  const [resolvedStatusOverride, setResolvedStatusOverride] = useState(null);
+
+  const effectiveStatus = resolvedStatusOverride || status;
 
   const handleCheckCheckoutStatus = async () => {
     if (!checkoutGroupId || checkingStatus) return;
@@ -39,9 +42,19 @@ export default function PaymentResultScreen() {
     setStatusNotice('');
     try {
       const data = await orderApi.getCheckoutStatus(checkoutGroupId);
+      const checkoutStatus = String(data?.status || '').toUpperCase();
       const nextAction = data?.payment_next_action || {};
       const nextPaymentId =
         nextAction.payment_id || data?.orders?.[0]?.payment_id || '';
+
+      if (checkoutStatus === 'FAILED' || checkoutStatus === 'COMPENSATED') {
+        setResolvedStatusOverride('FAILED');
+        setStatusNotice(
+          'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi thanh toán. Vui lòng quay lại giỏ hàng để đặt lại.'
+        );
+        return;
+      }
+
       if (nextPaymentId) {
         router.replace({
           pathname: '/payment/vnpay',
@@ -55,6 +68,20 @@ export default function PaymentResultScreen() {
         });
         return;
       }
+
+      if (checkoutStatus === 'ORDERS_CREATED' && nextAction.type === 'NONE') {
+        setResolvedStatusOverride('SUCCESS');
+        setStatusNotice('Đơn hàng đã được khởi tạo thành công.');
+        return;
+      }
+
+      if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
+        setStatusNotice(
+          'Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.'
+        );
+        return;
+      }
+
       setStatusNotice(
         'Hệ thống vẫn đang khởi tạo phiên thanh toán. Vui lòng thử kiểm tra lại sau ít giây.'
       );
@@ -67,8 +94,8 @@ export default function PaymentResultScreen() {
     }
   };
 
-  const isSuccess = status === 'SUCCESS';
-  const isPending = status === 'PENDING';
+  const isSuccess = effectiveStatus === 'SUCCESS';
+  const isPending = effectiveStatus === 'PENDING';
 
   const config = isSuccess
     ? {
@@ -102,8 +129,10 @@ export default function PaymentResultScreen() {
           bg: 'bg-rose-50',
           title: 'Thanh toán chưa hoàn tất',
           subtitle:
-            'Giao dịch thanh toán thất bại hoặc đã hết hạn. Vui lòng kiểm tra lại đơn hàng của bạn.',
-          badge: status === 'EXPIRED' ? 'Hết hạn' : 'Thất bại',
+            resolvedStatusOverride === 'FAILED'
+              ? 'Đơn hàng đã tự động hủy do hết hàng hoặc lỗi thanh toán. Bạn có thể quay lại giỏ hàng để đặt lại.'
+              : 'Giao dịch thanh toán thất bại hoặc đã hết hạn. Vui lòng kiểm tra lại đơn hàng của bạn.',
+          badge: effectiveStatus === 'EXPIRED' ? 'Hết hạn' : 'Thất bại',
           badgeVariant: 'danger',
         };
 
