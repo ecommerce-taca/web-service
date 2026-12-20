@@ -111,6 +111,7 @@ function AppContent() {
             <Route path="/shops/:id" element={<ShopPage />} />
             <Route path="/shops/:shopId" element={<ShopPage />} />
 
+            <Route path="/verify" element={<VerifyEmailPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/cart" element={<CartPage />} />

@@ -18,7 +18,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react-native';
-import { BrandLogo, Button, GoogleLogo, Input } from '../../src/components/ui';
+import { BrandLogo, Button, Input } from '../../src/components/ui';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { MOCK_BUYER_USER } from '../../src/lib/mock-data';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -47,7 +47,6 @@ export default function LoginScreen() {
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
-  const [infoBanner, setInfoBanner] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const isReturningMode = useSavedAccount && Boolean(lastAccount?.email || lastAccount?.phone);
@@ -59,7 +58,6 @@ export default function LoginScreen() {
     setPassword('Taca@123456');
     setFieldErrors({});
     setFormError('');
-    setInfoBanner('');
   };
 
   const handleSwitchAccount = async () => {
@@ -85,7 +83,6 @@ export default function LoginScreen() {
 
   const handleSubmit = async () => {
     setFormError('');
-    setInfoBanner('');
     if (!validate()) return;
 
     const targetId = isReturningMode ? lastAccount.email || lastAccount.phone : identifier;
@@ -120,12 +117,6 @@ export default function LoginScreen() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleGoogleNotice = () => {
-    setInfoBanner(
-      'Đăng nhập Google yêu cầu cấu hình Google OAuth Client ID cho thiết bị di động. Hiện bạn có thể đăng nhập trực tiếp bằng Email / Số điện thoại.'
-    );
   };
 
   return (
@@ -170,12 +161,6 @@ export default function LoginScreen() {
             <View className="mt-4 flex-row items-start gap-2.5 rounded-card border border-rose-200 bg-rose-50 p-3">
               <AlertCircle size={18} color="#E11D48" />
               <Text className="flex-1 text-xs leading-5 text-taca-sale">{formError}</Text>
-            </View>
-          ) : null}
-
-          {infoBanner ? (
-            <View className="mt-4 rounded-card border border-taca-buyer-border bg-taca-buyer-light p-3">
-              <Text className="text-xs leading-5 text-taca-buyer">{infoBanner}</Text>
             </View>
           ) : null}
 
@@ -288,21 +273,6 @@ export default function LoginScreen() {
               loading={submitting}
             />
           </View>
-
-          {/* Divider */}
-          <View className="my-5 flex-row items-center gap-3">
-            <View className="h-[1px] flex-1 bg-taca-border" />
-            <Text className="text-xs text-slate-400">hoặc đăng nhập nhanh</Text>
-            <View className="h-[1px] flex-1 bg-taca-border" />
-          </View>
-
-          {/* Google Button with authentic 4-color Google G SVG */}
-          <Button
-            title="Tiếp tục với Google"
-            variant="outline"
-            onPress={handleGoogleNotice}
-            icon={<GoogleLogo size={18} />}
-          />
 
           {/* Friendly Security Assurance (no technical jargon per NAV-02) */}
           <View className="mt-5 flex-row items-center gap-2.5 rounded-card bg-emerald-50 p-3">

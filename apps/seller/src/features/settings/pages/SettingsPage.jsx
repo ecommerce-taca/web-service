@@ -9,8 +9,9 @@ import {
   updateOnboardingWarehouse,
   updateOnboardingBank,
   getShopFollowersCount,
-  VIETNAM_BANK_CATALOG,
+  getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -74,10 +75,12 @@ export default function SettingsPage() {
   const [codEnabled, setCodEnabled] = useState(true);
 
   // Bank State
-  const defaultBank = VIETNAM_BANK_CATALOG[0] || {
-    code: 'VCB',
-    name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)',
+  const bankCatalog = getAvailableBankCatalog();
+  const defaultBank = bankCatalog[0] || {
+    code: 'NCB',
+    name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)',
   };
+  const isPostApprovalReadOnly = !isMockMode() && kycStatus === 'APPROVED';
   const [bankSummary, setBankSummary] = useState(null);
   const [bankForm, setBankForm] = useState({
     bank_code: defaultBank.code,
@@ -191,10 +194,12 @@ export default function SettingsPage() {
         name: shopName.trim(),
         description: desc,
       };
-      // Chỉ gửi logo_object_key khi là object key hợp lệ (không phải URL hoặc chuỗi rỗng)
-      const trimmedLogo = logoUrl.trim();
-      if (trimmedLogo && !/^https?:\/\//i.test(trimmedLogo)) {
-        payload.logo_object_key = trimmedLogo;
+      // BE UpdateSellerShopService hiện từ chối mọi logo_object_key khác rỗng (400 PROFILE_INVALID) ở Live mode
+      if (isMockMode()) {
+        const trimmedLogo = logoUrl.trim();
+        if (trimmedLogo && !/^https?:\/\//i.test(trimmedLogo)) {
+          payload.logo_object_key = trimmedLogo;
+        }
       }
       const res = await updateShopProfile(payload);
       if (res?.name) setShopName(res.name);
@@ -211,6 +216,7 @@ export default function SettingsPage() {
 
   const handleSaveWarehouse = async (e) => {
     e.preventDefault();
+    if (isPostApprovalReadOnly) return;
     setErrorMessage('');
 
     if (!warehouseName.trim() || warehouseName.trim().length < 2) {
@@ -260,6 +266,7 @@ export default function SettingsPage() {
 
   const handleSaveBank = async (e) => {
     e.preventDefault();
+    if (isPostApprovalReadOnly) return;
     const cleanAcc = String(bankForm.account_number || '').replace(/\D/g, '');
     if (cleanAcc.length < 8 || cleanAcc.length > 20) {
       setErrorMessage('Số tài khoản ngân hàng phải gồm 8 đến 20 chữ số.');
@@ -277,7 +284,7 @@ export default function SettingsPage() {
     setSaving(true);
     setErrorMessage('');
     try {
-      const selectedBank = VIETNAM_BANK_CATALOG.find((b) => b.code === bankForm.bank_code);
+      const selectedBank = bankCatalog.find((b) => b.code === bankForm.bank_code);
       const res = await updateOnboardingBank({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
@@ -407,6 +414,7 @@ export default function SettingsPage() {
                 setLogoUrl(val);
                 setIsDirty(true);
               }}
+              logoEditable={isMockMode()}
               followerCount={followerCount}
               saving={saving}
               onSaveInfo={handleSaveInfo}
@@ -466,6 +474,7 @@ export default function SettingsPage() {
                 setIsDirty(true);
               }}
               saving={saving}
+              readOnly={isPostApprovalReadOnly}
               onSaveWarehouse={handleSaveWarehouse}
             />
           )}
@@ -479,6 +488,7 @@ export default function SettingsPage() {
                 setIsDirty(true);
               }}
               saving={saving}
+              readOnly={isPostApprovalReadOnly}
               onSaveBank={handleSaveBank}
             />
           )}

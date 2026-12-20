@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getAuditLogs, getKycQueue } from '../../../services/admin-kyc.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
-import { canAccessAdminPath, getAdminUser } from '../../../services/admin-auth.api';
+import { canAccessAdminPath, canReadSystemAuditLogs, getAdminUser } from '../../../services/admin-auth.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
@@ -37,6 +37,10 @@ export function useAdminAuditLogs() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const adminUser = useMemo(() => getAdminUser(), []);
+  const canViewSystemAudit = useMemo(
+    () => isMockMode() || canReadSystemAuditLogs(adminUser),
+    [adminUser]
+  );
   const [targetDirectory, setTargetDirectory] = useState(() =>
     isMockMode() ? INITIAL_MOCK_TARGET_DIRECTORY : {}
   );
@@ -99,8 +103,6 @@ export function useAdminAuditLogs() {
     };
   }, [adminUser]);
 
-  const effectiveSystemSearch = scope === 'SYSTEM' ? search.trim() : '';
-
   const triggerReload = () => {
     setLoading(true);
     setError(null);
@@ -145,6 +147,15 @@ export function useAdminAuditLogs() {
           }
           setLoading(false);
         });
+    } else if (!canViewSystemAudit) {
+      Promise.resolve().then(() => {
+        if (!isMounted) return;
+        setLogs([]);
+        setTotal(0);
+        setTotalPages(1);
+        setError('Vai trò hiện tại không có quyền xem nhật ký kiểm toán Hệ thống & KYC.');
+        setLoading(false);
+      });
     } else {
       const params = {
         page,
@@ -167,13 +178,7 @@ export function useAdminAuditLogs() {
                 actionFilter === 'ALL' ||
                 log.target_type === actionFilter ||
                 log.action.includes(actionFilter);
-              const qLower = effectiveSystemSearch.toLowerCase();
-              const matchSearch =
-                !effectiveSystemSearch ||
-                log.actor_email.toLowerCase().includes(qLower) ||
-                log.target_name.toLowerCase().includes(qLower) ||
-                log.details.toLowerCase().includes(qLower);
-              return matchAction && matchSearch;
+              return matchAction;
             });
             setLogs(filtered);
             setTotal(filtered.length);
@@ -207,7 +212,7 @@ export function useAdminAuditLogs() {
       isMounted = false;
       controller.abort();
     };
-  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, effectiveSystemSearch, debouncedActorId, debouncedTargetId]);
+  }, [scope, page, actionFilter, fromDate, toDate, reloadTrigger, debouncedActorId, debouncedTargetId, canViewSystemAudit]);
 
   const resolvedLogs = useMemo(
     () =>
@@ -228,7 +233,7 @@ export function useAdminAuditLogs() {
 
     return resolvedLogs.filter((log) => {
       if (onlyWarnings && !isRiskyLog(log)) return false;
-      if (scope === 'CATALOG' && q) {
+      if (q) {
         const hay = `${log.actor_email || ''} ${log.actor_name || ''} ${log.target_name || ''} ${log.action || ''} ${formatActionLabel(log.action)} ${log.details || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -242,7 +247,7 @@ export function useAdminAuditLogs() {
       }
       return true;
     });
-  }, [scope, resolvedLogs, search, actorIdFilter, targetIdFilter, onlyWarnings]);
+  }, [resolvedLogs, search, actorIdFilter, targetIdFilter, onlyWarnings]);
 
   const warningCount = useMemo(
     () => displayedLogs.filter((l) => isRiskyLog(l)).length,
@@ -284,6 +289,7 @@ export function useAdminAuditLogs() {
   return {
     scope,
     setScope,
+    canViewSystemAudit,
     loading,
     error,
     search,

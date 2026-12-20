@@ -38,6 +38,7 @@ export default function WarehouseTab({
   carrierPreferences,
   setCarrierPreferences,
   saving,
+  readOnly = false,
   onSaveWarehouse,
 }) {
   const [selectedProvinceCode, setSelectedProvinceCode] = useState('');
@@ -288,10 +289,18 @@ export default function WarehouseTab({
         </div>
       </div>
 
-      <div className="pt-4 border-t border-slate-200 flex justify-end">
-        <Button type="submit" variant="primary" loading={saving}>
-          {saving ? 'Đang lưu...' : 'Lưu cấu hình kho & vận chuyển'}
-        </Button>
+      <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+        {readOnly ? (
+          <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5 w-full">
+            Gian hàng đã được phê duyệt hoạt động. Hệ thống hiện khóa chỉnh sửa địa chỉ kho trực tiếp tại đây (chỉ áp dụng khi hồ sơ đang ở trạng thái thiết lập). Vui lòng liên hệ hỗ trợ đối tác Taca nếu cần thay đổi kho lấy hàng.
+          </p>
+        ) : (
+          <div className="w-full flex justify-end">
+            <Button type="submit" variant="primary" loading={saving}>
+              {saving ? 'Đang lưu...' : 'Lưu cấu hình kho & vận chuyển'}
+            </Button>
+          </div>
+        )}
       </div>
     </form>
   );
@@ -319,5 +328,6 @@ WarehouseTab.propTypes = {
   carrierPreferences: PropTypes.arrayOf(PropTypes.string).isRequired,
   setCarrierPreferences: PropTypes.func.isRequired,
   saving: PropTypes.bool.isRequired,
+  readOnly: PropTypes.bool,
   onSaveWarehouse: PropTypes.func.isRequired,
 };

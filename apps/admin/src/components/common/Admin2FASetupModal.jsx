@@ -9,6 +9,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [setupData, setSetupData] = useState(null);
+  const [alreadyEnabled, setAlreadyEnabled] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [success, setSuccess] = useState(false);
@@ -17,7 +18,9 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   const [copiedRecovery, setCopiedRecovery] = useState(false);
 
   const handleModalClose = () => {
+    setLoading(true);
     setSetupData(null);
+    setAlreadyEnabled(false);
     setTotpCode('');
     setErrorMessage('');
     setSuccess(false);
@@ -36,10 +39,35 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
         if (!isMounted) return;
         const payload = res?.data || res;
         setSetupData(payload);
+        setAlreadyEnabled(false);
+        setErrorMessage('');
         setLoading(false);
       })
       .catch((err) => {
         if (!isMounted || isCancellation(err)) return;
+        const status = err?.response?.status;
+        const errCode = String(
+          err?.response?.data?.error?.code || err?.normalizedError?.code || ''
+        ).toUpperCase();
+        if (status === 409 || errCode === 'AUTH_MFA_ALREADY_ENABLED') {
+          try {
+            const raw = localStorage.getItem('taca_user');
+            if (raw) {
+              const cached = JSON.parse(raw);
+              localStorage.setItem(
+                'taca_user',
+                JSON.stringify({ ...cached, two_factor_enabled: true })
+              );
+            }
+          } catch {
+            // ignore storage error
+          }
+          setAlreadyEnabled(true);
+          setErrorMessage('');
+          setLoading(false);
+          if (onEnrollSuccess) onEnrollSuccess();
+          return;
+        }
         setErrorMessage(
           getSafeErrorMessage(err, 'Không thể khởi tạo phiên thiết lập 2FA.')
         );
@@ -49,7 +77,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
     return () => {
       isMounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, onEnrollSuccess]);
 
   if (!isOpen) return null;
 
@@ -133,7 +161,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose || (() => {})}
+      onClose={handleModalClose}
       title="Thiết lập Xác thực 2 yếu tố (2FA TOTP)"
       width="max-w-lg"
       hideHeader
@@ -216,6 +244,23 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
                 className="w-full py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[13px] font-bold cursor-pointer"
               >
                 Tôi đã lưu mã khôi phục & Hoàn tất
+              </button>
+            </div>
+          ) : alreadyEnabled ? (
+            <div className="py-6 text-center space-y-4">
+              <div className="w-14 h-14 bg-emerald-950/80 border border-emerald-500/50 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-7 h-7" aria-hidden="true" />
+              </div>
+              <h3 className="text-lg font-bold text-white">Bảo mật 2FA đã được kích hoạt</h3>
+              <p className="text-[13px] text-slate-400 max-w-sm mx-auto">
+                Tài khoản quản trị này đã thiết lập xác thực 2 yếu tố (2FA TOTP) trước đó và sẵn sàng thực hiện các thao tác Step-Up MFA.
+              </p>
+              <button
+                type="button"
+                onClick={handleModalClose}
+                className="w-full py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[13px] font-bold cursor-pointer"
+              >
+                Đóng
               </button>
             </div>
           ) : loading ? (

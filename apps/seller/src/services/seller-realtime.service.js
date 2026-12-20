@@ -12,6 +12,7 @@ class SellerRealtimeService {
   constructor() {
     this.pollTimer = null;
     this.pollEpoch = 0;
+    this.consecutiveErrors = 0;
     this.listeners = new Set();
     this.isConnected = false;
     this.isPolling = false;
@@ -29,8 +30,10 @@ class SellerRealtimeService {
     if (!this._boundLogoutHandler) {
       this._boundLogoutHandler = () => {
         this.lastKnownKycStatus = null;
+        this.consecutiveErrors = 0;
         this.stopPolling();
         this.isConnected = false;
+        this._attachLoginListener();
       };
       window.addEventListener('auth:logout', this._boundLogoutHandler);
     }
@@ -40,33 +43,38 @@ class SellerRealtimeService {
 
     // Nếu chưa đăng nhập, lắng nghe sự kiện login (giữ reference để remove khi disconnect)
     if (!token) {
-      if (!this._boundLoginHandler) {
-        this._boundLoginHandler = () => {
-          this._boundLoginHandler = null;
-          this.connect();
-        };
-        window.addEventListener('auth:login', this._boundLoginHandler, { once: true });
-      }
+      this._attachLoginListener();
       return;
     }
 
-    // Gateway chỉ hỗ trợ WS /ws/messages (không có /ws/notifications) và notification-service là REST-only.
-    // Sử dụng cơ chế đồng bộ polling an toàn qua GET /api/v1/seller/onboarding để tránh 404 & rò rỉ JWT trên URL.
+    // Gateway chỉ hỗ trợ WS /ws/messages (không có /ws/notifications) và user-auth-service không có SSE stream.
+    // Sử dụng cơ chế đồng bộ polling an toàn qua GET /api/v1/seller/onboarding có exponential backoff.
     this._startFallbackSync();
+  }
+
+  _attachLoginListener() {
+    if (typeof window === 'undefined' || this._boundLoginHandler) return;
+    this._boundLoginHandler = () => {
+      this._boundLoginHandler = null;
+      if (this.listeners.size > 0) {
+        this.connect();
+      }
+    };
+    window.addEventListener('auth:login', this._boundLoginHandler, { once: true });
   }
 
   /**
    * Fallback Realtime Sync:
-   * Khi WebSocket chưa sẵn sàng hoặc môi trường Dev Mock,
-   * kiểm tra định kỳ để UI Seller nhảy trạng thái ngay khi Admin duyệt
+   * Kiểm tra định kỳ có backoff để UI Seller cập nhật ngay khi Admin duyệt KYC
    */
   _startFallbackSync() {
     if (this.isPolling || this.listeners.size === 0) return;
     this.isPolling = true;
     this.isConnected = true;
+    this.consecutiveErrors = 0;
+    let announcedOpen = false;
     const callEpoch = ++this.pollEpoch;
 
-    // Kiểm tra định kỳ mỗi 8 giây nếu hồ sơ chưa APPROVED
     const checkStatus = async () => {
       if (!this.isPolling || callEpoch !== this.pollEpoch || this.listeners.size === 0) {
         return;
@@ -75,6 +83,11 @@ class SellerRealtimeService {
         const progress = await getOnboardingProgress();
         if (!this.isPolling || callEpoch !== this.pollEpoch || this.listeners.size === 0) {
           return;
+        }
+        this.consecutiveErrors = 0;
+        if (!announcedOpen) {
+          announcedOpen = true;
+          this._notifyListeners({ type: 'CONNECTION_OPEN' });
         }
         const currentKyc = progress?.kyc_status;
 
@@ -88,7 +101,7 @@ class SellerRealtimeService {
           const detail = {
             event: eventName,
             decision: currentKyc,
-            reason: progress?.reject_reason || progress?.reason || '',
+            reason: progress?.kyc_decision_reason || progress?.reject_reason || progress?.reason || '',
             shopStatus: progress?.shop_status || (currentKyc === 'APPROVED' ? 'ACTIVE' : 'DRAFT'),
             timestamp: new Date().toISOString(),
           };
@@ -98,23 +111,31 @@ class SellerRealtimeService {
 
         this.lastKnownKycStatus = currentKyc;
 
-        // Nếu đã APPROVED, dừng polling
-        if (currentKyc === 'APPROVED') {
+        // Nếu đã APPROVED hoặc SUSPENDED, dừng polling
+        if (currentKyc === 'APPROVED' || currentKyc === 'SUSPENDED') {
           this.stopPolling();
           return;
         }
-      } catch {
-        // Bỏ qua lỗi mạng
+      } catch (err) {
+        const status = err?.response?.status || err?.status;
+        if (status === 401 || status === 403 || status === 404) {
+          this.stopPolling();
+          this.isConnected = false;
+          return;
+        }
+        this.consecutiveErrors += 1;
       }
 
       if (!this.isPolling || callEpoch !== this.pollEpoch || this.listeners.size === 0) {
         return;
       }
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        this.pollTimer = setTimeout(checkStatus, 16000);
-        return;
-      }
-      this.pollTimer = setTimeout(checkStatus, 8000);
+      const baseDelay =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden' ? 16000 : 8000;
+      const delayMs =
+        this.consecutiveErrors > 0
+          ? Math.min(60000, baseDelay * Math.pow(2, this.consecutiveErrors))
+          : baseDelay;
+      this.pollTimer = setTimeout(checkStatus, delayMs);
     };
 
     // Bắt đầu kiểm tra
@@ -162,6 +183,8 @@ class SellerRealtimeService {
   disconnect() {
     this.stopPolling();
     this.isConnected = false;
+    this.lastKnownKycStatus = null;
+    this.consecutiveErrors = 0;
     if (typeof window !== 'undefined') {
       if (this._boundLoginHandler) {
         window.removeEventListener('auth:login', this._boundLoginHandler);

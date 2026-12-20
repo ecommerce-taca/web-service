@@ -27,34 +27,29 @@ export const isAuthenticated = () => {
 
 export const signinSeller = async ({ identifier, password, remember_me = true }) => {
   if (!isMockMode()) {
-    try {
-      const res = await apiClient.post('/auth/signin', {
-        identifier,
-        password,
-        remember_me,
-      });
+    const res = await apiClient.post('/auth/signin', {
+      identifier,
+      password,
+      remember_me,
+    });
 
-      const payload = res?.data || res;
-      const user = payload?.user || res?.user || null;
-      const tokens = payload?.tokens || payload;
-      const accessToken = tokens?.access_token || payload?.access_token;
-      const refreshToken = tokens?.refresh_token || payload?.refresh_token;
+    const payload = res?.data || res;
+    const user = payload?.user || res?.user || null;
+    const tokens = payload?.tokens || payload;
+    const accessToken = tokens?.access_token || payload?.access_token;
+    const refreshToken = tokens?.refresh_token || payload?.refresh_token;
 
-      if (accessToken) {
-        localStorage.setItem('taca_access_token', accessToken);
-        if (refreshToken) {
-          localStorage.setItem('taca_refresh_token', refreshToken);
-        }
-        if (user) {
-          localStorage.setItem('taca_user', JSON.stringify(user));
-        }
-        window.dispatchEvent(new Event('auth:login'));
+    if (accessToken) {
+      localStorage.setItem('taca_access_token', accessToken);
+      if (refreshToken) {
+        localStorage.setItem('taca_refresh_token', refreshToken);
       }
-      return { user, tokens: { access_token: accessToken, refresh_token: refreshToken } };
-    } catch (err) {
-      console.warn('Backend signin failed, fallbacking if in dev environment:', err);
-      throw err;
+      if (user) {
+        localStorage.setItem('taca_user', JSON.stringify(user));
+      }
+      window.dispatchEvent(new Event('auth:login'));
     }
+    return { user, tokens: { access_token: accessToken, refresh_token: refreshToken } };
   }
 
   // Mock signin mode
@@ -86,18 +81,24 @@ export const quickDemoLogin = () => {
 export const signoutSeller = async () => {
   const refreshToken = localStorage.getItem('taca_refresh_token');
   try {
-    if (!isMockMode() && refreshToken) {
-      await apiClient.post('/auth/signout', { refresh_token: refreshToken });
+    if (!isMockMode()) {
+      await apiClient.post('/auth/signout', refreshToken ? { refresh_token: refreshToken } : {});
     }
-  } catch (err) {
-    console.error('Lỗi khi signout:', err);
+  } catch {
+    // Vẫn xóa phiên cục bộ nếu token đã hết hạn hoặc mất mạng (không log raw Axios error chứa token)
   } finally {
     localStorage.removeItem('taca_access_token');
     localStorage.removeItem('taca_refresh_token');
     localStorage.removeItem('taca_user');
-    localStorage.removeItem('taca_seller_kyc_documents');
-    localStorage.removeItem('taca_seller_onboarding_data');
-    localStorage.removeItem('taca_seller_shop_data');
+    try {
+      Object.keys(localStorage).forEach((key) => {
+        if (key.startsWith('taca_seller_')) {
+          localStorage.removeItem(key);
+        }
+      });
+    } catch {
+      // Ignore storage enumeration errors
+    }
     window.dispatchEvent(new Event('auth:logout'));
   }
 };

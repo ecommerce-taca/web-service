@@ -11,6 +11,7 @@ export const ACTION_LABELS_VI = {
   CATEGORY_CREATED: 'Tạo danh mục mới',
   CATEGORY_UPDATED: 'Cập nhật danh mục',
   CATEGORY_ARCHIVED: 'Lưu trữ danh mục',
+  KYC_REVIEW: 'Thẩm định hồ sơ KYC',
   KYC_APPROVED: 'Duyệt hồ sơ KYC',
   SHOP_KYC_APPROVED: 'Duyệt hồ sơ KYC',
   KYC_REJECTED: 'Từ chối hồ sơ KYC',
@@ -23,6 +24,7 @@ export const ACTION_LABELS_VI = {
   USER_ROLE_REVOKED: 'Thu hồi quyền',
   USER_SUSPENDED: 'Khóa tài khoản',
   USER_ACTIVATED: 'Mở khóa tài khoản',
+  USER_RESTORED: 'Khôi phục tài khoản',
   AUTH_2FA_ENABLED: 'Bật bảo mật 2FA',
   AUTH_LOGIN_SUCCESS: 'Đăng nhập quản trị',
 };
@@ -32,6 +34,7 @@ export const TARGET_TYPE_VI = {
   CATEGORY: 'Danh mục',
   SKU: 'Biến thể SKU',
   SHOP: 'Gian hàng',
+  KYC: 'Hồ sơ KYC',
   SHOP_KYC: 'Hồ sơ KYC',
   USER: 'Tài khoản',
   ROLE: 'Phân quyền',
