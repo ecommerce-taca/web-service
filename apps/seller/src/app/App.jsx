@@ -10,6 +10,7 @@ const InventoryPage = lazy(() => import('../features/inventory/pages/InventoryPa
 const OrdersPage = lazy(() => import('../features/orders/pages/OrdersPage'));
 const VouchersPage = lazy(() => import('../features/vouchers/pages/VouchersPage'));
 const FinancePage = lazy(() => import('../features/finance/pages/FinancePage'));
+const SellerMessagesPage = lazy(() => import('../features/messages/pages/SellerMessagesPage'));
 const SettingsPage = lazy(() => import('../features/settings/pages/SettingsPage'));
 const OnboardingPage = lazy(() => import('../features/onboarding/pages/OnboardingPage'));
 
@@ -46,6 +47,7 @@ function AppRoutes() {
           <Route path="orders" element={<OrdersPage />} />
           <Route path="vouchers" element={<VouchersPage />} />
           <Route path="finance" element={<FinancePage />} />
+          <Route path="messages" element={<SellerMessagesPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="onboarding" element={<OnboardingPage />} />
           <Route path="*" element={<SafeSellerFallback />} />

@@ -30,6 +30,11 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import {
+  generateMessageIdempotencyKey,
+  mobileMessageApi,
+  resolveShopConversationParticipantId,
+} from '../../src/features/messages/services/message.api';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCompactNumber } from '../../src/lib/format';
@@ -110,8 +115,37 @@ export default function ShopScreen() {
   const handleChatShop = () => {
     if (!shop) return;
     requireAuth(
-      () => {
-        setNotice(`Đã mở yêu cầu trò chuyện với ${shop.name}.`);
+      async () => {
+        try {
+          const shopIdStr = String(shop.id || shopId || '');
+          const conv = await mobileMessageApi.createOrGetConversation(
+            {
+              type: 'BUYER_SELLER',
+              participant_user_ids: [
+                resolveShopConversationParticipantId({
+                  shopId: shopIdStr,
+                  sellerUserId: shop.owner_user_id || shop.seller_user_id,
+                }),
+              ],
+              shop_id: shopIdStr,
+              shop_name: shop.name || 'Gian hàng Taca',
+              context_type: 'SHOP',
+              context_id: shopIdStr,
+              context_label: shop.name || 'Gian hàng Taca',
+            },
+            { idempotencyKey: generateMessageIdempotencyKey('conv') }
+          );
+          if (conv?.conversation_id) {
+            router.push({
+              pathname: '/messages/[id]',
+              params: { id: conv.conversation_id, title: shop.name || 'Gian hàng Taca' },
+            });
+            return;
+          }
+          router.push('/messages');
+        } catch (err) {
+          setNotice(getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện lúc này.'));
+        }
       },
       {
         heading: 'Đăng nhập để nhắn tin với Shop',

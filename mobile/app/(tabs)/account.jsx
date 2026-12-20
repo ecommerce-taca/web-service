@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  MessageCircle,
   ShieldCheck,
   Star,
   Store,
@@ -23,6 +24,7 @@ import { useAuth } from '../../src/providers/AuthProvider';
 const MENU_ITEMS = [
   { icon: MapPin, color: '#0068A0', title: 'Sổ địa chỉ nhận hàng', subtitle: 'Quản lý địa chỉ giao hàng mặc định', route: '/account/addresses' },
   { icon: Bell, color: '#0068A0', title: 'Trung tâm thông báo', subtitle: 'Đơn hàng, thanh toán và cài đặt nhận tin', route: '/notifications' },
+  { icon: MessageCircle, color: '#0068A0', title: 'Tin nhắn với cửa hàng', subtitle: 'Trò chuyện trực tiếp về sản phẩm & đơn hàng', route: '/messages' },
   { icon: Heart, color: '#E11D48', title: 'Sản phẩm yêu thích', subtitle: 'Theo dõi giá sản phẩm đã lưu', route: '/account/wishlist' },
   { icon: Store, color: '#4038C8', title: 'Shop đang theo dõi', subtitle: 'Cập nhật sản phẩm & ưu đãi mới', route: '/account/following' },
   { icon: Star, color: '#D97706', title: 'Đánh giá của tôi', subtitle: 'Quản lý nhận xét trong vòng 30 ngày', route: '/account/reviews' },

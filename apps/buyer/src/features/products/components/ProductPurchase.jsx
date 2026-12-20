@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { Star, Zap, Check } from 'lucide-react';
+import { Star, Zap, Check, MessageCircle } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
+import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import FavoriteButton from './FavoriteButton';
 
 // Chuẩn hoá stock_display (số từ mock hoặc object từ Product Catalog API) về { status, qty }
@@ -20,6 +21,7 @@ const toStockInfo = (stock) => {
 const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const buyerChat = useBuyerChat();
   const [addedToast, setAddedToast] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
@@ -357,6 +359,27 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
           >
             {isOutOfStock ? 'Tạm hết hàng' : 'Mua ngay'}
           </Button>
+          {buyerChat && (product.shop_id || product.shop?.shop_id || product.shop?.id) && (
+            <button
+              type="button"
+              onClick={() =>
+                buyerChat.openChatWithShop({
+                  shopId: product.shop_id || product.shop?.shop_id || product.shop?.id,
+                  shopName: product.shop?.shop_name || product.shop?.name || 'Gian hàng Taca',
+                  sellerUserId: product.shop?.owner_user_id || product.shop?.seller_user_id || null,
+                  contextType: 'PRODUCT',
+                  contextId: String(product.id || ''),
+                  contextLabel: product.title || product.name || '',
+                })
+              }
+              aria-label="Chat với cửa hàng về sản phẩm này"
+              title="Chat với cửa hàng"
+              className="h-[48px] px-3.5 rounded-[8px] border border-taca-border bg-white hover:border-taca-primary hover:text-taca-primary text-taca-text-main inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold cursor-pointer transition-colors shrink-0"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Chat</span>
+            </button>
+          )}
 
           {addedToast && (
             <div className="absolute -top-12 left-0 right-0 mx-auto w-fit bg-emerald-600 text-white text-[13px] font-bold py-1.5 px-4 rounded-[6px] shadow-lg animate-in fade-in duration-200 flex items-center gap-1.5 z-20">

@@ -8,6 +8,7 @@ import {
   CreditCard, 
   AlertCircle, 
   ShieldCheck, 
+  MessageSquare,
   Package, 
   RotateCcw,
   FileText,
@@ -31,6 +32,7 @@ import {
   isDeliveredStatus,
 } from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
+import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import VnpayQrModal from '../../checkout/components/VnpayQrModal';
 
 const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'hotro@taca.vn';
@@ -62,6 +64,7 @@ const OrderDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const buyerChat = useBuyerChat();
   const { toast } = useToast();
   const [reordering, setReordering] = useState(false);
   const reorderingRef = useRef(false);
@@ -279,6 +282,24 @@ const OrderDetailPage = () => {
                   </span>
                   <span className="text-slate-400 text-[12px] shrink-0">({totalItemCount} sản phẩm)</span>
                 </div>
+                {buyerChat && order.shopId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      buyerChat.openChatWithShop({
+                        shopId: order.shopId,
+                        shopName: order.storeName,
+                        contextType: 'ORDER',
+                        contextId: order.id,
+                        contextLabel: order.orderNumber || order.id,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-taca-primary/30 text-taca-primary bg-taca-primary-light/60 hover:bg-taca-primary-light text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Chat với shop</span>
+                  </button>
+                )}
               </div>
 
               <div className="space-y-4">
