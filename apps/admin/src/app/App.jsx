@@ -4,7 +4,12 @@ import AdminLayout from '../layouts/AdminLayout';
 import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
 
 // Route-level Lazy Loading (AUD-03)
+const AdminDashboardPage = lazy(() => import('../features/dashboard/pages/AdminDashboardPage'));
 const AdminKycPage = lazy(() => import('../features/kyc/pages/AdminKycPage'));
+const AdminShopsPage = lazy(() => import('../features/shops/pages/AdminShopsPage'));
+const AdminOrdersPage = lazy(() => import('../features/orders/pages/AdminOrdersPage'));
+const AdminShipmentsPage = lazy(() => import('../features/shipments/pages/AdminShipmentsPage'));
+const AdminReviewsPage = lazy(() => import('../features/reviews/pages/AdminReviewsPage'));
 const AdminUsersRolesPage = lazy(() => import('../features/users/pages/AdminUsersRolesPage'));
 const AdminAuditLogsPage = lazy(() => import('../features/audit/pages/AdminAuditLogsPage'));
 const AdminFinancePage = lazy(() => import('../features/finance/pages/AdminFinancePage'));
@@ -31,12 +36,12 @@ function PageLoadingFallback() {
 
 function SafeAdminFallback() {
   const location = useLocation();
-  const target = location.pathname.startsWith('/admin') ? '/admin/shops/kyc' : '/shops/kyc';
+  const target = location.pathname.startsWith('/admin') ? '/admin/dashboard' : '/dashboard';
   return (
     <NotFoundPage
       title="Không tìm thấy trang Quản trị"
       description="Đường dẫn Admin Portal không tồn tại."
-      homeLabel="Về Thẩm định KYC"
+      homeLabel="Về Tổng quan Quản trị"
       homeHref={target}
     />
   );
@@ -47,9 +52,14 @@ function AppRoutes() {
     <Suspense fallback={<PageLoadingFallback />}>
       <Routes>
         <Route element={<AdminLayout />}>
-          <Route index element={<AdminKycPage />} />
+          <Route index element={<AdminDashboardPage />} />
+          <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route path="shops/kyc" element={<AdminKycPage />} />
+          <Route path="shops" element={<AdminShopsPage />} />
           <Route path="products" element={<AdminProductsPage />} />
+          <Route path="orders" element={<AdminOrdersPage />} />
+          <Route path="shipments" element={<AdminShipmentsPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="inventory" element={<AdminInventoryReconciliationPage />} />
           <Route path="categories" element={<AdminCategoriesPage />} />
           <Route path="users/roles" element={<AdminUsersRolesPage />} />
