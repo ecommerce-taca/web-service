@@ -1,10 +1,15 @@
 import { Link, useLocation } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import {
+  LayoutDashboard,
   Layers,
   Store,
+  Building2,
   Package,
   Boxes,
+  ShoppingBag,
+  Truck,
+  Star,
   Receipt,
   WalletCards,
   Ticket,
@@ -18,6 +23,7 @@ import {
   LogOut,
   ShieldCheck,
 } from 'lucide-react';
+import { BrandLogo } from '@taca/ui-components';
 
 import {
   canAccessAdminPath,
@@ -32,11 +38,21 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
 
   const navGroups = [
     {
+      title: 'Tổng quan',
+      items: [
+        { label: 'Bảng điều khiển', path: `${basePath}/dashboard`, icon: LayoutDashboard },
+      ],
+    },
+    {
       title: 'Quản trị vận hành',
       items: [
         { label: 'Thẩm định KYC', path: `${basePath}/shops/kyc`, icon: Store },
+        { label: 'Cửa hàng', path: `${basePath}/shops`, icon: Building2 },
         { label: 'Danh mục sàn', path: `${basePath}/categories`, icon: Layers },
         { label: 'Kiểm duyệt SP', path: `${basePath}/products`, icon: Package },
+        { label: 'Đơn hàng', path: `${basePath}/orders`, icon: ShoppingBag },
+        { label: 'Vận đơn', path: `${basePath}/shipments`, icon: Truck },
+        { label: 'Đánh giá', path: `${basePath}/reviews`, icon: Star },
         { label: 'Đối soát kho', path: `${basePath}/inventory`, icon: Boxes },
         { label: 'Phí & Thuế', path: `${basePath}/fees`, icon: Receipt },
         { label: 'Tài chính', path: `${basePath}/finance`, icon: WalletCards },
@@ -57,7 +73,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   const isItemActive = (itemPath) => {
     if (location.pathname === itemPath) return true;
     if (
-      itemPath.includes('/shops/kyc') &&
+      itemPath.endsWith('/dashboard') &&
       (location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname === '/')
     ) {
       return true;
@@ -84,12 +100,14 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
     <aside className="w-[250px] bg-[#0F172A] text-slate-300 flex flex-col shrink-0 h-full min-h-full select-none overflow-hidden no-scrollbar">
       {/* Brand Header */}
       <div className="px-5 py-5 border-b border-slate-800/80 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-[24px] font-black text-[#0A68FF] tracking-tight">taca</span>
+        <Link to={`${basePath}/dashboard`} className="flex items-center gap-2 no-underline">
+          <span className="bg-white rounded-md px-2 py-1 inline-flex items-center shrink-0">
+            <BrandLogo className="h-[18px] w-auto" alt="Taca" />
+          </span>
           <span className="text-[10px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded bg-blue-950 text-[#38BDF8] border border-blue-800/50">
             ADMIN
           </span>
-        </div>
+        </Link>
         {onClose && (
           <button
             type="button"

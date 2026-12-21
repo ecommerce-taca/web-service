@@ -28,9 +28,14 @@ export const ADMIN_ROLE_LABELS_VI = {
 export const getAdminRoleLabel = (role) => ADMIN_ROLE_LABELS_VI[role] || role || 'Quản trị viên';
 
 const ADMIN_ROUTE_ROLE_MAP = [
+  { match: '/dashboard', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
   { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER'] },
+  { match: '/shops', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
   { match: '/categories', roles: ['SUPER_ADMIN', 'ADMIN', 'CATALOG_ADMIN'] },
   { match: '/products', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
+  { match: '/orders', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
+  { match: '/shipments', roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_VIEWER'] },
+  { match: '/reviews', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/inventory', roles: ['SUPER_ADMIN', 'ADMIN'] },
   { match: '/fees', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
   { match: '/finance', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
@@ -68,7 +73,7 @@ export const canAccessAdminPath = (user, pathname = '') => {
 
   const normalizedPath =
     pathname === '/admin' || pathname === '/admin/' || pathname === '/'
-      ? '/shops/kyc'
+      ? '/dashboard'
       : pathname;
 
   if (normalizedPath.includes('/inventory')) {
@@ -92,7 +97,7 @@ export const canManageAdminVouchers = (user) => {
 
 export const getDefaultAdminPath = (user, basePath = '') => {
   const firstAllowed = ADMIN_ROUTE_ROLE_MAP.find((rule) => canAccessAdminPath(user, rule.match));
-  return `${basePath}${firstAllowed ? firstAllowed.match : '/shops/kyc'}`;
+  return `${basePath}${firstAllowed ? firstAllowed.match : '/dashboard'}`;
 };
 
 const DEMO_ADMIN = {

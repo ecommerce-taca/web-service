@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Bell, RefreshCw, Search } from 'lucide-react';
 import { AlertBanner, Button, EmptyState } from '@taca/ui-components';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
@@ -41,8 +41,27 @@ export default function AdminNotificationDeliveriesPage() {
   const [channel, setChannel] = useState('ALL');
   const [template, setTemplate] = useState('');
   const [page, setPage] = useState(1);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
+  const isFetchingRef = useRef(false);
+  const isMountedRef = useRef(true);
 
-  const loadDeliveries = useCallback(async () => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const loadDeliveries = useCallback(async ({ allowConcurrent = false } = {}) => {
+    if (!allowConcurrent && isFetchingRef.current) return;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestSeqRef.current;
+    isFetchingRef.current = true;
+
     setLoading(true);
     setError('');
     try {
@@ -52,23 +71,38 @@ export default function AdminNotificationDeliveriesPage() {
         status,
         channel,
         template: template.trim() || undefined,
+        signal: controller.signal,
       });
+      if (!isMountedRef.current || reqId !== requestSeqRef.current) return;
       setDeliveries(Array.isArray(res?.data) ? res.data : []);
       setMeta(res?.meta || { page, size: 20, total: 0 });
     } catch (err) {
-      if (isCancellation(err)) return;
+      if (isCancellation(err) || !isMountedRef.current || reqId !== requestSeqRef.current) return;
       setDeliveries([]);
       setError(getSafeErrorMessage(err, 'Không thể tải lịch sử gửi thông báo từ notification-service.'));
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        isFetchingRef.current = false;
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
+      }
     }
   }, [page, status, channel, template]);
 
+  const handleRetry = useCallback((e) => {
+    e?.stopPropagation?.();
+    loadDeliveries();
+  }, [loadDeliveries]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadDeliveries();
+      loadDeliveries({ allowConcurrent: true });
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      abortControllerRef.current?.abort();
+    };
   }, [loadDeliveries]);
 
   return (
@@ -79,7 +113,7 @@ export default function AdminNotificationDeliveriesPage() {
       />
 
       <div className="flex justify-end">
-        <Button type="button" variant="outline" size="sm" onClick={loadDeliveries} disabled={loading}>
+        <Button type="button" variant="outline" size="sm" onClick={handleRetry} disabled={loading}>
           <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Làm mới
         </Button>
@@ -138,20 +172,22 @@ export default function AdminNotificationDeliveriesPage() {
           title="Lỗi tải danh sách thông báo"
           message={error}
           action={
-            <Button type="button" variant="outline" size="sm" onClick={loadDeliveries}>
+            <Button type="button" variant="outline" size="sm" onClick={handleRetry} disabled={loading}>
+              <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               Thử lại
             </Button>
           }
         />
       )}
 
+      {(!error || loading || deliveries.length > 0) && (
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
         {loading ? (
           <div className="p-10 text-center text-slate-500 text-sm">Đang tải dữ liệu...</div>
         ) : deliveries.length === 0 ? (
           <div className="p-8">
             <EmptyState
-              icon={<Bell className="w-8 h-8 text-slate-400" />}
+              icon={Bell}
               title="Chưa có bản ghi gửi thông báo"
               description="Không tìm thấy bản ghi gửi thông báo nào phù hợp với bộ lọc hiện tại."
             />
@@ -226,6 +262,7 @@ export default function AdminNotificationDeliveriesPage() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

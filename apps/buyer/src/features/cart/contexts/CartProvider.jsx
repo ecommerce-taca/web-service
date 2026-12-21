@@ -7,6 +7,7 @@ import {
   cartApi,
   createCartIdempotencyKey,
   extractProductImageUrl,
+  getPendingBuyNow,
   getStoredCartId,
   getStoredGuestCart,
   getStoredLocalCart,
@@ -317,7 +318,7 @@ export const CartProvider = ({ children }) => {
 
         setItems((prevItems) => {
           const existingIndex = prevItems.findIndex(
-            (i) => i.id === realItemId || i.skuId === skuId
+            (i) => i.id === realItemId || (i.productId === productId && i.skuId === skuId)
           );
           if (existingIndex > -1) {
             const next = [...prevItems];
@@ -395,107 +396,132 @@ export const CartProvider = ({ children }) => {
 
     // Guest / Mock mode local cart
     const localItemId = `${productId}-${skuId}`;
+    let isDuplicatePendingBuyNow = false;
     if (!isMockMode() && !hasAccessToken()) {
       const guestItems = getStoredGuestCart();
       const existingGuestIdx = guestItems.findIndex(
         (entry) => entry.product_id === productId && entry.sku_id === skuId
       );
-      if (existingGuestIdx > -1) {
-        const nextGuest = [...guestItems];
-        const nextQty = Math.min(999, Number(nextGuest[existingGuestIdx].quantity || 0) + qty);
-        nextGuest[existingGuestIdx] = {
-          ...nextGuest[existingGuestIdx],
-          quantity: nextQty,
-          price: unitPrice,
-          name: product?.name || product?.title || nextGuest[existingGuestIdx].name || 'Sản phẩm',
-          variant: variant || nextGuest[existingGuestIdx].variant || '',
-          image: image || nextGuest[existingGuestIdx].image || '',
-          shopName: shopName || nextGuest[existingGuestIdx].shopName || '',
-          shopId: shopId || nextGuest[existingGuestIdx].shopId || null,
-          status: 'PENDING_ADD',
-          ownerKey: null,
-          syncedItemId: null,
-          idempotencyKey: createCartIdempotencyKey(),
-        };
-        saveStoredGuestCart(nextGuest);
-      } else if (guestItems.length < 100) {
-        saveStoredGuestCart([
-          ...guestItems,
-          {
-            product_id: productId,
-            sku_id: skuId,
+      const existingPendingBuyNow = options?.buyNow ? getPendingBuyNow() : null;
+      isDuplicatePendingBuyNow = Boolean(
+        options?.buyNow &&
+        existingPendingBuyNow &&
+        existingPendingBuyNow.status === PENDING_BUY_NOW_STATUS.PENDING_ADD &&
+        !existingPendingBuyNow.ownerKey &&
+        String(existingPendingBuyNow.product_id) === productId &&
+        String(existingPendingBuyNow.sku_id) === skuId
+      );
+        if (isDuplicatePendingBuyNow) {
+          // Repeated guest Mua ngay click for the same SKU before login: reuse pending intent instead of doubling quantity
+          savePendingBuyNow({
+            ...existingPendingBuyNow,
             quantity: qty,
             price: unitPrice,
+            name: product?.name || product?.title || existingPendingBuyNow.name || 'Sản phẩm',
+            variant: variant || existingPendingBuyNow.variant || '',
+            image: image || existingPendingBuyNow.image || '',
+            shopName: shopName || existingPendingBuyNow.shopName || '',
+          });
+        } else {
+          if (existingGuestIdx > -1) {
+            const nextGuest = [...guestItems];
+            const nextQty = Math.min(999, Number(nextGuest[existingGuestIdx].quantity || 0) + qty);
+            nextGuest[existingGuestIdx] = {
+              ...nextGuest[existingGuestIdx],
+              quantity: nextQty,
+              price: unitPrice,
+              name: product?.name || product?.title || nextGuest[existingGuestIdx].name || 'Sản phẩm',
+              variant: variant || nextGuest[existingGuestIdx].variant || '',
+              image: image || nextGuest[existingGuestIdx].image || '',
+              shopName: shopName || nextGuest[existingGuestIdx].shopName || '',
+              shopId: shopId || nextGuest[existingGuestIdx].shopId || null,
+              status: 'PENDING_ADD',
+              ownerKey: null,
+              syncedItemId: null,
+              idempotencyKey: createCartIdempotencyKey(),
+            };
+            saveStoredGuestCart(nextGuest);
+          } else if (guestItems.length < 100) {
+            saveStoredGuestCart([
+              ...guestItems,
+              {
+                product_id: productId,
+                sku_id: skuId,
+                quantity: qty,
+                price: unitPrice,
+                name: product?.name || product?.title || 'Sản phẩm',
+                variant,
+                image,
+                shopName,
+                shopId,
+                status: 'PENDING_ADD',
+                ownerKey: null,
+                syncedItemId: null,
+                idempotencyKey: createCartIdempotencyKey(),
+              },
+            ]);
+          }
+
+          if (options?.buyNow) {
+            savePendingBuyNow({
+              status: PENDING_BUY_NOW_STATUS.PENDING_ADD,
+              ownerKey: null,
+              product_id: productId,
+              sku_id: skuId,
+              quantity: qty,
+              name: product?.name || product?.title || 'Sản phẩm',
+              variant,
+              price: unitPrice,
+              image,
+              shopName,
+              syncedCartId: null,
+              syncedItemId: null,
+              idempotencyKey: createCartIdempotencyKey(),
+            });
+          }
+        }
+    }
+    if (!isDuplicatePendingBuyNow) {
+      setItems((prevItems) => {
+        const existingIndex = prevItems.findIndex((i) => i.id === localItemId);
+        if (existingIndex > -1) {
+          const next = [...prevItems];
+          const nextQty = Math.min(999, next[existingIndex].quantity + qty);
+          next[existingIndex] = {
+            ...next[existingIndex],
+            quantity: nextQty,
+            lineTotal: next[existingIndex].price * nextQty,
+          };
+          return next;
+        }
+
+        if (prevItems.length >= 100) {
+          setError('Giỏ hàng đã đạt giới hạn tối đa 100 sản phẩm.');
+          return prevItems;
+        }
+
+        return [
+          ...prevItems,
+          {
+            id: localItemId,
+            itemId: localItemId,
+            productId,
+            skuId,
+            sku: skuId,
+            shopId,
             name: product?.name || product?.title || 'Sản phẩm',
             variant,
+            price: unitPrice,
+            lineTotal: unitPrice * qty,
+            quantity: qty,
+            available: true,
+            availabilityStatus: 'AVAILABLE',
             image,
             shopName,
-            shopId,
-            status: 'PENDING_ADD',
-            ownerKey: null,
-            syncedItemId: null,
-            idempotencyKey: createCartIdempotencyKey(),
           },
-        ]);
-      }
-
-      if (options?.buyNow) {
-        savePendingBuyNow({
-          status: PENDING_BUY_NOW_STATUS.PENDING_ADD,
-          ownerKey: null,
-          product_id: productId,
-          sku_id: skuId,
-          quantity: qty,
-          name: product?.name || product?.title || 'Sản phẩm',
-          variant,
-          price: unitPrice,
-          image,
-          shopName,
-          syncedCartId: null,
-          syncedItemId: null,
-          idempotencyKey: createCartIdempotencyKey(),
-        });
-      }
+        ];
+      });
     }
-    setItems((prevItems) => {
-      const existingIndex = prevItems.findIndex((i) => i.id === localItemId);
-      if (existingIndex > -1) {
-        const next = [...prevItems];
-        const nextQty = Math.min(999, next[existingIndex].quantity + qty);
-        next[existingIndex] = {
-          ...next[existingIndex],
-          quantity: nextQty,
-          lineTotal: next[existingIndex].price * nextQty,
-        };
-        return next;
-      }
-
-      if (prevItems.length >= 100) {
-        setError('Giỏ hàng đã đạt giới hạn tối đa 100 sản phẩm.');
-        return prevItems;
-      }
-
-      return [
-        ...prevItems,
-        {
-          id: localItemId,
-          itemId: localItemId,
-          productId,
-          skuId,
-          sku: skuId,
-          shopId,
-          name: product?.name || product?.title || 'Sản phẩm',
-          variant,
-          price: unitPrice,
-          lineTotal: unitPrice * qty,
-          quantity: qty,
-          available: true,
-          availabilityStatus: 'AVAILABLE',
-          image,
-          shopName,
-        },
-      ];
-    });
 
     if (options?.buyNow) {
       saveCheckoutIntent({

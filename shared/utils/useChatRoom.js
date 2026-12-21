@@ -41,6 +41,7 @@ export function useChatRoom({
 
   const [sending, setSending] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [deletingMessageIds, setDeletingMessageIds] = useState({});
   const [actionError, setActionError] = useState('');
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [typingByConv, setTypingByConv] = useState({});
@@ -55,9 +56,18 @@ export function useChatRoom({
   }, [enabled, activeConversationId]);
 
   const wsRef = useRef(null);
+  const isMountedRef = useRef(true);
   const activeConvRef = useRef(activeConversationId);
   const currentUserIdRef = useRef(currentUserId);
+  const deletingIdsRef = useRef(new Set());
   const typingTimersRef = useRef(new Map());
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const fetchConversationsRef = useRef(null);
   const lastConvRefreshRef = useRef(0);
   const olderAbortRef = useRef(null);
@@ -606,28 +616,77 @@ export function useChatRoom({
   );
 
   const deleteMessage = useCallback(
-    async (message) => {
-      if (!message?.message_id) return null;
+    async (message, options = {}) => {
+      const messageId = message?.message_id;
+      if (!messageId) return null;
+      if (deletingIdsRef.current.has(messageId)) return null;
+
+      const targetConvId = message.conversation_id || activeConvRef.current;
+      deletingIdsRef.current.add(messageId);
+      setDeletingMessageIds((prev) => (prev[messageId] ? prev : { ...prev, [messageId]: true }));
       setActionError('');
+
       try {
-        const deleted = await api.deleteMessage(message.message_id, {
+        const deleted = await api.deleteMessage(messageId, {
           version: message.version,
         });
+        if (!isMountedRef.current) return deleted || null;
+
         if (deleted) {
-          setMessages((prev) =>
-            prev.map((m) => (m.message_id === deleted.message_id ? { ...m, ...deleted } : m))
-          );
+          if (targetConvId === activeConvRef.current) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.message_id === deleted.message_id
+                  ? { ...m, ...deleted, deleted: true, body: null, attachments: [] }
+                  : m
+              )
+            );
+          }
+          if (targetConvId) {
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.conversation_id !== targetConvId) return c;
+                if (
+                  deleted.sequence !== undefined &&
+                  Number(c.last_message?.sequence) !== Number(deleted.sequence)
+                ) {
+                  return c;
+                }
+                return {
+                  ...c,
+                  last_message: {
+                    ...c.last_message,
+                    preview: 'Tin nhắn đã được thu hồi',
+                  },
+                };
+              })
+            );
+          }
         }
         return deleted;
       } catch (err) {
-        if (err?.response?.status === 409 && activeConversationId) {
-          loadMessagesForConversation(activeConversationId);
+        const safeMsg = getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.');
+        if (isMountedRef.current && targetConvId === activeConvRef.current) {
+          if (err?.response?.status === 409 && targetConvId) {
+            loadMessagesForConversation(targetConvId);
+          }
+          setActionError(safeMsg);
+          options?.onError?.(safeMsg, err);
         }
-        setActionError(getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.'));
         return null;
+      } finally {
+        deletingIdsRef.current.delete(messageId);
+        if (isMountedRef.current) {
+          setDeletingMessageIds((prev) => {
+            if (!prev[messageId]) return prev;
+            const next = { ...prev };
+            delete next[messageId];
+            return next;
+          });
+        }
       }
     },
-    [api, activeConversationId, loadMessagesForConversation]
+    [api, loadMessagesForConversation]
   );
 
   const notifyTyping = useCallback(
@@ -704,6 +763,8 @@ export function useChatRoom({
     uploadAttachment,
     editMessage,
     deleteMessage,
+    deletingMessageIds,
+    isDeletingMessage: (messageId) => Boolean(messageId && deletingMessageIds[messageId]),
     notifyTyping,
     canEditMessage: (msg) => isMessageEditable(msg, currentUserId, nowTickMs),
   };

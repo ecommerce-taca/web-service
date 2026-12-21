@@ -25,18 +25,31 @@ const initialState = {
   isAuthModalOpen: false,
 };
 
+const isValidTokenString = (value) => {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed !== 'undefined' && trimmed !== 'null';
+};
+
 function authReducer(state, action) {
   switch (action.type) {
     case 'LOGIN': {
-      localStorage.setItem('taca_user', JSON.stringify(action.payload.user));
-      if (action.payload.tokens) {
-        localStorage.setItem('taca_access_token', action.payload.tokens.access_token);
-        localStorage.setItem('taca_refresh_token', action.payload.tokens.refresh_token);
+      if (action.payload?.user && typeof action.payload.user === 'object') {
+        localStorage.setItem('taca_user', JSON.stringify(action.payload.user));
+      }
+      const tokens = action.payload?.tokens;
+      if (tokens && typeof tokens === 'object') {
+        if (isValidTokenString(tokens.access_token)) {
+          localStorage.setItem('taca_access_token', tokens.access_token.trim());
+        }
+        if (isValidTokenString(tokens.refresh_token)) {
+          localStorage.setItem('taca_refresh_token', tokens.refresh_token.trim());
+        }
       }
       return {
         ...state,
-        user: action.payload.user,
-        isAuthenticated: true,
+        user: action.payload?.user ?? state.user,
+        isAuthenticated: Boolean(action.payload?.user ?? state.user),
       };
     }
     case 'UPDATE_USER': {

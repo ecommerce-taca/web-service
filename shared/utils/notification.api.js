@@ -196,7 +196,11 @@ export const notificationApi = {
     recipient_hash,
     from,
     to,
+    signal,
   } = {}) => {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (isMockMode()) {
       const filtered = MOCK_DELIVERIES.filter((d) => {
         if (status && status !== 'ALL' && d.status !== status) return false;
@@ -217,7 +221,10 @@ export const notificationApi = {
       ...(from ? { from: new Date(`${from}T00:00:00.000Z`).toISOString() } : {}),
       ...(to ? { to: new Date(`${to}T23:59:59.999Z`).toISOString() } : {}),
     };
-    return apiClient.get('/admin/notifications/deliveries', { params });
+    return apiClient.get('/admin/notifications/deliveries', {
+      params,
+      ...(signal ? { signal } : {}),
+    });
   },
 };
 

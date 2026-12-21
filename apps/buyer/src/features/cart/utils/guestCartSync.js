@@ -98,29 +98,29 @@ export const syncPendingBuyNowOnLogin = async ({
 
   const rawPending = getPendingBuyNow();
   const rawGuestItems = getStoredGuestCart();
-  const guestMergeQueue = prepareGuestMergeQueue(rawGuestItems, rawPending, ownerKey);
 
-  if (!rawPending && guestMergeQueue.length === 0) {
+  // Kiểm tra ownership trước khi chuẩn bị queue để pending thuộc tài khoản khác không trừ nhầm số lượng của guest cart
+  const isForeignPending = Boolean(
+    rawPending && rawPending.ownerKey && ownerKey && rawPending.ownerKey !== ownerKey
+  );
+  if (isForeignPending) {
+    clearPendingBuyNow();
+  }
+  const activePending = isForeignPending ? null : rawPending;
+  const guestMergeQueue = prepareGuestMergeQueue(rawGuestItems, activePending, ownerKey);
+
+  if (!activePending && guestMergeQueue.length === 0) {
     if (rawGuestItems.length > 0) {
       // Clear foreign-owner guest cart records without leaking them into current session
       clearStoredGuestCart();
     }
     setCartSyncError?.(null);
     await refreshCart?.();
-    return { synced: false, hasPending: false };
-  }
-
-  // Kiểm tra ownership: không đồng bộ bản ghi pending thuộc tài khoản khác
-  if (rawPending && rawPending.ownerKey && ownerKey && rawPending.ownerKey !== ownerKey) {
-    clearPendingBuyNow();
-    if (guestMergeQueue.length === 0) {
-      if (!isSessionActive()) {
-        return { synced: false, hasPending: false, stale: true };
-      }
-      setCartSyncError?.(null);
-      await refreshCart?.();
-      return { synced: false, hasPending: false, clearedForeignPending: true };
-    }
+    return {
+      synced: false,
+      hasPending: false,
+      ...(isForeignPending ? { clearedForeignPending: true } : {}),
+    };
   }
 
   // Hợp nhất Guest Cart (taca_guest_cart_items) với Authenticated Cart khi đăng nhập
@@ -202,33 +202,33 @@ export const syncPendingBuyNowOnLogin = async ({
       }
 
       // Nếu đồng thời có pendingBuyNow (từ Mua ngay), đồng bộ nốt trước khi fetch giỏ hợp nhất
-      if (rawPending && (!rawPending.ownerKey || !ownerKey || rawPending.ownerKey === ownerKey)) {
-        if (rawPending.status !== PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH) {
+      if (activePending) {
+        if (activePending.status !== PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH) {
           const addPendingRes = await cartApi.addItem(
             {
-              product_id: rawPending.product_id,
-              sku_id: rawPending.sku_id,
-              quantity: rawPending.quantity,
-              price: rawPending.price,
+              product_id: activePending.product_id,
+              sku_id: activePending.sku_id,
+              quantity: activePending.quantity,
+              price: activePending.price,
             },
-            rawPending.idempotencyKey
+            activePending.idempotencyKey
           );
           if (!isSessionActive()) {
             return { synced: false, hasPending: true, stale: true };
           }
           savePendingBuyNow({
-            ...rawPending,
-            ownerKey: rawPending.ownerKey || ownerKey || null,
+            ...activePending,
+            ownerKey: activePending.ownerKey || ownerKey || null,
             status: PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH,
-            syncedCartId: addPendingRes?.data?.cart_id || rawPending.syncedCartId || null,
+            syncedCartId: addPendingRes?.data?.cart_id || activePending.syncedCartId || null,
             syncedItemId: addPendingRes?.data?.item_id
               ? String(addPendingRes.data.item_id)
-              : rawPending.syncedItemId || null,
+              : activePending.syncedItemId || null,
           });
         }
         mergedTargetKeys.push({
-          product_id: String(rawPending.product_id),
-          sku_id: String(rawPending.sku_id),
+          product_id: String(activePending.product_id),
+          sku_id: String(activePending.sku_id),
         });
       }
 
@@ -262,16 +262,16 @@ export const syncPendingBuyNowOnLogin = async ({
 
       // 4. Chỉ xóa Guest Cart và pendingBuyNow sau khi merge + GET /cart hoàn tất thành công
       clearStoredGuestCart();
-      if (rawPending) {
+      if (activePending) {
         const matchedPendingRemote = remoteItems.find(
           (i) =>
-            String(i.productId) === String(rawPending.product_id) &&
-            String(i.skuId) === String(rawPending.sku_id)
+            String(i.productId) === String(activePending.product_id) &&
+            String(i.skuId) === String(activePending.sku_id)
         );
         syncCheckoutIntentServerItem({
-          productId: rawPending.product_id,
-          skuId: rawPending.sku_id,
-          itemId: matchedPendingRemote?.id || rawPending.syncedItemId || null,
+          productId: activePending.product_id,
+          skuId: activePending.sku_id,
+          itemId: matchedPendingRemote?.id || activePending.syncedItemId || null,
           ownerKey,
         });
         clearPendingBuyNow();
@@ -307,12 +307,12 @@ export const syncPendingBuyNowOnLogin = async ({
   }
 
   let currentPending = {
-    ...rawPending,
+    ...activePending,
     status:
-      rawPending.status === PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH
+      activePending.status === PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH
         ? PENDING_BUY_NOW_STATUS.ADDED_NEEDS_REFRESH
         : PENDING_BUY_NOW_STATUS.PENDING_ADD,
-    ownerKey: rawPending.ownerKey || ownerKey || null,
+    ownerKey: activePending.ownerKey || ownerKey || null,
   };
   savePendingBuyNow(currentPending);
   setCartSyncError?.(null);

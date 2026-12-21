@@ -46,9 +46,17 @@ export function useAdminAuditLogs() {
   );
 
   useEffect(() => {
+    const nextActor = actorIdFilter.trim();
+    const nextTarget = targetIdFilter.trim();
     const timer = setTimeout(() => {
-      setDebouncedActorId(actorIdFilter.trim());
-      setDebouncedTargetId(targetIdFilter.trim());
+      setDebouncedActorId((prev) => {
+        if (prev !== nextActor) setPage(1);
+        return nextActor;
+      });
+      setDebouncedTargetId((prev) => {
+        if (prev !== nextTarget) setPage(1);
+        return nextTarget;
+      });
     }, 250);
     return () => clearTimeout(timer);
   }, [actorIdFilter, targetIdFilter]);

@@ -97,7 +97,8 @@ export const executePasswordSignIn = async ({
       if (!isActive()) return;
       const fullUser = profileRes?.data?.user || profileRes?.data;
       if (fullUser) {
-        onLogin(fullUser, tokens);
+        // Không truyền lại tokens cũ từ signin để tránh ghi đè token mới đã refresh/rotate
+        onLogin(fullUser);
       }
     } catch {
       // Giữ lại thông tin user cơ bản từ signin response nếu GET /users/me tạm lỗi
