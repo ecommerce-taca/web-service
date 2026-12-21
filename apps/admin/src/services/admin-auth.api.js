@@ -6,6 +6,7 @@ const REFRESH_TOKEN_KEY = 'taca_refresh_token';
 
 const ADMIN_ROLES = [
   'SUPER_ADMIN',
+  'ADMIN',
   'RISK_MANAGER',
   'CATALOG_ADMIN',
   'FINANCE_OPS',
@@ -17,6 +18,7 @@ export const ADMIN_ROLE_LABELS_VI = {
   SELLER: 'Chủ gian hàng',
   SELLER_STAFF: 'Nhân viên gian hàng',
   SUPER_ADMIN: 'Siêu quản trị',
+  ADMIN: 'Quản trị viên',
   RISK_MANAGER: 'Quản trị rủi ro',
   CATALOG_ADMIN: 'Quản trị danh mục',
   FINANCE_OPS: 'Vận hành tài chính',
@@ -26,34 +28,54 @@ export const ADMIN_ROLE_LABELS_VI = {
 export const getAdminRoleLabel = (role) => ADMIN_ROLE_LABELS_VI[role] || role || 'Quản trị viên';
 
 const ADMIN_ROUTE_ROLE_MAP = [
-  { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'RISK_MANAGER'] },
-  { match: '/categories', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
-  { match: '/products', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
-  { match: '/inventory', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN', 'FINANCE_OPS'] },
-  { match: '/fees', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
-  { match: '/finance', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
-  { match: '/vouchers', roles: ['SUPER_ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
-  { match: '/search-index', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
-  { match: '/notifications', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
-  { match: '/users/roles', roles: ['SUPER_ADMIN', 'SUPPORT_VIEWER'] },
-  { match: '/audit-logs', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
+  { match: '/shops/kyc', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER'] },
+  { match: '/categories', roles: ['SUPER_ADMIN', 'ADMIN', 'CATALOG_ADMIN'] },
+  { match: '/products', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
+  { match: '/inventory', roles: ['SUPER_ADMIN', 'ADMIN'] },
+  { match: '/fees', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
+  { match: '/finance', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
+  { match: '/vouchers', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
+  { match: '/search-index', roles: ['SUPER_ADMIN', 'ADMIN', 'CATALOG_ADMIN'] },
+  { match: '/notifications', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'] },
+  { match: '/users/roles', roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_VIEWER'] },
+  { match: '/audit-logs', roles: ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
 ];
 
-export const SYSTEM_AUDIT_ALLOWED_ROLES = ['SUPER_ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'];
+export const SYSTEM_AUDIT_ALLOWED_ROLES = ['SUPER_ADMIN', 'ADMIN', 'RISK_MANAGER', 'SUPPORT_VIEWER'];
 
 export const canReadSystemAuditLogs = (user) => {
   if (!user || !Array.isArray(user.roles)) return false;
   return user.roles.some((r) => SYSTEM_AUDIT_ALLOWED_ROLES.includes(r));
 };
 
+/**
+ * Chuẩn khớp AuthorizationPolicy.requireAdminStepUp("inventory.reconciliation.read") của inventory-services:
+ * yêu cầu vai trò ADMIN hoặc SUPER_ADMIN, và nếu JWT mang danh sách permissions thì phải có "inventory.reconciliation.read".
+ */
+export const canReadInventoryReconciliation = (user) => {
+  if (!user || !Array.isArray(user.roles)) return false;
+  const hasAllowedRole =
+    user.roles.includes('SUPER_ADMIN') || user.roles.includes('ADMIN');
+  if (!hasAllowedRole) return false;
+  if (Array.isArray(user.permissions) && user.permissions.length > 0) {
+    return user.permissions.includes('inventory.reconciliation.read');
+  }
+  return true;
+};
+
 export const canAccessAdminPath = (user, pathname = '') => {
   if (!user || !Array.isArray(user.roles)) return false;
-  if (user.roles.includes('SUPER_ADMIN')) return true;
 
   const normalizedPath =
     pathname === '/admin' || pathname === '/admin/' || pathname === '/'
       ? '/shops/kyc'
       : pathname;
+
+  if (normalizedPath.includes('/inventory')) {
+    return canReadInventoryReconciliation(user);
+  }
+
+  if (user.roles.includes('SUPER_ADMIN')) return true;
 
   const matchedRule = ADMIN_ROUTE_ROLE_MAP.find((rule) => normalizedPath.includes(rule.match));
   if (!matchedRule) return hasAdminPrivilege(user);

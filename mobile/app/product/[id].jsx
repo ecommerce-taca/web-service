@@ -82,6 +82,8 @@ export default function ProductDetailScreen() {
     activePrice,
     activeOriginalPrice,
     activeStock,
+    activeStockStatus,
+    isOutOfStock,
     selectedLabel,
     openSkuSheet,
     handleConfirmSku,
@@ -327,7 +329,7 @@ export default function ProductDetailScreen() {
               </View>
             </View>
 
-            {/* SKU Selector Row */}
+            {/* SKU Selector Row / Stock Status Bar */}
             {product.attributeDefinitions?.length > 0 ? (
               <Pressable
                 onPress={() => openSkuSheet('cart')}
@@ -343,10 +345,27 @@ export default function ProductDetailScreen() {
                   >
                     {selectedLabel || 'Chọn phân loại sản phẩm'}
                   </Text>
-                  <Text className="mt-0.5 text-xs font-medium text-taca-success">
-                    {activeStock > 0
-                      ? `Còn ${activeStock} sản phẩm · Số lượng: ${quantity}`
-                      : 'Tạm hết hàng'}
+                  <Text
+                    className={`mt-0.5 text-xs font-medium ${
+                      isOutOfStock
+                        ? 'text-taca-sale'
+                        : activeStockStatus === 'LOW_STOCK' ||
+                            activeStockStatus === 'STALE'
+                          ? 'text-amber-600'
+                          : 'text-taca-success'
+                    }`}
+                  >
+                    {isOutOfStock
+                      ? 'Tạm hết hàng'
+                      : activeStockStatus === 'LOW_STOCK'
+                        ? activeStock !== null
+                          ? `Sắp hết hàng (chỉ còn ${activeStock}) · SL: ${quantity}`
+                          : `Sắp hết hàng · SL: ${quantity}`
+                        : activeStockStatus === 'STALE'
+                          ? `Tồn kho đang đồng bộ · SL: ${quantity}`
+                          : activeStock !== null
+                            ? `Còn ${activeStock} sản phẩm · Số lượng: ${quantity}`
+                            : `Còn hàng · Số lượng: ${quantity}`}
                   </Text>
                 </View>
                 <View className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1.5">
@@ -354,7 +373,35 @@ export default function ProductDetailScreen() {
                   <ChevronRight size={14} color="#0068A0" />
                 </View>
               </Pressable>
-            ) : null}
+            ) : (
+              <View className="mt-2.5 flex-row items-center justify-between border-y border-taca-border bg-white px-4 py-3">
+                <Text className="text-xs font-semibold text-taca-text-muted">
+                  Tình trạng kho
+                </Text>
+                <Text
+                  className={`text-xs font-bold ${
+                    isOutOfStock
+                      ? 'text-taca-sale'
+                      : activeStockStatus === 'LOW_STOCK' ||
+                          activeStockStatus === 'STALE'
+                        ? 'text-amber-600'
+                        : 'text-taca-success'
+                  }`}
+                >
+                  {isOutOfStock
+                    ? 'Tạm hết hàng'
+                    : activeStockStatus === 'LOW_STOCK'
+                      ? activeStock !== null
+                        ? `Sắp hết hàng (chỉ còn ${activeStock})`
+                        : 'Sắp hết hàng'
+                      : activeStockStatus === 'STALE'
+                        ? 'Tồn kho đang đồng bộ'
+                        : activeStock !== null
+                          ? `Còn ${activeStock} sản phẩm`
+                          : 'Còn hàng'}
+                </Text>
+              </View>
+            )}
 
             {/* Shipping & Trust Bar */}
             <View className="mt-2.5 gap-2.5 border-y border-taca-border bg-white px-4 py-3.5">
@@ -673,15 +720,15 @@ export default function ProductDetailScreen() {
                 <Button
                   title="Thêm giỏ"
                   variant="outline"
-                  disabled={activeStock <= 0}
+                  disabled={isOutOfStock}
                   onPress={() => openSkuSheet('cart')}
                 />
               </View>
 
               <View className="flex-[1.2]">
                 <Button
-                  title={activeStock <= 0 ? 'Hết hàng' : 'Mua ngay'}
-                  disabled={activeStock <= 0}
+                  title={isOutOfStock ? 'Hết hàng' : 'Mua ngay'}
+                  disabled={isOutOfStock}
                   onPress={() => openSkuSheet('buy')}
                 />
               </View>

@@ -14,6 +14,7 @@ const {
   resetMockInventoryStore,
   INVENTORY_QTY_MAX,
   INVENTORY_REASON_MAX_LENGTH,
+  INVENTORY_IDEMPOTENCY_KEY_MAX_LENGTH,
 } = await import('../apps/seller/src/features/inventory/services/seller-inventory.api.js');
 
 const {
@@ -22,8 +23,23 @@ const {
   normalizeAdminInventoryError,
 } = await import('../apps/admin/src/services/admin-inventory.api.js');
 
+const {
+  canAccessAdminPath,
+  canReadInventoryReconciliation,
+} = await import('../apps/admin/src/services/admin-auth.api.js');
+
 const { formatCheckoutSubmitError } = await import(
   '../mobile/src/features/orders/services/order-mapper.js'
+);
+
+const {
+  normalizeRemoteProductDetail,
+  parseStockDisplay,
+  isStockUnavailable,
+} = await import('../mobile/src/features/home/services/catalog-mapper.js');
+
+const { mapCartItemFromApi } = await import(
+  '../mobile/src/features/cart/services/cart-mapper.js'
 );
 
 const SKU_1 = '01912f33-0001-7000-8000-000000000101';
@@ -399,4 +415,88 @@ test('adjustSellerInventory (LIVE) rejects non-UUID skuId & mobile handles INVEN
     },
   });
   assert.match(expiredMsg, /giữ hàng đã hết hạn/i);
+});
+
+test('[P0-01] Mobile PDP preserves IN_STOCK/STALE/UNKNOWN when available_qty_snapshot is omitted', () => {
+  const detail = normalizeRemoteProductDetail({
+    product_id: PROD_1,
+    title: 'Tai nghe không dây',
+    price: { base_price: 2000000, sale_price: 1500000, currency: 'VND' },
+    skus: [
+      {
+        sku_id: SKU_1,
+        seller_sku: 'HEAD-BLK',
+        attributes: { color: 'Đen' },
+        price: { base_price: 2000000, sale_price: 1500000, currency: 'VND' },
+        stock_display: { status: 'IN_STOCK', as_of: '2026-12-20T00:00:00Z' },
+      },
+      {
+        sku_id: SKU_DISABLED,
+        seller_sku: 'HEAD-WHT',
+        attributes: { color: 'Trắng' },
+        price: { base_price: 2000000, sale_price: 1500000, currency: 'VND' },
+        stock_display: { status: 'OUT_OF_STOCK', available_qty_snapshot: 0, as_of: null },
+      },
+    ],
+  });
+
+  assert.equal(detail.skus[0].stock, null);
+  assert.equal(detail.skus[0].stockStatus, 'IN_STOCK');
+  assert.equal(isStockUnavailable(detail.skus[0]), false);
+  assert.equal(detail.skus[1].stock, 0);
+  assert.equal(detail.skus[1].stockStatus, 'OUT_OF_STOCK');
+  assert.equal(isStockUnavailable(detail.skus[1]), true);
+  assert.equal(detail.stockStatus, 'IN_STOCK');
+
+  const staleParsed = parseStockDisplay({ status: 'STALE', available_qty_snapshot: 0 });
+  assert.equal(isStockUnavailable(staleParsed), false);
+});
+
+test('[P0-02] Admin RBAC for /inventory strictly matches AuthorizationPolicy (ADMIN|SUPER_ADMIN + inventory.reconciliation.read)', () => {
+  assert.equal(canReadInventoryReconciliation({ roles: ['ADMIN'] }), true);
+  assert.equal(canReadInventoryReconciliation({ roles: ['SUPER_ADMIN'] }), true);
+  assert.equal(
+    canReadInventoryReconciliation({
+      roles: ['ADMIN'],
+      permissions: ['inventory.reconciliation.read'],
+    }),
+    true
+  );
+  assert.equal(
+    canReadInventoryReconciliation({
+      roles: ['SUPER_ADMIN'],
+      permissions: ['kyc.review'],
+    }),
+    false
+  );
+  assert.equal(canAccessAdminPath({ roles: ['CATALOG_ADMIN'] }, '/admin/inventory'), false);
+  assert.equal(canAccessAdminPath({ roles: ['FINANCE_OPS'] }, '/admin/inventory'), false);
+  assert.equal(canAccessAdminPath({ roles: ['ADMIN'] }, '/admin/inventory'), true);
+});
+
+test('[P1-02] & [P1-09] Seller adjust rejects Idempotency-Key > 128 chars & Mobile cart maps PRODUCT_UNAVAILABLE', async () => {
+  setMockMode(true);
+  resetMockInventoryStore();
+
+  await assert.rejects(
+    () =>
+      adjustSellerInventory(
+        SKU_1,
+        { delta_available: 1, reason: 'Kiểm tra khóa dài', version: 5 },
+        { idempotencyKey: 'k'.repeat(INVENTORY_IDEMPOTENCY_KEY_MAX_LENGTH + 1) }
+      ),
+    (err) => err.code === 'INVENTORY_ADJUSTMENT_INVALID' && err.status === 400
+  );
+
+  const mapped = mapCartItemFromApi({
+    item_id: 'ci-1',
+    product_id: PROD_1,
+    sku_id: SKU_1,
+    quantity: 1,
+    unit_price_snapshot: 100000,
+    available: false,
+    availability_status: 'PRODUCT_UNAVAILABLE',
+  });
+  assert.equal(mapped.available, false);
+  assert.equal(mapped.availabilityMessage, 'Ngừng kinh doanh');
 });

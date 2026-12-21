@@ -190,6 +190,65 @@ export const normalizeCatalogCard = (raw = {}) => {
   };
 };
 
+export const parseStockDisplay = (rawStock, fallbackStock = null) => {
+  if (rawStock && typeof rawStock === 'object') {
+    const stockStatus =
+      String(rawStock.status || '').trim().toUpperCase() || 'UNKNOWN';
+    const rawQty = rawStock.available_qty_snapshot;
+    const hasSnapshot =
+      rawQty !== undefined && rawQty !== null && rawQty !== '';
+    const parsedQty = hasSnapshot ? Number(rawQty) : null;
+    const stock =
+      parsedQty !== null && Number.isFinite(parsedQty)
+        ? Math.max(0, parsedQty)
+        : stockStatus === 'OUT_OF_STOCK' ||
+            stockStatus === 'DISCONTINUED' ||
+            stockStatus === 'UNAVAILABLE'
+          ? 0
+          : null;
+    return { stock, stockStatus };
+  }
+
+  const candidate =
+    rawStock !== undefined && rawStock !== null && rawStock !== ''
+      ? rawStock
+      : fallbackStock;
+
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed)) {
+      const safe = Math.max(0, parsed);
+      const stockStatus =
+        safe <= 0 ? 'OUT_OF_STOCK' : safe <= 5 ? 'LOW_STOCK' : 'IN_STOCK';
+      return { stock: safe, stockStatus };
+    }
+  }
+
+  return { stock: null, stockStatus: 'UNKNOWN' };
+};
+
+export const isStockUnavailable = ({ stock, stockStatus } = {}) => {
+  const status = String(stockStatus || '').trim().toUpperCase();
+  if (
+    status === 'OUT_OF_STOCK' ||
+    status === 'DISCONTINUED' ||
+    status === 'UNAVAILABLE'
+  ) {
+    return true;
+  }
+  if (
+    stock !== null &&
+    stock !== undefined &&
+    Number.isFinite(Number(stock)) &&
+    Number(stock) <= 0 &&
+    status !== 'UNKNOWN' &&
+    status !== 'STALE'
+  ) {
+    return true;
+  }
+  return false;
+};
+
 /**
  * Chuẩn hóa ProductDetailDto từ GET /products/:productId
  * Hỗ trợ đầy đủ attributes: AttributeItemDto[] ({ key, label, type, values })
@@ -260,12 +319,7 @@ export const normalizeRemoteProductDetail = (raw) => {
   const skus = Array.isArray(raw.skus)
     ? raw.skus.map((sku, idx) => {
         const skuPrices = extractPricePair(sku);
-        const rawStock = sku.stock_display;
-        const parsedStock =
-          typeof rawStock === 'object' && rawStock !== null
-            ? Number(rawStock.available_qty_snapshot ?? 0)
-            : Number(rawStock ?? sku.stock ?? 0);
-        const safeStock = Number.isNaN(parsedStock) ? 0 : parsedStock;
+        const parsedStockInfo = parseStockDisplay(sku.stock_display, sku.stock);
         const normalizedAttrs = {};
         if (sku.attributes && typeof sku.attributes === 'object') {
           for (const [k, v] of Object.entries(sku.attributes)) {
@@ -278,15 +332,39 @@ export const normalizeRemoteProductDetail = (raw) => {
           attributes: normalizedAttrs,
           price: skuPrices.price || price,
           original_price: skuPrices.originalPrice || originalPrice,
-          stock: safeStock,
+          stock: parsedStockInfo.stock,
+          stockStatus: parsedStockInfo.stockStatus,
         };
       })
     : [];
 
-  const totalStock =
-    skus.length > 0
-      ? skus.reduce((sum, s) => sum + Math.max(0, Number(s.stock || 0)), 0)
-      : Number(raw.stock_display?.available_qty_snapshot ?? raw.stock_display ?? raw.stock ?? 0);
+  let totalStock = null;
+  let productStockStatus = 'UNKNOWN';
+  if (skus.length > 0) {
+    const knownQtySkus = skus.filter((s) => s.stock !== null && s.stock !== undefined);
+    const availableSkus = skus.filter((s) => !isStockUnavailable(s));
+    if (availableSkus.length === 0) {
+      totalStock = 0;
+      productStockStatus = 'OUT_OF_STOCK';
+    } else if (knownQtySkus.length > 0) {
+      totalStock = knownQtySkus.reduce(
+        (sum, s) => sum + Math.max(0, Number(s.stock || 0)),
+        0
+      );
+      productStockStatus = availableSkus.some((s) => s.stockStatus === 'IN_STOCK')
+        ? 'IN_STOCK'
+        : availableSkus[0].stockStatus || 'IN_STOCK';
+    } else {
+      totalStock = null;
+      productStockStatus = availableSkus.some((s) => s.stockStatus === 'IN_STOCK')
+        ? 'IN_STOCK'
+        : availableSkus[0].stockStatus || 'UNKNOWN';
+    }
+  } else {
+    const parsedProductStock = parseStockDisplay(raw.stock_display, raw.stock);
+    totalStock = parsedProductStock.stock;
+    productStockStatus = parsedProductStock.stockStatus;
+  }
 
   return {
     id: String(raw.product_id || raw.id || ''),
@@ -299,7 +377,8 @@ export const normalizeRemoteProductDetail = (raw) => {
     rating: Number(raw.rating_summary?.avg ?? raw.rating_summary?.average_rating ?? raw.rating ?? 0),
     reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.review_count ?? 0),
     soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
-    stock: Number.isNaN(totalStock) ? 0 : totalStock,
+    stock: totalStock,
+    stockStatus: productStockStatus,
     isOfficial: Boolean(shop?.is_official ?? raw.is_official),
     shopId,
     shopName,

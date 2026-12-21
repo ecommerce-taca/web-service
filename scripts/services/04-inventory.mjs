@@ -24,15 +24,19 @@ export async function run(ctx = {}) {
 
     if (!CONFIG.dryRun) {
       const items = Array.isArray(res.data) ? res.data : res.data?.items || [];
-      if (items.length > 0) {
-        firstSku = items[0];
-        state.inventorySampleSku = firstSku;
+      const activeSku = items.find((item) => item?.status === 'ACTIVE') || items[0];
+      if (activeSku) {
+        firstSku = activeSku;
+        state.inventorySampleSku = activeSku;
       }
     }
   });
 
   await runner.test('PATCH /seller/inventory/{skuId}/adjust — nhập thêm tồn kho (optimistic lock + idempotency)', async () => {
     if (!client.getToken('seller')) skip('Chưa có token Seller');
+    if (!CONFIG.dryRun && firstSku?.status && firstSku.status !== 'ACTIVE') {
+      skip(`Không có SKU ở trạng thái ACTIVE trong kho (SKU đầu tiên đang ${firstSku.status})`);
+    }
     const skuId = firstSku?.sku_id || firstSku?.id || state.skus?.[0]?.sku_id;
     const version = firstSku?.version ?? 1;
     if (!skuId && !CONFIG.dryRun) skip('Chưa có skuId trong tồn kho để điều chỉnh');

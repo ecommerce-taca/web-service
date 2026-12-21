@@ -28,6 +28,7 @@ const CART_ERROR_MESSAGES = Object.freeze({
 const AVAILABILITY_LABELS = Object.freeze({
   AVAILABLE: null,
   OUT_OF_STOCK: 'Tạm hết hàng',
+  PRODUCT_UNAVAILABLE: 'Ngừng kinh doanh',
   UNAVAILABLE: 'Ngừng kinh doanh',
   STALE: 'Giá hoặc tồn kho có thể vừa thay đổi',
   UNKNOWN: 'Đang kiểm tra tồn kho',

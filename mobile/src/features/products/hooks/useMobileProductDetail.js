@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCart } from '../../cart/hooks/useCart';
 import { catalogApi } from '../../home/services/catalog.api';
+import { isStockUnavailable } from '../../home/services/catalog-mapper';
 import { findMatchingSku } from '../components/SkuBottomSheet';
 import { useWishlist } from './useWishlist';
 import { getSafeErrorMessage } from '../../../lib/api';
@@ -53,7 +54,7 @@ export function useMobileProductDetail() {
   const skusList = product?.skus;
   const defaultSku =
     Array.isArray(skusList) && skusList.length > 0
-      ? skusList.find((sku) => Number(sku.stock) > 0) || skusList[0]
+      ? skusList.find((sku) => !isStockUnavailable(sku)) || skusList[0]
       : null;
   const defaultAttrs = defaultSku?.attributes || {};
 
@@ -81,8 +82,16 @@ export function useMobileProductDetail() {
   const activeOriginalPrice =
     matchedSku?.original_price ?? product?.originalPrice ?? activePrice;
   const activeStock = matchedSku
-    ? Number(matchedSku.stock)
-    : Number(product?.stock ?? 0);
+    ? matchedSku.stock ?? null
+    : product?.stock ?? null;
+  const activeStockStatus = matchedSku
+    ? matchedSku.stockStatus || 'UNKNOWN'
+    : product?.stockStatus || 'UNKNOWN';
+  const hasMissingSku =
+    Array.isArray(product?.skus) && product.skus.length > 0 && !matchedSku;
+  const isOutOfStock =
+    hasMissingSku ||
+    isStockUnavailable({ stock: activeStock, stockStatus: activeStockStatus });
 
   const selectedLabel =
     product?.attributeDefinitions?.length > 0
@@ -202,6 +211,8 @@ export function useMobileProductDetail() {
     activePrice,
     activeOriginalPrice,
     activeStock,
+    activeStockStatus,
+    isOutOfStock,
     selectedLabel,
     openSkuSheet,
     handleConfirmSku,

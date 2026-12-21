@@ -1,6 +1,6 @@
 # API Spec (Frontend Reference) — Inventory Service
 
-> **Chuẩn nguồn:** `ecommerce-taca/inventory-services` (`develop@1e6ee21`) & `ecommerce-taca/docs/inventory-docs` (`main@ff3f1db`)  
+> **Chuẩn nguồn:** `ecommerce-taca/inventory-services` (`develop@53f92c9`) & `ecommerce-taca/docs/inventory-docs` (`main@ff3f1db`)  
 > **Gateway Base Path:** `/api/v1` (mọi request từ Frontend đi qua `shared/utils/api-client.js`)
 
 ---
@@ -105,5 +105,6 @@
 ## 3. Internal Endpoints (Không gọi trực tiếp từ FE)
 - `GET /internal/inventory/availability` (`cart-service`, `checkout-service`)
 - `POST /internal/inventory/reservations` (`checkout-service`)
+- `GET /internal/inventory/reservations/{reservationId}` (`order-service` — đối soát trạng thái sau timeout/TTL)
 - `POST /internal/inventory/reservations/{reservationId}/commit` (`order-service`)
 - `POST /internal/inventory/reservations/{reservationId}/release` (`checkout-service`, `order-service`)

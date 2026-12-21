@@ -4,6 +4,20 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { AlertCircle, Minus, Plus, ShoppingBag, X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
 import { formatPriceVnd } from '../../../lib/format';
+import { isStockUnavailable } from '../../home/services/catalog-mapper';
+
+const formatStockLabel = ({ stock, stockStatus, isOutOfStock }) => {
+  if (isOutOfStock) return 'Tạm hết hàng';
+  if (stockStatus === 'LOW_STOCK') {
+    return stock !== null && stock !== undefined
+      ? `Sắp hết hàng (còn ${stock})`
+      : 'Sắp hết hàng';
+  }
+  if (stockStatus === 'STALE') return 'Tồn kho đang đồng bộ';
+  if (stockStatus === 'UNKNOWN') return 'Đang cập nhật tồn kho';
+  if (stock !== null && stock !== undefined) return `Kho: ${stock} sản phẩm`;
+  return 'Còn hàng';
+};
 
 /**
  * Tìm SKU khớp hoàn toàn với map thuộc tính đang chọn
@@ -39,11 +53,11 @@ const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
   });
 
   if (matchingWithOtherSelected.length > 0) {
-    return matchingWithOtherSelected.some((sku) => Number(sku.stock) > 0);
+    return matchingWithOtherSelected.some((sku) => !isStockUnavailable(sku));
   }
 
   return skus.some(
-    (sku) => sku.attributes?.[attrName] === value && Number(sku.stock) > 0
+    (sku) => sku.attributes?.[attrName] === value && !isStockUnavailable(sku)
   );
 };
 
@@ -70,8 +84,25 @@ export function SkuBottomSheet({
   const displayPrice = matchedSku?.price ?? product.price;
   const displayOriginalPrice =
     matchedSku?.original_price ?? product.originalPrice;
-  const maxStock = matchedSku ? Number(matchedSku.stock) : Number(product.stock || 0);
-  const isOutOfStock = maxStock <= 0;
+  const maxStock = matchedSku
+    ? matchedSku.stock ?? null
+    : product.stock ?? null;
+  const activeStockStatus = matchedSku
+    ? matchedSku.stockStatus || 'UNKNOWN'
+    : product.stockStatus || 'UNKNOWN';
+  const allGroupsSelected = attributeGroups.every(
+    (g) => Boolean(selectedAttrs[g.key || g.name])
+  );
+  const hasMissingSelectedSku =
+    skus.length > 0 && attributeGroups.length > 0 && allGroupsSelected && !matchedSku;
+  const isOutOfStock =
+    hasMissingSelectedSku ||
+    isStockUnavailable({ stock: maxStock, stockStatus: activeStockStatus });
+  const stockLabel = formatStockLabel({
+    stock: maxStock,
+    stockStatus: activeStockStatus,
+    isOutOfStock,
+  });
 
   const handleSelectOption = (groupName, value) => {
     setMissingGroup('');
@@ -84,7 +115,13 @@ export function SkuBottomSheet({
     onChangeAttrs(nextAttrs);
 
     const nextSku = findMatchingSku(skus, nextAttrs);
-    if (nextSku && quantity > nextSku.stock && nextSku.stock > 0) {
+    if (
+      nextSku &&
+      nextSku.stock !== null &&
+      nextSku.stock !== undefined &&
+      nextSku.stock > 0 &&
+      quantity > nextSku.stock
+    ) {
       onChangeQuantity(nextSku.stock);
     }
   };
@@ -97,8 +134,12 @@ export function SkuBottomSheet({
   };
 
   const handleIncrease = () => {
-    if (maxStock > 0 && quantity >= maxStock) {
+    if (maxStock !== null && maxStock !== undefined && maxStock > 0 && quantity >= maxStock) {
       setStockNotice('Đã đạt số lượng tối đa trong kho');
+      return;
+    }
+    if (quantity >= 999) {
+      setStockNotice('Số lượng tối đa mỗi lần mua là 999 sản phẩm');
       return;
     }
     setStockNotice('');
@@ -163,10 +204,14 @@ export function SkuBottomSheet({
 
               <Text
                 className={`mt-1 text-xs font-semibold ${
-                  isOutOfStock ? 'text-taca-sale' : 'text-taca-text-muted'
+                  isOutOfStock
+                    ? 'text-taca-sale'
+                    : activeStockStatus === 'LOW_STOCK' || activeStockStatus === 'STALE'
+                      ? 'text-amber-600'
+                      : 'text-taca-text-muted'
                 }`}
               >
-                {isOutOfStock ? 'Tạm hết hàng' : `Kho: ${maxStock} sản phẩm`}
+                {stockLabel}
               </Text>
 
               {attributeGroups.length > 0 ? (
@@ -331,7 +376,9 @@ export function SkuBottomSheet({
                   accessibilityRole="button"
                   accessibilityLabel="Tăng số lượng"
                   className={`h-10 w-10 items-center justify-center rounded-control border ${
-                    isOutOfStock || (maxStock > 0 && quantity >= maxStock)
+                    isOutOfStock ||
+                    (maxStock !== null && maxStock !== undefined && maxStock > 0 && quantity >= maxStock) ||
+                    quantity >= 999
                       ? 'border-slate-200 bg-slate-100'
                       : 'border-taca-buyer bg-taca-buyer-light'
                   }`}
@@ -339,7 +386,9 @@ export function SkuBottomSheet({
                   <Plus
                     size={16}
                     color={
-                      isOutOfStock || (maxStock > 0 && quantity >= maxStock)
+                      isOutOfStock ||
+                      (maxStock !== null && maxStock !== undefined && maxStock > 0 && quantity >= maxStock) ||
+                      quantity >= 999
                         ? '#94A3B8'
                         : '#0068A0'
                     }

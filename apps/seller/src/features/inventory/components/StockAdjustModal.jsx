@@ -17,6 +17,19 @@ const REASON_PRESETS = [
   'Thu hồi hàng lỗi từ vận chuyển',
 ];
 
+const QUICK_ADD_PRESETS = [1, 5, 10, 50, 100];
+const QUICK_SUBTRACT_PRESETS = [1, 5, 10, 20];
+
+const shouldRotateIdempotencyKeyOnError = (err) => {
+  const code = String(err?.code || '').toUpperCase();
+  const status = Number(err?.status ?? err?.response?.status ?? 0);
+  if (code === 'INVENTORY_IDEMPOTENCY_CONFLICT') return true;
+  if (status >= 400 && status < 500 && status !== 429 && code !== 'INVENTORY_CONCURRENCY_CONFLICT') {
+    return true;
+  }
+  return false;
+};
+
 export default function StockAdjustModal({
   isOpen,
   onClose,
@@ -58,6 +71,8 @@ export default function StockAdjustModal({
   if (!isOpen || !item) return null;
 
   const currentAvailable = Number(item.available_qty ?? 0);
+  const currentReserved = Number(item.reserved_qty ?? 0);
+  const currentPhysicalTotal = currentAvailable + currentReserved;
   const parsedRaw = amount === '' ? NaN : Number(amount);
   const isValidInt = Number.isInteger(parsedRaw) && parsedRaw >= 0;
 
@@ -70,6 +85,28 @@ export default function StockAdjustModal({
 
   const finalAvailable = currentAvailable + delta;
   const finalReason = (reason === 'CUSTOM' ? customReason : reason).trim();
+
+  const inlineAmountHint =
+    amount === ''
+      ? null
+      : !isValidInt
+        ? 'Số lượng phải là số nguyên không âm.'
+        : delta === 0
+          ? mode === 'set'
+            ? 'Số lượng mới đang bằng tồn kho khả dụng hiện tại.'
+            : 'Số lượng thay đổi phải lớn hơn 0.'
+          : finalAvailable < 0
+            ? `Không thể giảm vượt quá số lượng khả dụng hiện tại (${currentAvailable.toLocaleString('vi-VN')}).`
+            : finalAvailable > INVENTORY_QTY_MAX
+              ? `Tồn kho sau điều chỉnh không được vượt quá ${INVENTORY_QTY_MAX.toLocaleString('vi-VN')}.`
+              : null;
+
+  const isSubmitBlocked =
+    loading ||
+    item.status !== 'ACTIVE' ||
+    amount === '' ||
+    Boolean(inlineAmountHint) ||
+    !finalReason;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -139,6 +176,9 @@ export default function StockAdjustModal({
       onClose();
     } catch (err) {
       if (isCancellation(err)) return;
+      if (shouldRotateIdempotencyKeyOnError(err)) {
+        regenerateIdempotencyKey();
+      }
       setIsConcurrencyError(Boolean(err?.isConcurrencyConflict));
       setErrorMsg(getSafeErrorMessage(err, 'Điều chỉnh tồn kho thất bại.'));
     } finally {
@@ -178,19 +218,30 @@ export default function StockAdjustModal({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-[13px]">
           {/* Current Balances Summary */}
-          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-            <div>
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Khả dụng hiện tại</div>
-              <div className="text-[20px] font-extrabold text-slate-900 mt-0.5">
-                {currentAvailable.toLocaleString('vi-VN')}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <div className="text-[10px] font-bold text-slate-500 uppercase">Tổng tồn vật lý</div>
+                <div className="text-[18px] font-extrabold text-slate-800 mt-0.5">
+                  {currentPhysicalTotal.toLocaleString('vi-VN')}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold text-slate-500 uppercase">Khả dụng bán</div>
+                <div className="text-[18px] font-extrabold text-indigo-700 mt-0.5">
+                  {currentAvailable.toLocaleString('vi-VN')}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold text-slate-500 uppercase">Đang giữ đơn</div>
+                <div className="text-[18px] font-extrabold text-slate-500 mt-0.5">
+                  {currentReserved.toLocaleString('vi-VN')}
+                </div>
               </div>
             </div>
-            <div>
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Đang giữ cho đơn chờ</div>
-              <div className="text-[20px] font-extrabold text-slate-500 mt-0.5">
-                {Number(item.reserved_qty ?? 0).toLocaleString('vi-VN')}
-              </div>
-            </div>
+            <p className="text-[11px] text-slate-500 m-0 pt-1.5 border-t border-slate-200/70">
+              Khả dụng = Tổng tồn vật lý − Đang giữ đơn. Thao tác này chỉ điều chỉnh phần hàng khả dụng bán.
+            </p>
           </div>
 
           {errorMsg && (
@@ -254,7 +305,9 @@ export default function StockAdjustModal({
                 type="button"
                 onClick={() => {
                   setMode('set');
-                  setAmount('');
+                  if (amount === '') {
+                    setAmount(String(currentAvailable));
+                  }
                   regenerateIdempotencyKey();
                 }}
                 className={`py-2 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -284,15 +337,45 @@ export default function StockAdjustModal({
               min={mode === 'set' ? '0' : '1'}
               max={INVENTORY_QTY_MAX}
               step="1"
+              autoFocus
               value={amount}
               onChange={(e) => {
                 setAmount(e.target.value);
                 regenerateIdempotencyKey();
               }}
               placeholder={mode === 'set' ? `Hiện tại: ${currentAvailable}` : 'Nhập số lượng...'}
-              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-[15px] font-bold text-slate-900 focus:outline-none focus:border-[#4F46E5]"
+              className={`w-full px-3.5 py-2.5 border rounded-xl text-[15px] font-bold text-slate-900 focus:outline-none ${
+                inlineAmountHint
+                  ? 'border-rose-400 focus:border-rose-500 bg-rose-50/20'
+                  : 'border-slate-300 focus:border-[#4F46E5]'
+              }`}
               required
             />
+
+            {mode !== 'set' && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-400 font-medium">Chọn nhanh:</span>
+                {(mode === 'add' ? QUICK_ADD_PRESETS : QUICK_SUBTRACT_PRESETS).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={mode === 'subtract' && preset > currentAvailable}
+                    onClick={() => {
+                      setAmount(String(preset));
+                      regenerateIdempotencyKey();
+                    }}
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      mode === 'add'
+                        ? 'border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-[#4F46E5]'
+                        : 'border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {mode === 'add' ? `+${preset}` : `-${preset}`}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="mt-1.5 flex items-center justify-between text-[12px]">
               <span className="text-slate-500">
                 Chênh lệch áp dụng:{' '}
@@ -313,6 +396,11 @@ export default function StockAdjustModal({
                 </strong>
               </span>
             </div>
+            {inlineAmountHint && (
+              <p className="mt-1 text-[11px] font-semibold text-rose-600 m-0">
+                {inlineAmountHint}
+              </p>
+            )}
           </div>
 
           {/* Reason Selector */}
@@ -368,7 +456,7 @@ export default function StockAdjustModal({
             </button>
             <button
               type="submit"
-              disabled={loading || item.status !== 'ACTIVE'}
+              disabled={isSubmitBlocked}
               className="px-5 py-2 text-[13px] font-bold text-white bg-[#4F46E5] hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl cursor-pointer transition-colors"
             >
               {loading ? 'Đang lưu...' : 'Xác nhận điều chỉnh'}

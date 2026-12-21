@@ -572,6 +572,4 @@ BasicInfoStep.propTypes = {
   setSingleSkuCode: PropTypes.func.isRequired,
   singleSkuPrice: PropTypes.string.isRequired,
   setSingleSkuPrice: PropTypes.func.isRequired,
-  singleSkuStock: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
-  setSingleSkuStock: PropTypes.func.isRequired,
 };

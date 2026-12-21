@@ -14,14 +14,15 @@ export const isValidUuid = (value) =>
   typeof value === 'string' && UUID_REGEX.test(value.trim());
 
 const ADMIN_INVENTORY_ERROR_MESSAGES = {
-  INVENTORY_INVALID_INPUT: 'Tham số truy vấn đối soát (UUID, status hoặc khoảng thời gian from/to) không hợp lệ.',
+  INVENTORY_INVALID_INPUT:
+    'Bộ lọc đối soát (mã phân loại, mã gian hàng, trạng thái hoặc khoảng thời gian) không hợp lệ.',
   INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.',
   INVENTORY_FORBIDDEN:
     'Từ chối truy cập: tài khoản không có quyền đối soát tồn kho (yêu cầu quyền đối soát của Quản trị viên).',
   INVENTORY_FORBIDDEN_MFA:
-    'Từ chối truy cập: phiên xác thực 2FA Step-Up đã hết hạn hoặc chưa được kích hoạt. Vui lòng xác thực lại OTP 2FA.',
-  INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ Inventory tạm thời gián đoạn. Vui lòng thử lại sau.',
-  INVENTORY_INTERNAL_ERROR: 'Lỗi hệ thống khi đối soát tồn kho.',
+    'Phiên xác thực 2 lớp (2FA) đã hết hạn hoặc chưa được kích hoạt. Vui lòng nhập lại mã OTP 2FA.',
+  INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ tồn kho tạm thời gián đoạn. Vui lòng thử lại sau.',
+  INVENTORY_INTERNAL_ERROR: 'Lỗi hệ thống khi đối soát tồn kho. Vui lòng thử lại sau.',
 };
 
 const isMfaStepUpError = (status, apiError, err, baseNormalized) => {
@@ -121,7 +122,7 @@ export const buildReconciliationQuery = (params = {}) => {
   if (typeof params.sku_id === 'string' && params.sku_id.trim()) {
     const trimmed = params.sku_id.trim();
     if (!isValidUuid(trimmed)) {
-      const err = new Error('sku_id phải đúng định dạng UUID.');
+      const err = new Error('Mã định danh phân loại không đúng định dạng hợp lệ.');
       err.code = 'INVENTORY_INVALID_INPUT';
       err.status = 400;
       throw err;
@@ -132,7 +133,7 @@ export const buildReconciliationQuery = (params = {}) => {
   if (typeof params.shop_id === 'string' && params.shop_id.trim()) {
     const trimmed = params.shop_id.trim();
     if (!isValidUuid(trimmed)) {
-      const err = new Error('shop_id phải đúng định dạng UUID.');
+      const err = new Error('Mã định danh gian hàng không đúng định dạng hợp lệ.');
       err.code = 'INVENTORY_INVALID_INPUT';
       err.status = 400;
       throw err;
@@ -143,7 +144,7 @@ export const buildReconciliationQuery = (params = {}) => {
   if (typeof params.status === 'string' && params.status.trim()) {
     const normalizedStatus = params.status.trim().toUpperCase();
     if (!RECONCILIATION_STATUSES.includes(normalizedStatus)) {
-      const err = new Error('status đối soát chỉ nhận MATCHED hoặc MISMATCH.');
+      const err = new Error('Trạng thái đối soát không hợp lệ.');
       err.code = 'INVENTORY_INVALID_INPUT';
       err.status = 400;
       throw err;
@@ -156,7 +157,7 @@ export const buildReconciliationQuery = (params = {}) => {
   if (typeof params.from === 'string' && params.from.trim()) {
     const d = new Date(params.from.trim());
     if (Number.isNaN(d.getTime())) {
-      const err = new Error('Thời gian from không hợp lệ.');
+      const err = new Error('Thời điểm bắt đầu không hợp lệ.');
       err.code = 'INVENTORY_INVALID_INPUT';
       err.status = 400;
       throw err;
@@ -168,7 +169,7 @@ export const buildReconciliationQuery = (params = {}) => {
   if (typeof params.to === 'string' && params.to.trim()) {
     const d = new Date(params.to.trim());
     if (Number.isNaN(d.getTime())) {
-      const err = new Error('Thời gian to không hợp lệ.');
+      const err = new Error('Thời điểm kết thúc không hợp lệ.');
       err.code = 'INVENTORY_INVALID_INPUT';
       err.status = 400;
       throw err;
@@ -178,7 +179,7 @@ export const buildReconciliationQuery = (params = {}) => {
   }
 
   if (fromIso && toIso && new Date(fromIso).getTime() > new Date(toIso).getTime()) {
-    const err = new Error('Thời gian bắt đầu (from) không được lớn hơn thời gian kết thúc (to).');
+    const err = new Error('Thời điểm bắt đầu không được lớn hơn thời điểm kết thúc.');
     err.code = 'INVENTORY_INVALID_INPUT';
     err.status = 400;
     throw err;
@@ -234,7 +235,7 @@ export const getInventoryReconciliation = async (
   if (!isMockMode()) {
     const cleanToken = typeof stepUpToken === 'string' ? stepUpToken.trim() : '';
     if (!cleanToken && !stepUpVerified) {
-      const err = new Error('Vui lòng hoàn tất xác thực 2FA Step-Up trước khi đối soát tồn kho.');
+      const err = new Error('Vui lòng hoàn tất xác thực 2 lớp (2FA) trước khi xem đối soát tồn kho.');
       err.code = 'INVENTORY_FORBIDDEN';
       err.status = 403;
       err.requiresMfa = true;

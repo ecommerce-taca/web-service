@@ -123,9 +123,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       ? Number(product.skus[0].price.sale_price).toLocaleString('vi-VN')
       : (product?.skus?.[0]?.price_override ? Number(product.skus[0].price_override).toLocaleString('vi-VN') : '')
   );
-  const [singleSkuStock, setSingleSkuStock] = useState(
-    product?.skus?.[0]?.stock_display ?? 0
-  );
   const [currentProduct, setCurrentProduct] = useState(product);
   const [currentVersion, setCurrentVersion] = useState(() => Number(product?.version) || 1);
   const [description, setDescription] = useState(product ? (product.description || '') : '');
@@ -224,7 +221,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
 
   // State hỗ trợ cập nhật hàng loạt cho SKU
   const [bulkPriceInput, setBulkPriceInput] = useState('');
-  const [bulkStockInput, setBulkStockInput] = useState('');
 
   // Callbacks tối ưu kết hợp với SkuMatrixRow memoization
   const handleUpdateSkuCode = useCallback((skuId, val) => {
@@ -233,10 +229,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
 
   const handleUpdateSkuPrice = useCallback((skuId, val) => {
     setSkus(prev => prev.map(s => s.id === skuId ? { ...s, price: val } : s));
-  }, []);
-
-  const handleUpdateSkuStock = useCallback((skuId, val) => {
-    setSkus(prev => prev.map(s => s.id === skuId ? { ...s, stock: Number(val) || 0 } : s));
   }, []);
 
   const handleToggleSku = useCallback((skuId) => {
@@ -253,7 +245,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
           seller_sku: code,
           name: 'Tiêu chuẩn',
           price: singleSkuPrice,
-          stock: Number(singleSkuStock) || 0,
           enabled: true,
           attributes: {}
         }
@@ -292,14 +283,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     scheduleTimer(() => setNotification(null), 2500);
   };
 
-  const handleApplyBulkStock = () => {
-    const num = Number(bulkStockInput);
-    if (isNaN(num)) return;
-    setSkus(skus.map(s => ({ ...s, stock: num })));
-    setNotification('Đã áp dụng số lượng tồn kho cho tất cả SKU!');
-    scheduleTimer(() => setNotification(null), 2500);
-  };
-
   const handleToggleAllSkus = (enable) => {
     setSkus(skus.map(s => ({ ...s, enabled: enable })));
   };
@@ -313,7 +296,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
             code: singleSkuCode || `${spuCode}-DEFAULT`,
             name: 'Tiêu chuẩn',
             price: singleSkuPrice,
-            stock: Number(singleSkuStock) || 0,
             enabled: true,
             attributes: {}
           }
@@ -941,8 +923,6 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     setSingleSkuCode,
     singleSkuPrice,
     setSingleSkuPrice,
-    singleSkuStock,
-    setSingleSkuStock,
     attributes,
     newValueInputs,
     setNewValueInputs,
@@ -955,20 +935,16 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     generatedCombinations,
     bulkPriceInput,
     setBulkPriceInput,
-    bulkStockInput,
-    setBulkStockInput,
     loading,
     formError,
     setFormError,
     notification,
     handleUpdateSkuCode,
     handleUpdateSkuPrice,
-    handleUpdateSkuStock,
     handleToggleSku,
     handleRegenerateSkus,
     handleFormatAllSkuCodes,
     handleApplyBulkPrice,
-    handleApplyBulkStock,
     handleToggleAllSkus,
     handleGoToStep,
     handleNextStep,

@@ -9,25 +9,26 @@ import {
 const INVENTORY_ITEM_STATUSES = ['ACTIVE', 'DISABLED', 'ARCHIVED'];
 export const INVENTORY_QTY_MAX = 999_999_999;
 export const INVENTORY_REASON_MAX_LENGTH = 255;
+export const INVENTORY_IDEMPOTENCY_KEY_MAX_LENGTH = 128;
 
 const INVENTORY_ERROR_MESSAGES = {
-  INVENTORY_INVALID_INPUT: 'Tham số truy vấn hoặc định dạng UUID không hợp lệ.',
+  INVENTORY_INVALID_INPUT: 'Thông tin lọc hoặc mã định danh không hợp lệ. Vui lòng kiểm tra lại.',
   INVENTORY_ADJUSTMENT_INVALID:
-    'Dữ liệu điều chỉnh không hợp lệ (delta khác 0, lý do tối đa 255 ký tự, tồn kho từ 0 đến 999.999.999 và cần Idempotency-Key).',
-  INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn hoặc thiếu xác thực.',
-  INVENTORY_FORBIDDEN: 'Bạn không có quyền hoặc sai phạm vi gian hàng (Shop Scope) cho SKU này.',
-  INVENTORY_SKU_NOT_FOUND: 'Không tìm thấy SKU trong hệ thống tồn kho.',
-  INVENTORY_SKU_DISABLED: 'SKU đang ở trạng thái tạm khóa hoặc lưu trữ (không phải ACTIVE), không thể điều chỉnh kho.',
-  INVENTORY_STOCK_INSUFFICIENT: 'Số lượng điều chỉnh âm làm tồn kho khả dụng nhỏ hơn 0.',
+    'Dữ liệu điều chỉnh không hợp lệ. Số lượng thay đổi phải khác 0, tồn kho sau điều chỉnh từ 0 đến 999.999.999 và lý do tối đa 255 ký tự.',
+  INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn hoặc chưa được xác thực.',
+  INVENTORY_FORBIDDEN: 'Bạn không có quyền truy cập hoặc phân loại này không thuộc gian hàng của bạn.',
+  INVENTORY_SKU_NOT_FOUND: 'Không tìm thấy phân loại sản phẩm trong hệ thống tồn kho.',
+  INVENTORY_SKU_DISABLED: 'Phân loại này đang tạm khóa hoặc đã lưu trữ nên không thể điều chỉnh tồn kho.',
+  INVENTORY_STOCK_INSUFFICIENT: 'Số lượng giảm trừ vượt quá tồn kho khả dụng hiện tại.',
   INVENTORY_RESERVATION_NOT_FOUND: 'Không tìm thấy bản ghi giữ hàng.',
   INVENTORY_RESERVATION_STATE_INVALID: 'Trạng thái giữ hàng không hợp lệ cho thao tác hiện tại.',
   INVENTORY_RESERVATION_EXPIRED: 'Lệnh giữ hàng đã hết hạn.',
   INVENTORY_IDEMPOTENCY_CONFLICT:
-    'Xung đột Idempotency-Key: khóa giao dịch này đã được dùng cho một nội dung điều chỉnh khác.',
+    'Yêu cầu điều chỉnh bị trùng mã giao dịch với nội dung khác. Vui lòng bấm xác nhận lại.',
   INVENTORY_CONCURRENCY_CONFLICT:
-    'Tồn kho SKU vừa thay đổi ở phiên khác (xung đột version). Vui lòng tải lại dữ liệu mới nhất trước khi điều chỉnh.',
-  INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ tồn kho tạm thời bận (khóa DB/hạ tầng). Vui lòng thử lại sau.',
-  INVENTORY_INTERNAL_ERROR: 'Lỗi hệ thống dịch vụ tồn kho. Vui lòng thử lại sau.',
+    'Tồn kho vừa được cập nhật ở một phiên khác. Vui lòng tải lại dữ liệu mới nhất trước khi điều chỉnh.',
+  INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ tồn kho đang tạm thời bận. Vui lòng thử lại sau ít phút.',
+  INVENTORY_INTERNAL_ERROR: 'Hệ thống tồn kho đang gặp sự cố. Vui lòng thử lại sau.',
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -359,6 +360,15 @@ export const adjustSellerInventory = async (
     typeof options.idempotencyKey === 'string' && options.idempotencyKey.trim()
       ? options.idempotencyKey.trim()
       : generateInventoryIdempotencyKey('seller-adj');
+
+  if (idempotencyKey.length > INVENTORY_IDEMPOTENCY_KEY_MAX_LENGTH) {
+    const err = new Error(
+      `Khóa chống trùng giao dịch không được vượt quá ${INVENTORY_IDEMPOTENCY_KEY_MAX_LENGTH} ký tự.`
+    );
+    err.code = 'INVENTORY_ADJUSTMENT_INVALID';
+    err.status = 400;
+    throw err;
+  }
 
   const payload = {
     delta_available: delta,

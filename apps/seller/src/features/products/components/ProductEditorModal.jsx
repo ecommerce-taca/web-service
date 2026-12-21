@@ -44,8 +44,6 @@ function ProductEditorForm({ product, onClose, onSave }) {
     setSingleSkuCode,
     singleSkuPrice,
     setSingleSkuPrice,
-    singleSkuStock,
-    setSingleSkuStock,
     attributes,
     newValueInputs,
     setNewValueInputs,
@@ -58,20 +56,16 @@ function ProductEditorForm({ product, onClose, onSave }) {
     generatedCombinations,
     bulkPriceInput,
     setBulkPriceInput,
-    bulkStockInput,
-    setBulkStockInput,
     loading,
     formError,
     setFormError,
     notification,
     handleUpdateSkuCode,
     handleUpdateSkuPrice,
-    handleUpdateSkuStock,
     handleToggleSku,
     handleRegenerateSkus,
     handleFormatAllSkuCodes,
     handleApplyBulkPrice,
-    handleApplyBulkStock,
     handleToggleAllSkus,
     handleGoToStep,
     handleNextStep,
@@ -184,7 +178,6 @@ function ProductEditorForm({ product, onClose, onSave }) {
                     code: singleSkuCode || `${spuCode}-DEFAULT`,
                     name: 'Tiêu chuẩn',
                     price: singleSkuPrice,
-                    stock: Number(singleSkuStock) || 0,
                     enabled: true,
                     attributes: {}
                   }
@@ -200,8 +193,6 @@ function ProductEditorForm({ product, onClose, onSave }) {
             setSingleSkuCode={setSingleSkuCode}
             singleSkuPrice={singleSkuPrice}
             setSingleSkuPrice={setSingleSkuPrice}
-            singleSkuStock={singleSkuStock}
-            setSingleSkuStock={setSingleSkuStock}
           />
         )}
 
@@ -226,17 +217,13 @@ function ProductEditorForm({ product, onClose, onSave }) {
             skuPrefix={skuPrefix}
             bulkPriceInput={bulkPriceInput}
             setBulkPriceInput={setBulkPriceInput}
-            bulkStockInput={bulkStockInput}
-            setBulkStockInput={setBulkStockInput}
             onApplyBulkPrice={handleApplyBulkPrice}
-            onApplyBulkStock={handleApplyBulkStock}
             onToggleAllSkus={handleToggleAllSkus}
             onRegenerateSkus={handleRegenerateSkus}
             onFormatAllSkuCodes={handleFormatAllSkuCodes}
             combosCount={generatedCombinations.length}
             onUpdateSkuCode={handleUpdateSkuCode}
             onUpdateSkuPrice={handleUpdateSkuPrice}
-            onUpdateSkuStock={handleUpdateSkuStock}
             onToggleSku={handleToggleSku}
           />
         )}
