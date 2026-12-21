@@ -7,6 +7,7 @@
 
 import { formatPhoneDisplay } from '../../../../../shared/utils/phone';
 import { lookupBusinessError } from '../../../../../shared/utils/error-registry';
+import { sortShipmentTimelineDesc } from '../../../../../shared/utils/shipment';
 import {
   isPendingPaymentStatus,
   isDeliveredStatus,
@@ -811,12 +812,7 @@ export const normalizePaymentStatus = (raw = {}) => {
  */
 export const normalizeShipment = (raw = null) => {
   if (!raw || typeof raw !== 'object') return null;
-  const rawTimeline = Array.isArray(raw.timeline) ? raw.timeline : [];
-  const sortedTimeline = [...rawTimeline].sort((a, b) => {
-    const timeA = a?.occurred_at ? new Date(a.occurred_at).getTime() : 0;
-    const timeB = b?.occurred_at ? new Date(b.occurred_at).getTime() : 0;
-    return timeB - timeA;
-  });
+  const sortedTimeline = sortShipmentTimelineDesc(raw.timeline);
   return {
     ...raw,
     shipment_id: String(raw.shipment_id || ''),

@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   Text,
   View,
 } from 'react-native';
@@ -16,6 +18,7 @@ import {
   Check,
   ChevronLeft,
   Clock,
+  Copy,
   CreditCard,
   FileText,
   MapPin,
@@ -29,6 +32,7 @@ import {
 } from 'lucide-react-native';
 import { formatPhoneDisplay } from '../../../../shared/utils/phone';
 import {
+  formatEstimatedDeliveryRange,
   getCarrierDisplayName,
   getShipmentStatusInfo,
 } from '../../../../shared/utils/shipment';
@@ -53,7 +57,12 @@ import {
   isDeliveredStatus,
 } from '../../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../../src/lib/api';
-import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../../src/lib/format';
+import {
+  formatCurrencyVnd,
+  formatDateTimeVi,
+  formatDateVi,
+  formatPriceVnd,
+} from '../../../src/lib/format';
 
 export default function OrderDetailScreen() {
   const params = useLocalSearchParams();
@@ -80,6 +89,9 @@ function OrderDetailContent({ orderId }) {
     invoiceErrorRetryable,
     cancelKeyRef,
     shipment,
+    shipmentLoading,
+    shipmentError,
+    refetchShipment,
     statusTimeline,
     handleRefreshAll,
     coverMap,
@@ -93,6 +105,35 @@ function OrderDetailContent({ orderId }) {
   } = useMobileOrderDetail({ orderId });
 
   const [openingChat, setOpeningChat] = useState(false);
+  const [trackingCopied, setTrackingCopied] = useState(false);
+  const trackingCopiedTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (trackingCopiedTimerRef.current) {
+        clearTimeout(trackingCopiedTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const handleCopyTrackingCode = async (trackingCode) => {
+    if (!trackingCode) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(trackingCode);
+        setTrackingCopied(true);
+        if (trackingCopiedTimerRef.current) {
+          clearTimeout(trackingCopiedTimerRef.current);
+        }
+        trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
+        return;
+      }
+      await Share.share({ message: trackingCode });
+    } catch {
+      Alert.alert('Mã vận đơn', trackingCode);
+    }
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -206,81 +247,166 @@ function OrderDetailContent({ orderId }) {
             </View>
           ) : null}
 
-          {/* Shipment Tracking Timeline (shipment-service) */}
-          {shipment ? (
-            <View className="rounded-card border border-taca-border bg-white p-4">
-              <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center gap-2">
-                  <Truck size={17} color="#0068A0" />
-                  <Text className="text-sm font-bold text-taca-text-main">
-                    Thông tin vận chuyển
-                  </Text>
-                </View>
-                <Badge label={shipmentStatusInfo.label} variant="info" />
-              </View>
-
-              <View className="mt-2.5 gap-1 rounded-control bg-taca-surface p-3">
-                <Text className="text-xs font-semibold text-taca-text-main">
-                  {getCarrierDisplayName(shipment.carrier)}
+          {/* Shipment Tracking Timeline (shipment-service) — đủ 4 trạng thái Loading / Error / Empty / Success */}
+          <View className="rounded-card border border-taca-border bg-white p-4">
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="flex-row items-center gap-2">
+                <Truck size={17} color="#0068A0" />
+                <Text className="text-sm font-bold text-taca-text-main">
+                  Thông tin vận chuyển
                 </Text>
-                {shipment.tracking_code ? (
-                  <Text className="text-xs text-taca-text-muted">
-                    Mã vận đơn: {shipment.tracking_code}
-                  </Text>
-                ) : null}
-                {shipment.estimated_delivery?.min_date ? (
-                  <Text className="text-xs text-emerald-700">
-                    Dự kiến giao: {formatDateVi(shipment.estimated_delivery.min_date)}
-                    {shipment.estimated_delivery.max_date
-                      ? ` – ${formatDateVi(shipment.estimated_delivery.max_date)}`
-                      : ''}
-                  </Text>
-                ) : null}
               </View>
-
-              {Array.isArray(shipment.timeline) && shipment.timeline.length > 0 ? (
-                <View className="mt-3 gap-3 pl-1">
-                  {shipment.timeline.map((step, idx) => {
-                    const stepMeta = getShipmentStatusInfo(step.status);
-                    const isLatest = idx === 0;
-                    return (
-                      <View key={`${step.status}-${idx}`} className="flex-row gap-3">
-                        <View className="items-center">
-                          <View
-                            className={`mt-1 h-2.5 w-2.5 rounded-full ${
-                              isLatest ? 'bg-taca-buyer' : 'bg-slate-300'
-                            }`}
-                          />
-                          {idx < shipment.timeline.length - 1 ? (
-                            <View className="mt-1 w-0.5 flex-1 bg-slate-200" />
-                          ) : null}
-                        </View>
-                        <View className="flex-1 pb-1">
-                          <Text
-                            className={`text-xs font-bold ${
-                              isLatest ? 'text-taca-buyer' : 'text-taca-text-main'
-                            }`}
-                          >
-                            {stepMeta.label}
-                          </Text>
-                          {step.note ? (
-                            <Text className="mt-0.5 text-xs text-taca-text-muted">
-                              {step.note}
-                            </Text>
-                          ) : null}
-                          {step.occurred_at ? (
-                            <Text className="mt-0.5 text-[11px] text-slate-400">
-                              {formatDateVi(step.occurred_at)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
+              {shipment && shipmentStatusInfo ? (
+                <Badge
+                  label={shipmentStatusInfo.label}
+                  variant={shipmentStatusInfo.mobileBadgeVariant || 'info'}
+                />
               ) : null}
             </View>
-          ) : null}
+
+            {shipmentLoading ? (
+              <View className="mt-3 flex-row items-center gap-2 rounded-control bg-taca-surface p-3">
+                <ActivityIndicator size="small" color="#0068A0" />
+                <Text className="text-xs text-taca-text-muted">
+                  Đang tải thông tin vận đơn...
+                </Text>
+              </View>
+            ) : shipmentError ? (
+              <View className="mt-3 gap-2.5 rounded-control border border-rose-200 bg-rose-50 p-3">
+                <View className="flex-row items-start gap-2">
+                  <AlertCircle size={16} color="#E11D48" />
+                  <Text className="flex-1 text-xs text-rose-700">
+                    {shipmentError}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => refetchShipment()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Thử lại tải thông tin vận chuyển"
+                  className="self-start rounded-control bg-taca-buyer px-3 py-1.5"
+                >
+                  <Text className="text-xs font-semibold text-white">Thử lại</Text>
+                </Pressable>
+              </View>
+            ) : shipment ? (
+              <>
+                <View className="mt-2.5 gap-1.5 rounded-control bg-taca-surface p-3">
+                  <Text className="text-xs font-semibold text-taca-text-main">
+                    {getCarrierDisplayName(shipment.carrier)}
+                  </Text>
+                  {shipment.tracking_code ? (
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text className="flex-1 text-xs text-taca-text-muted">
+                        Mã vận đơn: {shipment.tracking_code}
+                      </Text>
+                      <Pressable
+                        onPress={() => handleCopyTrackingCode(shipment.tracking_code)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Sao chép mã vận đơn"
+                        className="flex-row items-center gap-1 rounded-control border border-taca-border bg-white px-2 py-1"
+                      >
+                        {trackingCopied ? (
+                          <>
+                            <Check size={12} color="#059669" />
+                            <Text className="text-[11px] font-semibold text-emerald-700">
+                              Đã chép
+                            </Text>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} color="#475569" />
+                            <Text className="text-[11px] font-semibold text-taca-text-main">
+                              Sao chép
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {formatEstimatedDeliveryRange(shipment.estimated_delivery) ? (
+                    <Text className="text-xs text-emerald-700">
+                      Dự kiến giao: {formatEstimatedDeliveryRange(shipment.estimated_delivery)}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {Array.isArray(shipment.timeline) && shipment.timeline.length > 0 ? (
+                  <View className="mt-3 gap-3 pl-1">
+                    {shipment.timeline.map((step, idx) => {
+                      const stepMeta = getShipmentStatusInfo(step.status);
+                      const isLatest = idx === 0;
+                      return (
+                        <View key={`${step.status}-${step.occurred_at || idx}`} className="flex-row gap-3">
+                          <View className="items-center">
+                            <View
+                              className={`mt-1 h-2.5 w-2.5 rounded-full ${
+                                isLatest ? 'bg-taca-buyer' : 'bg-slate-300'
+                              }`}
+                            />
+                            {idx < shipment.timeline.length - 1 ? (
+                              <View className="mt-1 w-0.5 flex-1 bg-slate-200" />
+                            ) : null}
+                          </View>
+                          <View className="flex-1 pb-1">
+                            <Text
+                              className={`text-xs font-bold ${
+                                isLatest ? 'text-taca-buyer' : 'text-taca-text-main'
+                              }`}
+                            >
+                              {stepMeta.label}
+                            </Text>
+                            {step.note ? (
+                              <Text className="mt-0.5 text-xs text-taca-text-muted">
+                                {step.note}
+                              </Text>
+                            ) : null}
+                            {step.occurred_at ? (
+                              <Text className="mt-0.5 text-[11px] text-slate-400">
+                                {formatDateTimeVi(step.occurred_at)}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <View className="mt-2.5 rounded-control bg-taca-surface p-3">
+                {order.status === 'CANCELLED' ? (
+                  <>
+                    <Text className="text-xs font-semibold text-taca-text-main">
+                      Đơn hàng đã bị hủy
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-taca-text-muted">
+                      Đơn hàng này không phát sinh vận đơn giao hàng.
+                    </Text>
+                  </>
+                ) : order.status === 'PENDING_PAYMENT' ||
+                  order.status === 'PENDING_INVENTORY' ? (
+                  <>
+                    <Text className="text-xs font-semibold text-taca-text-main">
+                      Đơn hàng đang chờ xác nhận
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-taca-text-muted">
+                      Vận đơn sẽ được tạo sau khi đơn hàng được xác nhận và bàn giao cho hãng vận chuyển.
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text className="text-xs font-semibold text-taca-text-main">
+                      Người bán đang chuẩn bị hàng
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-taca-text-muted">
+                      Mã vận đơn sẽ được cập nhật ngay khi đơn hàng được bàn giao cho đơn vị vận chuyển.
+                    </Text>
+                  </>
+                )}
+              </View>
+            )}
+          </View>
 
           {/* Địa chỉ giao hàng */}
           {order.address?.fullAddress ? (

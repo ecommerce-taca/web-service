@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, 
@@ -13,13 +13,17 @@ import {
   RotateCcw,
   FileText,
   Download,
-  Tag
+  Tag,
+  Copy,
+  Check
 } from 'lucide-react';
 import { useOrderDetail } from '../hooks/useOrderDetail';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   getShipmentStatusInfo,
   getCarrierDisplayName,
+  sortShipmentTimelineDesc,
+  formatEstimatedDeliveryRange,
 } from '../../../../../../shared/utils/shipment';
 import { AlertBanner, Button, Modal, useToast } from '@taca/ui-components';
 import { hasValidReorderItems } from '../utils/orderAdapter';
@@ -68,6 +72,21 @@ const OrderDetailPage = () => {
   const { toast } = useToast();
   const [reordering, setReordering] = useState(false);
   const reorderingRef = useRef(false);
+  const [trackingCopied, setTrackingCopied] = useState(false);
+  const trackingCopiedTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
+  }, []);
+
+  const handleCopyTrackingCode = (code) => {
+    if (!code) return;
+    navigator.clipboard?.writeText(code);
+    setTrackingCopied(true);
+    toast.success('Đã sao chép mã vận đơn.');
+    if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
+    trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
+  };
 
   const {
     order,
@@ -398,43 +417,77 @@ const OrderDetailPage = () => {
                         {getCarrierDisplayName(shipment.carrier)}
                       </p>
                       {shipment.tracking_code && (
-                        <p className="text-slate-500 mt-0.5 mb-1 font-mono text-[12px]">
-                          Mã vận đơn: <span className="text-indigo-600 font-bold">{shipment.tracking_code}</span>
-                        </p>
+                        <div className="flex items-center justify-between gap-2 flex-wrap mt-1 mb-1">
+                          <p className="text-slate-500 m-0 font-mono text-[12px] break-all">
+                            Mã vận đơn: <span className="text-indigo-600 font-bold">{shipment.tracking_code}</span>
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyTrackingCode(shipment.tracking_code)}
+                            aria-label="Sao chép mã vận đơn"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                          >
+                            {trackingCopied ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                                <span className="text-emerald-700">Đã sao chép</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                                <span>Sao chép</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       )}
-                      {shipment.estimated_delivery && (
-                        <p className="text-emerald-700 text-[12px] bg-emerald-50 px-2 py-1 rounded-md font-medium mt-1">
-                          Dự kiến giao: {shipment.estimated_delivery.min_date} — {shipment.estimated_delivery.max_date}
+                      {formatEstimatedDeliveryRange(shipment.estimated_delivery) && (
+                        <p className="text-emerald-700 text-[12px] bg-emerald-50 px-2.5 py-1 rounded-md font-medium mt-1">
+                          Dự kiến giao: {formatEstimatedDeliveryRange(shipment.estimated_delivery)}
                         </p>
                       )}
                     </div>
 
-                    {/* Timeline các mốc vận chuyển */}
-                    {shipment.timeline && shipment.timeline.length > 0 && (
-                      <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                        <p className="text-[12px] font-bold text-slate-800 m-0">Tiến trình giao hàng:</p>
-                        <div className="space-y-2">
-                          {shipment.timeline.map((step, idx) => {
-                            const stepInfo = getShipmentStatusInfo(step.status);
-                            return (
-                              <div key={idx} className="flex items-start gap-2.5 text-[12px]">
-                                <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${stepInfo.dotClass}`} />
-                                <div className="flex-1 min-w-0">
-                                  <p className="font-medium text-slate-800 m-0">
-                                    {step.note || stepInfo.label}
-                                  </p>
-                                  {step.occurred_at && (
-                                    <p className="text-[11px] text-slate-400 m-0">
-                                      {new Date(step.occurred_at).toLocaleString('vi-VN')}
+                    {/* Timeline các mốc vận chuyển (sắp xếp mới nhất lên đầu) */}
+                    {Array.isArray(shipment.timeline) && shipment.timeline.length > 0 && (() => {
+                      const sortedTimeline = sortShipmentTimelineDesc(shipment.timeline);
+                      return (
+                        <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                          <p className="text-[12px] font-bold text-slate-800 m-0">Tiến trình giao hàng:</p>
+                          <div className="space-y-0">
+                            {sortedTimeline.map((step, idx) => {
+                              const stepInfo = getShipmentStatusInfo(step.status);
+                              const isLatest = idx === 0;
+                              const isLast = idx === sortedTimeline.length - 1;
+                              return (
+                                <div key={`${step.status || 'step'}-${step.occurred_at || idx}`} className="flex items-stretch gap-2.5 text-[12px]">
+                                  <div className="flex flex-col items-center shrink-0">
+                                    <div
+                                      className={`mt-1 rounded-full shrink-0 ${
+                                        isLatest
+                                          ? `w-2.5 h-2.5 ring-4 ring-blue-100 ${stepInfo.dotClass}`
+                                          : 'w-2 h-2 bg-slate-300'
+                                      }`}
+                                    />
+                                    {!isLast && <div className="w-0.5 flex-1 bg-slate-200 my-1 min-h-[16px]" />}
+                                  </div>
+                                  <div className={`flex-1 min-w-0 ${isLast ? 'pb-0' : 'pb-3'}`}>
+                                    <p className={`m-0 ${isLatest ? 'font-bold text-blue-700' : 'font-medium text-slate-700'}`}>
+                                      {step.note || stepInfo.label}
                                     </p>
-                                  )}
+                                    {step.occurred_at && (
+                                      <p className="text-[11px] text-slate-400 m-0 mt-0.5">
+                                        {new Date(step.occurred_at).toLocaleString('vi-VN')}
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="text-[13px] text-slate-500 py-2">

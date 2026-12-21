@@ -37,12 +37,30 @@ export const formatCompactNumber = (count) => {
 
 export const formatDateVi = (isoString) => {
   if (!isoString) return '';
-  const date = new Date(isoString);
+  const raw = String(isoString).trim();
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (dateOnlyMatch) {
+    return `${dateOnlyMatch[3]}/${dateOnlyMatch[2]}/${dateOnlyMatch[1]}`;
+  }
+  const date = new Date(raw);
   if (Number.isNaN(date.getTime())) return '';
   const dd = String(date.getDate()).padStart(2, '0');
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const yyyy = date.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
+};
+
+export const formatDateTimeVi = (isoString) => {
+  if (!isoString) return '';
+  const raw = String(isoString).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return formatDateVi(raw);
+  }
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${min} · ${formatDateVi(date.toISOString())}`;
 };
 
 export const getProductTagBg = (tag) => {

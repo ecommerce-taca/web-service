@@ -455,7 +455,6 @@ export const getShipmentCarriers = async (orderId, options = {}) => {
     carriers: [
       {
         carrier: 'GHN',
-        name: 'Giao Hàng Nhanh (GHN Express)',
         available: true,
         fee: 32000,
         currency: 'VND',
@@ -463,7 +462,6 @@ export const getShipmentCarriers = async (orderId, options = {}) => {
       },
       {
         carrier: 'SPX',
-        name: 'Shopee Express (SPX Express)',
         available: true,
         fee: 28000,
         currency: 'VND',
@@ -471,12 +469,11 @@ export const getShipmentCarriers = async (orderId, options = {}) => {
       },
       {
         carrier: 'J&T',
-        name: 'J&T Express',
         available: false,
         fee: null,
         currency: 'VND',
         estimate: null,
-        unavailable_reason: 'REGION_NOT_COVERED',
+        unavailable_reason: 'ADAPTER_NOT_CONFIGURED',
       },
     ],
     quote_expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),

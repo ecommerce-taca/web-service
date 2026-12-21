@@ -5,6 +5,7 @@ import {
   X,
   Package,
   Check,
+  Copy,
   Truck,
   AlertCircle,
   FileText,
@@ -24,8 +25,21 @@ import {
   getShipmentStatusInfo,
   getCarrierDisplayName,
   extractShipmentErrorMessage,
+  sortShipmentTimelineDesc,
+  formatEstimatedDeliveryRange,
 } from '../../../../../../shared/utils/shipment';
 import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
+
+const VOUCHER_SCOPE_LABELS = {
+  PLATFORM: 'Toàn sàn',
+  FREESHIP: 'Hỗ trợ vận chuyển',
+  SHOP: 'Cửa hàng',
+};
+
+const getVoucherScopeLabel = (scope) => {
+  const key = String(scope || '').trim().toUpperCase();
+  return VOUCHER_SCOPE_LABELS[key] || 'Mã giảm giá';
+};
 
 function formatMoneyVnd(val) {
   if (val === null || val === undefined || val === '') return '—';
@@ -50,6 +64,7 @@ export default function OrderDetailModal({
   const [detailError, setDetailError] = useState('');
   const [coverMap, setCoverMap] = useState({});
   const [copied, setCopied] = useState(false);
+  const [trackingCopied, setTrackingCopied] = useState(false);
   const [shipment, setShipment] = useState(null);
   const [shipmentLoading, setShipmentLoading] = useState(false);
   const [shipmentError, setShipmentError] = useState('');
@@ -59,6 +74,8 @@ export default function OrderDetailModal({
   const [reloadTick, setReloadTick] = useState(0);
   const [accepting, setAccepting] = useState(false);
   const acceptingRef = useRef(false);
+  const copiedTimerRef = useRef(null);
+  const trackingCopiedTimerRef = useRef(null);
 
   const orderId = order?.id;
 
@@ -136,6 +153,11 @@ export default function OrderDetailModal({
     };
   }, [isOpen, accepting, onClose]);
 
+  useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
+  }, []);
+
   const handleLoadInvoice = async () => {
     if (!orderId || invoiceLoading) return;
     setInvoiceLoading(true);
@@ -176,11 +198,23 @@ export default function OrderDetailModal({
   const vouchers = Array.isArray(viewOrder.appliedVouchers) ? viewOrder.appliedVouchers : [];
   const amounts = viewOrder.amounts || {};
 
+  const sortedTimeline = shipment?.timeline ? sortShipmentTimelineDesc(shipment.timeline) : [];
+  const estimatedRange = formatEstimatedDeliveryRange(shipment?.estimated_delivery);
+
   const handleCopy = () => {
     if (!viewOrder.addressText) return;
     navigator.clipboard?.writeText(displayAddress);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyTracking = () => {
+    if (!shipment?.tracking_code) return;
+    navigator.clipboard?.writeText(shipment.tracking_code);
+    setTrackingCopied(true);
+    if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
+    trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
   };
 
   const handleManualRefresh = () => {
@@ -225,8 +259,9 @@ export default function OrderDetailModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={accepting}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer print:hidden"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer print:hidden disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -409,24 +444,57 @@ export default function OrderDetailModal({
                       </span>
                     </div>
                     {shipment.tracking_code && (
-                      <p className="text-[12px] text-slate-600 font-mono break-all">
-                        Mã vận đơn: <span className="font-bold text-slate-900">{shipment.tracking_code}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p className="text-[12px] text-slate-600 font-mono break-all m-0">
+                          Mã vận đơn: <span className="font-bold text-slate-900">{shipment.tracking_code}</span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleCopyTracking}
+                          aria-label="Sao chép mã vận đơn"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer print:hidden"
+                        >
+                          {trackingCopied ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                              <span className="text-emerald-700">Đã sao chép</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                              <span>Sao chép</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    {estimatedRange && (
+                      <p className="text-[11px] text-emerald-700 font-medium m-0">
+                        Dự kiến giao: {estimatedRange}
                       </p>
                     )}
-                    {shipment.estimated_delivery && (
-                      <p className="text-[11px] text-emerald-700 font-medium">
-                        Dự kiến giao: {shipment.estimated_delivery.min_date} — {shipment.estimated_delivery.max_date}
-                      </p>
-                    )}
-                    {shipment.timeline && shipment.timeline.length > 0 && (
-                      <div className="pt-1.5 space-y-1.5">
-                        {shipment.timeline.map((step, idx) => {
+                    {sortedTimeline.length > 0 && (
+                      <div className="pt-2 space-y-0">
+                        {sortedTimeline.map((step, idx) => {
                           const stepInfo = getShipmentStatusInfo(step.status);
+                          const isLatest = idx === 0;
+                          const isLast = idx === sortedTimeline.length - 1;
                           return (
-                            <div key={idx} className="flex items-start gap-2 text-[11px]">
-                              <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${stepInfo.dotClass}`} />
-                              <div>
-                                <span className="font-medium text-slate-800">{step.note || stepInfo.label}</span>
+                            <div key={`${step.status || 'step'}-${step.occurred_at || idx}`} className="flex items-stretch gap-2.5 text-[11px]">
+                              <div className="flex flex-col items-center shrink-0">
+                                <span
+                                  className={`mt-1 rounded-full shrink-0 ${
+                                    isLatest
+                                      ? `w-2.5 h-2.5 ring-4 ring-indigo-100 ${stepInfo.dotClass}`
+                                      : 'w-2 h-2 bg-slate-300'
+                                  }`}
+                                />
+                                {!isLast && <span className="w-0.5 flex-1 bg-slate-200 my-1 min-h-[14px]" />}
+                              </div>
+                              <div className={isLast ? 'pb-0' : 'pb-2.5'}>
+                                <span className={isLatest ? 'font-bold text-indigo-700' : 'font-medium text-slate-700'}>
+                                  {step.note || stepInfo.label}
+                                </span>
                                 {step.occurred_at && (
                                   <span className="text-slate-400 ml-1.5">
                                     ({new Date(step.occurred_at).toLocaleString('vi-VN')})
@@ -502,7 +570,7 @@ export default function OrderDetailModal({
                     >
                       <Tag className="w-3 h-3" aria-hidden="true" />
                       <span>
-                        {v.scope}: {v.code} (−{formatMoneyVnd(v.discountAmount)})
+                        {getVoucherScopeLabel(v.scope)}: {v.code} (−{formatMoneyVnd(v.discountAmount)})
                       </span>
                     </span>
                   ))}
@@ -584,10 +652,11 @@ export default function OrderDetailModal({
             <button
               type="button"
               onClick={() => window.print()}
+              title="In phiếu đóng gói nội bộ (không phải vận đơn mã vạch của hãng vận chuyển)"
               className="px-3.5 py-2 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg font-semibold text-[12px] transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>In phiếu</span>
+              <span>In phiếu đóng gói</span>
             </button>
             {canAccept && (
               <button

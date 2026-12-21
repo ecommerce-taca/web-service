@@ -672,7 +672,7 @@ export const orderApi = {
    * Lấy hành trình vận đơn từ shipment-service:
    * GET /api/v1/orders/{orderId}/shipment (404 -> null)
    */
-  getOrderShipment: async (orderId) => {
+  getOrderShipment: async (orderId, options = {}) => {
     if (!orderId) return null;
 
     if (isMockMode()) {
@@ -723,11 +723,12 @@ export const orderApi = {
 
     try {
       const response = await apiClient.get(
-        `/orders/${encodeURIComponent(orderId)}/shipment`
+        `/orders/${encodeURIComponent(orderId)}/shipment`,
+        options?.signal ? { signal: options.signal } : undefined
       );
       return normalizeShipment(unwrapApiResponse(response));
     } catch (err) {
-      if (err?.response?.status === 404 || err?.response?.status === 403) {
+      if (err?.response?.status === 404) {
         return null;
       }
       throw err;

@@ -574,11 +574,7 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
   }),
 
   // PAYMENT & WALLET (ecommerce-taca/payment-wallet-service@main GlobalRestExceptionHandler.java)
-  AUTH_MFA_REQUIRED: createEntry('Thao tác tài chính này yêu cầu xác thực 2 lớp (2FA Step-Up). Vui lòng nhập mã OTP để tiếp tục.', {
-    category: 'authentication',
-    requiresMfa: true,
-    retryable: false,
-  }),
+  // (AUTH_MFA_REQUIRED đã khai báo ở nhóm AUTH phía trên với requiresMfa: true)
   PAYMENT_UNAUTHENTICATED: createEntry('Phiên đăng nhập đã hết hạn hoặc thiếu xác thực thanh toán. Vui lòng đăng nhập lại.', {
     category: 'authentication',
     requiresAuth: true,
@@ -870,8 +866,23 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     retryable: true,
   }),
 
-  // SHIPMENT (shared/utils/shipment.js)
+  // SHIPMENT (ecommerce-taca/shipment-service GlobalExceptionHandler.java & shipment.md §4)
   SHIPMENT_INVALID_INPUT: createEntry('Thông tin vận chuyển không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SHIPMENT_CURRENCY_MISMATCH: createEntry('Đơn vị tiền tệ vận chuyển không khớp với đơn hàng.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SHIPMENT_CARRIER_UNAVAILABLE_FOR_ORDER: createEntry(
+    'Đơn vị vận chuyển đã chọn hiện không khả dụng cho đơn hàng này. Vui lòng chọn hãng khác.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_WEBHOOK_INVALID: createEntry('Tín hiệu cập nhật từ hãng vận chuyển không hợp lệ.', {
     category: 'validation',
     retryable: false,
   }),
@@ -892,6 +903,62 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
+  SHIPMENT_ALREADY_EXISTS: createEntry(
+    'Đơn hàng này đã có vận đơn. Vui lòng tải lại để xem mã vận đơn mới nhất.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_TRACKING_CONFLICT: createEntry(
+    'Mã vận đơn bị xung đột trên hệ thống. Vui lòng tải lại hoặc liên hệ hỗ trợ.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_IDEMPOTENCY_CONFLICT: createEntry(
+    'Yêu cầu tạo vận đơn bị xung đột dữ liệu. Vui lòng kiểm tra lại và thực hiện lại.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_CARRIER_INVALID_QUOTE: createEntry(
+    'Báo giá vận chuyển không hợp lệ. Vui lòng tải lại biểu phí hãng vận chuyển.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_CARRIER_MISMATCH: createEntry(
+    'Hãng vận chuyển không khớp với báo giá đã chọn. Vui lòng tải lại biểu phí.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_CARRIER_QUOTE_EXPIRED: createEntry(
+    'Báo giá hãng vận chuyển đã hết hạn. Vui lòng tải lại biểu phí mới nhất.',
+    {
+      category: 'business',
+      retryable: true,
+    }
+  ),
+  SHIPMENT_CARRIER_UNAVAILABLE: createEntry(
+    'Đơn vị vận chuyển đang tạm ngưng kết nối. Vui lòng chọn hãng khác hoặc thử lại sau.',
+    {
+      category: 'server',
+      retryable: true,
+    }
+  ),
+  SHIPMENT_CARRIER_TIMEOUT: createEntry(
+    'Đơn vị vận chuyển phản hồi quá thời gian quy định. Vui lòng kiểm tra trạng thái đơn trước khi thử lại.',
+    {
+      category: 'network',
+      retryable: true,
+    }
+  ),
   SHIPMENT_INTERNAL_ERROR: createEntry('Hệ thống vận chuyển đang gặp sự cố. Vui lòng thử lại sau.', {
     category: 'server',
     retryable: true,
