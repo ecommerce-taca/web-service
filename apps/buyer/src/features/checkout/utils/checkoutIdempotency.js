@@ -34,6 +34,7 @@ export const buildCheckoutFingerprint = (payload = {}) => {
     address_id: payload.address_id ? String(payload.address_id) : '',
     payment_method: payload.payment_method ? String(payload.payment_method).toUpperCase() : '',
     voucher_ids: voucherIds,
+    quote_token: payload.quote_token ? String(payload.quote_token).trim() : '',
     note: payload.note ? String(payload.note) : '',
   });
 };

@@ -238,7 +238,16 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
                 id="discount-type-select"
                 name="discountType"
                 value={discountType}
-                onChange={(e) => setDiscountType(e.target.value)}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setDiscountType(nextType);
+                  const numericVal = Number(value);
+                  if (nextType === 'PERCENT' && (!Number.isFinite(numericVal) || numericVal > 100)) {
+                    setValue('10');
+                  } else if (nextType === 'FIXED' && (!Number.isFinite(numericVal) || numericVal <= 100)) {
+                    setValue('50000');
+                  }
+                }}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 text-[13px] bg-white cursor-pointer"
               >
                 <option value="FIXED">Số tiền cố định (₫)</option>

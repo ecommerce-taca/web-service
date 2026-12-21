@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react-native';
 import { Badge, Button } from '../../src/components/ui';
 import { orderApi } from '../../src/features/orders/services/order.api';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatPriceVnd } from '../../src/lib/format';
 
 export default function PaymentResultScreen() {
@@ -30,18 +30,29 @@ export default function PaymentResultScreen() {
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
   const checkoutGroupId =
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
+  const initialExpiresAt =
+    typeof params.expiresAt === 'string' ? params.expiresAt : '';
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [resolvedStatusOverride, setResolvedStatusOverride] = useState(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const effectiveStatus = resolvedStatusOverride || status;
 
-  const handleCheckCheckoutStatus = async () => {
-    if (!checkoutGroupId || checkingStatus) return;
+  const handleCheckCheckoutStatus = async ({ silent = false, signal } = {}) => {
+    if (!checkoutGroupId || checkingStatus) return 'SKIPPED';
     setCheckingStatus(true);
-    setStatusNotice('');
+    if (!silent) setStatusNotice('');
     try {
-      const data = await orderApi.getCheckoutStatus(checkoutGroupId);
+      const data = await orderApi.getCheckoutStatus(checkoutGroupId, { signal });
+      if (!isMountedRef.current || signal?.aborted) return 'ABORTED';
       const checkoutStatus = String(data?.status || '').toUpperCase();
       const nextAction = data?.payment_next_action || {};
       const nextPaymentId =
@@ -52,7 +63,7 @@ export default function PaymentResultScreen() {
         setStatusNotice(
           'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi thanh toán. Vui lòng quay lại giỏ hàng để đặt lại.'
         );
-        return;
+        return 'TERMINAL';
       }
 
       if (nextPaymentId) {
@@ -63,36 +74,85 @@ export default function PaymentResultScreen() {
             orderId: String(orderId || data?.orders?.[0]?.order_id || ''),
             amount: String(amount || 0),
             paymentUrl: String(nextAction.payment_url || ''),
-            expiresAt: String(data?.reservation_expires_at || ''),
+            expiresAt: String(
+              nextAction.expires_at || data?.reservation_expires_at || initialExpiresAt || ''
+            ),
           },
         });
-        return;
+        return 'TERMINAL';
       }
 
       if (checkoutStatus === 'ORDERS_CREATED' && nextAction.type === 'NONE') {
         setResolvedStatusOverride('SUCCESS');
         setStatusNotice('Đơn hàng đã được khởi tạo thành công.');
-        return;
+        return 'TERMINAL';
       }
 
       if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
-        setStatusNotice(
-          'Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.'
-        );
-        return;
+        if (!silent) {
+          setStatusNotice(
+            'Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.'
+          );
+        }
+        return 'PENDING';
       }
 
-      setStatusNotice(
-        'Hệ thống vẫn đang khởi tạo phiên thanh toán. Vui lòng thử kiểm tra lại sau ít giây.'
-      );
+      if (!silent) {
+        setStatusNotice(
+          'Hệ thống vẫn đang khởi tạo phiên thanh toán. Vui lòng thử kiểm tra lại sau ít giây.'
+        );
+      }
+      return 'PENDING';
     } catch (err) {
-      setStatusNotice(
-        getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.')
-      );
+      if (!silent && !signal?.aborted) {
+        setStatusNotice(
+          getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.')
+        );
+      }
+      return 'ERROR';
     } finally {
-      setCheckingStatus(false);
+      if (isMountedRef.current) {
+        setCheckingStatus(false);
+      }
     }
   };
+
+  const checkStatusRef = useRef(handleCheckCheckoutStatus);
+  useEffect(() => {
+    checkStatusRef.current = handleCheckCheckoutStatus;
+  });
+
+  useEffect(() => {
+    if (isMockMode() || effectiveStatus !== 'PENDING' || reason !== 'RETRY_LATER' || !checkoutGroupId) {
+      return undefined;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    let timerId = null;
+    const controller = new AbortController();
+
+    const schedulePoll = () => {
+      if (cancelled || attempts >= 5) return;
+      timerId = setTimeout(async () => {
+        if (cancelled) return;
+        attempts += 1;
+        const outcome = await checkStatusRef.current?.({
+          silent: true,
+          signal: controller.signal,
+        });
+        if (!cancelled && outcome === 'PENDING' && attempts < 5) {
+          schedulePoll();
+        }
+      }, 4000);
+    };
+
+    schedulePoll();
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [effectiveStatus, reason, checkoutGroupId]);
 
   const isSuccess = effectiveStatus === 'SUCCESS';
   const isPending = effectiveStatus === 'PENDING';
@@ -202,7 +262,7 @@ export default function PaymentResultScreen() {
             variant="secondary"
             loading={checkingStatus}
             icon={<RefreshCw size={15} color="#0068A0" />}
-            onPress={handleCheckCheckoutStatus}
+            onPress={() => handleCheckCheckoutStatus()}
           />
         ) : null}
         {orderId ? (

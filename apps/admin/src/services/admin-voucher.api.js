@@ -117,6 +117,30 @@ const normalizeEnvelope = (res) => {
 const ALLOWED_ADMIN_VOUCHER_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'EXPIRED']);
 const ALLOWED_ADMIN_VOUCHER_SCOPES = new Set(['PLATFORM', 'FREESHIP', 'SHOP']);
 
+const adminVoucherIdempotencyCache = new Map();
+
+const generateAdminVoucherIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const shouldPreserveAdminVoucherIdempotencyKey = (err) => {
+  if (!err?.response) return true;
+  const status = Number(err.response.status);
+  return status >= 500 || status === 429;
+};
+
+const getStableAdminVoucherIdempotencyKey = (actionKey) => {
+  if (!adminVoucherIdempotencyCache.has(actionKey)) {
+    adminVoucherIdempotencyCache.set(actionKey, generateAdminVoucherIdempotencyKey());
+  }
+  return adminVoucherIdempotencyCache.get(actionKey);
+};
+
+const clearAdminVoucherIdempotencyKey = (actionKey) => {
+  adminVoucherIdempotencyCache.delete(actionKey);
+};
+
 /**
  * Chuẩn hóa query params cho GET /admin/vouchers ở Live mode (không gửi status=ALL / scope=ALL).
  */
@@ -191,10 +215,13 @@ export const adminVoucherApi = {
    * Danh sách voucher toàn sàn: GET /admin/vouchers
    * Query: status?, code?, scope?, page?, size?
    */
-  getAdminVouchers: async (params = {}) => {
+  getAdminVouchers: async (params = {}, options = {}) => {
     if (!isMockMode()) {
       const liveParams = buildAdminVoucherQueryParams(params);
-      const response = await apiClient.get('/admin/vouchers', { params: liveParams });
+      const response = await apiClient.get('/admin/vouchers', {
+        params: liveParams,
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
       return normalizeEnvelope(response);
     }
 
@@ -239,20 +266,22 @@ export const adminVoucherApi = {
    */
   createAdminVoucher: async (payload, stepUpToken = '') => {
     if (!isMockMode()) {
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const dto = buildAdminVoucherLivePayload(payload, false);
+      const actionKey = `create:${JSON.stringify(dto)}`;
       const headers = {
-        'Idempotency-Key': idempotencyKey,
+        'Idempotency-Key': getStableAdminVoucherIdempotencyKey(actionKey),
         ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
       };
-      const response = await apiClient.post(
-        '/admin/vouchers',
-        buildAdminVoucherLivePayload(payload, false),
-        { headers }
-      );
-      return normalizeEnvelope(response);
+      try {
+        const response = await apiClient.post('/admin/vouchers', dto, { headers });
+        clearAdminVoucherIdempotencyKey(actionKey);
+        return normalizeEnvelope(response);
+      } catch (err) {
+        if (!shouldPreserveAdminVoucherIdempotencyKey(err)) {
+          clearAdminVoucherIdempotencyKey(actionKey);
+        }
+        throw err;
+      }
     }
 
     const list = getStoredVouchers();
@@ -296,20 +325,22 @@ export const adminVoucherApi = {
    */
   updateAdminVoucher: async (voucherId, payload, stepUpToken = '') => {
     if (!isMockMode()) {
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const dto = buildAdminVoucherLivePayload(payload, true);
+      const actionKey = `update:${voucherId}:${JSON.stringify(dto)}`;
       const headers = {
-        'Idempotency-Key': idempotencyKey,
+        'Idempotency-Key': getStableAdminVoucherIdempotencyKey(actionKey),
         ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
       };
-      const response = await apiClient.put(
-        `/admin/vouchers/${voucherId}`,
-        buildAdminVoucherLivePayload(payload, true),
-        { headers }
-      );
-      return normalizeEnvelope(response);
+      try {
+        const response = await apiClient.put(`/admin/vouchers/${voucherId}`, dto, { headers });
+        clearAdminVoucherIdempotencyKey(actionKey);
+        return normalizeEnvelope(response);
+      } catch (err) {
+        if (!shouldPreserveAdminVoucherIdempotencyKey(err)) {
+          clearAdminVoucherIdempotencyKey(actionKey);
+        }
+        throw err;
+      }
     }
 
     const list = getStoredVouchers();
@@ -342,19 +373,24 @@ export const adminVoucherApi = {
    */
   deleteAdminVoucher: async (voucherId, { version = 1 } = {}, stepUpToken = '') => {
     if (!isMockMode()) {
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `admin-vch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const actionKey = `delete:${voucherId}:${version}`;
       const headers = {
-        'Idempotency-Key': idempotencyKey,
+        'Idempotency-Key': getStableAdminVoucherIdempotencyKey(actionKey),
         ...(stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {}),
       };
-      const response = await apiClient.delete(`/admin/vouchers/${voucherId}`, {
-        data: { version },
-        headers,
-      });
-      return normalizeEnvelope(response);
+      try {
+        const response = await apiClient.delete(`/admin/vouchers/${voucherId}`, {
+          data: { version },
+          headers,
+        });
+        clearAdminVoucherIdempotencyKey(actionKey);
+        return normalizeEnvelope(response);
+      } catch (err) {
+        if (!shouldPreserveAdminVoucherIdempotencyKey(err)) {
+          clearAdminVoucherIdempotencyKey(actionKey);
+        }
+        throw err;
+      }
     }
 
     const list = getStoredVouchers();

@@ -39,9 +39,18 @@ export async function run(ctx = {}) {
         starts_at: now.toISOString(),
         expires_at: nextMonth.toISOString(),
       },
-      { role: 'admin' }
+      {
+        role: 'admin',
+        idempotent: true,
+        headers: { 'X-MFA-Step-Up': 'true' },
+      }
     );
-    if (!createRes.ok && (createRes.status === 409 || createRes.error?.code === 'ORDER_VOUCHER_CODE_EXISTS')) {
+    if (
+      !createRes.ok &&
+      (createRes.status === 409 ||
+        createRes.error?.code === 'CHECKOUT_VOUCHER_CODE_EXISTS' ||
+        createRes.error?.code === 'ORDER_VOUCHER_CODE_EXISTS')
+    ) {
       return;
     }
     assertOk(createRes, 'POST /admin/vouchers');
@@ -59,18 +68,23 @@ export async function run(ctx = {}) {
       '/seller/vouchers',
       {
         code: shopCode,
-        name: 'Giảm 10% tối đa 50K toàn shop',
-        discount_type: 'PERCENTAGE',
+        title: 'Giảm 10% tối đa 50K toàn shop',
+        discount_type: 'PERCENT',
         value: 10,
-        max_discount: 50000,
+        max_discount_amount: 50000,
         min_order: 150000,
         usage_limit: 200,
         starts_at: now.toISOString(),
         expires_at: nextMonth.toISOString(),
       },
-      { role: 'seller' }
+      { role: 'seller', idempotent: true }
     );
-    if (!createRes.ok && createRes.status === 409) return;
+    if (
+      !createRes.ok &&
+      (createRes.status === 409 || createRes.error?.code === 'CHECKOUT_VOUCHER_CODE_EXISTS')
+    ) {
+      return;
+    }
     assertOk(createRes, 'POST /seller/vouchers');
   });
 
@@ -78,13 +92,22 @@ export async function run(ctx = {}) {
     if (!client.getToken('buyer')) skip('Chưa có token Buyer');
     const listRes = await client.get('/vouchers', {
       role: 'buyer',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(listRes, 'GET /vouchers');
 
+    let cartId = CONFIG.dryRun ? 'cart-demo' : null;
+    if (!CONFIG.dryRun) {
+      const cartRes = await client.get('/cart', { role: 'buyer' });
+      cartId = cartRes.data?.cart_id || cartRes.data?.id || null;
+      if (!cartId) {
+        skip('Buyer chưa có cart_id để gọi GET /vouchers/validate');
+      }
+    }
+
     const validateRes = await client.get('/vouchers/validate', {
       role: 'buyer',
-      params: { code: platformCode, order_amount: 500000 },
+      params: { code: platformCode, cart_id: cartId },
     });
     if (!CONFIG.dryRun && validateRes.status === 404) {
       skip('Voucher chưa khả dụng để validate');

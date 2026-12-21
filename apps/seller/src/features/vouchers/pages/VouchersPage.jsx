@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@taca/ui-components';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -46,10 +46,19 @@ export default function VouchersPage() {
   const [editingVoucher, setEditingVoucher] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [deactivating, setDeactivating] = useState(false);
+  const fetchAbortRef = useRef(null);
+  const fetchRequestIdRef = useRef(0);
 
   const liveMode = !isMockMode();
 
   const fetchVouchers = useCallback(async () => {
+    if (fetchAbortRef.current) {
+      fetchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const reqId = ++fetchRequestIdRef.current;
+
     setLoading(true);
     setError(null);
     try {
@@ -68,23 +77,32 @@ export default function VouchersPage() {
             page,
             size,
           };
-      const data = await getSellerVouchers(requestParams);
+      const data = await getSellerVouchers(requestParams, { signal: controller.signal });
+      if (reqId !== fetchRequestIdRef.current || controller.signal.aborted) return;
       setVouchersData(data);
     } catch (err) {
-      if (isCancellation(err)) return;
+      if (isCancellation(err) || controller.signal.aborted || reqId !== fetchRequestIdRef.current) return;
       console.warn('Lỗi tải danh sách vouchers:', err);
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (reqId === fetchRequestIdRef.current && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [liveMode, activeTab, searchQuery, discountTypeFilter, sort, page, size]);
 
   useEffect(() => {
+    const delayMs = searchQuery.trim() ? 250 : 0;
     const timer = setTimeout(() => {
       fetchVouchers();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [fetchVouchers]);
+    }, delayMs);
+    return () => {
+      clearTimeout(timer);
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+      }
+    };
+  }, [fetchVouchers, searchQuery]);
 
   const tabs = liveMode
     ? [
@@ -209,18 +227,20 @@ export default function VouchersPage() {
         </div>
       )}
 
-      {/* 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {(vouchersData.metrics || []).map((m) => (
-          <MetricCard
-            key={m.id}
-            label={m.label}
-            value={m.value}
-            trend={m.trend}
-            isPositive={m.isPositive}
-          />
-        ))}
-      </div>
+      {/* 4 Metric Cards (chỉ hiển thị khi có dữ liệu metrics) */}
+      {Array.isArray(vouchersData.metrics) && vouchersData.metrics.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {vouchersData.metrics.map((m) => (
+            <MetricCard
+              key={m.id}
+              label={m.label}
+              value={m.value}
+              trend={m.trend}
+              isPositive={m.isPositive}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
@@ -348,7 +368,14 @@ export default function VouchersPage() {
                   const usedCount = typeof v.used === 'number' ? v.used : (v.used_count || 0);
                   const totalCount = typeof v.total === 'number' && v.total > 0 ? v.total : (v.usage_limit || 1000);
                   const percentUsed = Math.min(100, Math.round((usedCount / totalCount) * 100));
-                  const isExpired = v.status_type === 'expired' || v.status === 'Đã kết thúc' || v.status === 'EXPIRED' || v.status === 'INACTIVE';
+                  const isInactiveOrExpired =
+                    v.status_type === 'expired' ||
+                    v.status_type === 'inactive' ||
+                    v.raw_status === 'EXPIRED' ||
+                    v.raw_status === 'INACTIVE' ||
+                    v.status === 'Đã kết thúc' ||
+                    v.status === 'EXPIRED' ||
+                    v.status === 'INACTIVE';
 
                   return (
                     <tr key={v.voucher_id || v.code} className="hover:bg-slate-50/60 transition-colors">
@@ -395,7 +422,7 @@ export default function VouchersPage() {
                           >
                             Chỉnh sửa
                           </button>
-                          {!isExpired && (
+                          {!isInactiveOrExpired && (
                             <button
                               type="button"
                               onClick={() => setDeactivateTarget(v)}
@@ -415,7 +442,7 @@ export default function VouchersPage() {
             {vouchersData.total > 0 && (
               <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
                 <div>
-                  Hiển thị <strong>{(vouchersData.items || []).length}</strong> / tổng{' '}
+                  Hiển thị <strong>{displayedItems.length}</strong> / tổng{' '}
                   <strong>{Number(vouchersData.total).toLocaleString('vi-VN')}</strong> voucher
                 </div>
                 <div className="flex items-center gap-2">

@@ -139,7 +139,7 @@ export const orderApi = {
             order_id: `order-${Date.now()}`,
             order_number: mockOrderNumber,
             shop_id: 'shop-01',
-            status: isVnpay ? 'PENDING_PAYMENT' : 'CONFIRMED',
+            status: isVnpay ? 'PENDING_PAYMENT' : 'PENDING_INVENTORY',
             reservation_id: `res-${Date.now()}`,
             payment_status: isVnpay ? 'PENDING' : 'PENDING_COD',
           }
@@ -209,7 +209,7 @@ export const orderApi = {
     const newOrder = {
       id: `TACA${new Date().getFullYear().toString().slice(-2)}${timestamp}`,
       order_number: orderNum,
-      status: paymentMethodStandard === 'VNPAY' ? 'PENDING_PAYMENT' : 'CONFIRMED',
+      status: paymentMethodStandard === 'VNPAY' ? 'PENDING_PAYMENT' : 'PENDING_INVENTORY',
       created_at: new Date().toISOString(),
       total_amount: orderData.total_amount || orderData.total || 0,
       shipping_fee: orderData.shipping_fee || 0,
@@ -239,7 +239,7 @@ export const orderApi = {
             order_id: newOrder.id,
             order_number: newOrder.order_number,
             shop_id: 'shop-01',
-            status: paymentMethodStandard === 'VNPAY' ? 'PENDING_PAYMENT' : 'CONFIRMED',
+            status: paymentMethodStandard === 'VNPAY' ? 'PENDING_PAYMENT' : 'PENDING_INVENTORY',
             reservation_id: `res-${Date.now()}`,
             payment_status: paymentMethodStandard === 'VNPAY' ? 'PENDING' : 'PENDING_COD',
           }

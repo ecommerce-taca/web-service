@@ -240,11 +240,16 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     : '';
 
   useEffect(() => {
-    if (isMockMode() || !previewSummary?.expires_at) return undefined;
-    const timer = setInterval(() => {
+    const expiresAtStr = previewSummary?.expires_at;
+    if (isMockMode() || !expiresAtStr) return undefined;
+    const expiresMs = Date.parse(expiresAtStr);
+    if (!Number.isFinite(expiresMs)) return undefined;
+    const remainingMs = expiresMs - Date.now();
+    const delayMs = remainingMs <= 0 ? 0 : Math.min(2147483647, remainingMs + 50);
+    const timer = setTimeout(() => {
       setQuoteNowMs(Date.now());
-    }, 15000);
-    return () => clearInterval(timer);
+    }, delayMs);
+    return () => clearTimeout(timer);
   }, [previewSummary?.expires_at]);
 
   const isQuoteExpired =
@@ -484,12 +489,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     });
   };
 
-  const handleCheckCheckoutStatus = async () => {
+  const handleCheckCheckoutStatus = async ({ silent = false, signal } = {}) => {
     const groupId = pendingPaymentNotice?.checkoutGroupId;
-    if (!groupId || checkingCheckoutStatus) return;
+    if (!groupId || checkingCheckoutStatus) return 'SKIPPED';
     setCheckingCheckoutStatus(true);
     try {
-      const statusData = await orderApi.getCheckoutStatus(groupId);
+      const statusData = await orderApi.getCheckoutStatus(groupId, { signal });
+      if (!isMountedRef.current || signal?.aborted) return 'ABORTED';
       const checkoutStatus = String(statusData?.status || '').toUpperCase();
       const nextAction = statusData?.payment_next_action || {};
 
@@ -501,7 +507,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi khởi tạo thanh toán. Vui lòng kiểm tra lại giỏ hàng và đặt lại đơn mới.';
         setCheckoutError(failMsg);
         toast.error(failMsg);
-        return;
+        return 'TERMINAL';
       }
 
       if (nextAction?.type === 'VNPAY_QR' && nextAction?.payment_id) {
@@ -511,29 +517,81 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           orderId: pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id || null,
           orderNumber: pendingPaymentNotice?.orderNumber || statusData?.orders?.[0]?.order_number || '',
           amount: breakdown.grandTotal ?? itemsSubtotal,
-          expiresAt: nextAction?.expires_at || statusData?.reservation_expires_at || null,
+          expiresAt:
+            nextAction?.expires_at ||
+            statusData?.reservation_expires_at ||
+            pendingPaymentNotice?.expiresAt ||
+            null,
           qrPayload: nextAction?.qr_payload || '',
           paymentUrl: nextAction?.payment_url || '',
         });
         setIsVnpayModalOpen(true);
+        return 'TERMINAL';
       } else if (checkoutStatus === 'ORDERS_CREATED' && nextAction?.type === 'NONE') {
         setPendingPaymentNotice(null);
         toast.success('Đơn hàng đã được khởi tạo thành công.');
         const createdOrderId = pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id;
         navigate(createdOrderId ? `/account/orders/${createdOrderId}` : '/account/orders');
+        return 'TERMINAL';
       } else if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
-        toast.info('Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.');
+        if (!silent) {
+          toast.info('Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.');
+        }
+        return 'PENDING';
       } else {
-        toast.info('Giao dịch VNPAY vẫn đang được khởi tạo. Vui lòng thử lại sau ít phút.');
+        if (!silent) {
+          toast.info('Giao dịch VNPAY vẫn đang được khởi tạo. Vui lòng thử lại sau ít phút.');
+        }
+        return 'PENDING';
       }
     } catch (err) {
-      if (!isCancellation(err)) {
+      if (!isCancellation(err) && !signal?.aborted && !silent) {
         toast.error(getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.'));
       }
+      return 'ERROR';
     } finally {
-      setCheckingCheckoutStatus(false);
+      if (isMountedRef.current) {
+        setCheckingCheckoutStatus(false);
+      }
     }
   };
+
+  const checkCheckoutStatusRef = useRef(handleCheckCheckoutStatus);
+  useEffect(() => {
+    checkCheckoutStatusRef.current = handleCheckCheckoutStatus;
+  });
+
+  // Tự động kiểm tra lại trạng thái tối đa 5 lần (mỗi 4 giây) khi đang chờ RETRY_LATER
+  useEffect(() => {
+    const groupId = pendingPaymentNotice?.checkoutGroupId;
+    if (!groupId || isMockMode()) return undefined;
+    let cancelled = false;
+    let attempts = 0;
+    let timerId = null;
+    const controller = new AbortController();
+
+    const schedulePoll = () => {
+      if (cancelled || attempts >= 5) return;
+      timerId = setTimeout(async () => {
+        if (cancelled) return;
+        attempts += 1;
+        const outcome = await checkCheckoutStatusRef.current?.({
+          silent: true,
+          signal: controller.signal,
+        });
+        if (!cancelled && outcome === 'PENDING' && attempts < 5) {
+          schedulePoll();
+        }
+      }, 4000);
+    };
+
+    schedulePoll();
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [pendingPaymentNotice?.checkoutGroupId]);
 
   const handlePaymentSuccess = async ({ paymentId, orderId }) => {
     const controller = getSessionController();
@@ -670,7 +728,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
                       variant="primary"
                       size="sm"
                       disabled={checkingCheckoutStatus}
-                      onClick={handleCheckCheckoutStatus}
+                      onClick={() => handleCheckCheckoutStatus()}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${checkingCheckoutStatus ? 'animate-spin' : ''}`} />
                       {checkingCheckoutStatus ? 'Đang kiểm tra...' : 'Kiểm tra trạng thái thanh toán'}
@@ -790,7 +848,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           <div className="mb-6">
             <AlertBanner
               variant="warning"
-              title="Báo giá đơn hàng đã hết hạn"
+              title={isQuoteExpired ? 'Báo giá đơn hàng đã hết hạn' : 'Chưa có báo giá hợp lệ'}
               message={
                 isQuoteExpired
                   ? 'Báo giá tạm tính đã quá thời hạn hiệu lực. Vui lòng cập nhật báo giá mới trước khi đặt hàng.'

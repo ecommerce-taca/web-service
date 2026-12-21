@@ -22,7 +22,9 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
       ? 'PERCENT'
       : 'FIXED'
   );
-  const [discountValue, setDiscountValue] = useState(voucher?.discount || voucher?.value || '');
+  const [discountValue, setDiscountValue] = useState(
+    voucher?.value != null ? String(voucher.value) : voucher?.discount || ''
+  );
   const [maxDiscountAmount, setMaxDiscountAmount] = useState(
     voucher?.max_discount_amount != null ? String(voucher.max_discount_amount) : ''
   );
@@ -47,6 +49,7 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     const parsedLimit = Number(usageLimit);
     if (!Number.isInteger(parsedLimit) || parsedLimit < Math.max(1, usedCount)) {
@@ -87,10 +90,8 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
 
       await updateSellerVoucher(voucherId, payload);
       setNotification('Cập nhật voucher thành công!');
-      setTimeout(() => {
-        if (onSuccess) onSuccess({ ...voucher, ...payload });
-        onClose();
-      }, 1000);
+      if (onSuccess) onSuccess({ ...voucher, ...payload });
+      onClose();
     } catch (err) {
       if (isCancellation(err)) return;
       console.warn('Lỗi cập nhật voucher:', err);
@@ -263,7 +264,7 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
               <input
                 id="edit-voucher-usage-limit"
                 type="number"
-                min={voucher.used || 1}
+                min={Math.max(1, usedCount)}
                 value={usageLimit}
                 onChange={(e) => setUsageLimit(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#4F46E5]"
