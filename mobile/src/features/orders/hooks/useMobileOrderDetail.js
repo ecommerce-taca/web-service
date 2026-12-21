@@ -1,7 +1,10 @@
 import { useState, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { getShipmentStatusInfo } from '../../../../../shared/utils/shipment';
+import {
+  extractShipmentErrorMessage,
+  getShipmentStatusInfo,
+} from '../../../../../shared/utils/shipment';
 import { useCart } from '../../cart/hooks/useCart';
 import { ORDERS_PENDING_COUNT_KEY } from './useOrders';
 import { orderApi } from '../services/order.api';
@@ -43,10 +46,21 @@ export function useMobileOrderDetail({ orderId } = {}) {
     enabled: Boolean(orderId),
   });
 
-  const { data: shipment, refetch: refetchShipment } = useQuery({
+  const {
+    data: shipment,
+    isLoading: shipmentLoading,
+    isError: shipmentIsError,
+    error: shipmentQueryError,
+    refetch: refetchShipment,
+  } = useQuery({
     queryKey: ['orders', 'shipment', userScopeKey, orderId],
-    queryFn: () => orderApi.getOrderShipment(orderId),
+    queryFn: ({ signal }) => orderApi.getOrderShipment(orderId, { signal }),
     enabled: Boolean(orderId),
+    retry: (failureCount, err) => {
+      const status = err?.response?.status;
+      if (status === 403 || status === 404) return false;
+      return failureCount < 1;
+    },
   });
 
   const { data: statusTimeline, refetch: refetchTimeline } = useQuery({
@@ -200,6 +214,10 @@ export function useMobileOrderDetail({ orderId } = {}) {
     ? getPaymentStatusMeta(order.payment?.status, order.payment?.method)
     : null;
   const shipmentStatusInfo = shipment ? getShipmentStatusInfo(shipment.status) : null;
+  const shipmentError = shipmentIsError
+    ? extractShipmentErrorMessage(shipmentQueryError) ||
+      'Không thể tải thông tin vận chuyển. Vui lòng thử lại.'
+    : '';
 
 
   return {
@@ -220,6 +238,9 @@ export function useMobileOrderDetail({ orderId } = {}) {
     invoiceErrorRetryable,
     cancelKeyRef,
     shipment,
+    shipmentLoading,
+    shipmentError,
+    refetchShipment,
     statusTimeline,
     handleRefreshAll,
     coverMap,

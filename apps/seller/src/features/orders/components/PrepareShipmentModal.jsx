@@ -8,11 +8,23 @@ import {
   getShipmentCarriers,
 } from '../services/seller-order.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import {
+  getCarrierDisplayName,
+  getCarrierUnavailableReasonLabel,
+} from '../../../../../../shared/utils/shipment';
+
+const MAX_TIMEOUT_MS = 2_147_483_000;
 
 const createShipAttemptKey = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `ship-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const parseIsoMs = (iso) => {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : null;
+};
 
 export default function PrepareShipmentModal({
   order,
@@ -25,6 +37,8 @@ export default function PrepareShipmentModal({
   const [coverMap, setCoverMap] = useState({});
   const [carriers, setCarriers] = useState([]);
   const [selectedCarrier, setSelectedCarrier] = useState('');
+  const [quoteExpiresAt, setQuoteExpiresAt] = useState(null);
+  const [quoteExpired, setQuoteExpired] = useState(false);
   const [loadingCarriers, setLoadingCarriers] = useState(true);
   const [isPacked, setIsPacked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -32,13 +46,23 @@ export default function PrepareShipmentModal({
   const [carrierLoadError, setCarrierLoadError] = useState(null);
   const [submitError, setSubmitError] = useState(null);
   const idempotencyKeyRef = useRef(createShipAttemptKey());
+  const loadAbortRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const orderId = order?.id;
 
-  const loadData = useCallback(async (signal) => {
+  const loadData = useCallback(async () => {
     if (!orderId) return;
+    if (loadAbortRef.current) {
+      loadAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
+
     setLoadingCarriers(true);
     setCarrierLoadError(null);
+    setQuoteExpired(false);
 
     try {
       const [carriersRes, detailRes] = await Promise.allSettled([
@@ -46,7 +70,7 @@ export default function PrepareShipmentModal({
         getSellerOrderById(orderId, { signal }),
       ]);
 
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
 
       if (detailRes.status === 'fulfilled' && detailRes.value) {
         const resolved = detailRes.value;
@@ -55,7 +79,7 @@ export default function PrepareShipmentModal({
         if (ids.length > 0) {
           getProductCoverMap(ids, { signal })
             .then((covers) => {
-              if (!signal?.aborted) setCoverMap(covers);
+              if (!signal.aborted) setCoverMap(covers);
             })
             .catch(() => {});
         }
@@ -63,14 +87,17 @@ export default function PrepareShipmentModal({
 
       if (carriersRes.status === 'fulfilled') {
         const carrierList = carriersRes.value?.carriers || [];
+        const expiresIso = carriersRes.value?.quote_expires_at || null;
         setCarriers(carrierList);
+        setQuoteExpiresAt(expiresIso);
+        const expiresMs = parseIsoMs(expiresIso);
+        setQuoteExpired(Boolean(expiresMs && expiresMs <= Date.now()));
         const firstAvailable = carrierList.find((c) => c.available !== false);
-        if (firstAvailable) {
-          setSelectedCarrier(firstAvailable.carrier);
-        } else if (carrierList.length > 0) {
-          setSelectedCarrier(carrierList[0].carrier);
-        }
+        setSelectedCarrier(firstAvailable ? firstAvailable.carrier : '');
       } else if (!isCancellation(carriersRes.reason)) {
+        setCarriers([]);
+        setSelectedCarrier('');
+        setQuoteExpiresAt(null);
         setCarrierLoadError(
           getSafeErrorMessage(
             carriersRes.reason,
@@ -79,13 +106,13 @@ export default function PrepareShipmentModal({
         );
       }
     } catch (err) {
-      if (!isCancellation(err) && !signal?.aborted) {
+      if (!isCancellation(err) && !signal.aborted) {
         setCarrierLoadError(
           getSafeErrorMessage(err, 'Không thể tải thông tin bàn giao vận chuyển.')
         );
       }
     } finally {
-      if (!signal?.aborted) {
+      if (!signal.aborted) {
         setLoadingCarriers(false);
       }
     }
@@ -93,18 +120,47 @@ export default function PrepareShipmentModal({
 
   useEffect(() => {
     if (!isOpen || !orderId) return;
-    const controller = new AbortController();
     idempotencyKeyRef.current = createShipAttemptKey();
+    submitLockRef.current = false;
+    let cancelled = false;
     Promise.resolve().then(() => {
-      if (controller.signal.aborted) return;
+      if (cancelled) return;
+      setOrderDetail(null);
+      setCoverMap({});
+      setCarriers([]);
+      setSelectedCarrier('');
+      setQuoteExpiresAt(null);
+      setQuoteExpired(false);
+      setIsPacked(false);
       setReconciliationState(null);
+      setCarrierLoadError(null);
       setSubmitError(null);
-      loadData(controller.signal);
+      loadData();
     });
     return () => {
-      controller.abort();
+      cancelled = true;
+      if (loadAbortRef.current) {
+        loadAbortRef.current.abort();
+        loadAbortRef.current = null;
+      }
     };
   }, [isOpen, orderId, loadData]);
+
+  useEffect(() => {
+    if (!isOpen || !quoteExpiresAt) return undefined;
+    const expiresMs = parseIsoMs(quoteExpiresAt);
+    if (!expiresMs) return undefined;
+    const remainingMs = expiresMs - Date.now();
+    if (remainingMs <= 0) {
+      const id = setTimeout(() => setQuoteExpired(true), 0);
+      return () => clearTimeout(id);
+    }
+    const timer = setTimeout(
+      () => setQuoteExpired(true),
+      Math.min(remainingMs, MAX_TIMEOUT_MS)
+    );
+    return () => clearTimeout(timer);
+  }, [isOpen, quoteExpiresAt]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -134,29 +190,36 @@ export default function PrepareShipmentModal({
 
   const activeOrder = orderDetail || order;
   const items = Array.isArray(activeOrder.items) ? activeOrder.items : [];
+  const availableCarriers = carriers.filter((c) => c.available !== false);
+  const selectedCarrierObj = availableCarriers.find((c) => c.carrier === selectedCarrier) || null;
+  const quoteExpiresMs = parseIsoMs(quoteExpiresAt);
+  const isQuoteExpiredNow = quoteExpired;
 
   const handleConfirm = async () => {
+    if (submitLockRef.current) return;
     setSubmitError(null);
-    if (!selectedCarrier) {
-      setSubmitError('Vui lòng chọn đơn vị vận chuyển khả dụng.');
+
+    if (quoteExpiresMs && quoteExpiresMs <= Date.now()) {
+      setQuoteExpired(true);
+      setSubmitError('Báo giá hãng vận chuyển đã hết hạn. Vui lòng cập nhật lại biểu phí mới nhất.');
+      return;
+    }
+    if (!selectedCarrier || !selectedCarrierObj) {
+      setSubmitError('Hiện chưa có đơn vị vận chuyển khả dụng được chọn cho đơn hàng này.');
       return;
     }
     if (!isPacked) {
       setSubmitError('Vui lòng xác nhận đã kiểm tra và đóng gói kiện hàng đúng quy cách.');
       return;
     }
-    const chosen = carriers.find((c) => c.carrier === selectedCarrier);
-    if (chosen && chosen.available === false) {
-      setSubmitError(`Đơn vị vận chuyển ${chosen.carrier} hiện không khả dụng cho tuyến này.`);
-      return;
-    }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const result = await onConfirm?.({
         ...activeOrder,
         carrier: selectedCarrier,
-        carrierName: chosen?.name || selectedCarrier,
+        carrierName: getCarrierDisplayName(selectedCarrierObj.carrier),
         idempotencyKey: idempotencyKeyRef.current,
       });
 
@@ -180,6 +243,13 @@ export default function PrepareShipmentModal({
           );
           loadData();
           onCheckStatus?.(activeOrder.id);
+        } else if (errCode === 'SHIPMENT_CARRIER_QUOTE_EXPIRED') {
+          idempotencyKeyRef.current = createShipAttemptKey();
+          setQuoteExpired(true);
+          setSubmitError(
+            'Báo giá hãng vận chuyển đã hết hạn. Hệ thống đang tải lại biểu phí mới nhất.'
+          );
+          loadData();
         } else {
           setSubmitError(
             getSafeErrorMessage(err, 'Không thể bàn giao vận chuyển. Vui lòng thử lại.')
@@ -187,6 +257,7 @@ export default function PrepareShipmentModal({
         }
       }
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -222,8 +293,9 @@ export default function PrepareShipmentModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -304,7 +376,7 @@ export default function PrepareShipmentModal({
                   </p>
                   <p className="mt-1 m-0">
                     Hệ thống đã ghi nhận yêu cầu giao cho{' '}
-                    <strong>{reconciliationState.carrier}</strong> nhưng đối tác vận chuyển phản hồi chậm (HTTP 202). Không cần gửi lại thao tác để tránh tạo trùng vận đơn.
+                    <strong>{getCarrierDisplayName(reconciliationState.carrier)}</strong> nhưng đối tác vận chuyển phản hồi chậm (HTTP 202). Không cần gửi lại thao tác để tránh tạo trùng vận đơn.
                   </p>
                 </div>
               </div>
@@ -326,14 +398,33 @@ export default function PrepareShipmentModal({
             <>
               {/* Carrier selection */}
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                   <label className="block text-[11px] font-bold text-slate-700 uppercase">
                     CHỌN ĐƠN VỊ VẬN CHUYỂN
                   </label>
                   <span className="text-[11px] text-slate-500">
-                    Báo giá theo tuyến thực tế
+                    {quoteExpiresMs && !isQuoteExpiredNow
+                      ? `Báo giá hiệu lực đến ${new Date(quoteExpiresMs).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                      : 'Báo giá theo tuyến thực tế'}
                   </span>
                 </div>
+
+                {isQuoteExpiredNow && !loadingCarriers && !carrierLoadError && carriers.length > 0 && (
+                  <div className="mb-2.5 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                      <span>Báo giá hãng vận chuyển đã hết hạn. Vui lòng cập nhật lại biểu phí trước khi bàn giao.</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => loadData()}
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded font-semibold text-[11px] shrink-0 cursor-pointer flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                      <span>Cập nhật biểu phí</span>
+                    </button>
+                  </div>
+                )}
 
                 {loadingCarriers ? (
                   <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-xl bg-slate-50">
@@ -348,24 +439,50 @@ export default function PrepareShipmentModal({
                     </span>
                     <button
                       type="button"
-                      onClick={loadData}
+                      onClick={() => loadData()}
                       className="px-2.5 py-1 bg-rose-600 text-white rounded font-semibold text-[11px] shrink-0 cursor-pointer"
                     >
                       Thử lại
                     </button>
                   </div>
                 ) : carriers.length === 0 ? (
-                  <p className="text-slate-400 text-[12px] italic">Không có hãng vận chuyển khả dụng.</p>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[12px] text-slate-600 flex items-center justify-between gap-2">
+                    <span>Không có hãng vận chuyển khả dụng cho đơn hàng này.</span>
+                    <button
+                      type="button"
+                      onClick={() => loadData()}
+                      className="px-2.5 py-1 border border-slate-300 bg-white text-slate-700 rounded font-semibold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      Tải lại
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-2.5">
+                    {availableCarriers.length === 0 && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                          <span>Hiện chưa có hãng vận chuyển nào khả dụng cho tuyến này. Vui lòng thử tải lại sau.</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => loadData()}
+                          className="px-2.5 py-1 bg-amber-600 text-white rounded font-semibold text-[11px] shrink-0 cursor-pointer"
+                        >
+                          Tải lại
+                        </button>
+                      </div>
+                    )}
                     {carriers.map((c) => {
                       const isSelected = selectedCarrier === c.carrier;
                       const isAvailable = c.available !== false;
+                      const displayName = getCarrierDisplayName(c.carrier);
                       return (
                         <div
                           key={c.carrier}
                           role="button"
                           tabIndex={isAvailable ? 0 : -1}
+                          aria-disabled={!isAvailable}
                           onClick={() => isAvailable && handleCarrierChange(c.carrier)}
                           onKeyDown={(e) => {
                             if (isAvailable && (e.key === 'Enter' || e.key === ' ')) {
@@ -373,7 +490,7 @@ export default function PrepareShipmentModal({
                               handleCarrierChange(c.carrier);
                             }
                           }}
-                          className={`p-3.5 rounded-xl border transition-all flex items-center justify-between ${
+                          className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                             !isAvailable
                               ? 'border-slate-200 bg-slate-50/70 opacity-60 cursor-not-allowed'
                               : isSelected
@@ -381,25 +498,27 @@ export default function PrepareShipmentModal({
                               : 'border-slate-200 hover:border-slate-300 bg-white cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <input
                               type="radio"
                               name="carrier_choice"
                               checked={isSelected}
                               disabled={!isAvailable}
                               onChange={() => handleCarrierChange(c.carrier)}
-                              className="w-4 h-4 text-[#4F46E5] border-slate-300 focus:ring-[#4F46E5]"
+                              className="w-4 h-4 text-[#4F46E5] border-slate-300 focus:ring-[#4F46E5] shrink-0"
                             />
-                            <div>
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-bold text-slate-900 text-[13px]">
-                                  {c.name || c.carrier}
+                                  {displayName}
                                 </span>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
-                                  {c.carrier}
-                                </span>
+                                {displayName.toUpperCase() !== String(c.carrier || '').toUpperCase() && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
+                                    {c.carrier}
+                                  </span>
+                                )}
                               </div>
-                              <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
+                              <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
                                 {c.estimate && (
                                   <span className="flex items-center gap-1">
                                     <Clock className="w-3 h-3 text-slate-400" aria-hidden="true" />
@@ -410,16 +529,14 @@ export default function PrepareShipmentModal({
                                 )}
                                 {!isAvailable && (
                                   <span className="text-rose-600 font-semibold">
-                                    {c.unavailable_reason === 'REGION_NOT_COVERED'
-                                      ? 'Chưa phủ sóng tuyến này'
-                                      : 'Tạm không khả dụng'}
+                                    {getCarrierUnavailableReasonLabel(c.unavailable_reason)}
                                   </span>
                                 )}
                               </div>
                             </div>
                           </div>
 
-                          <div className="text-right">
+                          <div className="text-right shrink-0">
                             {isAvailable ? (
                               <div className="font-extrabold text-[14px] text-[#4F46E5]">
                                 {formatPrice(c.fee)}
@@ -461,29 +578,35 @@ export default function PrepareShipmentModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={() => window.print()}
+            title="In phiếu đóng gói nội bộ (không phải vận đơn mã vạch của hãng vận chuyển)"
             className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold text-[12px] transition-colors cursor-pointer"
           >
-            In phiếu đóng gói
+            In phiếu đóng gói (nội bộ)
           </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="px-4 py-2 text-slate-500 hover:text-slate-800 text-[12px] font-semibold cursor-pointer"
+              className="px-4 py-2 text-slate-500 hover:text-slate-800 text-[12px] font-semibold cursor-pointer disabled:opacity-40"
             >
               Đóng
             </button>
             {!reconciliationState && (
               <button
                 type="button"
-                disabled={submitting || loadingCarriers || carriers.length === 0}
+                disabled={
+                  submitting ||
+                  loadingCarriers ||
+                  !selectedCarrierObj ||
+                  isQuoteExpiredNow
+                }
                 onClick={handleConfirm}
-                className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-50 text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors cursor-pointer"
+                className="px-5 py-2 bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors cursor-pointer"
               >
                 {submitting ? 'Đang gửi vận đơn...' : 'Xác nhận bàn giao vận chuyển'}
               </button>

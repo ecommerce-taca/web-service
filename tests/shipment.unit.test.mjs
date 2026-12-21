@@ -9,12 +9,19 @@ const { default: apiClient, unwrapApiResponse } = await import('../shared/utils/
 const {
   SHIPMENT_STATUS_META,
   CARRIER_LABELS,
+  SHIPMENT_ERROR_MESSAGES,
   getShipmentStatusInfo,
   getCarrierDisplayName,
+  getCarrierUnavailableReasonLabel,
+  sortShipmentTimelineDesc,
+  formatShipmentDateVi,
+  formatEstimatedDeliveryRange,
   extractShipmentErrorMessage,
 } = await import('../shared/utils/shipment.js');
+const { lookupBusinessError } = await import('../shared/utils/error-registry.js');
 const { shipmentApi } = await import('../apps/buyer/src/features/account/services/shipment.api.js');
 const { getSellerOrderShipment } = await import('../apps/seller/src/features/orders/services/seller-order.api.js');
+const { normalizeShipment } = await import('../mobile/src/features/orders/services/order-mapper.js');
 
 const SAMPLE_BE_SHIPMENT = {
   shipment_id: '01912fd0-0000-7000-8000-000000000001',
@@ -40,30 +47,105 @@ const SAMPLE_BE_SHIPMENT = {
 };
 
 describe('Shipment Utils & Backend Contract', () => {
-  it('maps all 7 Backend ShipmentStatus enum values', () => {
-    const expectedStatuses = [
-      'PENDING_RECONCILIATION',
-      'CREATED',
-      'PICKED_UP',
-      'IN_TRANSIT',
-      'DELIVERED',
-      'FAILED',
-      'CANCELLED',
-    ];
-    for (const status of expectedStatuses) {
+  it('maps all 7 Backend ShipmentStatus enum values with mobileBadgeVariant', () => {
+    const expectedVariants = {
+      PENDING_RECONCILIATION: 'warning',
+      CREATED: 'info',
+      PICKED_UP: 'info',
+      IN_TRANSIT: 'buyer',
+      DELIVERED: 'success',
+      FAILED: 'danger',
+      CANCELLED: 'neutral',
+    };
+    for (const [status, variant] of Object.entries(expectedVariants)) {
       assert.ok(SHIPMENT_STATUS_META[status], `Missing status meta for ${status}`);
       const info = getShipmentStatusInfo(status);
       assert.ok(info.label && info.badgeClass && info.dotClass);
+      assert.equal(info.mobileBadgeVariant, variant);
     }
   });
 
-  it('maps all 4 Backend Carrier enum values (including J&T)', () => {
+  it('maps all 4 Backend Carrier enum values including J&T and J_AND_T_EXPRESS aliases', () => {
     assert.ok(CARRIER_LABELS.GHN);
     assert.ok(CARRIER_LABELS.SPX);
     assert.ok(CARRIER_LABELS['J&T']);
+    assert.ok(CARRIER_LABELS.J_AND_T);
+    assert.ok(CARRIER_LABELS.J_AND_T_EXPRESS);
     assert.ok(CARRIER_LABELS.MOCK);
     assert.equal(getCarrierDisplayName('J&T'), 'J&T Express');
+    assert.equal(getCarrierDisplayName('J_AND_T_EXPRESS'), 'J&T Express');
     assert.equal(getCarrierDisplayName('GHN'), 'Giao Hàng Nhanh (GHN)');
+  });
+
+  it('maps all 17 Backend SHIPMENT_* error codes in both shipment.js and error-registry.js', () => {
+    const allBeCodes = [
+      'SHIPMENT_INVALID_INPUT',
+      'SHIPMENT_CURRENCY_MISMATCH',
+      'SHIPMENT_CARRIER_UNAVAILABLE_FOR_ORDER',
+      'SHIPMENT_WEBHOOK_INVALID',
+      'SHIPMENT_UNAUTHENTICATED',
+      'SHIPMENT_FORBIDDEN',
+      'SHIPMENT_NOT_FOUND',
+      'SHIPMENT_STATE_INVALID',
+      'SHIPMENT_ALREADY_EXISTS',
+      'SHIPMENT_TRACKING_CONFLICT',
+      'SHIPMENT_IDEMPOTENCY_CONFLICT',
+      'SHIPMENT_CARRIER_INVALID_QUOTE',
+      'SHIPMENT_CARRIER_MISMATCH',
+      'SHIPMENT_CARRIER_QUOTE_EXPIRED',
+      'SHIPMENT_CARRIER_UNAVAILABLE',
+      'SHIPMENT_CARRIER_TIMEOUT',
+      'SHIPMENT_INTERNAL_ERROR',
+    ];
+    for (const code of allBeCodes) {
+      assert.ok(SHIPMENT_ERROR_MESSAGES[code], `Missing SHIPMENT_ERROR_MESSAGES[${code}]`);
+      const err = makeAxiosHttpError({}, 400, { error: { code, message: 'raw' } });
+      assert.equal(extractShipmentErrorMessage(err), SHIPMENT_ERROR_MESSAGES[code]);
+      const registryEntry = lookupBusinessError(code);
+      assert.ok(registryEntry?.message, `Missing error-registry entry for ${code}`);
+    }
+  });
+
+  it('maps BE carrier unavailable_reason enums to user-friendly Vietnamese labels', () => {
+    assert.match(getCarrierUnavailableReasonLabel('ADAPTER_NOT_CONFIGURED'), /chưa được kích hoạt/i);
+    assert.match(getCarrierUnavailableReasonLabel('CARRIER_UNAVAILABLE'), /tạm ngưng/i);
+    assert.match(getCarrierUnavailableReasonLabel('QUOTE_FAILED'), /báo giá/i);
+    assert.match(getCarrierUnavailableReasonLabel('REGION_NOT_COVERED'), /phủ sóng/i);
+    assert.equal(getCarrierUnavailableReasonLabel('UNKNOWN_REASON'), 'Tạm không khả dụng');
+  });
+
+  it('sorts BE ASC timeline descending without mutating original array and preserves reverse tie-break', () => {
+    const asc = [
+      { status: 'CREATED', occurred_at: '2026-12-05T10:00:00Z' },
+      { status: 'PICKED_UP', occurred_at: '2026-12-05T12:00:00Z' },
+      { status: 'IN_TRANSIT', occurred_at: '2026-12-05T12:00:00Z' },
+      { status: 'DELIVERED', occurred_at: '2026-12-06T09:00:00Z' },
+    ];
+    const sorted = sortShipmentTimelineDesc(asc);
+    assert.deepEqual(
+      sorted.map((s) => s.status),
+      ['DELIVERED', 'IN_TRANSIT', 'PICKED_UP', 'CREATED']
+    );
+    assert.equal(asc[0].status, 'CREATED');
+
+    const normalized = normalizeShipment({ ...SAMPLE_BE_SHIPMENT, timeline: asc });
+    assert.deepEqual(
+      normalized.timeline.map((s) => s.status),
+      ['DELIVERED', 'IN_TRANSIT', 'PICKED_UP', 'CREATED']
+    );
+  });
+
+  it('formats YYYY-MM-DD estimated_delivery cleanly to dd/MM/yyyy without timezone shift', () => {
+    assert.equal(formatShipmentDateVi('2026-12-07'), '07/12/2026');
+    assert.equal(
+      formatEstimatedDeliveryRange({ min_date: '2026-12-07', max_date: '2026-12-09' }),
+      '07/12/2026 – 09/12/2026'
+    );
+    assert.equal(
+      formatEstimatedDeliveryRange({ min_date: '2026-12-07', max_date: '2026-12-07' }),
+      '07/12/2026'
+    );
+    assert.equal(formatEstimatedDeliveryRange(null), '');
   });
 
   it('extracts Backend GlobalExceptionHandler error envelope correctly', () => {
