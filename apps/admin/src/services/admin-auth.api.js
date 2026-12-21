@@ -60,6 +60,14 @@ export const canAccessAdminPath = (user, pathname = '') => {
   return user.roles.some((r) => matchedRule.roles.includes(r));
 };
 
+export const canManageAdminVouchers = (user) => {
+  if (!user || !Array.isArray(user.roles)) return false;
+  if (Array.isArray(user.permissions) && user.permissions.length > 0) {
+    return user.permissions.includes('VOUCHER_MANAGE');
+  }
+  return user.roles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'].includes(r));
+};
+
 export const getDefaultAdminPath = (user, basePath = '') => {
   const firstAllowed = ADMIN_ROUTE_ROLE_MAP.find((rule) => canAccessAdminPath(user, rule.match));
   return `${basePath}${firstAllowed ? firstAllowed.match : '/shops/kyc'}`;
@@ -143,12 +151,18 @@ export const getAdminUser = () => {
       return null;
     }
 
+    const jwtPermissions = Array.isArray(payload.permissions)
+      ? payload.permissions
+      : [];
+
     // Cross-check with local user metadata if available
     const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
     if (raw) {
       const user = JSON.parse(raw);
       if (user && hasAdminPrivilege(user)) {
-        return user;
+        return jwtPermissions.length > 0 && (!Array.isArray(user.permissions) || user.permissions.length === 0)
+          ? { ...user, permissions: jwtPermissions }
+          : user;
       }
     }
 
@@ -158,6 +172,7 @@ export const getAdminUser = () => {
       email: payload.email || '',
       full_name: payload.name || payload.full_name || 'Admin User',
       roles: jwtRoles,
+      ...(jwtPermissions.length > 0 ? { permissions: jwtPermissions } : {}),
       status: 'ACTIVE',
     };
   } catch {

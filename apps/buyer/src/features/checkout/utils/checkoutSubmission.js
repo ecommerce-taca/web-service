@@ -405,9 +405,17 @@ export const executeCheckoutPreview = async ({
   const mockActive = Boolean(isMockModeFn?.());
   const activeCartId =
     cartId || (typeof window !== 'undefined' ? localStorage.getItem('taca_cart_id') : null) || null;
-  const selectedItemIds = items
-    .map(resolveCartLineItemId)
-    .filter(Boolean);
+  const selectedItemIds = Array.from(
+    new Set(items.map(resolveCartLineItemId).filter(Boolean))
+  );
+
+  if (selectedItemIds.length > 100) {
+    setPreviewLoading?.(false);
+    setPreviewSummary?.(null);
+    setPreviewWarnings?.([]);
+    setPreviewError?.('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
+    return { ok: false, skipped: true, reason: 'too_many_selected_items' };
+  }
 
   if (
     selectedItemIds.length === 0 ||
@@ -638,7 +646,13 @@ export const executeCheckoutSubmit = async ({
 
     const standardPaymentMethod = paymentMethod === 'VNPAY QR' ? 'VNPAY' : 'COD';
     const effectiveCartId = resolvedCartId || 'mock-cart';
-    const selectedItemIds = items.map(resolveCartLineItemId).filter(Boolean);
+    const selectedItemIds = Array.from(
+      new Set(items.map(resolveCartLineItemId).filter(Boolean))
+    );
+    if (selectedItemIds.length > 100) {
+      setCheckoutError?.('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
+      return { blocked: 'too_many_selected_items' };
+    }
     const itemsDigest = items.map((item) => ({
       id: resolveCartLineItemId(item) || '',
       quantity: Number(item.quantity || 1),
@@ -655,7 +669,8 @@ export const executeCheckoutSubmit = async ({
       address_id: selectedAddress?.id || 'addr-mock',
       payment_method: standardPaymentMethod,
       voucher_ids: voucherIds,
-      note: orderNote,
+      quote_token: normalizedQuoteToken || '',
+      note: mockActive ? orderNote : '',
     });
 
     if (!checkAttemptValid()) {
@@ -715,6 +730,7 @@ export const executeCheckoutSubmit = async ({
         checkoutGroupId: responseData?.checkout_group_id || null,
         orderId,
         orderNumber,
+        expiresAt: responseData?.reservation_expires_at || null,
         message:
           'Đơn hàng đã được tạo và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY. Vui lòng kiểm tra trạng thái thanh toán hoặc xem trong Chi tiết đơn hàng.',
       });

@@ -239,6 +239,7 @@ export default function VnpayPaymentScreen() {
             <Button
               title={isFetching ? 'Đang kiểm tra trạng thái...' : 'Kiểm tra trạng thái thanh toán'}
               variant="outline"
+              disabled={isFetching}
               icon={<RefreshCw size={15} color="#0068A0" />}
               textClassName="text-taca-buyer"
               onPress={() => refetch()}

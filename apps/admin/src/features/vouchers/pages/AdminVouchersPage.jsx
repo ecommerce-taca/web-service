@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
 import { adminVoucherApi } from '../../../services/admin-voucher.api';
+import { getAdminUser, canManageAdminVouchers } from '../../../services/admin-auth.api';
 import PlatformVoucherModal from '../components/PlatformVoucherModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
@@ -24,8 +25,22 @@ const STATUS_TABS = [
   { key: 'INACTIVE', label: 'Đã ngừng' },
 ];
 
+const ADMIN_VOUCHER_STATUS_LABELS = {
+  ACTIVE: 'Đang phát hành',
+  EXPIRED: 'Đã hết hạn',
+  INACTIVE: 'Đã ngừng',
+};
+
+const formatViShortDate = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+};
+
 export default function AdminVouchersPage() {
   const { toast } = useToast();
+  const canManageVouchers = canManageAdminVouchers(getAdminUser());
   const [activeTab, setActiveTab] = useState('ALL');
   const [scopeFilter, setScopeFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -53,21 +68,24 @@ export default function AdminVouchersPage() {
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+    const trimmedSearch = searchQuery.trim();
     const params = {
       page,
       size,
-      ...(searchQuery.trim() ? { code: searchQuery.trim() } : {}),
+      ...(trimmedSearch ? { code: trimmedSearch } : {}),
       ...(activeTab !== 'ALL' ? { status: activeTab } : {}),
       ...(scopeFilter !== 'ALL' ? { scope: scopeFilter } : {}),
     };
 
+    const delayMs = trimmedSearch ? 250 : 0;
     const timer = setTimeout(() => {
-      if (!isMounted) return;
+      if (!isMounted || controller.signal.aborted) return;
       setLoading(true);
       adminVoucherApi
-        .getAdminVouchers(params)
+        .getAdminVouchers(params, { signal: controller.signal })
         .then((res) => {
-          if (!isMounted) return;
+          if (!isMounted || controller.signal.aborted) return;
           const list = Array.isArray(res?.data) ? res.data : [];
           setVouchers(list);
           if (res?.meta) {
@@ -83,15 +101,16 @@ export default function AdminVouchersPage() {
           setLoading(false);
         })
         .catch((err) => {
-          if (!isMounted || isCancellation(err)) return;
+          if (!isMounted || controller.signal.aborted || isCancellation(err)) return;
           setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher.'));
           setLoading(false);
         });
-    }, 0);
+    }, delayMs);
 
     return () => {
       isMounted = false;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [activeTab, scopeFilter, searchQuery, page, size, reloadTrigger]);
 
@@ -180,15 +199,27 @@ export default function AdminVouchersPage() {
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Làm mới</span>
         </button>
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Tạo voucher toàn sàn</span>
-        </button>
+        {canManageVouchers && (
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Tạo voucher toàn sàn</span>
+          </button>
+        )}
       </div>
+
+      {!canManageVouchers && (
+        <div
+          role="alert"
+          className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-[12px] font-medium flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" aria-hidden="true" />
+          <span>Tài khoản của bạn không có quyền tạo hoặc chỉnh sửa voucher. Đang ở chế độ chỉ xem.</span>
+        </div>
+      )}
 
       {/* 4 Real Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -415,8 +446,12 @@ export default function AdminVouchersPage() {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-6 text-center text-[11px] text-slate-600 font-medium">
-                        {v.expires_at ? new Date(v.expires_at).toLocaleDateString('vi-VN') : '—'}
+                      <td className="py-3.5 px-6 text-center text-[11px] text-slate-600 font-medium whitespace-nowrap">
+                        {v.starts_at && v.expires_at
+                          ? `${formatViShortDate(v.starts_at)} – ${formatViShortDate(v.expires_at)}`
+                          : v.expires_at
+                          ? formatViShortDate(v.expires_at)
+                          : '—'}
                       </td>
 
                       <td className="py-3.5 px-6 text-center">
@@ -429,31 +464,35 @@ export default function AdminVouchersPage() {
                               : 'bg-slate-100 text-slate-600 border border-slate-200'
                           }`}
                         >
-                          {v.status}
+                          {ADMIN_VOUCHER_STATUS_LABELS[v.status] || 'Không xác định'}
                         </span>
                       </td>
 
                       <td className="py-3.5 px-6 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(v)}
-                            className="px-2.5 py-1 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Edit2 className="w-3 h-3" aria-hidden="true" />
-                            <span>Sửa</span>
-                          </button>
-                          {isActive && (
+                        {canManageVouchers ? (
+                          <div className="flex items-center justify-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handlePromptDeactivate(v)}
-                              className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                              onClick={() => handleOpenEdit(v)}
+                              className="px-2.5 py-1 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
                             >
-                              <Ban className="w-3 h-3" aria-hidden="true" />
-                              <span>Ngừng</span>
+                              <Edit2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Sửa</span>
                             </button>
-                          )}
-                        </div>
+                            {isActive && (
+                              <button
+                                type="button"
+                                onClick={() => handlePromptDeactivate(v)}
+                                className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Ban className="w-3 h-3" aria-hidden="true" />
+                                <span>Ngừng</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Chỉ xem</span>
+                        )}
                       </td>
                     </tr>
                   );

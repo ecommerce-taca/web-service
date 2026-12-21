@@ -18,7 +18,7 @@ export default function VnpayQrModal({
   onPaymentSuccess
 }) {
   const [timeLeft, setTimeLeft] = useState(15 * 60);
-  const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | PENDING_COD | SUCCESS | EXPIRED | FAILED | REFUNDED
+  const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | SUCCESS | EXPIRED | FAILED | CANCELLED | REFUNDED | PENDING_COD
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState('');
   const [liveQrPayload, setLiveQrPayload] = useState(qrPayload || '');
@@ -152,15 +152,15 @@ export default function VnpayQrModal({
       } else if (currentStatus === 'FAILED') {
         setPaymentStatus('FAILED');
         setVerifyMessage('Giao dịch thanh toán không thành công.');
-        if (pollingRef.current) clearTimeout(pollingRef.current);
-      } else if (currentStatus === 'REFUNDED' || currentStatus === 'PARTIALLY_REFUNDED') {
+      } else if (currentStatus === 'CANCELLED') {
+        setPaymentStatus('CANCELLED');
+        setVerifyMessage('Giao dịch thanh toán đã bị hủy.');
+      } else if (currentStatus === 'REFUNDED') {
         setPaymentStatus('REFUNDED');
-        setVerifyMessage('Giao dịch này đã được hoàn tiền. Vui lòng kiểm tra Chi tiết đơn hàng.');
-        if (pollingRef.current) clearTimeout(pollingRef.current);
+        setVerifyMessage('Giao dịch này đã được hoàn tiền.');
       } else if (currentStatus === 'PENDING_COD') {
         setPaymentStatus('PENDING_COD');
-        setVerifyMessage('Đơn hàng sử dụng phương thức thanh toán khi nhận hàng (COD), không cần quét mã VNPAY.');
-        if (pollingRef.current) clearTimeout(pollingRef.current);
+        setVerifyMessage('Đơn hàng sử dụng phương thức thanh toán khi nhận hàng (COD).');
       } else if (manual) {
         setVerifyMessage('Chưa nhận được giao dịch từ ngân hàng. Vui lòng hoàn tất thanh toán trên ứng dụng ngân hàng.');
       }
@@ -275,11 +275,29 @@ export default function VnpayQrModal({
               <span className="text-amber-800 font-extrabold text-[13px]">Mã QR đã hết hạn</span>
               <span className="text-amber-700 text-[11px] mt-1">Vui lòng đóng modal và thanh toán lại trong Chi tiết đơn hàng</span>
             </div>
-          ) : paymentStatus === 'FAILED' ? (
+          ) : paymentStatus === 'FAILED' || paymentStatus === 'CANCELLED' ? (
             <div className="w-full h-full bg-rose-50 rounded-xl flex flex-col items-center justify-center p-4">
               <AlertCircle className="w-14 h-14 text-rose-500 mb-2" />
-              <span className="text-rose-800 font-extrabold text-[13px]">Thanh toán thất bại</span>
-              <span className="text-rose-700 text-[11px] mt-1">Giao dịch bị từ chối hoặc gián đoạn. Vui lòng thử thanh toán lại từ Chi tiết đơn hàng.</span>
+              <span className="text-rose-800 font-extrabold text-[13px]">
+                {paymentStatus === 'CANCELLED' ? 'Giao dịch đã hủy' : 'Thanh toán thất bại'}
+              </span>
+              <span className="text-rose-700 text-[11px] mt-1">
+                {paymentStatus === 'CANCELLED'
+                  ? 'Giao dịch thanh toán đã bị hủy. Bạn có thể kiểm tra lại trong Chi tiết đơn hàng.'
+                  : 'Giao dịch bị từ chối hoặc gián đoạn. Vui lòng thử thanh toán lại từ Chi tiết đơn hàng.'}
+              </span>
+            </div>
+          ) : paymentStatus === 'REFUNDED' || paymentStatus === 'PENDING_COD' ? (
+            <div className="w-full h-full bg-slate-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <CheckCircle2 className="w-14 h-14 text-slate-500 mb-2" />
+              <span className="text-slate-800 font-extrabold text-[13px]">
+                {paymentStatus === 'REFUNDED' ? 'Giao dịch đã hoàn tiền' : 'Thanh toán khi nhận hàng'}
+              </span>
+              <span className="text-slate-600 text-[11px] mt-1">
+                {paymentStatus === 'REFUNDED'
+                  ? 'Khoản thanh toán này đã được hoàn lại. Vui lòng kiểm tra trong Chi tiết đơn hàng.'
+                  : 'Đơn hàng thanh toán COD không cần quét mã VNPAY.'}
+              </span>
             </div>
           ) : paymentStatus === 'REFUNDED' ? (
             <div className="w-full h-full bg-indigo-50 rounded-xl flex flex-col items-center justify-center p-4">

@@ -61,7 +61,10 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const submittingRef = useRef(false);
 
   const selectedItemIds = useMemo(
-    () => checkoutItems.map((i) => i.itemId || i.id),
+    () =>
+      Array.from(
+        new Set(checkoutItems.map((i) => i.itemId || i.id).filter(Boolean).map(String))
+      ),
     [checkoutItems]
   );
 
@@ -207,10 +210,14 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   useEffect(() => {
     if (isMockMode() || !previewExpiresAt) return undefined;
-    const timer = setInterval(() => {
+    const expiresMs = Date.parse(previewExpiresAt);
+    if (!Number.isFinite(expiresMs)) return undefined;
+    const remainingMs = expiresMs - Date.now();
+    const delayMs = remainingMs <= 0 ? 0 : Math.min(2147483647, remainingMs + 50);
+    const timer = setTimeout(() => {
       setQuoteNowMs(Date.now());
-    }, 15000);
-    return () => clearInterval(timer);
+    }, delayMs);
+    return () => clearTimeout(timer);
   }, [previewExpiresAt]);
 
   const parsedPreviewExpiresAt = previewExpiresAt ? Date.parse(previewExpiresAt) : NaN;
@@ -243,6 +250,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
         addressId: selectedAddress?.id,
         paymentMethod: effectivePaymentMethod,
         vouchers: voucherEval.appliedVoucherIds,
+        quoteToken: preview?.quoteToken ? String(preview.quoteToken).trim() : '',
       });
       if (idempotencyRef.current.fingerprint !== fingerprint || !idempotencyRef.current.key) {
         idempotencyRef.current = {
@@ -383,6 +391,10 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     }
     if (checkoutItems.length === 0) {
       setSubmitError('Không có sản phẩm hợp lệ để đặt hàng.');
+      return;
+    }
+    if (selectedItemIds.length > 100) {
+      setSubmitError('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
       return;
     }
     if (!isMockMode() && (isPreviewing || isPreviewError || !preview)) {

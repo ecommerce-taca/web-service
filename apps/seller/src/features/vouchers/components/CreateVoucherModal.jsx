@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { Modal } from '@taca/ui-components';
-import { X, CheckCircle2, Percent, Coins, Shuffle, AlertCircle } from 'lucide-react';
+import { X, Loader2, Percent, Coins, Shuffle, AlertCircle } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 // Gợi ý chương trình nhanh
@@ -79,6 +79,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState('FIXED');
   const [discountValue, setDiscountValue] = useState('');
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState('');
   const [minOrder, setMinOrder] = useState('0');
   const [usageLimit, setUsageLimit] = useState('500');
   const [startDate, setStartDate] = useState(defaultRange.startDate);
@@ -106,6 +107,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
     setCode(sug.code);
     setDiscountType(sug.type);
     setDiscountValue(sug.value);
+    setMaxDiscountAmount('');
     setMinOrder(sug.minOrder);
     setUsageLimit(String(sug.limit));
     setStartDate(range.startDate);
@@ -116,6 +118,9 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
   const handleSelectType = (type) => {
     setDiscountType(type);
     setDiscountValue(type === 'PERCENT' ? '15' : '50000');
+    if (type !== 'PERCENT') {
+      setMaxDiscountAmount('');
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -168,6 +173,9 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
           code: cleanCode,
           discountType,
           discountValue: formattedValue,
+          ...(discountType === 'PERCENT' && Number(maxDiscountAmount) > 0
+            ? { max_discount_amount: Number(maxDiscountAmount) }
+            : {}),
           minOrder: formattedMinOrder,
           budget: estimatedBudget,
           usageLimit: numericLimit,
@@ -212,9 +220,10 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
           </div>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -390,6 +399,24 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
             </div>
           </div>
 
+          {discountType === 'PERCENT' && (
+            <div>
+              <label htmlFor="create-voucher-max-discount" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Giảm tối đa (₫) (tùy chọn)
+              </label>
+              <input
+                id="create-voucher-max-discount"
+                type="number"
+                min="0"
+                step="10000"
+                value={maxDiscountAmount}
+                onChange={(e) => setMaxDiscountAmount(e.target.value)}
+                placeholder="VD: 100000 (để trống nếu không giới hạn)"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-[#4F46E5] text-xs bg-white"
+              />
+            </div>
+          )}
+
           {/* 5. LƯỢT DÙNG & THỜI GIAN ÁP DỤNG */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div>
@@ -468,7 +495,7 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
 
           {notification && (
             <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-[#4F46E5] font-semibold text-center text-[12px] animate-in fade-in flex items-center justify-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 shrink-0 text-[#4F46E5] animate-spin" aria-hidden="true" />
               <span>{notification}</span>
             </div>
           )}

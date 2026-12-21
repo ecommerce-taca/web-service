@@ -6,6 +6,7 @@
  */
 
 import { formatPhoneDisplay } from '../../../../../shared/utils/phone';
+import { lookupBusinessError } from '../../../../../shared/utils/error-registry';
 import {
   isPendingPaymentStatus,
   isDeliveredStatus,
@@ -49,6 +50,7 @@ export const REVIEW_COMMENT_MAX_LENGTH = 5000;
 
 const VOUCHER_INELIGIBLE_LABELS = Object.freeze({
   EXPIRED: 'Mã giảm giá đã hết hạn',
+  NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng',
   MIN_ORDER_NOT_MET: 'Chưa đạt giá trị đơn hàng tối thiểu',
   USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng',
   SCOPE_MISMATCH: 'Không áp dụng cho cửa hàng/sản phẩm trong đơn này',
@@ -93,11 +95,18 @@ export const buildCheckoutPreviewBody = ({
   addressId,
   voucherIds = [],
 } = {}) => {
-  const cleanItems = (Array.isArray(selectedItemIds) ? selectedItemIds : [])
-    .map((id) => String(id || '').trim())
-    .filter(Boolean);
+  const cleanItems = Array.from(
+    new Set(
+      (Array.isArray(selectedItemIds) ? selectedItemIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  );
   if (cleanItems.length === 0) {
     throw new Error('Vui lòng chọn ít nhất 1 sản phẩm để xem trước thanh toán.');
+  }
+  if (cleanItems.length > 100) {
+    throw new Error('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
   }
 
   return {
@@ -124,14 +133,21 @@ export const buildCheckoutSubmitBody = ({
 } = {}) => {
   const cleanCartId = String(cartId || '').trim();
   const cleanAddressId = String(addressId || '').trim();
-  const cleanItems = (Array.isArray(selectedItemIds) ? selectedItemIds : [])
-    .map((id) => String(id || '').trim())
-    .filter(Boolean);
+  const cleanItems = Array.from(
+    new Set(
+      (Array.isArray(selectedItemIds) ? selectedItemIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  );
 
   if (!cleanCartId) throw new Error('Thiếu mã giỏ hàng (cart_id).');
   if (!cleanAddressId) throw new Error('Vui lòng chọn địa chỉ giao hàng.');
   if (cleanItems.length === 0) {
     throw new Error('Vui lòng chọn ít nhất 1 sản phẩm để đặt hàng.');
+  }
+  if (cleanItems.length > 100) {
+    throw new Error('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
   }
 
   const normalizedMethod =
@@ -183,6 +199,7 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
         orderId: String(firstOrder?.id || ''),
         orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
         amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+        expiresAt: String(result?.reservation_expires_at || ''),
       },
     };
   }
@@ -211,6 +228,7 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
         orderId: String(firstOrder?.id || ''),
         orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
         amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+        expiresAt: String(result?.reservation_expires_at || ''),
       },
     };
   }
@@ -227,30 +245,50 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
   };
 };
 
+const resolveWarningItemLabel = (warning, context = {}) => {
+  const itemId = String(warning?.item_id || warning?.itemId || '').trim();
+  const itemsById = context?.itemsById;
+  if (itemId && itemsById && typeof itemsById === 'object') {
+    const entry = itemsById instanceof Map ? itemsById.get(itemId) : itemsById[itemId];
+    const name = typeof entry === 'string' ? entry : entry?.name;
+    if (typeof name === 'string' && name.trim()) {
+      return ` "${name.trim()}"`;
+    }
+  }
+  return '';
+};
+
 /**
  * Định dạng cảnh báo từ POST /api/v1/checkout/preview (checkout.md §3.2)
  */
-export const formatCheckoutWarning = (warning) => {
+export const formatCheckoutWarning = (warning, context = {}) => {
   if (!warning) return '';
   if (typeof warning === 'string') return warning;
   const code = String(warning.code || '').trim().toUpperCase();
+  const itemLabel = resolveWarningItemLabel(warning, context);
   switch (code) {
     case 'PRICE_CHANGED': {
       const hasPrices = warning.old_price !== undefined && warning.new_price !== undefined;
       if (hasPrices) {
-        return `Giá sản phẩm vừa cập nhật từ ${formatVndSimple(warning.old_price)} sang ${formatVndSimple(warning.new_price)}.`;
+        return `Giá sản phẩm${itemLabel} vừa cập nhật từ ${formatVndSimple(warning.old_price)} sang ${formatVndSimple(warning.new_price)}.`;
       }
-      return 'Giá một số sản phẩm trong đơn vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.';
+      return itemLabel
+        ? `Giá sản phẩm${itemLabel} vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.`
+        : 'Giá một số sản phẩm trong đơn vừa thay đổi. Vui lòng kiểm tra lại tổng tiền.';
     }
     case 'STOCK_LOW': {
       const availableQty = warning.available_qty ?? warning.available ?? warning.stock;
       if (availableQty !== undefined) {
-        return `Số lượng tồn kho hiện chỉ còn ${availableQty} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
+        return `Sản phẩm${itemLabel} hiện chỉ còn ${availableQty} sản phẩm${warning.requested ? ` (bạn chọn ${warning.requested})` : ''}.`;
       }
-      return 'Một số sản phẩm trong đơn còn ít hàng trong kho.';
+      return itemLabel
+        ? `Sản phẩm${itemLabel} hiện còn ít hàng trong kho.`
+        : 'Một số sản phẩm trong đơn còn ít hàng trong kho.';
     }
     case 'ITEM_UNAVAILABLE':
-      return 'Có sản phẩm trong đơn hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.';
+      return itemLabel
+        ? `Sản phẩm${itemLabel} hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.`
+        : 'Có sản phẩm trong đơn hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.';
     case 'VOUCHER_NOT_APPLICABLE':
       return warning.voucher_code
         ? `Mã giảm giá ${warning.voucher_code} không đủ điều kiện áp dụng cho đơn hàng này.`
@@ -285,14 +323,16 @@ export const formatCheckoutSubmitError = (err, fallback = 'Không thể đặt h
     case 'INVENTORY_SKU_DISABLED':
     case 'INVENTORY_SKU_NOT_FOUND':
       return 'Phân loại sản phẩm hiện đã ngừng kinh doanh. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
-    case 'INVENTORY_RESERVATION_EXPIRED':
-    case 'CHECKOUT_RESERVATION_EXPIRED':
-      return 'Thời gian giữ hàng đã hết hạn. Vui lòng kiểm tra lại giỏ hàng và đặt lại.';
-    default:
+    default: {
+      const verifiedEntry = code ? lookupBusinessError(code) : null;
+      if (verifiedEntry?.message) {
+        return verifiedEntry.message;
+      }
       if (err?.response?.status === 409) {
         return 'Giá sản phẩm hoặc tồn kho vừa thay đổi. Vui lòng kiểm tra lại đơn hàng trước khi đặt.';
       }
       return fallback;
+    }
   }
 };
 

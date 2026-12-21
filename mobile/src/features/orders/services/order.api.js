@@ -236,7 +236,7 @@ export const orderApi = {
       const newOrder = {
         order_id: orderId,
         order_number: orderId,
-        status: isVnpay ? 'PENDING_PAYMENT' : 'CONFIRMED',
+        status: isVnpay ? 'PENDING_PAYMENT' : 'PENDING_INVENTORY',
         version: 1,
         shop_id: items[0]?.shopId || 'shop-taca-audio',
         shop_name: items[0]?.shopName || 'Taca Audio Official',

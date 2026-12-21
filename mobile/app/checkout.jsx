@@ -94,11 +94,23 @@ function CheckoutScreenContent({ userScopeKey }) {
     handlePlaceOrder,
   } = useMobileCheckout({ userScopeKey });
 
+  const itemsById = {};
+  checkoutItems.forEach((item) => {
+    const key = String(item.itemId || item.id || '').trim();
+    if (key) itemsById[key] = item;
+  });
+
   if (isLoadingCart || isLoadingAddresses) {
     return (
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
-          <Pressable onPress={() => router.back()} hitSlop={8} className="h-11 w-11 items-center justify-center">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center"
+          >
             <ChevronLeft size={22} color="#0F172A" />
           </Pressable>
           <Text className="flex-1 text-center text-base font-bold text-taca-text-main">
@@ -115,7 +127,13 @@ function CheckoutScreenContent({ userScopeKey }) {
     return (
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
-          <Pressable onPress={() => router.back()} hitSlop={8} className="h-11 w-11 items-center justify-center">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center"
+          >
             <ChevronLeft size={22} color="#0F172A" />
           </Pressable>
           <Text className="flex-1 text-center text-base font-bold text-taca-text-main">
@@ -155,7 +173,7 @@ function CheckoutScreenContent({ userScopeKey }) {
 
       <KeyboardAvoidingView
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           className="flex-1"
@@ -211,7 +229,7 @@ function CheckoutScreenContent({ userScopeKey }) {
               </Text>
               {displayTotals.warnings.map((w, idx) => (
                 <Text key={idx} className="mt-1 text-xs leading-4 text-amber-700">
-                  • {formatCheckoutWarning(w)}
+                  • {formatCheckoutWarning(w, { itemsById })}
                 </Text>
               ))}
             </View>

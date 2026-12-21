@@ -10,6 +10,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
+import { useAuth } from '../../auth/hooks/useAuth';
 import { Button, ConfirmDialog } from '@taca/ui-components';
 import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 import {
@@ -81,6 +82,7 @@ export default function CartPage() {
     deselectAll,
   } = useCart();
 
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const selectableItems = items.filter((item) => item.available !== false);
@@ -98,9 +100,11 @@ export default function CartPage() {
 
   const handleCheckout = () => {
     if (selectedItems.length > 0) {
+      const ownerKey = user?.id || user?.user_id || user?.email || null;
       saveCheckoutIntent({
         mode: CHECKOUT_INTENT_MODES.CART_CHECKOUT,
         items: selectedItems,
+        ownerKey,
       });
       navigate('/checkout');
     }

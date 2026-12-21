@@ -1,4 +1,5 @@
 import { Button } from '@taca/ui-components';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 export default function CheckoutSummarySidebar({
   items,
@@ -19,6 +20,9 @@ export default function CheckoutSummarySidebar({
   onPlaceOrder,
   formatCurrency,
 }) {
+  const liveMode = !isMockMode();
+  const isPreviewBlocked = liveMode && (previewLoading || Boolean(previewError));
+
   return (
           <div className="w-full lg:w-[380px] bg-white rounded-lg p-6 shadow-sm border border-taca-border flex flex-col flex-shrink-0">
             <div className="flex justify-between items-center mb-6">
@@ -113,6 +117,7 @@ export default function CheckoutSummarySidebar({
                 isSubmitting ||
                 Boolean(pendingPaymentNotice) ||
                 Boolean(pendingPayment?.paymentId) ||
+                isPreviewBlocked ||
                 quoteExpired ||
                 missingQuoteToken
               }
@@ -122,9 +127,11 @@ export default function CheckoutSummarySidebar({
                 ? 'Đang xử lý...'
                 : !canFetchAccountData
                   ? 'Đăng nhập để đặt hàng'
-                  : quoteExpired
-                    ? 'Báo giá đã hết hạn'
-                    : 'Đặt hàng ngay'}
+                  : liveMode && previewLoading
+                    ? 'Đang tạm tính...'
+                    : quoteExpired
+                      ? 'Báo giá đã hết hạn'
+                      : 'Đặt hàng ngay'}
             </Button>
             
             <p className="text-[11px] font-medium text-taca-text-muted text-center mt-4">

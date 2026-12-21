@@ -7,11 +7,13 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 
 const VOUCHER_REASON_LABELS = {
   EXPIRED: 'Mã giảm giá đã hết hạn sử dụng',
+  NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng',
   MIN_ORDER_NOT_MET: 'Đơn hàng chưa đạt giá trị tối thiểu',
   USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng',
   SCOPE_MISMATCH: 'Không áp dụng cho cửa hàng hoặc sản phẩm trong đơn này',
   ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó',
   NOT_FOUND: 'Mã voucher không tồn tại trong hệ thống',
+  CART_REQUIRED: 'Vui lòng đồng bộ giỏ hàng trước khi kiểm tra mã giảm giá',
   AMBIGUOUS_CODE: 'Có nhiều shop dùng trùng mã này. Vui lòng chọn trực tiếp từ danh sách bên dưới.',
 };
 
@@ -76,7 +78,7 @@ const formatVoucherBadgeValue = (v) => {
   }
   if (v.scope === 'FREESHIP') {
     const cap = v.max_discount ?? v.value ?? v.discount_amount ?? 0;
-    return cap > 0 ? `${new Intl.NumberFormat('vi-VN').format(cap)} ₫` : 'FREE';
+    return cap > 0 ? `${new Intl.NumberFormat('vi-VN').format(cap)} ₫` : 'Miễn phí';
   }
   return `${new Intl.NumberFormat('vi-VN').format(v.value ?? v.discount_amount ?? 0)} ₫`;
 };
@@ -98,6 +100,7 @@ export default function ApplyVoucherModal({
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
+  const [degradedFreeshipFallback, setDegradedFreeshipFallback] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const [validatingCode, setValidatingCode] = useState(false);
   const [codeMessage, setCodeMessage] = useState(null);
@@ -138,6 +141,7 @@ export default function ApplyVoucherModal({
     const cached = voucherCacheRef.current.get(cacheKey);
     if (!forceRefresh && cached && Date.now() - cached.ts < 60 * 1000) {
       setVouchers(cached.items);
+      setDegradedFreeshipFallback(Boolean(cached.degradedFreeship));
       setFetchError('');
       setLoading(false);
       return;
@@ -164,8 +168,14 @@ export default function ApplyVoucherModal({
       );
       if (!isMountedRef.current || controller.signal.aborted) return;
       const list = res.data?.data || res.data || [];
+      const degradedFreeship = Boolean(res.data?.meta?.degraded_freeship_fallback);
       const normalized = Array.isArray(list) ? list.map(normalizeVoucher) : [];
-      voucherCacheRef.current.set(cacheKey, { items: normalized, ts: Date.now() });
+      voucherCacheRef.current.set(cacheKey, {
+        items: normalized,
+        degradedFreeship,
+        ts: Date.now(),
+      });
+      setDegradedFreeshipFallback(degradedFreeship);
       setVouchers(normalized);
     } catch (err) {
       if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
@@ -443,7 +453,12 @@ export default function ApplyVoucherModal({
               title="Không thể tải danh sách voucher"
               message={fetchError}
               action={(
-                <Button type="button" variant="outline" size="sm" onClick={loadActiveVouchers}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadActiveVouchers({ forceRefresh: true })}
+                >
                   Thử lại
                 </Button>
               )}
@@ -499,7 +514,7 @@ export default function ApplyVoucherModal({
                         <span className="font-extrabold text-[15px] sm:text-[16px] text-taca-sale leading-tight">
                           {formatVoucherBadgeValue(v)}
                         </span>
-                        <span className="text-[10px] font-bold text-taca-sale mt-0.5">SHOP</span>
+                        <span className="text-[10px] font-bold text-taca-sale mt-0.5">Cửa hàng</span>
                       </div>
                       
                       <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
@@ -583,7 +598,7 @@ export default function ApplyVoucherModal({
                         <span className="font-extrabold text-[15px] sm:text-[16px] text-taca-primary leading-tight">
                           {formatVoucherBadgeValue(v)}
                         </span>
-                        <span className="text-[10px] font-bold text-taca-primary mt-0.5">TACA</span>
+                        <span className="text-[10px] font-bold text-taca-primary mt-0.5">Toàn sàn</span>
                       </div>
                       
                       <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
@@ -642,7 +657,13 @@ export default function ApplyVoucherModal({
             {loading ? (
               <p className="text-[12px] text-taca-text-muted py-2">Đang tải mã giảm giá...</p>
             ) : freeshipVouchers.length === 0 ? (
-              <p className="text-[12px] text-taca-text-muted py-2">Không có mã miễn phí vận chuyển nào.</p>
+              degradedFreeshipFallback ? (
+                <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50/70 text-[12px] text-amber-800">
+                  Danh sách mã miễn phí vận chuyển đang tạm gián đoạn từ máy chủ. Bạn vẫn có thể áp dụng mã cửa hàng và mã toàn sàn bên trên.
+                </div>
+              ) : (
+                <p className="text-[12px] text-taca-text-muted py-2">Không có mã miễn phí vận chuyển nào.</p>
+              )
             ) : (
               <div className="space-y-3">
                 {freeshipVouchers.map(v => {
@@ -667,7 +688,7 @@ export default function ApplyVoucherModal({
                         <span className="font-extrabold text-[15px] sm:text-[16px] text-emerald-600 leading-tight">
                           {formatVoucherBadgeValue(v)}
                         </span>
-                        <span className="text-[10px] font-bold text-emerald-700 mt-0.5">FREESHIP</span>
+                        <span className="text-[10px] font-bold text-emerald-700 mt-0.5">Vận chuyển</span>
                       </div>
                       
                       <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
