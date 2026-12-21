@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search, RefreshCw, AlertCircle, Building2, ChevronLeft, ChevronRight, ArrowRight, X, RotateCcw } from 'lucide-react';
+import { Search, RefreshCw, AlertCircle, Building2, ChevronLeft, ChevronRight, ArrowRight, RotateCcw } from 'lucide-react';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -45,15 +45,21 @@ export default function AdminShopsPage() {
     return () => clearTimeout(timer);
   }, [queryInput]);
 
-  const loadShops = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadShops = useCallback(() => {
+    setLoading(true);
+    setError('');
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
-    setError('');
-    try {
-      const res = await adminOperationsApi.getAdminShops(
+    adminOperationsApi
+      .getAdminShops(
         {
           page,
           size: 20,
@@ -62,26 +68,27 @@ export default function AdminShopsPage() {
           q: query,
         },
         { signal: controller.signal }
-      );
-      if (controller.signal.aborted) return;
-      setItems(Array.isArray(res?.data) ? res.data : []);
-      if (res?.meta) setMeta(res.meta);
-    } catch (err) {
-      if (!isCancellation(err) && !controller.signal.aborted) {
-        setItems([]);
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách cửa hàng.'));
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [page, status, kycStatus, query]);
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setItems(Array.isArray(res?.data) ? res.data : []);
+        if (res?.meta) setMeta(res.meta);
+        setError('');
+      })
+      .catch((err) => {
+        if (!isCancellation(err) && !controller.signal.aborted) {
+          setItems([]);
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách cửa hàng.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-  useEffect(() => {
-    loadShops();
     return () => {
-      if (abortRef.current) abortRef.current.abort();
+      controller.abort();
     };
-  }, [loadShops]);
+  }, [page, status, kycStatus, query, reloadTick]);
 
   const handleReset = () => {
     setQueryInput('');

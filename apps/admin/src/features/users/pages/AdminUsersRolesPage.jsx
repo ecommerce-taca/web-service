@@ -108,15 +108,20 @@ export default function AdminUsersRolesPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const loadUsers = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadUsers = useCallback(() => {
+    setListLoading(true);
+    setErrorMessage('');
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setListLoading(true);
-    setErrorMessage('');
-    try {
-      const res = await adminOperationsApi.getAdminUsers(
+    adminOperationsApi.getAdminUsers(
         {
           page,
           size: 20,
@@ -124,33 +129,34 @@ export default function AdminUsersRolesPage() {
           q: debouncedQuery,
         },
         { signal: controller.signal }
-      );
-      if (controller.signal.aborted) return;
-      const rows = Array.isArray(res?.data) ? res.data.map(normalizeUserRow) : [];
-      setUsers(rows);
-      if (res?.meta) {
-        setMeta(res.meta);
-      } else {
-        setMeta({ page, size: 20, total: rows.length, total_pages: 1 });
-      }
-    } catch (err) {
-      if (!isCancellation(err) && !controller.signal.aborted) {
-        setUsers([]);
-        setErrorMessage(getSafeErrorMessage(err, 'Không thể tải danh sách người dùng.'));
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setListLoading(false);
-      }
-    }
-  }, [page, statusFilter, debouncedQuery]);
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const rows = Array.isArray(res?.data) ? res.data.map(normalizeUserRow) : [];
+        setUsers(rows);
+        if (res?.meta) {
+          setMeta(res.meta);
+        } else {
+          setMeta({ page, size: 20, total: rows.length, total_pages: 1 });
+        }
+        setErrorMessage('');
+      })
+      .catch((err) => {
+        if (!isCancellation(err) && !controller.signal.aborted) {
+          setUsers([]);
+          setErrorMessage(getSafeErrorMessage(err, 'Không thể tải danh sách người dùng.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setListLoading(false);
+        }
+      });
 
-  useEffect(() => {
-    loadUsers();
     return () => {
-      if (abortRef.current) abortRef.current.abort();
+      controller.abort();
     };
-  }, [loadUsers]);
+  }, [page, statusFilter, debouncedQuery, reloadTick]);
 
   useEffect(() => {
     if (!roleEditorUser) return;

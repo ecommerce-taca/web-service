@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
@@ -98,6 +98,8 @@ const getBuyerLabel = (conv, currentUserId) => {
   return 'Khách hàng Taca';
 };
 
+const EMPTY_MESSAGES = [];
+
 export default function SellerMessagesPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -134,6 +136,15 @@ export default function SellerMessagesPage() {
     []
   );
 
+  const chat = useChatRoom({
+    enabled: Boolean(currentUserId),
+    currentUserId,
+    statusFilter,
+    typeFilter,
+    searchQuery: searchTerm,
+  });
+  const messages = chat.messages ?? EMPTY_MESSAGES;
+
   // Phân tầng phím Escape: Lightbox -> Xác nhận thu hồi -> Đang sửa tin
   useEffect(() => {
     const handleEsc = (e) => {
@@ -155,7 +166,7 @@ export default function SellerMessagesPage() {
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [lightboxImageUrl, confirmDeleteId, editingMessage]);
+  }, [lightboxImageUrl, confirmDeleteId, editingMessage, chat]);
 
   useEffect(() => {
     const syncSellerUser = () => {
@@ -189,16 +200,6 @@ export default function SellerMessagesPage() {
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
-
-  const chat = useChatRoom({
-    enabled: Boolean(currentUserId),
-    currentUserId,
-    statusFilter,
-    typeFilter,
-    searchQuery: searchTerm,
-  });
-
-  const messages = useMemo(() => chat.messages || [], [chat.messages]);
 
   // Smart auto-scroll: bảo toàn vị trí khi prepend tin cũ; tự cuộn đáy khi ở gần đáy / tự gửi / mở phòng
   useEffect(() => {

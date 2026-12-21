@@ -40,37 +40,44 @@ export default function AdminOrdersPage() {
     return () => clearTimeout(timer);
   }, [queryInput]);
 
-  const loadOrders = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadOrders = useCallback(() => {
+    setLoading(true);
+    setError('');
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
-    setError('');
-    try {
-      const res = await adminOperationsApi.getAdminOrders(
+    adminOperationsApi
+      .getAdminOrders(
         { page, size: 20, status, q: query },
         { signal: controller.signal }
-      );
-      if (controller.signal.aborted) return;
-      setItems(Array.isArray(res?.data) ? res.data : []);
-      if (res?.meta) setMeta(res.meta);
-    } catch (err) {
-      if (!isCancellation(err) && !controller.signal.aborted) {
-        setItems([]);
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng.'));
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [page, status, query]);
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setItems(Array.isArray(res?.data) ? res.data : []);
+        if (res?.meta) setMeta(res.meta);
+        setError('');
+      })
+      .catch((err) => {
+        if (!isCancellation(err) && !controller.signal.aborted) {
+          setItems([]);
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách đơn hàng.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-  useEffect(() => {
-    loadOrders();
     return () => {
-      if (abortRef.current) abortRef.current.abort();
+      controller.abort();
     };
-  }, [loadOrders]);
+  }, [page, status, query, reloadTick]);
 
   const handleReset = () => {
     setQueryInput('');

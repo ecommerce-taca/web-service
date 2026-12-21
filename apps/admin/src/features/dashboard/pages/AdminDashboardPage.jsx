@@ -195,23 +195,6 @@ export default function AdminDashboardPage() {
   const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
   const currentUser = useMemo(() => getAdminUser(), []);
 
-  // Core Admin APIs (Phase 1/2)
-  const [kycPending, setKycPending] = useState(initialWidget);
-  const [productsTotal, setProductsTotal] = useState(initialWidget);
-  const [productsBlocked, setProductsBlocked] = useState(initialWidget);
-  const [financeSummary, setFinanceSummary] = useState(initialWidget);
-  const [searchStatus, setSearchStatus] = useState(initialWidget);
-
-  // Phase 3B Admin APIs (Users, Shops, Orders, Reviews, Shipments)
-  const [usersTotal, setUsersTotal] = useState(initialWidget);
-  const [shopsTotal, setShopsTotal] = useState(initialWidget);
-  const [ordersTotal, setOrdersTotal] = useState(initialWidget);
-  const [reviewsTotal, setReviewsTotal] = useState(initialWidget);
-  const [shipmentsTotal, setShipmentsTotal] = useState(initialWidget);
-
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
-
   const canKyc = canAccessAdminPath(currentUser, '/shops/kyc');
   const canCatalog = canAccessAdminPath(currentUser, '/products');
   const canFinance = canAccessAdminPath(currentUser, '/finance');
@@ -222,7 +205,25 @@ export default function AdminDashboardPage() {
   const canReviews = canAccessAdminPath(currentUser, '/reviews');
   const canShipments = canAccessAdminPath(currentUser, '/shipments');
 
-  const loadDashboard = useCallback(async () => {
+  // Core Admin APIs (Phase 1/2)
+  const [kycPending, setKycPending] = useState(() => (canKyc ? initialWidget() : forbiddenState('Không có quyền xem KYC.')));
+  const [productsTotal, setProductsTotal] = useState(() => (canCatalog ? initialWidget() : forbiddenState('Không có quyền xem Sản phẩm.')));
+  const [productsBlocked, setProductsBlocked] = useState(() => (canCatalog ? initialWidget() : forbiddenState('Không có quyền xem Sản phẩm.')));
+  const [financeSummary, setFinanceSummary] = useState(() => (canFinance ? initialWidget() : forbiddenState('Không có quyền xem Tài chính.')));
+  const [searchStatus, setSearchStatus] = useState(() => (canSearch ? initialWidget() : forbiddenState('Không có quyền xem Search Index.')));
+
+  // Phase 3B Admin APIs (Users, Shops, Orders, Reviews, Shipments)
+  const [usersTotal, setUsersTotal] = useState(() => (canUsers ? initialWidget() : forbiddenState('Không có quyền xem Người dùng.')));
+  const [shopsTotal, setShopsTotal] = useState(() => (canShops ? initialWidget() : forbiddenState('Không có quyền xem Cửa hàng.')));
+  const [ordersTotal, setOrdersTotal] = useState(() => (canOrders ? initialWidget() : forbiddenState('Không có quyền xem Đơn hàng.')));
+  const [reviewsTotal, setReviewsTotal] = useState(() => (canReviews ? initialWidget() : forbiddenState('Không có quyền xem Đánh giá.')));
+  const [shipmentsTotal, setShipmentsTotal] = useState(() => (canShipments ? initialWidget() : forbiddenState('Không có quyền xem Vận đơn.')));
+
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadDashboard = useCallback(() => {
     setRefreshing(true);
     setKycPending(canKyc ? initialWidget() : forbiddenState('Không có quyền xem KYC.'));
     setProductsTotal(canCatalog ? initialWidget() : forbiddenState('Không có quyền xem Sản phẩm.'));
@@ -235,14 +236,18 @@ export default function AdminDashboardPage() {
     setOrdersTotal(canOrders ? initialWidget() : forbiddenState('Không có quyền xem Đơn hàng.'));
     setReviewsTotal(canReviews ? initialWidget() : forbiddenState('Không có quyền xem Đánh giá.'));
     setShipmentsTotal(canShipments ? initialWidget() : forbiddenState('Không có quyền xem Vận đơn.'));
+    setReloadTick((t) => t + 1);
+  }, [canKyc, canCatalog, canFinance, canSearch, canUsers, canShops, canOrders, canReviews, canShipments]);
 
+  useEffect(() => {
+    let active = true;
     const tasks = [];
 
     if (canKyc) {
       tasks.push(
         getKycQueue({ status: 'PENDING', page: 1, size: 1 })
-          .then((res) => setKycPending(extractTotalFromResponse(res)))
-          .catch((err) => setKycPending({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setKycPending(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setKycPending({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -250,15 +255,15 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminCatalogApi
           .getAdminProducts({ page: 1, size: 1 })
-          .then((res) => setProductsTotal(extractTotalFromResponse(res)))
-          .catch((err) => setProductsTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setProductsTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setProductsTotal({ loading: false, data: null, error: extractError(err) }); })
       );
 
       tasks.push(
         adminCatalogApi
           .getAdminProducts({ status: 'BLOCKED', page: 1, size: 1 })
-          .then((res) => setProductsBlocked(extractTotalFromResponse(res)))
-          .catch((err) => setProductsBlocked({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setProductsBlocked(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setProductsBlocked({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -267,6 +272,7 @@ export default function AdminDashboardPage() {
         adminFinanceApi
           .getFinanceSummary()
           .then((res) => {
+            if (!active) return;
             const payload = res?.data ?? res;
             setFinanceSummary({
               loading: false,
@@ -274,7 +280,7 @@ export default function AdminDashboardPage() {
               error: null,
             });
           })
-          .catch((err) => setFinanceSummary({ loading: false, data: null, error: extractError(err) }))
+          .catch((err) => { if (active) setFinanceSummary({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -283,6 +289,7 @@ export default function AdminDashboardPage() {
         adminSearchApi
           .getSearchStatus()
           .then((res) => {
+            if (!active) return;
             const payload = res?.data ?? res;
             setSearchStatus({
               loading: false,
@@ -290,7 +297,7 @@ export default function AdminDashboardPage() {
               error: null,
             });
           })
-          .catch((err) => setSearchStatus({ loading: false, data: null, error: extractError(err) }))
+          .catch((err) => { if (active) setSearchStatus({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -299,8 +306,8 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminOperationsApi
           .getAdminUsers({ page: 1, size: 1 })
-          .then((res) => setUsersTotal(extractTotalFromResponse(res)))
-          .catch((err) => setUsersTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setUsersTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setUsersTotal({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -308,8 +315,8 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminOperationsApi
           .getAdminShops({ page: 1, size: 1 })
-          .then((res) => setShopsTotal(extractTotalFromResponse(res)))
-          .catch((err) => setShopsTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setShopsTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setShopsTotal({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -317,8 +324,8 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminOperationsApi
           .getAdminOrders({ page: 1, size: 1 })
-          .then((res) => setOrdersTotal(extractTotalFromResponse(res)))
-          .catch((err) => setOrdersTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setOrdersTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setOrdersTotal({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -326,8 +333,8 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminOperationsApi
           .getAdminReviews({ page: 1, size: 1 })
-          .then((res) => setReviewsTotal(extractTotalFromResponse(res)))
-          .catch((err) => setReviewsTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setReviewsTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setReviewsTotal({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
@@ -335,19 +342,22 @@ export default function AdminDashboardPage() {
       tasks.push(
         adminOperationsApi
           .getAdminShipments({ page: 1, size: 1 })
-          .then((res) => setShipmentsTotal(extractTotalFromResponse(res)))
-          .catch((err) => setShipmentsTotal({ loading: false, data: null, error: extractError(err) }))
+          .then((res) => { if (active) setShipmentsTotal(extractTotalFromResponse(res)); })
+          .catch((err) => { if (active) setShipmentsTotal({ loading: false, data: null, error: extractError(err) }); })
       );
     }
 
-    await Promise.allSettled(tasks);
-    setLastUpdated(new Date());
-    setRefreshing(false);
-  }, [canKyc, canCatalog, canFinance, canSearch, canUsers, canShops, canOrders, canReviews, canShipments]);
+    Promise.allSettled(tasks).then(() => {
+      if (active) {
+        setLastUpdated(new Date());
+        setRefreshing(false);
+      }
+    });
 
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    return () => {
+      active = false;
+    };
+  }, [canKyc, canCatalog, canFinance, canSearch, canUsers, canShops, canOrders, canReviews, canShipments, reloadTick]);
 
   return (
     <div className="space-y-6">

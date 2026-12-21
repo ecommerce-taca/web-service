@@ -30,37 +30,44 @@ export default function AdminReviewsPage() {
     return () => clearTimeout(timer);
   }, [queryInput]);
 
-  const loadReviews = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadReviews = useCallback(() => {
+    setLoading(true);
+    setError('');
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
-    setError('');
-    try {
-      const res = await adminOperationsApi.getAdminReviews(
+    adminOperationsApi
+      .getAdminReviews(
         { page, size: 20, status, rating, q: query },
         { signal: controller.signal }
-      );
-      if (controller.signal.aborted) return;
-      setItems(Array.isArray(res?.data) ? res.data : []);
-      if (res?.meta) setMeta(res.meta);
-    } catch (err) {
-      if (!isCancellation(err) && !controller.signal.aborted) {
-        setItems([]);
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách đánh giá.'));
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [page, status, rating, query]);
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setItems(Array.isArray(res?.data) ? res.data : []);
+        if (res?.meta) setMeta(res.meta);
+        setError('');
+      })
+      .catch((err) => {
+        if (!isCancellation(err) && !controller.signal.aborted) {
+          setItems([]);
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách đánh giá.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-  useEffect(() => {
-    loadReviews();
     return () => {
-      if (abortRef.current) abortRef.current.abort();
+      controller.abort();
     };
-  }, [loadReviews]);
+  }, [page, status, rating, query, reloadTick]);
 
   const handleReset = () => {
     setQueryInput('');
