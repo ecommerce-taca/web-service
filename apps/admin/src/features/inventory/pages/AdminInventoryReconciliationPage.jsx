@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Boxes,
   ShieldCheck,
@@ -10,6 +10,8 @@ import {
   Info,
   Search,
   X,
+  Copy,
+  Check,
 } from 'lucide-react';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
@@ -23,6 +25,12 @@ import {
 } from '../../../services/admin-auth.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+
+const shortUuid = (id) => {
+  const str = String(id || '').trim();
+  if (str.length <= 14) return str || '—';
+  return `${str.slice(0, 8)}…${str.slice(-4)}`;
+};
 
 const FALLBACK_MOCK_SHOP_NAMES = {
   '01912f31-7a1b-7c12-9c55-8b1c34a6d921': 'Taca Apple Flagship Store',
@@ -47,7 +55,11 @@ const FALLBACK_MOCK_SKU_NAMES = {
 export default function AdminInventoryReconciliationPage() {
   const [stepUpToken, setStepUpToken] = useState(() => (isMockMode() ? 'mock-stepup-token' : ''));
   const [stepUpVerified, setStepUpVerified] = useState(() => isMockMode());
+  const [skipAlreadyVerified, setSkipAlreadyVerified] = useState(false);
   const [isMfaModalOpen, setIsMfaModalOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState('');
+  const [authEpoch, setAuthEpoch] = useState(0);
+  const copyTimerRef = useRef(null);
   const hasStepUpAccess = Boolean(stepUpToken) || stepUpVerified;
 
   const [items, setItems] = useState([]);
@@ -69,6 +81,44 @@ export default function AdminInventoryReconciliationPage() {
   const [size, setSize] = useState(20);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  useEffect(() => {
+    const handleLogout = () => {
+      setStepUpToken(isMockMode() ? 'mock-stepup-token' : '');
+      setStepUpVerified(isMockMode());
+      setSkipAlreadyVerified(false);
+      setItems([]);
+      setMeta({ page: 1, size: 20, total: 0, total_pages: 0 });
+      setShopDirectory(isMockMode() ? { ...FALLBACK_MOCK_SHOP_NAMES } : {});
+      setSkuDirectory(isMockMode() ? { ...FALLBACK_MOCK_SKU_NAMES } : {});
+      setError(null);
+      setAuthEpoch((e) => e + 1);
+    };
+    const handleLogin = () => {
+      setSkipAlreadyVerified(false);
+      setAuthEpoch((e) => e + 1);
+      setRefreshTick((t) => t + 1);
+    };
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('auth:login', handleLogin);
+    return () => {
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('auth:login', handleLogin);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyText = useCallback(async (text) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(String(text));
+      setCopiedId(String(text));
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(''), 1800);
+    } catch {
+      // Clipboard API không khả dụng trên ngữ cảnh không bảo mật
+    }
+  }, []);
+
   // Kiểm tra nhanh phiên Step-Up hiện tại lúc mount để tự mở khóa nếu Admin đã xác thực 2FA trước đó
   useEffect(() => {
     if (isMockMode()) return undefined;
@@ -87,20 +137,25 @@ export default function AdminInventoryReconciliationPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [authEpoch]);
 
   // Load Shop & SKU names from KYC (APPROVED) + Catalog (chỉ gọi các endpoint mà vai trò hiện tại có quyền để tránh 403)
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
     const adminUser = getAdminUser();
     const canReadKyc = isMockMode() || canAccessAdminPath(adminUser, '/shops/kyc');
     const canReadProducts = isMockMode() || canAccessAdminPath(adminUser, '/products');
 
     Promise.allSettled([
-      canReadKyc ? getKycQueue({ status: 'APPROVED', size: 100 }) : Promise.resolve(null),
-      canReadProducts ? adminCatalogApi.getAdminProducts({ page: 1, size: 100 }) : Promise.resolve(null),
+      canReadKyc
+        ? getKycQueue({ status: 'APPROVED', size: 100 }, { signal: controller.signal })
+        : Promise.resolve(null),
+      canReadProducts
+        ? adminCatalogApi.getAdminProducts({ page: 1, size: 100, signal: controller.signal })
+        : Promise.resolve(null),
     ]).then(([kycRes, prodRes]) => {
-      if (!isMounted) return;
+      if (!isMounted || controller.signal.aborted) return;
       const nextShops = isMockMode() ? { ...FALLBACK_MOCK_SHOP_NAMES } : {};
       const nextSkus = isMockMode() ? { ...FALLBACK_MOCK_SKU_NAMES } : {};
 
@@ -135,8 +190,9 @@ export default function AdminInventoryReconciliationPage() {
     });
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [authEpoch]);
 
   const shopOptions = useMemo(() => {
     const map = new Map();
@@ -171,7 +227,6 @@ export default function AdminInventoryReconciliationPage() {
         return;
       }
       if (dateValidationError) {
-        setError(dateValidationError);
         setLoading(false);
         return;
       }
@@ -203,6 +258,9 @@ export default function AdminInventoryReconciliationPage() {
       } catch (err) {
         if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
         if (err?.requiresMfa) {
+          if (stepUpVerified && !stepUpToken) {
+            setSkipAlreadyVerified(true);
+          }
           setStepUpToken('');
           setStepUpVerified(false);
         }
@@ -256,17 +314,19 @@ export default function AdminInventoryReconciliationPage() {
   }, [items, keyword, shopDirectory, skuDirectory]);
 
   const matchedCount = useMemo(
-    () => displayedItems.filter((r) => r.reconciliation_status === 'MATCHED').length,
-    [displayedItems]
+    () => items.filter((r) => r.reconciliation_status === 'MATCHED').length,
+    [items]
   );
   const mismatchCount = useMemo(
-    () => displayedItems.filter((r) => r.reconciliation_status === 'MISMATCH').length,
-    [displayedItems]
+    () => items.filter((r) => r.reconciliation_status === 'MISMATCH').length,
+    [items]
   );
   const activeReservationsTotal = useMemo(
-    () => displayedItems.reduce((acc, r) => acc + (Number(r.active_reservations) || 0), 0),
-    [displayedItems]
+    () => items.reduce((acc, r) => acc + (Number(r.active_reservations) || 0), 0),
+    [items]
   );
+  const isClientTextFilterOnMultiPage =
+    Boolean(trimmedKeyword) && !serverSkuId && Number(meta.total || 0) > items.length;
 
   const handleResetFilters = () => {
     setKeyword('');
@@ -400,7 +460,7 @@ export default function AdminInventoryReconciliationPage() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] font-bold uppercase text-slate-500">
-                Lệch dữ liệu (trang này)
+                Lệch số liệu (trang này)
               </div>
               <div
                 className={`text-[22px] font-extrabold mt-1 ${
@@ -423,107 +483,135 @@ export default function AdminInventoryReconciliationPage() {
             </div>
           </div>
 
-          {/* Filter Card */}
+            {/* Filter Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-              <div className="relative lg:col-span-2">
-                <Search
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setKeyword(nextVal);
-                    if (isValidUuid(nextVal.trim()) || isValidUuid(keyword.trim())) {
-                      setPage(1);
-                    }
-                  }}
-                  placeholder="Lọc tên shop/SKU (trang hiện tại) hoặc dán UUID SKU để tìm toàn sàn..."
-                  aria-label="Lọc tên shop hoặc mã SKU trên trang hiện tại, hoặc nhập UUID SKU để tìm toàn sàn"
-                  className="w-full pl-8 pr-7 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
-                />
-                {keyword && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const wasUuid = isValidUuid(keyword.trim());
-                      setKeyword('');
-                      if (wasUuid) setPage(1);
+            <div className="p-4 sm:p-5 border-b border-slate-100 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                <div className="relative lg:col-span-2">
+                  <Search
+                    className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={keyword}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setKeyword(nextVal);
+                      if (isValidUuid(nextVal.trim()) || isValidUuid(keyword.trim())) {
+                        setPage(1);
+                      }
                     }}
-                    aria-label="Xóa từ khóa"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+                    placeholder="Lọc tên shop/SKU (trang hiện tại) hoặc dán UUID SKU để tìm toàn sàn..."
+                    aria-label="Lọc tên shop hoặc mã SKU trên trang hiện tại, hoặc nhập UUID SKU để tìm toàn sàn"
+                    className="w-full pl-8 pr-7 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                  />
+                  {keyword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const wasUuid = isValidUuid(keyword.trim());
+                        setKeyword('');
+                        if (wasUuid) setPage(1);
+                      }}
+                      aria-label="Xóa từ khóa"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-              <select
-                value={selectedShopId}
-                aria-label="Chọn gian hàng"
-                onChange={(e) => {
-                  setSelectedShopId(e.target.value);
-                  setPage(1);
-                }}
-                className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
-              >
-                <option value="">Tất cả gian hàng</option>
-                {shopOptions.map((shop) => (
-                  <option key={shop.shop_id} value={shop.shop_id}>
-                    {shop.shop_name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={statusFilter}
-                aria-label="Trạng thái đối soát"
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="MATCHED">Khớp số liệu</option>
-                <option value="MISMATCH">Lệch số liệu</option>
-              </select>
-
-              <input
-                type="datetime-local"
-                value={fromDateTime}
-                onChange={(e) => {
-                  setFromDateTime(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Từ thời điểm"
-                title="Từ thời điểm"
-                className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="datetime-local"
-                  value={toDateTime}
+                <select
+                  value={selectedShopId}
+                  aria-label="Chọn gian hàng"
                   onChange={(e) => {
-                    setToDateTime(e.target.value);
+                    setSelectedShopId(e.target.value);
                     setPage(1);
                   }}
-                  aria-label="Đến thời điểm"
-                  title="Đến thời điểm"
-                  className="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold cursor-pointer shrink-0"
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
                 >
-                  Đặt lại
-                </button>
+                  <option value="">Tất cả gian hàng</option>
+                  {shopOptions.map((shop) => (
+                    <option key={shop.shop_id} value={shop.shop_id}>
+                      {shop.shop_name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={statusFilter}
+                  aria-label="Trạng thái đối soát"
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="MATCHED">Khớp số liệu</option>
+                  <option value="MISMATCH">Lệch số liệu</option>
+                </select>
+
+                <input
+                  type="datetime-local"
+                  value={fromDateTime}
+                  onChange={(e) => {
+                    setFromDateTime(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Từ thời điểm"
+                  title="Lọc sổ biến động kho từ thời điểm này"
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-800 focus:outline-none focus:border-blue-500"
+                />
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="datetime-local"
+                    value={toDateTime}
+                    onChange={(e) => {
+                      setToDateTime(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Đến thời điểm"
+                    title="Lọc sổ biến động kho đến thời điểm này"
+                    className="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-800 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold cursor-pointer shrink-0"
+                  >
+                    Đặt lại
+                  </button>
+                </div>
               </div>
+
+              {dateValidationError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12px] font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{dateValidationError}</span>
+                </div>
+              )}
+
+              {(fromDateTime || toDateTime) && !dateValidationError && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Bộ lọc thời gian chỉ giới hạn phạm vi <strong>Biến động sổ kho</strong> trong khi{' '}
+                    <strong>Tồn hiện tại</strong> luôn là số dư lũy kế đến hiện tại. Để đối soát toàn bộ lịch sử, hãy để trống khoảng thời gian.
+                  </span>
+                </div>
+              )}
+
+              {isClientTextFilterOnMultiPage && (
+                <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-start gap-2">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Từ khóa văn bản chỉ lọc trong <strong>{items.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} dòng). Hãy chọn gian hàng ở danh sách thả xuống, tăng số dòng lên 100 hoặc dán UUID SKU để tìm toàn sàn.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Table Body */}
@@ -548,14 +636,23 @@ export default function AdminInventoryReconciliationPage() {
                   </button>
                 </div>
               ) : displayedItems.length === 0 ? (
-                <div className="p-12 text-center space-y-2">
+                <div className="p-12 text-center space-y-3">
                   <Info className="w-9 h-9 text-slate-300 mx-auto" aria-hidden="true" />
                   <p className="text-[14px] font-bold text-slate-700">
-                    Không có bản ghi đối soát nào
+                    Không có bản ghi đối soát nào phù hợp
                   </p>
-                  <p className="text-[12px] text-slate-500">
-                    Thử đổi tên shop, mã SKU hoặc trạng thái Khớp / Lệch tồn kho.
+                  <p className="text-[12px] text-slate-500 max-w-md mx-auto">
+                    {isClientTextFilterOnMultiPage
+                      ? 'Không tìm thấy kết quả trong trang hiện tại. Bạn có thể chuyển trang, tăng lên 100 dòng/trang hoặc chọn gian hàng để tìm trên toàn sàn.'
+                      : 'Thử đổi gian hàng, mã phân loại hoặc trạng thái Khớp / Lệch số liệu.'}
                   </p>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-bold cursor-pointer"
+                  >
+                    Xóa bộ lọc
+                  </button>
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse text-[12px]">
@@ -583,26 +680,58 @@ export default function AdminInventoryReconciliationPage() {
                       return (
                         <tr key={`${row.sku_id}-${row.shop_id}`} className="hover:bg-slate-50/60">
                           <td className="py-3.5 px-5">
-                            <div className="font-mono font-bold text-slate-900">
-                              {skuInfo?.seller_sku || row.sku_id}
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="font-mono font-bold text-slate-900"
+                                title={row.sku_id}
+                              >
+                                {skuInfo?.seller_sku || shortUuid(row.sku_id)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(row.sku_id)}
+                                title="Sao chép mã định danh SKU"
+                                aria-label="Sao chép mã định danh SKU"
+                                className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                              >
+                                {copiedId === row.sku_id ? (
+                                  <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                )}
+                              </button>
                             </div>
                             {skuInfo?.product_title && (
                               <div className="text-[11px] text-slate-600 line-clamp-1">
                                 {skuInfo.product_title}
                               </div>
                             )}
-                            {skuInfo?.seller_sku && (
-                              <div className="text-[10px] font-mono text-slate-400">
-                                {row.sku_id}
-                              </div>
-                            )}
+                            <div
+                              className="text-[10px] font-mono text-slate-400"
+                              title={row.sku_id}
+                            >
+                              {shortUuid(row.sku_id)}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-slate-800">
-                              {shopName || `Shop ${row.shop_id?.slice(0, 8)}...`}
+                              {shopName || `Gian hàng (${shortUuid(row.shop_id)})`}
                             </div>
-                            <div className="text-[10px] font-mono text-slate-400">
-                              {row.shop_id}
+                            <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                              <span title={row.shop_id}>{shortUuid(row.shop_id)}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(row.shop_id)}
+                                title="Sao chép mã gian hàng"
+                                aria-label="Sao chép mã gian hàng"
+                                className="p-0.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                              >
+                                {copiedId === row.shop_id ? (
+                                  <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                )}
+                              </button>
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-right font-semibold text-slate-900">
@@ -703,9 +832,11 @@ export default function AdminInventoryReconciliationPage() {
       <StepUpMfaModal
         isOpen={isMfaModalOpen}
         onClose={() => setIsMfaModalOpen(false)}
+        skipAlreadyVerified={skipAlreadyVerified}
         onSuccess={(token) => {
           setStepUpToken(token || '');
           setStepUpVerified(true);
+          if (token) setSkipAlreadyVerified(false);
           setError(null);
           setRefreshTick((t) => t + 1);
         }}

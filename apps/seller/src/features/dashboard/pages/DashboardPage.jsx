@@ -135,7 +135,7 @@ export default function DashboardPage() {
         sellerFinanceApi.getWallet(),
         getSellerOrders({ page: 1, size: 5 }),
         sellerProductApi.getProducts({ page: 1, size: 1, status: 'ACTIVE' }),
-        getSellerInventory({ page: 1, size: 50 }),
+        getSellerInventory({ page: 1, size: 100 }),
       ]);
 
       const allFailed = [revenueRes, walletRes, ordersRes, productsRes].every(
@@ -180,9 +180,15 @@ export default function DashboardPage() {
         inventoryRes.status === 'fulfilled' && Array.isArray(inventoryRes.value?.data)
           ? inventoryRes.value.data
           : [];
+      const invTotal =
+        inventoryRes.status === 'fulfilled'
+          ? Number(inventoryRes.value?.meta?.total ?? invItems.length)
+          : invItems.length;
+      const isInvSampled = invTotal > invItems.length;
       const lowStockCount = invItems.filter(
         (sku) => Boolean(sku.low_stock) || Number(sku.available_qty) === 0
       ).length;
+      const lowStockCountText = isInvSampled ? `${lowStockCount}+` : String(lowStockCount);
 
       setMetrics([
         {
@@ -203,7 +209,12 @@ export default function DashboardPage() {
           id: 'spu',
           label: 'SẢN PHẨM ĐANG BÁN',
           value: Number(activeProductsCount).toLocaleString('vi-VN'),
-          trend: lowStockCount > 0 ? `${lowStockCount} phân loại sắp hết` : 'Tồn kho ổn định',
+          trend:
+            lowStockCount > 0
+              ? `${lowStockCountText} phân loại sắp hết`
+              : isInvSampled
+                ? 'Ổn định (100 SKU đầu)'
+                : 'Tồn kho ổn định',
           isWarning: lowStockCount > 0,
         },
         {

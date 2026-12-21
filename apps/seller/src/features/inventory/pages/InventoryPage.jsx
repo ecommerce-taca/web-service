@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
@@ -11,6 +12,9 @@ import {
   ChevronRight,
   Lock,
   X,
+  Info,
+  Copy,
+  Check,
 } from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import StatusBadge from '../../../components/common/StatusBadge';
@@ -42,6 +46,8 @@ const STATUS_DISPLAY_MAP = {
 
 export default function InventoryPage() {
   const { toast } = useToast();
+  const location = useLocation();
+  const basePath = location.pathname.startsWith('/seller') ? '/seller' : '';
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(true);
@@ -56,9 +62,47 @@ export default function InventoryPage() {
   const [productDirectory, setProductDirectory] = useState(() =>
     isMockMode() ? { ...FALLBACK_PRODUCT_TITLES } : {}
   );
+  const [copiedSkuId, setCopiedSkuId] = useState('');
+  const [authEpoch, setAuthEpoch] = useState(0);
+  const copyTimerRef = useRef(null);
+  const silentRefreshRef = useRef(false);
 
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const handleLogout = () => {
+      setItems([]);
+      setMeta({ page: 1, size: 20, total: 0, total_pages: 0 });
+      setProductDirectory(isMockMode() ? { ...FALLBACK_PRODUCT_TITLES } : {});
+      setAdjustModalItem(null);
+      setError(null);
+      setAuthEpoch((e) => e + 1);
+    };
+    const handleLogin = () => {
+      setAuthEpoch((e) => e + 1);
+      setRefreshTick((t) => t + 1);
+    };
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('auth:login', handleLogin);
+    return () => {
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('auth:login', handleLogin);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopySkuCode = useCallback(async (text, key) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(String(text));
+      setCopiedSkuId(key);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedSkuId(''), 1800);
+    } catch {
+      // Clipboard API không khả dụng
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,16 +139,20 @@ export default function InventoryPage() {
       cancelled = true;
       controller.abort();
     };
-  }, []);
+  }, [authEpoch]);
 
   const trimmedSearch = searchKeyword.trim();
   const serverSkuId = isValidUuid(trimmedSearch) ? trimmedSearch : '';
 
   const fetchInventory = useCallback(
     async (signal) => {
+      const isSilent = silentRefreshRef.current;
+      silentRefreshRef.current = false;
       try {
-        setLoading(true);
-        setError(null);
+        if (!isSilent) {
+          setLoading(true);
+          setError(null);
+        }
 
         const params = { page, size };
         if (statusTab !== 'ALL') {
@@ -129,9 +177,13 @@ export default function InventoryPage() {
         );
       } catch (err) {
         if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
-        setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tồn kho.'));
+        if (!isSilent) {
+          setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tồn kho.'));
+        }
       } finally {
-        setLoading(false);
+        if (!isSilent) {
+          setLoading(false);
+        }
       }
     },
     [statusTab, page, size, selectedProductId, serverSkuId]
@@ -212,10 +264,12 @@ export default function InventoryPage() {
       prev.map((item) => {
         if (item.sku_id === updatedData.sku_id) {
           matchedSkuCode = item.seller_sku || '';
+          const nextAvailable = Number(updatedData.available_qty ?? item.available_qty ?? 0);
           return {
             ...item,
-            available_qty: updatedData.available_qty,
+            available_qty: nextAvailable,
             reserved_qty: updatedData.reserved_qty,
+            low_stock: nextAvailable <= 5,
             version: updatedData.version,
             updated_at: new Date().toISOString(),
           };
@@ -226,8 +280,12 @@ export default function InventoryPage() {
     toast.success(
       `Đã cập nhật tồn kho ${matchedSkuCode ? `SKU ${matchedSkuCode}` : 'phân loại'} → Khả dụng: ${Number(updatedData.available_qty ?? 0).toLocaleString('vi-VN')}.`
     );
+    silentRefreshRef.current = true;
     setRefreshTick((t) => t + 1);
   };
+
+  const isClientSearchOnMultiPage =
+    Boolean(trimmedSearch) && !serverSkuId && Number(meta.total || 0) > items.length;
 
   const handleResetFilters = () => {
     setStatusTab('ALL');
@@ -298,6 +356,7 @@ export default function InventoryPage() {
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={statusTab === tab.id}
                   onClick={() => {
                     setStatusTab(tab.id);
                     setPage(1);
@@ -377,6 +436,15 @@ export default function InventoryPage() {
               ))}
             </select>
           </div>
+
+          {isClientSearchOnMultiPage && (
+            <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-start gap-2">
+              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Từ khóa văn bản chỉ lọc trên <strong>{items.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} phân loại). Hãy chọn Sản phẩm ở bộ lọc bên cạnh, tăng số dòng lên 100/trang hoặc dán UUID SKU để tìm toàn kho.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Table / 4 States */}
@@ -415,8 +483,10 @@ export default function InventoryPage() {
             <div className="p-12 text-center space-y-3">
               <Package className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
               <p className="text-[14px] font-bold text-slate-800">Không có bản ghi tồn kho phù hợp</p>
-              <p className="text-[12px] text-slate-500">
-                Các SKU mới tạo trong Product Catalog sẽ xuất hiện tại đây sau khi được đồng bộ.
+              <p className="text-[12px] text-slate-500 max-w-md mx-auto">
+                {isClientSearchOnMultiPage
+                  ? 'Không có kết quả khớp từ khóa ở trang hiện tại. Thử chuyển trang, chọn 100 dòng/trang hoặc chọn sản phẩm để tìm toàn kho.'
+                  : 'Các SKU mới tạo trong mục Sản phẩm sẽ xuất hiện tại đây sau khi được đồng bộ.'}
               </p>
               <button
                 type="button"
@@ -442,21 +512,39 @@ export default function InventoryPage() {
               <tbody className="divide-y divide-slate-100">
                 {displayedItems.map((item) => {
                   const statusCfg = STATUS_DISPLAY_MAP[item.status] || {
-                    label: item.status || 'UNKNOWN',
+                    label: 'Không xác định',
                     type: 'default',
                   };
                   const isActive = item.status === 'ACTIVE';
                   const isLow = Boolean(item.low_stock);
                   const isOut = Number(item.available_qty) === 0;
+                  const displaySku = item.seller_sku || item.sku_id?.slice(0, 8) || '—';
 
                   return (
                     <tr key={item.sku_id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-3.5 px-5">
-                        <div
-                          className="font-mono font-bold text-slate-900 text-[13px]"
-                          title={item.sku_id}
-                        >
-                          {item.seller_sku || item.sku_id?.slice(0, 8) || '—'}
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="font-mono font-bold text-slate-900 text-[13px]"
+                            title={item.sku_id}
+                          >
+                            {displaySku}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopySkuCode(item.seller_sku || item.sku_id, item.sku_id)
+                            }
+                            title={`Sao chép ${item.seller_sku ? 'mã SKU' : 'UUID SKU'}`}
+                            aria-label={`Sao chép mã ${displaySku}`}
+                            className="p-1 rounded text-slate-400 hover:text-[#4F46E5] hover:bg-indigo-50 cursor-pointer"
+                          >
+                            {copiedSkuId === item.sku_id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
                         </div>
                       </td>
 
@@ -525,13 +613,21 @@ export default function InventoryPage() {
                             <span>Điều chỉnh kho</span>
                           </button>
                         ) : (
-                          <span
-                            title="Chỉ có thể điều chỉnh tồn kho cho phân loại đang ở trạng thái Đang bán"
-                            className="px-3 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
-                          >
-                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{statusCfg.label}</span>
-                          </span>
+                          <div className="inline-flex flex-col items-end gap-1">
+                            <span
+                              title="Chỉ có thể điều chỉnh tồn kho cho phân loại đang ở trạng thái Đang bán"
+                              className="px-3 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
+                            >
+                              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{statusCfg.label}</span>
+                            </span>
+                            <Link
+                              to={`${basePath}/products`}
+                              className="text-[11px] font-medium text-[#4F46E5] hover:underline no-underline"
+                            >
+                              Mở bán lại tại Sản phẩm
+                            </Link>
+                          </div>
                         )}
                       </td>
                     </tr>

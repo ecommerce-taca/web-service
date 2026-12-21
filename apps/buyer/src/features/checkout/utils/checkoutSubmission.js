@@ -819,12 +819,13 @@ export const executeCheckoutSubmit = async ({
       errCode === 'INVENTORY_STOCK_INSUFFICIENT'
     ) {
       errorMessage =
-        verifiedEntry?.message ||
         'Một hoặc nhiều sản phẩm trong đơn không còn đủ tồn kho khả dụng. Vui lòng quay lại giỏ hàng để kiểm tra và cập nhật số lượng.';
     } else if (errCode === 'INVENTORY_SKU_DISABLED' || errCode === 'INVENTORY_SKU_NOT_FOUND') {
       errorMessage =
-        verifiedEntry?.message ||
-        'Phân loại sản phẩm (SKU) hiện đã ngừng kinh doanh hoặc chưa sẵn sàng bán. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+        'Phân loại sản phẩm hiện đã ngừng kinh doanh hoặc không còn khả dụng. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+    } else if (errCode === 'INVENTORY_RESERVATION_EXPIRED') {
+      errorMessage =
+        'Thời gian giữ hàng cho phiên đặt hàng này đã hết hạn. Vui lòng kiểm tra lại giỏ hàng và đặt lại.';
     } else if (verifiedEntry?.message) {
       errorMessage = verifiedEntry.message;
     } else if (e?.response?.status === 409) {

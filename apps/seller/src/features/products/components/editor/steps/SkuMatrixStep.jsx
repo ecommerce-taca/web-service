@@ -185,17 +185,13 @@ SkuMatrixStep.propTypes = {
   skuPrefix: PropTypes.string,
   bulkPriceInput: PropTypes.string.isRequired,
   setBulkPriceInput: PropTypes.func.isRequired,
-  bulkStockInput: PropTypes.string.isRequired,
-  setBulkStockInput: PropTypes.func.isRequired,
   onApplyBulkPrice: PropTypes.func.isRequired,
-  onApplyBulkStock: PropTypes.func.isRequired,
   onToggleAllSkus: PropTypes.func.isRequired,
   onRegenerateSkus: PropTypes.func.isRequired,
   onFormatAllSkuCodes: PropTypes.func,
   combosCount: PropTypes.number.isRequired,
   onUpdateSkuCode: PropTypes.func.isRequired,
   onUpdateSkuPrice: PropTypes.func.isRequired,
-  onUpdateSkuStock: PropTypes.func.isRequired,
   onToggleSku: PropTypes.func.isRequired,
 };
 

@@ -10,6 +10,7 @@ export default function StepUpMfaModal({
   onClose,
   onSuccess,
   challengeId: externalChallengeId = '',
+  skipAlreadyVerified = false,
   title = 'Xác thực bảo mật 2 lớp (2FA)',
   description = 'Thao tác nhạy cảm yêu cầu xác thực OTP 2FA trước khi hệ thống chấp thuận yêu cầu.',
 }) {
@@ -43,6 +44,12 @@ export default function StepUpMfaModal({
           if (!isMounted) return;
           if (res?.already_verified) {
             setInitializing(false);
+            if (skipAlreadyVerified && !res?.step_up_token) {
+              setErrorMessage(
+                'Phiên xác thực 2FA hiện tại chưa được cổng dịch vụ chấp nhận cho thao tác này. Vui lòng thử lại sau ít phút hoặc đăng xuất rồi đăng nhập lại.'
+              );
+              return;
+            }
             if (onSuccessRef.current) {
               await onSuccessRef.current(res?.step_up_token || '');
             }
@@ -84,7 +91,7 @@ export default function StepUpMfaModal({
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [isOpen, externalChallengeId]);
+  }, [isOpen, externalChallengeId, skipAlreadyVerified]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -313,6 +320,7 @@ StepUpMfaModal.propTypes = {
   onClose: PropTypes.func.isRequired,
   onSuccess: PropTypes.func.isRequired,
   challengeId: PropTypes.string,
+  skipAlreadyVerified: PropTypes.bool,
   title: PropTypes.string,
   description: PropTypes.string,
 };

@@ -49,12 +49,29 @@ export function useSellerProducts({ onAuthRequired }) {
       const resMeta = res?.meta || res?.data || {};
       const total = Number(resMeta.total ?? dataItems.length) || 0;
       const totalPages = Math.max(1, Number(resMeta.total_pages) || Math.ceil(total / size) || 1);
+      let mergedInventory = [];
+      if (inventoryResult.status === 'fulfilled') {
+        const firstPageItems = Array.isArray(inventoryResult.value?.data)
+          ? inventoryResult.value.data
+          : [];
+        mergedInventory = [...firstPageItems];
+        const invTotalPages = Math.min(5, Number(inventoryResult.value?.meta?.total_pages || 1));
+        if (invTotalPages > 1) {
+          const extraPages = await Promise.allSettled(
+            Array.from({ length: invTotalPages - 1 }, (_, idx) =>
+              getSellerInventory({ page: idx + 2, size: 100 }, { signal })
+            )
+          );
+          extraPages.forEach((pRes) => {
+            if (pRes.status === 'fulfilled' && Array.isArray(pRes.value?.data)) {
+              mergedInventory.push(...pRes.value.data);
+            }
+          });
+        }
+      }
+
       setItems(dataItems);
-      setInventoryByProduct(
-        inventoryResult.status === 'fulfilled'
-          ? aggregateInventoryByProduct(inventoryResult.value?.data)
-          : new Map()
-      );
+      setInventoryByProduct(aggregateInventoryByProduct(mergedInventory));
       setMeta({ page: Number(resMeta.page) || page, size: Number(resMeta.size) || size, total, total_pages: totalPages });
     } catch (err) {
       if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;

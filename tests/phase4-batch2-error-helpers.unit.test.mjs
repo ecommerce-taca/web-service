@@ -85,7 +85,7 @@ describe('Phase 4 Batch 2 – Internal Error Helper Normalization (PH4-03)', () 
     assert.equal(sellerErr.code, 'INVENTORY_CONCURRENCY_CONFLICT');
     assert.equal(sellerErr.status, 409);
     assert.equal(sellerErr.isConcurrencyConflict, true);
-    assert.match(sellerErr.message, /xung đột version/i);
+    assert.match(sellerErr.message, /Tồn kho vừa được cập nhật/i);
 
     const adminErr = normalizeAdminInventoryError(
       makeAxiosRejection({}, 403, {
@@ -99,7 +99,7 @@ describe('Phase 4 Batch 2 – Internal Error Helper Normalization (PH4-03)', () 
     assert.equal(adminErr.code, 'INVENTORY_FORBIDDEN');
     assert.equal(adminErr.status, 403);
     assert.equal(adminErr.requiresMfa, true);
-    assert.match(adminErr.message, /Từ chối truy cập/);
+    assert.match(adminErr.message, /xác thực 2 lớp \(2FA\)/i);
   });
 
   it('never leaks raw backend or framework messages for unknown codes or plain errors', () => {
