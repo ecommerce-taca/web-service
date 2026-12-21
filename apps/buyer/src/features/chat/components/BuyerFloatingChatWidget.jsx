@@ -19,6 +19,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useToast } from '@taca/ui-components';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useBuyerChat } from '../hooks/useBuyerChat';
 import {
@@ -93,6 +94,7 @@ const renderDeliveryTick = (status) => {
 export default function BuyerFloatingChatWidget() {
   const navigate = useNavigate();
   const { user, openAuthModal } = useAuth();
+  const { toast } = useToast();
   const chat = useBuyerChat();
 
   const [draftText, setDraftText] = useState('');
@@ -335,9 +337,22 @@ export default function BuyerFloatingChatWidget() {
     }
   };
 
+  const isDeletingMsg = (messageId) => Boolean(chat.isDeletingMessage?.(messageId));
+
   const handleConfirmDelete = async (msg) => {
-    await chat.deleteMessage(msg);
-    setConfirmDeleteId(null);
+    const msgId = msg?.message_id;
+    if (!msgId || isDeletingMsg(msgId)) return;
+    let errMsg = '';
+    const deleted = await chat.deleteMessage(msg, {
+      onError: (message) => {
+        errMsg = message;
+      },
+    });
+    if (deleted) {
+      setConfirmDeleteId((prev) => (prev === msgId ? null : prev));
+    } else if (errMsg) {
+      toast?.error?.(errMsg);
+    }
   };
 
   const readOnlyMeta = getConversationReadOnlyMeta(activeConversation?.status);
@@ -764,50 +779,61 @@ export default function BuyerFloatingChatWidget() {
                                 </div>
                               </div>
 
-                              {isMine && !msg.deleted && !isEditingThis && (
-                                <div className="mt-0.5 flex items-center gap-1.5 px-1">
-                                  {editable && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingMessage(msg);
-                                        setEditDraft(msg.body || '');
-                                      }}
-                                      className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-taca-primary hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Edit3 className="w-3 h-3" aria-hidden="true" />
-                                      Sửa
-                                    </button>
-                                  )}
-                                  {confirmDeleteId === msg.message_id ? (
-                                    <span className="inline-flex items-center gap-1.5 text-[11px]">
+                              {isMine && !msg.deleted && !isEditingThis && (() => {
+                                const deletingThis = isDeletingMsg(msg.message_id);
+                                return (
+                                  <div className="mt-0.5 flex items-center gap-1.5 px-1">
+                                    {editable && (
                                       <button
                                         type="button"
-                                        onClick={() => handleConfirmDelete(msg)}
-                                        className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                                        disabled={deletingThis}
+                                        onClick={() => {
+                                          setEditingMessage(msg);
+                                          setEditDraft(msg.body || '');
+                                        }}
+                                        className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-taca-primary hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                       >
-                                        Xác nhận thu hồi
+                                        <Edit3 className="w-3 h-3" aria-hidden="true" />
+                                        Sửa
                                       </button>
+                                    )}
+                                    {confirmDeleteId === msg.message_id ? (
+                                      <span className="inline-flex items-center gap-1.5 text-[11px]">
+                                        <button
+                                          type="button"
+                                          disabled={deletingThis}
+                                          aria-busy={deletingThis || undefined}
+                                          onClick={() => handleConfirmDelete(msg)}
+                                          className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                                        >
+                                          {deletingThis && (
+                                            <Loader2 className="w-3 h-3 animate-spin shrink-0" aria-hidden="true" />
+                                          )}
+                                          <span>{deletingThis ? 'Đang thu hồi...' : 'Xác nhận thu hồi'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={deletingThis}
+                                          onClick={() => setConfirmDeleteId(null)}
+                                          className="px-1.5 py-0.5 rounded text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                        >
+                                          Hủy
+                                        </button>
+                                      </span>
+                                    ) : (
                                       <button
                                         type="button"
-                                        onClick={() => setConfirmDeleteId(null)}
-                                        className="px-1.5 py-0.5 rounded text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                        disabled={deletingThis}
+                                        onClick={() => setConfirmDeleteId(msg.message_id)}
+                                        className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                       >
-                                        Hủy
+                                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                        Thu hồi
                                       </button>
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteId(msg.message_id)}
-                                      className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                      Thu hồi
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         );
