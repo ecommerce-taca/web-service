@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  ArrowDown,
   Check,
   CheckCheck,
   ChevronLeft,
   Edit3,
+  ExternalLink,
   FileText,
   Loader2,
   MessageCircle,
@@ -13,17 +16,45 @@ import {
   Send,
   Trash2,
   User,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useChatRoom } from '../../../../../../shared/utils/useChatRoom';
+import {
+  MESSAGE_MAX_ATTACHMENTS,
+  MESSAGE_MAX_BODY_LENGTH,
+  formatAttachmentMeta,
+  formatMessageDateSeparator,
+  formatMessageFullDateTime,
+  formatMessageTime,
+  getConversationContextPrefix,
+  getConversationReadOnlyMeta,
+  getMessageDateKey,
+} from '../../../../../../shared/utils/message.api';
 import { getSellerUser } from '../../../services/seller-auth.api';
 
-const formatShortTime = (iso) => {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
+const resolveSellerContextHref = (context) => {
+  switch (String(context?.type || '').toUpperCase()) {
+    case 'ORDER':
+      return '../orders';
+    case 'PRODUCT':
+      return '../products';
+    default:
+      return null;
+  }
+};
+
+const revokeBlobPreview = (att) => {
+  if (
+    att?.localPreviewUrl &&
+    typeof URL !== 'undefined' &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
+    try {
+      URL.revokeObjectURL(att.localPreviewUrl);
+    } catch {
+      // ignore
+    }
   }
 };
 
@@ -67,7 +98,8 @@ const getBuyerLabel = (conv, currentUserId) => {
 };
 
 export default function SellerMessagesPage() {
-  const sellerUser = getSellerUser();
+  const navigate = useNavigate();
+  const [sellerUser, setSellerUser] = useState(() => getSellerUser());
   const currentUserId = sellerUser?.id || sellerUser?.user_id || null;
 
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -78,25 +110,135 @@ export default function SellerMessagesPage() {
   const [editingMessage, setEditingMessage] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState('');
+  const [isScrolledUp, setIsScrolledUp] = useState(false);
 
   const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
+  const scrollContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
-  const lastTypingSentRef = useRef(0);
+  const isNearBottomRef = useRef(true);
+  const prevScrollMetaRef = useRef({ convId: null, firstId: null, lastId: null, prevHeight: 0 });
+  const pendingAttachmentsRef = useRef(pendingAttachments);
+
+  useEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments;
+  }, [pendingAttachments]);
+
+  useEffect(
+    () => () => {
+      pendingAttachmentsRef.current.forEach(revokeBlobPreview);
+    },
+    []
+  );
+
+  // Phân tầng phím Escape: Lightbox -> Xác nhận thu hồi -> Đang sửa tin
+  useEffect(() => {
+    const handleEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxImageUrl) {
+        setLightboxImageUrl('');
+        return;
+      }
+      if (confirmDeleteId) {
+        setConfirmDeleteId(null);
+        return;
+      }
+      if (editingMessage) {
+        setEditingMessage(null);
+        setEditDraft('');
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [lightboxImageUrl, confirmDeleteId, editingMessage]);
+
+  useEffect(() => {
+    const syncSellerUser = () => {
+      const nextUser = getSellerUser();
+      setSellerUser((prev) => {
+        const prevId = prev?.id || prev?.user_id || null;
+        const nextId = nextUser?.id || nextUser?.user_id || null;
+        if (prevId !== nextId) {
+          pendingAttachmentsRef.current.forEach(revokeBlobPreview);
+          setDraftText('');
+          setPendingAttachments([]);
+          setEditingMessage(null);
+          setEditDraft('');
+          setConfirmDeleteId(null);
+          setSearchTerm('');
+        }
+        return nextUser;
+      });
+    };
+    const handleStorage = (evt) => {
+      if (!evt.key || evt.key === 'taca_user' || evt.key === 'taca_access_token') {
+        syncSellerUser();
+      }
+    };
+    window.addEventListener('auth:login', syncSellerUser);
+    window.addEventListener('auth:logout', syncSellerUser);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('auth:login', syncSellerUser);
+      window.removeEventListener('auth:logout', syncSellerUser);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   const chat = useChatRoom({
     enabled: Boolean(currentUserId),
     currentUserId,
     statusFilter,
     typeFilter,
+    searchQuery: searchTerm,
   });
 
   const messages = useMemo(() => chat.messages || [], [chat.messages]);
 
+  // Smart auto-scroll: bảo toàn vị trí khi prepend tin cũ; tự cuộn đáy khi ở gần đáy / tự gửi / mở phòng
   useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const convId = chat.activeConversationId || null;
+    const firstId = messages[0]?.message_id || messages[0]?.client_message_id || null;
+    const lastMsg = messages[messages.length - 1] || null;
+    const lastId = lastMsg?.message_id || lastMsg?.client_message_id || null;
+    const prev = prevScrollMetaRef.current;
+
+    const switchedConv = prev.convId !== convId;
+    const prependedOlder =
+      !switchedConv &&
+      prev.firstId &&
+      firstId &&
+      prev.firstId !== firstId &&
+      prev.lastId === lastId &&
+      prev.prevHeight > 0;
+    const appendedNew = !switchedConv && prev.lastId !== lastId && Boolean(lastId);
+
+    if (prependedOlder) {
+      const delta = container.scrollHeight - prev.prevHeight;
+      if (delta > 0) {
+        container.scrollTop += delta;
+      }
+    } else if (
+      switchedConv ||
+      (appendedNew &&
+        (isNearBottomRef.current ||
+          String(lastMsg?.sender_user_id) === String(currentUserId)))
+    ) {
+      container.scrollTop = container.scrollHeight;
+      isNearBottomRef.current = true;
     }
-  }, [messages.length, chat.activeConversationId]);
+
+    prevScrollMetaRef.current = {
+      convId,
+      firstId,
+      lastId,
+      prevHeight: container.scrollHeight,
+    };
+  }, [messages, chat.activeConversationId, currentUserId]);
 
   const filteredConversations = (chat.conversations || []).filter((c) => {
     const q = searchTerm.trim().toLowerCase();
@@ -107,21 +249,64 @@ export default function SellerMessagesPage() {
     return label.includes(q) || preview.includes(q) || ctx.includes(q);
   });
 
-  const handleDraftChange = (val) => {
-    setDraftText(val);
-    const now = Date.now();
-    if (val.trim() && now - lastTypingSentRef.current > 2500) {
-      lastTypingSentRef.current = now;
-      chat.notifyTyping(true);
+  const handleMessagesScroll = () => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
+    const nearBottom = distanceFromBottom <= 120;
+    isNearBottomRef.current = nearBottom;
+    setIsScrolledUp(!nearBottom);
+  };
+
+  const scrollToBottom = () => {
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      isNearBottomRef.current = true;
+      setIsScrolledUp(false);
     }
+  };
+
+  const handleLoadOlderClick = () => {
+    const container = scrollContainerRef.current;
+    if (container) {
+      prevScrollMetaRef.current = {
+        ...prevScrollMetaRef.current,
+        prevHeight: container.scrollHeight,
+      };
+    }
+    chat.loadOlderMessages();
+  };
+
+  const resizeTextarea = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+  };
+
+  const handleDraftChange = (val, targetEl) => {
+    setDraftText(val);
+    if (targetEl) resizeTextarea(targetEl);
+    chat.notifyTyping(Boolean(val.trim()));
   };
 
   const handlePickAttachment = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS) {
+      chat.setActionError(`Mỗi tin nhắn chỉ được đính kèm tối đa ${MESSAGE_MAX_ATTACHMENTS} tệp.`);
+      return;
+    }
     const uploaded = await chat.uploadAttachment(file);
     if (uploaded?.attachment_id) {
+      const localPreviewUrl =
+        String(uploaded.content_type || file.type || '').startsWith('image/') &&
+        typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(file)
+          : '';
       setPendingAttachments((prev) => [
         ...prev,
         {
@@ -129,17 +314,30 @@ export default function SellerMessagesPage() {
           name: file.name,
           content_type: uploaded.content_type,
           url: uploaded.url,
+          localPreviewUrl,
         },
       ]);
     }
   };
 
+  const handleRemovePendingAttachment = (attachmentId) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((item) => item.attachment_id === attachmentId);
+      if (target) revokeBlobPreview(target);
+      return prev.filter((item) => item.attachment_id !== attachmentId);
+    });
+  };
+
   const handleSelectConversation = (convId) => {
+    pendingAttachmentsRef.current.forEach(revokeBlobPreview);
     setDraftText('');
     setPendingAttachments([]);
     setEditingMessage(null);
     setEditDraft('');
     setConfirmDeleteId(null);
+    setIsScrolledUp(false);
+    isNearBottomRef.current = true;
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
     chat.setActionError('');
     chat.setActiveConversationId(convId);
   };
@@ -155,8 +353,10 @@ export default function SellerMessagesPage() {
       attachmentIds: pendingAttachments.map((a) => a.attachment_id),
     });
     if (sent) {
+      pendingAttachments.forEach(revokeBlobPreview);
       setDraftText('');
       setPendingAttachments([]);
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
       chat.notifyTyping(false);
     }
   };
@@ -171,8 +371,11 @@ export default function SellerMessagesPage() {
   };
 
   const activeConv = chat.activeConversation;
-  const isReadOnly = Boolean(activeConv?.status) && activeConv.status !== 'ACTIVE';
-  const readOnlyLabel = activeConv?.status === 'BLOCKED' ? 'Đã bị khóa' : 'Đã đóng';
+  const readOnlyMeta = getConversationReadOnlyMeta(activeConv?.status);
+  const isReadOnly = readOnlyMeta.isReadOnly;
+  const readOnlyLabel = readOnlyMeta.badge;
+  const activeContextPrefix = getConversationContextPrefix(activeConv?.context?.type);
+  const activeContextHref = resolveSellerContextHref(activeConv?.context);
 
   return (
     <div className="space-y-4">
@@ -229,8 +432,18 @@ export default function SellerMessagesPage() {
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Tìm khách hàng hoặc mã đơn..."
                 aria-label="Tìm cuộc trò chuyện"
-                className="w-full pl-9 pr-3 py-2 text-[12px] border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 bg-slate-50"
+                className="w-full pl-9 pr-8 py-2 text-[12px] border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 bg-slate-50"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -260,6 +473,7 @@ export default function SellerMessagesPage() {
               >
                 <option value="ALL">Mọi trạng thái</option>
                 <option value="ACTIVE">Đang mở</option>
+                <option value="ARCHIVED">Đã lưu trữ</option>
                 <option value="CLOSED">Đã đóng</option>
                 <option value="BLOCKED">Đã khóa</option>
               </select>
@@ -283,8 +497,21 @@ export default function SellerMessagesPage() {
                 </button>
               </div>
             ) : filteredConversations.length === 0 ? (
-              <div className="p-8 text-center text-[12px] text-slate-400">
-                Chưa có khách hàng nào nhắn tin cho gian hàng.
+              <div className="p-8 text-center space-y-2">
+                <p className="text-[12px] text-slate-500 m-0">
+                  {searchTerm.trim()
+                    ? 'Không tìm thấy cuộc trò chuyện phù hợp.'
+                    : 'Chưa có khách hàng nào nhắn tin cho gian hàng.'}
+                </p>
+                {searchTerm.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Xóa tìm kiếm
+                  </button>
+                )}
               </div>
             ) : (
               filteredConversations.map((conv) => {
@@ -320,7 +547,7 @@ export default function SellerMessagesPage() {
                         {conv.last_message?.preview || 'Chưa có tin nhắn'}
                       </p>
                       <span className="text-[10px] text-slate-400 shrink-0">
-                        {formatShortTime(conv.last_message?.created_at)}
+                        {formatMessageTime(conv.last_message?.created_at)}
                       </span>
                     </div>
                   </button>
@@ -359,11 +586,25 @@ export default function SellerMessagesPage() {
                     <div className="text-[14px] font-bold text-slate-900 truncate">
                       {getBuyerLabel(activeConv, currentUserId)}
                     </div>
-                    {activeConv.context?.label && (
-                      <div className="text-[12px] text-indigo-600 truncate">
-                        Ngữ cảnh ({activeConv.context.type}): {activeConv.context.label}
-                      </div>
-                    )}
+                    {activeConv.context?.label &&
+                      (activeContextHref ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(activeContextHref)}
+                          className="inline-flex items-center gap-1 max-w-full text-[12px] text-indigo-600 hover:underline cursor-pointer truncate bg-transparent border-0 p-0"
+                        >
+                          <span className="truncate">
+                            {activeContextPrefix ? `${activeContextPrefix}: ` : ''}
+                            {activeConv.context.label}
+                          </span>
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <div className="text-[12px] text-indigo-600 truncate">
+                          {activeContextPrefix ? `${activeContextPrefix}: ` : ''}
+                          {activeConv.context.label}
+                        </div>
+                      ))}
                   </div>
                 </div>
                 {isReadOnly && (
@@ -373,19 +614,40 @@ export default function SellerMessagesPage() {
                 )}
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40">
-                {chat.hasMoreOlder && (
-                  <div className="text-center">
-                    <button
-                      type="button"
-                      onClick={chat.loadOlderMessages}
-                      disabled={chat.loadingOlder}
-                      className="px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
-                    >
-                      {chat.loadingOlder ? 'Đang tải...' : 'Tải tin nhắn cũ hơn'}
-                    </button>
-                  </div>
-                )}
+              {chat.isLiveRealtime && chat.wsStatus === 'disconnected' && (
+                <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-[12px] text-amber-800 shrink-0">
+                  <span className="inline-flex items-center gap-1.5">
+                    <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Mất kết nối trực tuyến — đang thử kết nối lại...</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => chat.reconnectRealtime?.()}
+                    className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Kết nối lại
+                  </button>
+                </div>
+              )}
+
+              <div className="relative flex-1 min-h-0 flex flex-col">
+                <div
+                  ref={scrollContainerRef}
+                  onScroll={handleMessagesScroll}
+                  className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40"
+                >
+                  {chat.hasMoreOlder && (
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={handleLoadOlderClick}
+                        disabled={chat.loadingOlder}
+                        className="px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                      >
+                        {chat.loadingOlder ? 'Đang tải...' : 'Tải tin nhắn cũ hơn'}
+                      </button>
+                    </div>
+                  )}
 
                 {chat.loadingMessages ? (
                   <div className="py-10 text-center text-[13px] text-slate-500">
@@ -407,161 +669,198 @@ export default function SellerMessagesPage() {
                     Chưa có tin nhắn nào trong cuộc trò chuyện này.
                   </div>
                 ) : (
-                  messages.map((msg) => {
+                  messages.map((msg, idx) => {
                     const isMine = String(msg.sender_user_id) === String(currentUserId);
                     const editable = chat.canEditMessage(msg);
                     const isEditingThis = editingMessage?.message_id === msg.message_id;
+                    const currentDateKey = getMessageDateKey(msg.created_at);
+                    const prevDateKey = idx > 0 ? getMessageDateKey(messages[idx - 1]?.created_at) : '';
+                    const showDateSep = Boolean(currentDateKey && currentDateKey !== prevDateKey);
 
                     return (
-                      <div
-                        key={msg.message_id || msg.client_message_id}
-                        className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                      >
-                        <div
-                          className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                            msg.deleted
-                              ? 'bg-slate-100 text-slate-400 italic border border-slate-200'
-                              : isMine
-                                ? 'bg-indigo-600 text-white rounded-br-sm'
-                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
-                          }`}
-                        >
-                          {msg.deleted ? (
-                            <span>Tin nhắn đã được thu hồi</span>
-                          ) : isEditingThis ? (
-                            <div className="space-y-2">
-                              <input
-                                type="text"
-                                value={editDraft}
-                                onChange={(e) => setEditDraft(e.target.value)}
-                                className="w-full px-2.5 py-1 rounded bg-white text-slate-900 text-[12px]"
-                              />
-                              <div className="flex justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingMessage(null)}
-                                  className="px-2 py-0.5 rounded bg-white/20 text-[11px] cursor-pointer"
-                                >
-                                  Hủy
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleSaveEdit}
-                                  className="px-2 py-0.5 rounded bg-white text-indigo-700 font-bold text-[11px] cursor-pointer"
-                                >
-                                  Lưu
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              {msg.body && (
-                                <p className="m-0 whitespace-pre-wrap break-words">{msg.body}</p>
-                              )}
-                              {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
-                                <div className="mt-2 space-y-1.5">
-                                  {msg.attachments.map((att) =>
-                                    String(att.content_type || '').startsWith('image/') ? (
-                                      <a
-                                        key={att.attachment_id}
-                                        href={att.url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="block"
-                                      >
-                                        <img
-                                          src={att.url}
-                                          alt="Ảnh đính kèm"
-                                          className="max-w-[220px] max-h-[180px] rounded-lg object-cover border border-white/20"
-                                        />
-                                      </a>
-                                    ) : (
-                                      <a
-                                        key={att.attachment_id}
-                                        href={att.url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold underline ${
-                                          isMine ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-700'
-                                        }`}
-                                      >
-                                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                                        <span>Tệp đính kèm</span>
-                                      </a>
-                                    )
-                                  )}
-                                </div>
-                              )}
-                            </>
-                          )}
-
-                          <div
-                            className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
-                              isMine && !msg.deleted ? 'text-white/75' : 'text-slate-400'
-                            }`}
-                          >
-                            {msg.edited_at && !msg.deleted && <span>Đã sửa</span>}
-                            <span>{formatShortTime(msg.created_at)}</span>
-                            {isMine && !msg.deleted && renderDeliveryTick(msg.delivery_status)}
-                          </div>
-                        </div>
-
-                        {isMine && !msg.deleted && !isEditingThis && (
-                          <div className="mt-0.5 flex items-center gap-2.5 px-1">
-                            {editable && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingMessage(msg);
-                                  setEditDraft(msg.body || '');
-                                }}
-                                className="text-[11px] text-slate-400 hover:text-indigo-600 inline-flex items-center gap-0.5 cursor-pointer"
-                              >
-                                <Edit3 className="w-3 h-3" aria-hidden="true" />
-                                Sửa
-                              </button>
-                            )}
-                            {confirmDeleteId === msg.message_id ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px]">
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await chat.deleteMessage(msg);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className="text-rose-600 font-bold cursor-pointer"
-                                >
-                                  Xác nhận thu hồi
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="text-slate-400 cursor-pointer"
-                                >
-                                  Hủy
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(msg.message_id)}
-                                className="text-[11px] text-slate-400 hover:text-rose-600 inline-flex items-center gap-0.5 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                Thu hồi
-                              </button>
-                            )}
+                      <div key={msg.message_id || msg.client_message_id} className="space-y-1.5">
+                        {showDateSep && (
+                          <div className="flex items-center justify-center py-1">
+                            <span className="px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-[10px] font-semibold">
+                              {formatMessageDateSeparator(msg.created_at)}
+                            </span>
                           </div>
                         )}
+                        <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                          <div
+                            className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                              msg.deleted
+                                ? 'bg-slate-100 text-slate-400 italic border border-slate-200'
+                                : isMine
+                                  ? 'bg-indigo-600 text-white rounded-br-sm'
+                                  : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                            }`}
+                          >
+                            {msg.deleted ? (
+                              <span>Tin nhắn đã được thu hồi</span>
+                            ) : isEditingThis ? (
+                              <div className="space-y-2">
+                                <input
+                                  type="text"
+                                  value={editDraft}
+                                  onChange={(e) => setEditDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+                                      e.preventDefault();
+                                      handleSaveEdit();
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setEditingMessage(null);
+                                      setEditDraft('');
+                                    }
+                                  }}
+                                  autoFocus
+                                  className="w-full px-2.5 py-1 rounded bg-white text-slate-900 text-[12px]"
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingMessage(null);
+                                      setEditDraft('');
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-white/20 text-[11px] cursor-pointer"
+                                  >
+                                    Hủy
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleSaveEdit}
+                                    className="px-2 py-0.5 rounded bg-white text-indigo-700 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Lưu
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                {msg.body && (
+                                  <p className="m-0 whitespace-pre-wrap break-words">{msg.body}</p>
+                                )}
+                                {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                                  <div className="mt-2 space-y-1.5">
+                                    {msg.attachments.map((att) =>
+                                      String(att.content_type || '').startsWith('image/') ? (
+                                        <button
+                                          key={att.attachment_id}
+                                          type="button"
+                                          onClick={() => att.url && setLightboxImageUrl(att.url)}
+                                          aria-label="Phóng to ảnh đính kèm"
+                                          className="block p-0 border-0 bg-transparent cursor-pointer"
+                                        >
+                                          <img
+                                            src={att.url}
+                                            alt="Ảnh đính kèm"
+                                            className="max-w-[220px] max-h-[180px] rounded-lg object-cover border border-white/20 hover:opacity-95 transition-opacity"
+                                          />
+                                        </button>
+                                      ) : (
+                                        <a
+                                          key={att.attachment_id}
+                                          href={att.url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold underline ${
+                                            isMine ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-700'
+                                          }`}
+                                        >
+                                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>{formatAttachmentMeta(att)}</span>
+                                        </a>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            )}
+
+                            <div
+                              title={formatMessageFullDateTime(msg.created_at)}
+                              className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
+                                isMine && !msg.deleted ? 'text-white/75' : 'text-slate-400'
+                              }`}
+                            >
+                              {msg.edited_at && !msg.deleted && <span>Đã sửa</span>}
+                              <span>{formatMessageTime(msg.created_at)}</span>
+                              {isMine && !msg.deleted && renderDeliveryTick(msg.delivery_status)}
+                            </div>
+                          </div>
+
+                          {isMine && !msg.deleted && !isEditingThis && (
+                            <div className="mt-0.5 flex items-center gap-1.5 px-1">
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMessage(msg);
+                                    setEditDraft(msg.body || '');
+                                  }}
+                                  className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-indigo-600 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3 h-3" aria-hidden="true" />
+                                  Sửa
+                                </button>
+                              )}
+                              {confirmDeleteId === msg.message_id ? (
+                                <span className="inline-flex items-center gap-1.5 text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await chat.deleteMessage(msg);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                                  >
+                                    Xác nhận thu hồi
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-1.5 py-0.5 rounded text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    Hủy
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(msg.message_id)}
+                                  className="px-1.5 py-0.5 rounded text-[11px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                  Thu hồi
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })
                 )}
 
-                {chat.isOtherTyping && (
-                  <div className="text-[12px] text-slate-400 italic">Khách hàng đang nhập tin nhắn...</div>
+                  {chat.isOtherTyping && (
+                    <div className="text-[12px] text-slate-400 italic">Khách hàng đang nhập tin nhắn...</div>
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                {isScrolledUp && messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={scrollToBottom}
+                    aria-label="Cuộn xuống tin nhắn mới nhất"
+                    className="absolute bottom-3 right-4 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-[11px] font-bold shadow-md hover:bg-indigo-700 cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tin nhắn mới</span>
+                  </button>
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
               {chat.actionError && (
@@ -579,20 +878,26 @@ export default function SellerMessagesPage() {
               )}
 
               {pendingAttachments.length > 0 && (
-                <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap gap-1.5">
+                <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-1.5">
                   {pendingAttachments.map((att) => (
                     <span
                       key={att.attachment_id}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-700 font-medium"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-700 font-medium"
                     >
+                      {String(att.content_type || '').startsWith('image/') &&
+                      (att.localPreviewUrl || att.url) ? (
+                        <img
+                          src={att.localPreviewUrl || att.url}
+                          alt={att.name}
+                          className="w-7 h-7 rounded object-cover border border-indigo-200 shrink-0"
+                        />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
                       <span className="max-w-[140px] truncate">{att.name}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setPendingAttachments((prev) =>
-                            prev.filter((item) => item.attachment_id !== att.attachment_id)
-                          )
-                        }
+                        onClick={() => handleRemovePendingAttachment(att.attachment_id)}
                         aria-label="Gỡ tệp đính kèm"
                         className="cursor-pointer"
                       >
@@ -600,19 +905,20 @@ export default function SellerMessagesPage() {
                       </button>
                     </span>
                   ))}
+                  <span className="text-[11px] text-slate-400 ml-auto">
+                    {pendingAttachments.length}/{MESSAGE_MAX_ATTACHMENTS} tệp
+                  </span>
                 </div>
               )}
 
               {isReadOnly ? (
                 <div className="p-3.5 border-t border-slate-200 bg-slate-50 text-center text-[12px] text-slate-500">
-                  {activeConv?.status === 'BLOCKED'
-                    ? 'Cuộc trò chuyện này đã bị khóa, không thể gửi phản hồi.'
-                    : 'Cuộc trò chuyện này đã đóng.'}
+                  {readOnlyMeta.notice}
                 </div>
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="p-3 border-t border-slate-200 bg-white flex items-center gap-2 shrink-0"
+                  className="p-3 border-t border-slate-200 bg-white flex items-end gap-2 shrink-0"
                 >
                   <input
                     ref={fileInputRef}
@@ -624,8 +930,12 @@ export default function SellerMessagesPage() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={chat.uploadingAttachment}
+                    disabled={
+                      chat.uploadingAttachment ||
+                      pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS
+                    }
                     aria-label="Đính kèm ảnh hoặc tệp PDF"
+                    title={`Đính kèm ảnh / PDF (tối đa ${MESSAGE_MAX_ATTACHMENTS} tệp, mỗi tệp <= 20MB)`}
                     className="p-2.5 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
                   >
                     {chat.uploadingAttachment ? (
@@ -634,14 +944,34 @@ export default function SellerMessagesPage() {
                       <Paperclip className="w-4 h-4" aria-hidden="true" />
                     )}
                   </button>
-                  <input
-                    type="text"
-                    value={draftText}
-                    onChange={(e) => handleDraftChange(e.target.value)}
-                    placeholder="Nhập phản hồi cho khách hàng..."
-                    maxLength={5000}
-                    className="flex-1 px-3.5 py-2.5 text-[13px] border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
-                  />
+                  <div className="flex-1 flex flex-col gap-1">
+                    <textarea
+                      ref={textareaRef}
+                      rows={1}
+                      value={draftText}
+                      onChange={(e) => handleDraftChange(e.target.value, e.target)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+                          e.preventDefault();
+                          handleSend();
+                        }
+                      }}
+                      placeholder="Nhập phản hồi cho khách hàng... (Shift+Enter để xuống dòng)"
+                      maxLength={MESSAGE_MAX_BODY_LENGTH}
+                      className="w-full px-3.5 py-2.5 text-[13px] border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none leading-snug max-h-[108px]"
+                    />
+                    {draftText.length >= 4200 && (
+                      <span
+                        className={`text-right text-[10px] ${
+                          draftText.length >= MESSAGE_MAX_BODY_LENGTH
+                            ? 'text-rose-600 font-bold'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {draftText.length}/{MESSAGE_MAX_BODY_LENGTH}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={
@@ -663,6 +993,46 @@ export default function SellerMessagesPage() {
           )}
         </section>
       </div>
+
+      {lightboxImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh đính kèm"
+          onClick={() => setLightboxImageUrl('')}
+          className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-[92vw] max-h-[88vh] flex flex-col items-end gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <a
+                href={lightboxImageUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[12px] font-semibold no-underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                Mở tab mới
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxImageUrl('')}
+                aria-label="Đóng xem ảnh"
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={lightboxImageUrl}
+              alt="Ảnh đính kèm phóng to"
+              className="max-w-[90vw] max-h-[80vh] rounded-xl object-contain shadow-2xl bg-slate-900"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

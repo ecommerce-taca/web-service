@@ -333,6 +333,9 @@ export function createApiClient({
     }
   );
 
+  client.refreshAccessToken = (failedAccessToken = null) =>
+    resolveRefreshedAccessToken(failedAccessToken, new Error('AUTH_TOKEN_EXPIRED'));
+
   return client;
 }
 

@@ -2,43 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateMessageIdempotencyKey,
   isMessageEditable,
+  mergeMessagesBySequence,
   messageApi as defaultMessageApi,
 } from './message.api';
 import { MessageWsClient } from './message-ws.client';
-import { isMockMode } from './api-client';
+import defaultApiClient, { isMockMode } from './api-client';
 import { getSafeErrorMessage, isCancellation } from './error-normalizer';
 
-const mergeMessagesBySequence = (prevList, incomingList) => {
-  const byKey = new Map();
-  const upsert = (msg) => {
-    if (!msg) return;
-    const key = msg.message_id || msg.client_message_id;
-    if (!key) return;
-    // Nếu có tin optimistic trùng client_message_id, thay thế bằng bản thật từ server
-    if (msg.message_id && msg.client_message_id) {
-      for (const [existingKey, existing] of byKey.entries()) {
-        if (
-          existingKey !== msg.message_id &&
-          existing.client_message_id &&
-          existing.client_message_id === msg.client_message_id
-        ) {
-          byKey.delete(existingKey);
-        }
-      }
-    }
-    byKey.set(key, { ...(byKey.get(key) || {}), ...msg });
-  };
-
-  prevList.forEach(upsert);
-  incomingList.forEach(upsert);
-
-  return Array.from(byKey.values()).sort((a, b) => {
-    const seqA = Number(a.sequence || 0);
-    const seqB = Number(b.sequence || 0);
-    if (seqA !== seqB) return seqA - seqB;
-    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
-  });
-};
+const TYPING_THROTTLE_MS = 2500;
+const TYPING_AUTO_STOP_MS = 3500;
 
 /**
  * Shared Chat Hook cho cả Buyer Floating Widget & Seller Chat Inbox:
@@ -52,11 +24,13 @@ export function useChatRoom({
   currentUserId = null,
   statusFilter = 'ALL',
   typeFilter = 'ALL',
+  searchQuery = '',
   api = defaultMessageApi,
 } = {}) {
   const [conversations, setConversations] = useState([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [conversationsError, setConversationsError] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState(() => String(searchQuery || '').trim());
 
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -70,6 +44,15 @@ export function useChatRoom({
   const [actionError, setActionError] = useState('');
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [typingByConv, setTypingByConv] = useState({});
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!enabled || !activeConversationId) return undefined;
+    const interval = setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 60 * 1000);
+    return () => clearInterval(interval);
+  }, [enabled, activeConversationId]);
 
   const wsRef = useRef(null);
   const activeConvRef = useRef(activeConversationId);
@@ -77,6 +60,19 @@ export function useChatRoom({
   const typingTimersRef = useRef(new Map());
   const fetchConversationsRef = useRef(null);
   const lastConvRefreshRef = useRef(0);
+  const olderAbortRef = useRef(null);
+  const pendingSendKeyRef = useRef(null);
+  const selfTypingStateRef = useRef({ convId: null, isTyping: false, lastSentAt: 0, stopTimer: null });
+
+  useEffect(() => {
+    const trimmed = String(searchQuery || '').trim();
+    if (!trimmed) {
+      setDebouncedQuery('');
+      return undefined;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     activeConvRef.current = activeConversationId;
@@ -105,6 +101,7 @@ export function useChatRoom({
         const res = await api.listConversations({
           status: statusFilter,
           type: typeFilter,
+          q: debouncedQuery || undefined,
           page: 1,
           size: 50,
           signal,
@@ -119,7 +116,7 @@ export function useChatRoom({
         setLoadingConversations(false);
       }
     },
-    [enabled, api, statusFilter, typeFilter]
+    [enabled, api, statusFilter, typeFilter, debouncedQuery]
   );
 
   useEffect(() => {
@@ -145,8 +142,21 @@ export function useChatRoom({
       return undefined;
     }
 
-    const client = new MessageWsClient();
+    const client = new MessageWsClient({
+      refreshAccessToken:
+        typeof defaultApiClient?.refreshAccessToken === 'function'
+          ? (failedToken) => defaultApiClient.refreshAccessToken(failedToken)
+          : null,
+    });
     wsRef.current = client;
+
+    const triggerThrottledConvRefresh = () => {
+      const now = Date.now();
+      if (now - lastConvRefreshRef.current > 1500) {
+        lastConvRefreshRef.current = now;
+        fetchConversationsRef.current?.();
+      }
+    };
 
     const unsubStatus = client.subscribeStatus((st) => setWsStatus(st));
     const unsubFrames = client.subscribe((frame) => {
@@ -161,7 +171,7 @@ export function useChatRoom({
         if (convId === activeConvRef.current) {
           setMessages((prev) => mergeMessagesBySequence(prev, [data]));
           if (
-            data.sender_user_id !== currentUserIdRef.current &&
+            String(data.sender_user_id) !== String(currentUserIdRef.current) &&
             Number.isInteger(data.sequence)
           ) {
             client.sendDelivered(convId, data.sequence);
@@ -171,27 +181,73 @@ export function useChatRoom({
         setConversations((prev) => {
           const exists = prev.some((c) => c.conversation_id === convId);
           if (!exists) {
-            const now = Date.now();
-            if (now - lastConvRefreshRef.current > 1500) {
-              lastConvRefreshRef.current = now;
-              fetchConversationsRef.current?.();
-            }
+            triggerThrottledConvRefresh();
             return prev;
           }
           return prev
             .map((c) => {
               if (c.conversation_id !== convId) return c;
-              const isIncoming = data.sender_user_id !== currentUserIdRef.current;
+              const prevSeq = Number(c.last_message?.sequence || 0);
+              const nextSeq = Number(data.sequence || 0);
+              const isNewer = nextSeq > prevSeq;
+              const isIncoming = String(data.sender_user_id) !== String(currentUserIdRef.current);
               const isOpen = convId === activeConvRef.current;
               return {
                 ...c,
-                last_message: {
-                  sequence: data.sequence,
-                  preview: data.deleted ? 'Tin nhắn đã được thu hồi' : data.body || '[Tệp đính kèm]',
-                  sender_user_id: data.sender_user_id,
-                  created_at: data.created_at,
-                },
-                unread_count: isOpen ? 0 : isIncoming ? Number(c.unread_count || 0) + 1 : c.unread_count,
+                last_message: isNewer
+                  ? {
+                      sequence: data.sequence,
+                      preview: data.deleted ? 'Tin nhắn đã được thu hồi' : data.body || '[Tệp đính kèm]',
+                      sender_user_id: data.sender_user_id,
+                      created_at: data.created_at,
+                    }
+                  : c.last_message,
+                unread_count: isOpen
+                  ? 0
+                  : isIncoming && isNewer
+                    ? Number(c.unread_count || 0) + 1
+                    : c.unread_count,
+              };
+            })
+            .sort((a, b) =>
+              String(b.last_message?.created_at || '').localeCompare(
+                String(a.last_message?.created_at || '')
+              )
+            );
+        });
+      } else if (event === 'conversation.updated') {
+        const convId = data.conversation_id;
+        if (!convId) return;
+        const nextSeq = Number(data.last_message_sequence || 0);
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.conversation_id === convId);
+          if (!exists) {
+            triggerThrottledConvRefresh();
+            return prev;
+          }
+          return prev
+            .map((c) => {
+              if (c.conversation_id !== convId) return c;
+              const prevSeq = Number(c.last_message?.sequence || 0);
+              const isNewer = nextSeq > prevSeq;
+              const isIncoming =
+                String(data.last_message_sender_id || '') !== String(currentUserIdRef.current || '');
+              const isOpen = convId === activeConvRef.current;
+              return {
+                ...c,
+                last_message: isNewer
+                  ? {
+                      sequence: nextSeq,
+                      preview: data.last_message_preview || '[Tệp đính kèm]',
+                      sender_user_id: data.last_message_sender_id || null,
+                      created_at: data.last_message_at || c.last_message?.created_at || null,
+                    }
+                  : c.last_message,
+                unread_count: isOpen
+                  ? 0
+                  : isIncoming && isNewer
+                    ? Number(c.unread_count || 0) + 1
+                    : c.unread_count,
               };
             })
             .sort((a, b) =>
@@ -244,6 +300,10 @@ export function useChatRoom({
           }
         }
       } else if (event === 'message.read' || event === 'message.delivered') {
+        // Bỏ qua self-echo từ BE (user_id === currentUserId) để không đánh dấu sai "Đã xem" cho tin của chính mình
+        if (!data.user_id || String(data.user_id) === String(currentUserIdRef.current)) {
+          return;
+        }
         const convId = data.conversation_id;
         const readSeq = Number(data.last_read_sequence || 0);
         const delivSeq = Number(data.delivered_sequence || 0);
@@ -285,9 +345,25 @@ export function useChatRoom({
       }
     });
 
+    const handleTokenStorageUpdate = (evt) => {
+      if (evt.key === 'taca_access_token' && evt.newValue && client.status === 'disconnected') {
+        client.reconnectNow();
+      }
+    };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', handleTokenStorageUpdate);
+    }
+
     client.connect();
 
     return () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('storage', handleTokenStorageUpdate);
+      }
+      if (selfTypingStateRef.current.stopTimer) {
+        clearTimeout(selfTypingStateRef.current.stopTimer);
+        selfTypingStateRef.current.stopTimer = null;
+      }
       unsubStatus();
       unsubFrames();
       client.disconnect();
@@ -332,6 +408,11 @@ export function useChatRoom({
   );
 
   useEffect(() => {
+    pendingSendKeyRef.current = null;
+    if (olderAbortRef.current) {
+      olderAbortRef.current.abort();
+      olderAbortRef.current = null;
+    }
     if (!enabled || !activeConversationId) {
       setMessages([]);
       setHasMoreOlder(false);
@@ -341,32 +422,59 @@ export function useChatRoom({
     loadMessagesForConversation(activeConversationId, { signal: controller.signal });
     return () => {
       controller.abort();
+      if (olderAbortRef.current) {
+        olderAbortRef.current.abort();
+        olderAbortRef.current = null;
+      }
+      if (selfTypingStateRef.current.stopTimer) {
+        clearTimeout(selfTypingStateRef.current.stopTimer);
+        selfTypingStateRef.current.stopTimer = null;
+      }
+      if (
+        selfTypingStateRef.current.isTyping &&
+        selfTypingStateRef.current.convId === activeConversationId
+      ) {
+        selfTypingStateRef.current.isTyping = false;
+        wsRef.current?.sendTyping(activeConversationId, false);
+      }
       wsRef.current?.leaveConversation(activeConversationId);
     };
   }, [enabled, activeConversationId, loadMessagesForConversation]);
 
   const loadOlderMessages = useCallback(async () => {
-    if (!activeConversationId || loadingOlder || !hasMoreOlder || messages.length === 0) return;
+    const convId = activeConvRef.current;
+    if (!convId || loadingOlder || !hasMoreOlder || messages.length === 0) return;
     const oldestSeq = Number(messages[0]?.sequence || 0);
     if (!Number.isInteger(oldestSeq) || oldestSeq <= 1) {
       setHasMoreOlder(false);
       return;
     }
+    if (olderAbortRef.current) {
+      olderAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    olderAbortRef.current = controller;
     setLoadingOlder(true);
     try {
-      const res = await api.listMessages(activeConversationId, {
+      const res = await api.listMessages(convId, {
         before_sequence: oldestSeq,
         limit: 30,
+        signal: controller.signal,
       });
+      if (activeConvRef.current !== convId) return;
       const older = Array.isArray(res?.data) ? res.data : [];
       setMessages((prev) => mergeMessagesBySequence(older, prev));
       setHasMoreOlder(Boolean(res?.meta?.has_more));
     } catch (err) {
+      if (isCancellation(err) || activeConvRef.current !== convId) return;
       setActionError(getSafeErrorMessage(err, 'Không thể tải thêm tin nhắn cũ hơn.'));
     } finally {
+      if (olderAbortRef.current === controller) {
+        olderAbortRef.current = null;
+      }
       setLoadingOlder(false);
     }
-  }, [activeConversationId, loadingOlder, hasMoreOlder, messages, api]);
+  }, [loadingOlder, hasMoreOlder, messages, api]);
 
   const openOrCreateConversation = useCallback(
     async (payload) => {
@@ -399,19 +507,29 @@ export function useChatRoom({
 
       setSending(true);
       setActionError('');
-      const clientMessageId = generateMessageIdempotencyKey('cli');
-      const idempotencyKey = generateMessageIdempotencyKey('msg');
+      const cleanIds = Array.isArray(attachmentIds) ? attachmentIds : [];
+      const fingerprint = `${activeConversationId}|${trimmed}|${cleanIds.join(',')}`;
+      let pendingKey = pendingSendKeyRef.current;
+      if (!pendingKey || pendingKey.fingerprint !== fingerprint) {
+        pendingKey = {
+          fingerprint,
+          clientMessageId: generateMessageIdempotencyKey('cli'),
+          idempotencyKey: generateMessageIdempotencyKey('msg'),
+        };
+        pendingSendKeyRef.current = pendingKey;
+      }
 
       try {
         const sent = await api.sendMessage(
           activeConversationId,
           {
-            client_message_id: clientMessageId,
+            client_message_id: pendingKey.clientMessageId,
             body: trimmed || undefined,
-            attachment_ids: attachmentIds.length > 0 ? attachmentIds : undefined,
+            attachment_ids: cleanIds.length > 0 ? cleanIds : undefined,
           },
-          { idempotencyKey }
+          { idempotencyKey: pendingKey.idempotencyKey }
         );
+        pendingSendKeyRef.current = null;
         if (sent) {
           setMessages((prev) => mergeMessagesBySequence(prev, [sent]));
           if (Number.isInteger(sent.sequence)) {
@@ -515,10 +633,43 @@ export function useChatRoom({
   const notifyTyping = useCallback(
     (isTyping = true) => {
       if (!activeConversationId) return;
-      wsRef.current?.sendTyping(activeConversationId, isTyping);
+      const state = selfTypingStateRef.current;
+      if (!isTyping) {
+        if (state.stopTimer) {
+          clearTimeout(state.stopTimer);
+          state.stopTimer = null;
+        }
+        if (state.isTyping) {
+          state.isTyping = false;
+          state.lastSentAt = 0;
+          wsRef.current?.sendTyping(activeConversationId, false);
+        }
+        return;
+      }
+
+      const now = Date.now();
+      if (state.convId !== activeConversationId || !state.isTyping || now - state.lastSentAt >= TYPING_THROTTLE_MS) {
+        state.convId = activeConversationId;
+        state.isTyping = true;
+        state.lastSentAt = now;
+        wsRef.current?.sendTyping(activeConversationId, true);
+      }
+
+      if (state.stopTimer) clearTimeout(state.stopTimer);
+      state.stopTimer = setTimeout(() => {
+        if (selfTypingStateRef.current.isTyping && selfTypingStateRef.current.convId === activeConversationId) {
+          selfTypingStateRef.current.isTyping = false;
+          selfTypingStateRef.current.stopTimer = null;
+          wsRef.current?.sendTyping(activeConversationId, false);
+        }
+      }, TYPING_AUTO_STOP_MS);
     },
     [activeConversationId]
   );
+
+  const reconnectRealtime = useCallback(() => {
+    wsRef.current?.reconnectNow();
+  }, []);
 
   return {
     conversations,
@@ -544,6 +695,8 @@ export function useChatRoom({
     actionError,
     setActionError,
     wsStatus,
+    isLiveRealtime: !isMockMode(),
+    reconnectRealtime,
     isOtherTyping: Boolean(activeConversationId && typingByConv[activeConversationId]),
 
     openOrCreateConversation,
@@ -552,7 +705,7 @@ export function useChatRoom({
     editMessage,
     deleteMessage,
     notifyTyping,
-    canEditMessage: (msg) => isMessageEditable(msg, currentUserId),
+    canEditMessage: (msg) => isMessageEditable(msg, currentUserId, nowTickMs),
   };
 }
 
