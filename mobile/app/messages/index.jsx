@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   FlatList,
   Pressable,
@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Search,
   Store,
+  X,
 } from 'lucide-react-native';
 import {
   Badge,
@@ -22,17 +23,37 @@ import {
   ErrorState,
   LoadingState,
 } from '../../src/components/ui';
-import { mobileMessageApi } from '../../src/features/messages/services/message.api';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import {
+  createMobileMessageWsClient,
+  mobileMessageApi,
+  setMobileMessageCurrentUserId,
+} from '../../src/features/messages/services/message.api';
+import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatDateVi } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
 export default function MessagesListScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
+  const currentUserId = user?.id || user?.user_id || null;
   const userScopeKey = getUserScopeKey(user);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const lastWsRefetchRef = useRef(0);
+
+  useEffect(() => {
+    setMobileMessageCurrentUserId(currentUserId);
+  }, [currentUserId]);
+
+  useEffect(() => {
+    const trimmed = searchTerm.trim();
+    const timer = setTimeout(() => setDebouncedSearch(trimmed), trimmed ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const queryKey = ['messages', 'conversations', userScopeKey, debouncedSearch];
 
   const {
     data: conversations = [],
@@ -42,13 +63,98 @@ export default function MessagesListScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['messages', 'conversations', userScopeKey],
-    queryFn: async () => {
-      const res = await mobileMessageApi.listConversations({ page: 1, size: 50 });
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const res = await mobileMessageApi.listConversations({
+        q: debouncedSearch || undefined,
+        page: 1,
+        size: 50,
+        signal,
+      });
       return Array.isArray(res?.data) ? res.data : [];
     },
     enabled: Boolean(user),
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (user) {
+        refetch();
+      }
+    }, [user, refetch])
+  );
+
+  useEffect(() => {
+    if (!user || isMockMode()) return undefined;
+    const client = createMobileMessageWsClient();
+    const unsub = client.subscribe((frame) => {
+      const { event, data } = frame || {};
+      if (!data) return;
+      if (event === 'conversation.updated' || event === 'message.created') {
+        const convId = data.conversation_id;
+        const nextSeq = Number(data.last_message_sequence ?? data.sequence ?? 0);
+        const senderId = data.last_message_sender_id ?? data.sender_user_id ?? null;
+        const preview =
+          data.last_message_preview ??
+          (data.deleted ? 'Tin nhắn đã được thu hồi' : data.body || '[Tệp đính kèm]');
+        const createdAt = data.last_message_at ?? data.created_at ?? null;
+
+        let foundInCache = false;
+        queryClient.setQueryData(
+          ['messages', 'conversations', userScopeKey, debouncedSearch],
+          (prev) => {
+            if (!Array.isArray(prev)) return prev;
+            const exists = prev.some((c) => c.conversation_id === convId);
+            if (!exists) return prev;
+            foundInCache = true;
+            return prev
+              .map((c) => {
+                if (c.conversation_id !== convId) return c;
+                const prevSeq = Number(c.last_message?.sequence || 0);
+                const isNewer = nextSeq > prevSeq;
+                const isIncoming = String(senderId || '') !== String(currentUserId || '');
+                return {
+                  ...c,
+                  last_message: isNewer
+                    ? {
+                        sequence: nextSeq,
+                        preview,
+                        sender_user_id: senderId,
+                        created_at: createdAt || c.last_message?.created_at || null,
+                      }
+                    : c.last_message,
+                  unread_count:
+                    isIncoming && isNewer
+                      ? Number(c.unread_count || 0) + 1
+                      : c.unread_count,
+                };
+              })
+              .sort((a, b) =>
+                String(b.last_message?.created_at || '').localeCompare(
+                  String(a.last_message?.created_at || '')
+                )
+              );
+          }
+        );
+
+        if (!foundInCache) {
+          const now = Date.now();
+          if (now - lastWsRefetchRef.current > 1500) {
+            lastWsRefetchRef.current = now;
+            queryClient.invalidateQueries({
+              queryKey: ['messages', 'conversations', userScopeKey],
+            });
+          }
+        }
+      }
+    });
+
+    client.connect();
+    return () => {
+      unsub();
+      client.disconnect();
+    };
+  }, [user, currentUserId, userScopeKey, debouncedSearch, queryClient]);
 
   const filtered = conversations.filter((c) => {
     const q = searchTerm.trim().toLowerCase();
@@ -57,6 +163,33 @@ export default function MessagesListScreen() {
     const preview = String(c.last_message?.preview || '').toLowerCase();
     return name.includes(q) || preview.includes(q);
   });
+
+  if (!user) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">Tin nhắn</Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<MessageCircle size={28} color="#0068A0" />}
+          title="Đăng nhập để xem tin nhắn"
+          description="Đăng nhập tài khoản Taca để trò chuyện trực tiếp với gian hàng về sản phẩm và đơn hàng của bạn."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -84,6 +217,16 @@ export default function MessagesListScreen() {
             placeholderTextColor="#94A3B8"
             className="ml-2 flex-1 text-xs text-taca-text-main"
           />
+          {searchTerm ? (
+            <Pressable
+              onPress={() => setSearchTerm('')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Xóa từ khóa tìm kiếm"
+            >
+              <X size={15} color="#94A3B8" />
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -96,13 +239,23 @@ export default function MessagesListScreen() {
           onRetry={refetch}
         />
       ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={<MessageCircle size={28} color="#0068A0" />}
-          title="Chưa có cuộc trò chuyện nào"
-          description="Bạn có thể nhắn tin trực tiếp với gian hàng ngay từ trang sản phẩm hoặc chi tiết đơn hàng."
-          actionLabel="Khám phá sản phẩm"
-          onAction={() => router.replace('/(tabs)')}
-        />
+        searchTerm.trim() ? (
+          <EmptyState
+            icon={<Search size={28} color="#0068A0" />}
+            title="Không tìm thấy cuộc trò chuyện phù hợp"
+            description="Thử từ khóa khác hoặc xóa bộ lọc để xem lại toàn bộ danh sách tin nhắn."
+            actionLabel="Xóa tìm kiếm"
+            onAction={() => setSearchTerm('')}
+          />
+        ) : (
+          <EmptyState
+            icon={<MessageCircle size={28} color="#0068A0" />}
+            title="Chưa có cuộc trò chuyện nào"
+            description="Bạn có thể nhắn tin trực tiếp với gian hàng ngay từ trang sản phẩm hoặc chi tiết đơn hàng."
+            actionLabel="Khám phá sản phẩm"
+            onAction={() => router.replace('/(tabs)')}
+          />
+        )
       ) : (
         <FlatList
           data={filtered}

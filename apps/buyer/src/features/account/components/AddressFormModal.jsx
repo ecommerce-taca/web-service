@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
+import { ChevronDown } from 'lucide-react';
 import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
 import Input from '../../../../../../shared/ui-components/src/components/Input';
@@ -53,7 +54,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         }
       } catch (err) {
         if (!isCancellation(err) && !controller.signal.aborted) {
-          console.error('Lỗi tải danh sách tỉnh thành:', err);
+          setError('Không thể tải danh sách tỉnh/thành phố. Vui lòng thử lại.');
         }
       } finally {
         if (!controller.signal.aborted && isMountedRef.current) {
@@ -122,7 +123,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
           })
           .catch((err) => {
             if (!isCancellation(err) && !controller.signal.aborted) {
-              console.error('Lỗi khởi tạo phường xã:', err);
+              setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
             }
           })
           .finally(() => {
@@ -173,7 +174,6 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
       }
     } catch (err) {
       if (!isCancellation(err) && !controller.signal.aborted && isMountedRef.current) {
-        console.error('Lỗi khi tải danh sách phường xã:', err);
         setError('Không thể tải danh sách phường/xã. Vui lòng thử lại.');
       }
     } finally {
@@ -297,11 +297,12 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Tỉnh / Thành phố */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[14px] font-medium text-taca-text-main">
+            <label htmlFor="addr-province" className="text-[14px] font-medium text-taca-text-main">
               Tỉnh / Thành phố <span className="text-taca-sale">*</span>
             </label>
             <div className="relative">
               <select
+                id="addr-province"
                 value={provinceCode}
                 onChange={(e) => handleProvinceChange(e.target.value)}
                 disabled={loadingProvinces}
@@ -318,20 +319,19 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
                 ))}
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
+                <ChevronDown className="w-4 h-4" aria-hidden="true" />
               </div>
             </div>
           </div>
 
           {/* Phường / Xã */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[14px] font-medium text-taca-text-main">
+            <label htmlFor="addr-ward" className="text-[14px] font-medium text-taca-text-main">
               Phường / Xã <span className="text-taca-sale">*</span>
             </label>
             <div className="relative">
               <select
+                id="addr-ward"
                 value={wardCode}
                 onChange={(e) => setWardCode(e.target.value)}
                 disabled={!provinceCode || loadingWards}
@@ -352,9 +352,7 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
                 ))}
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
+                <ChevronDown className="w-4 h-4" aria-hidden="true" />
               </div>
             </div>
           </div>
@@ -390,17 +388,25 @@ const AddressFormModal = ({ isOpen, onClose, addressData, onSuccess }) => {
         </div>
 
         {/* Checkbox Đặt làm mặc định */}
-        <div className="flex items-center gap-2 pt-2">
-          <input
-            type="checkbox"
-            id="is_default_addr"
-            checked={isDefault}
-            onChange={(e) => setIsDefault(e.target.checked)}
-            className="w-4 h-4 text-taca-primary border-taca-border rounded focus:ring-taca-primary cursor-pointer"
-          />
-          <label htmlFor="is_default_addr" className="text-[14px] text-taca-text-main cursor-pointer select-none">
-            Đặt làm địa chỉ nhận hàng mặc định
-          </label>
+        <div className="pt-2 space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="is_default_addr"
+              checked={isDefault}
+              disabled={isEdit && Boolean(addressData?.is_default)}
+              onChange={(e) => setIsDefault(e.target.checked)}
+              className="w-4 h-4 text-taca-primary border-taca-border rounded focus:ring-taca-primary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="is_default_addr" className="text-[14px] text-taca-text-main cursor-pointer select-none">
+              Đặt làm địa chỉ nhận hàng mặc định
+            </label>
+          </div>
+          {isEdit && Boolean(addressData?.is_default) && (
+            <p className="text-[12px] text-taca-text-muted pl-6">
+              Hãy chọn địa chỉ khác làm mặc định nếu bạn muốn thay đổi địa chỉ mặc định hiện tại.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-3 mt-4 pt-4 border-t border-taca-border">

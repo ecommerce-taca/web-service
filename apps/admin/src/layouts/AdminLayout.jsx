@@ -62,8 +62,8 @@ export default function AdminLayout() {
     }
     if (path.includes('/search-index')) {
       return {
-        title: 'Chỉ mục tìm kiếm',
-        subtitle: 'Giám sát tốc độ đồng bộ sản phẩm lên thanh tìm kiếm và chạy đồng bộ lại khi cần thiết.',
+        title: 'Đồng bộ tìm kiếm',
+        subtitle: 'Kiểm tra tình trạng hiển thị sản phẩm trên thanh tìm kiếm và khắc phục khi bị thiếu hoặc lệch giá.',
       };
     }
     if (path.includes('/notifications')) {

@@ -16,6 +16,7 @@ export default function ShopInfoTab({
   setDesc,
   logoUrl,
   setLogoUrl,
+  logoEditable = true,
   followerCount = null,
   saving,
   onSaveInfo,
@@ -70,17 +71,25 @@ export default function ShopInfoTab({
         </div>
         <div className="space-y-2 flex-1 min-w-0">
           <div className="flex items-center gap-3 flex-wrap">
-            <label htmlFor="settings-shop-logo" className="sr-only">
-              Đường dẫn ảnh đại diện gian hàng
-            </label>
-            <input
-              id="settings-shop-logo"
-              type="text"
-              value={logoUrl}
-              onChange={(e) => setLogoUrl(e.target.value)}
-              placeholder="Nhập đường dẫn ảnh logo gian hàng (PNG/JPG/WEBP)"
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs w-full max-w-md focus:outline-none focus:border-[#4F46E5]"
-            />
+            {logoEditable ? (
+              <>
+                <label htmlFor="settings-shop-logo" className="sr-only">
+                  Đường dẫn ảnh đại diện gian hàng
+                </label>
+                <input
+                  id="settings-shop-logo"
+                  type="text"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  placeholder="Nhập đường dẫn ảnh logo gian hàng (PNG/JPG/WEBP)"
+                  className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs w-full max-w-md focus:outline-none focus:border-[#4F46E5]"
+                />
+              </>
+            ) : (
+              <span className="text-xs font-semibold text-slate-600">
+                Ảnh đại diện gian hàng (hệ thống đang nâng cấp tính năng tải ảnh đại diện)
+              </span>
+            )}
             {typeof followerCount === 'number' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
                 <Users className="w-3.5 h-3.5 text-[#4F46E5]" aria-hidden="true" />
@@ -183,6 +192,7 @@ ShopInfoTab.propTypes = {
   setDesc: PropTypes.func.isRequired,
   logoUrl: PropTypes.string,
   setLogoUrl: PropTypes.func.isRequired,
+  logoEditable: PropTypes.bool,
   followerCount: PropTypes.number,
   saving: PropTypes.bool.isRequired,
   onSaveInfo: PropTypes.func.isRequired,

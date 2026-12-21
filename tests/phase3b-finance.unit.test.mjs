@@ -7,7 +7,12 @@ const storage = setupBrowserMocks();
 
 const { default: apiClient, unwrapApiResponse } = await import('../shared/utils/api-client.js');
 const { getSafeErrorMessage } = await import('../shared/utils/error-normalizer.js');
-const { evaluateAdminFinanceSettledResults } = await import(
+const { lookupBusinessError } = await import('../shared/utils/error-registry.js');
+const {
+  evaluateAdminFinanceSettledResults,
+  normalizeSettlementBatch,
+  normalizeSettlementDetail,
+} = await import(
   '../apps/admin/src/features/finance/utils/adminFinanceState.js'
 );
 const { adminFinanceApi } = await import('../apps/admin/src/services/admin-finance.api.js');
@@ -355,5 +360,159 @@ describe('Phase 3B – Seller Finance Correctness & Export', () => {
       globalThis.document = prevDoc;
       globalThis.URL.createObjectURL = prevCreateObjUrl;
     }
+  });
+
+  it('payment-wallet@main P0/P1: normalizes Live AdminSettlementBatchData, AdminSettlementDetailData (items[]), and reconciliation meta', () => {
+    const liveBatch = normalizeSettlementBatch({
+      id: '01912fa1-0000-7000-8000-000000000001',
+      period_start: '2026-12-01T00:00:00Z',
+      period_end: '2026-12-07T23:59:59Z',
+      shop_count: 14,
+      total_gross: 55000000,
+      total_commission: 2750000,
+      total_tax: 550000,
+      total_net: 51700000,
+      status: 'FAILED',
+      last_error: 'Timeout posting ledger',
+    });
+    assert.equal(liveBatch.batch_id, '01912fa1-0000-7000-8000-000000000001');
+    assert.equal(liveBatch.sellers_count, 14);
+    assert.ok(liveBatch.period.includes('–'));
+
+    const liveDetail = normalizeSettlementDetail({
+      id: '01912fa1-0000-7000-8000-000000000001',
+      period_start: '2026-12-01T00:00:00Z',
+      period_end: '2026-12-07T23:59:59Z',
+      status: 'COMPLETED',
+      total_gross: 1000000,
+      total_commission: 50000,
+      total_net: 950000,
+      items: [
+        {
+          id: 'item-1',
+          shop_id: 'shop-uuid-1',
+          wallet_id: 'wallet-uuid-1',
+          gross: 1000000,
+          commission: 50000,
+          tax: 10000,
+          net: 940000,
+          released_amount: 940000,
+          held_amount: 0,
+          status: 'COMPLETED',
+        },
+      ],
+    });
+    assert.equal(liveDetail.batch_id, '01912fa1-0000-7000-8000-000000000001');
+    assert.equal(liveDetail.items.length, 1);
+    assert.equal(liveDetail.shops.length, 1);
+    assert.equal(liveDetail.items[0].shop_id, 'shop-uuid-1');
+
+    const evaluated = evaluateAdminFinanceSettledResults({
+      sumRes: { status: 'fulfilled', value: { data: { gross_amount: 1000 } } },
+      reconRes: {
+        status: 'fulfilled',
+        value: {
+          data: [{ payment_id: 'p1', match: false }],
+          meta: { page: 2, size: 20, total: 45, total_pages: 3, mismatch_count: 2 },
+        },
+      },
+      setRes: { status: 'fulfilled', value: { data: [liveBatch] } },
+      reconPage: 2,
+    });
+    assert.equal(evaluated.status, 'success');
+    assert.equal(evaluated.reconciliationMeta.total_pages, 3);
+    assert.equal(evaluated.reconciliationMeta.mismatch_count, 2);
+    assert.equal(evaluated.settlements[0].batch_id, '01912fa1-0000-7000-8000-000000000001');
+  });
+
+  it('payment-wallet@main P0-04: downloadFinanceExport fetches protected /api/v1 export path via apiClient with responseType blob', async () => {
+    let capturedConfig = null;
+    apiClient.defaults.adapter = async (config) => {
+      capturedConfig = config;
+      return {
+        status: 200,
+        statusText: '200',
+        headers: { 'content-disposition': 'attachment; filename="finance-summary-2026.csv"' },
+        config,
+        data: new Blob(['col1,col2\n1,2'], { type: 'text/csv' }),
+      };
+    };
+
+    const result = await adminFinanceApi.downloadFinanceExport(
+      '/api/v1/admin/finance/summary/exports/tok-123'
+    );
+    assert.equal(capturedConfig.url, '/admin/finance/summary/exports/tok-123');
+    assert.equal(capturedConfig.responseType, 'blob');
+    assert.match(result.filename, /^bao-cao-tai-chinh-\d{4}-\d{2}-\d{2}\.csv$/);
+    assert.ok(result.blob instanceof Blob);
+    assert.equal(await result.blob.text(), 'col1,col2\n1,2');
+  });
+
+  it('payment-wallet@main P1-02: sellerFinanceApi forwards AbortSignal on getWallet, getRevenue, and getLedger', async () => {
+    const controller = new AbortController();
+    const capturedSignals = [];
+    apiClient.defaults.adapter = async (config) => {
+      capturedSignals.push({ url: config.url, signal: config.signal });
+      return makeAxiosResponse(config, 200, { data: config.url.includes('ledger') ? [] : {} });
+    };
+
+    await sellerFinanceApi.getWallet({ signal: controller.signal });
+    await sellerFinanceApi.getRevenue(
+      { from: '2026-12-01', to: '2026-12-20', granularity: 'DAY' },
+      { signal: controller.signal }
+    );
+    await sellerFinanceApi.getLedger({ page: 1, size: 20 }, { signal: controller.signal });
+
+    assert.equal(capturedSignals.length, 3);
+    assert.ok(capturedSignals.every((entry) => entry.signal === controller.signal));
+  });
+
+  it('payment-wallet@main P1-01: registers BE payment/refund/settlement/MFA error codes in shared error-registry', () => {
+    const mfaEntry = lookupBusinessError('AUTH_MFA_REQUIRED');
+    assert.ok(mfaEntry);
+    assert.equal(mfaEntry.requiresMfa, true);
+
+    for (const code of [
+      'PAYMENT_FORBIDDEN',
+      'REFUND_AMOUNT_INVALID',
+      'REFUND_STATE_INVALID',
+      'SETTLEMENT_BATCH_INVALID_STATE',
+      'FINANCE_EXPORT_NOT_FOUND',
+    ]) {
+      const entry = lookupBusinessError(code);
+      assert.ok(entry, `Missing error-registry entry for ${code}`);
+      assert.ok(entry.message.length > 5);
+    }
+  });
+
+  it('derives ACTIVE / SCHEDULED / SUPERSEDED statuses per scope+category from effective_from', async () => {
+    const { computeVersionStatuses, flattenCategoryOptions } = await import(
+      '../apps/admin/src/features/finance/utils/feeTaxVersioning.js'
+    );
+    const nowMs = Date.parse('2026-06-15T00:00:00Z');
+    const result = computeVersionStatuses(
+      [
+        { id: 'p-old', scope: 'PLATFORM', category_id: null, rate_bps: 400, effective_from: '2025-01-01T00:00:00Z' },
+        { id: 'p-now', scope: 'PLATFORM', category_id: null, rate_bps: 500, effective_from: '2026-01-01T00:00:00Z' },
+        { id: 'p-fut', scope: 'PLATFORM', category_id: null, rate_bps: 600, effective_from: '2027-01-01T00:00:00Z' },
+        { id: 'c-now', scope: 'CATEGORY', category_id: 'cat-1', rate_bps: 450, effective_from: '2026-03-01T00:00:00Z' },
+      ],
+      nowMs
+    );
+    const statusById = Object.fromEntries(result.map((r) => [r.id, r.version_status]));
+    assert.deepEqual(statusById, {
+      'p-old': 'SUPERSEDED',
+      'p-now': 'ACTIVE',
+      'p-fut': 'SCHEDULED',
+      'c-now': 'ACTIVE',
+    });
+
+    const flat = flattenCategoryOptions([
+      { id: 'c1', name: 'Điện tử', children: [{ category_id: 'c2', name: 'Điện thoại' }] },
+    ]);
+    assert.deepEqual(flat, [
+      { id: 'c1', name: 'Điện tử' },
+      { id: 'c2', name: 'Điện tử › Điện thoại' },
+    ]);
   });
 });

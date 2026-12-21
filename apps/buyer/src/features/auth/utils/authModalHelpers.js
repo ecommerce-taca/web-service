@@ -99,8 +99,8 @@ export const executePasswordSignIn = async ({
       if (fullUser) {
         onLogin(fullUser, tokens);
       }
-    } catch (err) {
-      console.error('Lỗi lấy thông tin profile sau khi đăng nhập:', err);
+    } catch {
+      // Giữ lại thông tin user cơ bản từ signin response nếu GET /users/me tạm lỗi
     }
 
     if (!isActive()) return;

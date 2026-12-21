@@ -148,6 +148,7 @@ export default function VnpayQrModal({
       } else if (currentStatus === 'EXPIRED') {
         setPaymentStatus('EXPIRED');
         setVerifyMessage('Mã QR đã hết hạn hiệu lực.');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
       } else if (currentStatus === 'FAILED') {
         setPaymentStatus('FAILED');
         setVerifyMessage('Giao dịch thanh toán không thành công.');
@@ -297,6 +298,18 @@ export default function VnpayQrModal({
                   ? 'Khoản thanh toán này đã được hoàn lại. Vui lòng kiểm tra trong Chi tiết đơn hàng.'
                   : 'Đơn hàng thanh toán COD không cần quét mã VNPAY.'}
               </span>
+            </div>
+          ) : paymentStatus === 'REFUNDED' ? (
+            <div className="w-full h-full bg-indigo-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <CheckCircle2 className="w-14 h-14 text-indigo-600 mb-2" />
+              <span className="text-indigo-900 font-extrabold text-[13px]">Giao dịch đã hoàn tiền</span>
+              <span className="text-indigo-700 text-[11px] mt-1">Vui lòng kiểm tra trạng thái đơn hàng trong mục Đơn hàng của tôi.</span>
+            </div>
+          ) : paymentStatus === 'PENDING_COD' ? (
+            <div className="w-full h-full bg-sky-50 rounded-xl flex flex-col items-center justify-center p-4">
+              <CheckCircle2 className="w-14 h-14 text-sky-600 mb-2" />
+              <span className="text-sky-900 font-extrabold text-[13px]">Thanh toán khi nhận hàng (COD)</span>
+              <span className="text-sky-700 text-[11px] mt-1">Bạn sẽ thanh toán trực tiếp cho đơn vị vận chuyển khi nhận hàng.</span>
             </div>
           ) : (
             <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative text-center">

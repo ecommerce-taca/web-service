@@ -557,17 +557,20 @@ export const CartProvider = ({ children }) => {
 
   const updateQuantity = useCallback((itemId, newQuantity) => {
     const targetQty = Math.trunc(Number(newQuantity));
-    if (targetQty < 1) {
-      removeFromCart(itemId);
+    if (!Number.isFinite(targetQty) || targetQty < 1) {
+      return;
+    }
+
+    const currentItem = itemsRef.current.find((i) => i.id === itemId);
+    if (!currentItem) {
       return;
     }
 
     const clampedQty = Math.min(999, targetQty);
     setError(null);
 
-    const currentItem = itemsRef.current.find((i) => i.id === itemId);
     const shouldRehydrateAfterUpdate =
-      currentItem && currentItem.availabilityStatus && currentItem.availabilityStatus !== 'AVAILABLE';
+      currentItem.availabilityStatus && currentItem.availabilityStatus !== 'AVAILABLE';
 
     setItems((prev) =>
       prev.map((i) =>
@@ -637,7 +640,7 @@ export const CartProvider = ({ children }) => {
         );
       }
     }
-  }, [removeFromCart, refreshCart, getCoordinator]);
+  }, [refreshCart, getCoordinator]);
 
   const clearCart = useCallback(() => {
     Object.values(debounceTimersRef.current).forEach((t) => clearTimeout(t));

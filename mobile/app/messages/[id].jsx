@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -18,9 +22,13 @@ import {
   CheckCheck,
   ChevronLeft,
   Edit3,
+  ExternalLink,
   FileText,
+  ImagePlus,
+  Paperclip,
   Send,
   Trash2,
+  WifiOff,
   X,
 } from 'lucide-react-native';
 import {
@@ -30,35 +38,59 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import {
+  MESSAGE_MAX_ATTACHMENTS,
+  MESSAGE_MAX_BODY_LENGTH,
   createMobileMessageWsClient,
+  formatAttachmentMeta,
+  formatMessageDateSeparator,
+  formatMessageTime,
   generateMessageIdempotencyKey,
+  getConversationContextPrefix,
+  getConversationReadOnlyMeta,
+  getMessageDateKey,
   isMessageEditable,
+  mergeMessagesBySequence,
   mobileMessageApi,
+  setMobileMessageCurrentUserId,
+  uploadMobileAttachment,
 } from '../../src/features/messages/services/message.api';
-import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { getSafeErrorMessage, isCancellation, isMockMode } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
 
-const mergeMessages = (prev, incoming) => {
-  const map = new Map();
-  const upsert = (msg) => {
-    if (!msg) return;
-    const key = msg.message_id || msg.client_message_id;
-    if (!key) return;
-    map.set(key, { ...(map.get(key) || {}), ...msg });
-  };
-  prev.forEach(upsert);
-  incoming.forEach(upsert);
-  return Array.from(map.values()).sort(
-    (a, b) => Number(a.sequence || 0) - Number(b.sequence || 0)
-  );
+const TYPING_THROTTLE_MS = 2500;
+const TYPING_AUTO_STOP_MS = 3500;
+
+const resolveMobileContextRoute = (context) => {
+  if (!context?.id) return null;
+  const id = encodeURIComponent(String(context.id));
+  switch (String(context.type || '').toUpperCase()) {
+    case 'ORDER':
+      return `/account/order/${id}`;
+    case 'PRODUCT':
+      return `/product/${id}`;
+    case 'SHOP':
+      return `/shop/${id}`;
+    default:
+      return null;
+  }
 };
 
 export default function ChatRoomScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams();
   const conversationId = Array.isArray(params.id) ? params.id[0] : params.id;
   const headerTitleParam = Array.isArray(params.title) ? params.title[0] : params.title;
 
+  return (
+    <ChatRoomContent
+      key={conversationId || 'none'}
+      conversationId={conversationId}
+      headerTitleParam={headerTitleParam}
+    />
+  );
+}
+
+function ChatRoomContent({ conversationId, headerTitleParam }) {
+  const router = useRouter();
   const { user } = useAuth();
   const currentUserId = user?.id || user?.user_id || null;
 
@@ -71,49 +103,135 @@ export default function ChatRoomScreen() {
   const [actionError, setActionError] = useState('');
 
   const [draftText, setDraftText] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [sending, setSending] = useState(false);
   const [editingMsg, setEditingMsg] = useState(null);
   const [otherTyping, setOtherTyping] = useState(false);
+  const [wsStatus, setWsStatus] = useState('disconnected');
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
 
+  const flatListRef = useRef(null);
+  const lastScrolledBottomIdRef = useRef(null);
   const wsRef = useRef(null);
-  const lastTypingRef = useRef(0);
+  const activeConvRef = useRef(conversationId);
+  const roomAbortRef = useRef(null);
+  const olderAbortRef = useRef(null);
+  const pendingSendKeyRef = useRef(null);
+  const selfTypingRef = useRef({ isTyping: false, lastSentAt: 0, stopTimer: null });
 
-  const loadRoom = useCallback(async () => {
-    if (!conversationId) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const [conv, msgRes] = await Promise.all([
-        mobileMessageApi.getConversationById(conversationId).catch(() => null),
-        mobileMessageApi.listMessages(conversationId, { limit: 50 }),
-      ]);
-      if (conv) setConversation(conv);
-      const list = Array.isArray(msgRes?.data) ? msgRes.data : [];
-      setMessages(list);
-      setHasMoreOlder(Boolean(msgRes?.meta?.has_more));
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
 
-      const maxSeq = list.reduce((acc, m) => Math.max(acc, Number(m.sequence || 0)), 0);
-      wsRef.current?.joinConversation(conversationId, maxSeq);
-      if (maxSeq > 0) {
-        mobileMessageApi
-          .markRead(conversationId, { last_read_sequence: maxSeq, delivered_sequence: maxSeq })
-          .catch(() => {});
-        wsRef.current?.sendRead(conversationId, maxSeq);
-      }
-    } catch (err) {
-      setErrorMsg(getSafeErrorMessage(err, 'Không thể tải lịch sử trò chuyện.'));
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    const lastMsg = messages[messages.length - 1];
+    const lastId = lastMsg?.message_id || lastMsg?.client_message_id || null;
+    if (lastId && lastId !== lastScrolledBottomIdRef.current) {
+      const animated = Boolean(lastScrolledBottomIdRef.current);
+      lastScrolledBottomIdRef.current = lastId;
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToEnd({ animated });
+      });
     }
+  }, [messages]);
+
+  useEffect(() => {
+    setMobileMessageCurrentUserId(currentUserId);
+  }, [currentUserId]);
+
+  useEffect(() => {
+    activeConvRef.current = conversationId;
   }, [conversationId]);
+
+  const stopSelfTyping = useCallback((targetConvId) => {
+    const state = selfTypingRef.current;
+    if (state.stopTimer) {
+      clearTimeout(state.stopTimer);
+      state.stopTimer = null;
+    }
+    if (state.isTyping && targetConvId) {
+      state.isTyping = false;
+      state.lastSentAt = 0;
+      wsRef.current?.sendTyping(targetConvId, false);
+    }
+  }, []);
+
+  const loadRoom = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!conversationId) return;
+      if (roomAbortRef.current) {
+        roomAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      roomAbortRef.current = controller;
+
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg('');
+      }
+      try {
+        const [conv, msgRes] = await Promise.all([
+          mobileMessageApi
+            .getConversationById(conversationId, { signal: controller.signal })
+            .catch(() => null),
+          mobileMessageApi.listMessages(conversationId, {
+            limit: 50,
+            signal: controller.signal,
+          }),
+        ]);
+        if (controller.signal.aborted || activeConvRef.current !== conversationId) return;
+        if (conv) setConversation(conv);
+        const list = Array.isArray(msgRes?.data) ? msgRes.data : [];
+        setMessages(list);
+        setHasMoreOlder(Boolean(msgRes?.meta?.has_more));
+
+        const maxSeq = list.reduce((acc, m) => Math.max(acc, Number(m.sequence || 0)), 0);
+        wsRef.current?.joinConversation(conversationId, maxSeq);
+        if (maxSeq > 0) {
+          mobileMessageApi
+            .markRead(conversationId, { last_read_sequence: maxSeq, delivered_sequence: maxSeq })
+            .catch(() => {});
+          wsRef.current?.sendRead(conversationId, maxSeq);
+        }
+      } catch (err) {
+        if (isCancellation(err) || activeConvRef.current !== conversationId) return;
+        if (!silent) {
+          setErrorMsg(getSafeErrorMessage(err, 'Không thể tải lịch sử trò chuyện.'));
+        }
+      } finally {
+        if (roomAbortRef.current === controller) {
+          roomAbortRef.current = null;
+        }
+        if (!silent && !controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [conversationId]
+  );
 
   useEffect(() => {
     if (!conversationId) return undefined;
     const timer = setTimeout(() => {
       loadRoom();
     }, 0);
-    return () => clearTimeout(timer);
-  }, [conversationId, loadRoom]);
+    return () => {
+      clearTimeout(timer);
+      if (roomAbortRef.current) {
+        roomAbortRef.current.abort();
+        roomAbortRef.current = null;
+      }
+      if (olderAbortRef.current) {
+        olderAbortRef.current.abort();
+        olderAbortRef.current = null;
+      }
+      stopSelfTyping(conversationId);
+    };
+  }, [conversationId, loadRoom, stopSelfTyping]);
 
   useEffect(() => {
     if (!conversationId || isMockMode()) return undefined;
@@ -121,12 +239,13 @@ export default function ChatRoomScreen() {
     wsRef.current = client;
 
     let typingTimer = null;
+    const unsubStatus = client.subscribeStatus((st) => setWsStatus(st));
     const unsub = client.subscribe((frame) => {
       const { event, data } = frame || {};
       if (!data || data.conversation_id !== conversationId) return;
 
       if (event === 'message.created' || event === 'message.ack') {
-        setMessages((prev) => mergeMessages(prev, [data]));
+        setMessages((prev) => mergeMessagesBySequence(prev, [data]));
         if (Number.isInteger(data.sequence)) {
           client.updateLastSequence(conversationId, data.sequence);
           if (String(data.sender_user_id) !== String(currentUserId)) {
@@ -149,8 +268,13 @@ export default function ChatRoomScreen() {
           )
         );
       } else if (event === 'conversation.sync' && Array.isArray(data.messages)) {
-        setMessages((prev) => mergeMessages(prev, data.messages));
+        setMessages((prev) => mergeMessagesBySequence(prev, data.messages));
+        if (Number.isInteger(data.next_after_sequence)) {
+          client.updateLastSequence(conversationId, data.next_after_sequence);
+        }
       } else if (event === 'message.read' || event === 'message.delivered') {
+        // Bỏ qua self-echo từ BE để không đánh dấu sai "Đã xem" cho tin của chính mình
+        if (!data.user_id || String(data.user_id) === String(currentUserId)) return;
         const readSeq = Number(data.last_read_sequence || 0);
         const delivSeq = Number(data.delivered_sequence || 0);
         setMessages((prev) =>
@@ -169,6 +293,13 @@ export default function ChatRoomScreen() {
         if (data.is_typing) {
           typingTimer = setTimeout(() => setOtherTyping(false), 4000);
         }
+      } else if (event === 'error' && data?.code) {
+        setActionError(
+          getSafeErrorMessage(
+            { response: { data: { error: data } } },
+            'Không thể đồng bộ tin nhắn lúc này.'
+          )
+        );
       }
     });
 
@@ -176,11 +307,13 @@ export default function ChatRoomScreen() {
 
     return () => {
       if (typingTimer) clearTimeout(typingTimer);
+      stopSelfTyping(conversationId);
+      unsubStatus();
       unsub();
       client.disconnect();
       wsRef.current = null;
     };
-  }, [conversationId, currentUserId]);
+  }, [conversationId, currentUserId, stopSelfTyping]);
 
   const handleLoadOlder = async () => {
     if (!conversationId || loadingOlder || !hasMoreOlder || messages.length === 0) return;
@@ -189,25 +322,112 @@ export default function ChatRoomScreen() {
       setHasMoreOlder(false);
       return;
     }
+    if (olderAbortRef.current) {
+      olderAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    olderAbortRef.current = controller;
     setLoadingOlder(true);
     try {
       const res = await mobileMessageApi.listMessages(conversationId, {
         before_sequence: oldestSeq,
         limit: 30,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted || activeConvRef.current !== conversationId) return;
       const older = Array.isArray(res?.data) ? res.data : [];
-      setMessages((prev) => mergeMessages(older, prev));
+      setMessages((prev) => mergeMessagesBySequence(older, prev));
       setHasMoreOlder(Boolean(res?.meta?.has_more));
     } catch (err) {
+      if (isCancellation(err) || activeConvRef.current !== conversationId) return;
       setActionError(getSafeErrorMessage(err, 'Không thể tải thêm tin nhắn cũ hơn.'));
     } finally {
+      if (olderAbortRef.current === controller) {
+        olderAbortRef.current = null;
+      }
       setLoadingOlder(false);
+    }
+  };
+
+  const handleUploadPickedAsset = async (asset) => {
+    if (!conversationId || !asset) return;
+    if (pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS) {
+      setActionError(`Mỗi tin nhắn chỉ được đính kèm tối đa ${MESSAGE_MAX_ATTACHMENTS} tệp.`);
+      return;
+    }
+    setUploadingAttachment(true);
+    setActionError('');
+    try {
+      const uploaded = await uploadMobileAttachment(conversationId, asset);
+      if (uploaded?.attachment_id && activeConvRef.current === conversationId) {
+        setPendingAttachments((prev) => [
+          ...prev,
+          {
+            attachment_id: uploaded.attachment_id,
+            name: uploaded.name,
+            content_type: uploaded.content_type,
+            previewUri: uploaded.previewUri || uploaded.url || '',
+          },
+        ]);
+      }
+    } catch (err) {
+      setActionError(getSafeErrorMessage(err, 'Không thể tải tệp đính kèm lên.'));
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const handlePickImage = async () => {
+    if (uploadingAttachment || !conversationId) return;
+    if (pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS) {
+      setActionError(`Mỗi tin nhắn chỉ được đính kèm tối đa ${MESSAGE_MAX_ATTACHMENTS} tệp.`);
+      return;
+    }
+    try {
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setActionError('Cần cấp quyền thư viện ảnh để gửi hình ảnh.');
+          return;
+        }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.9,
+        allowsEditing: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      await handleUploadPickedAsset(result.assets[0]);
+    } catch (err) {
+      setActionError(getSafeErrorMessage(err, 'Không thể chọn hình ảnh lúc này.'));
+    }
+  };
+
+  const handlePickDocument = async () => {
+    if (uploadingAttachment || !conversationId) return;
+    if (pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS) {
+      setActionError(`Mỗi tin nhắn chỉ được đính kèm tối đa ${MESSAGE_MAX_ATTACHMENTS} tệp.`);
+      return;
+    }
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf', 'text/plain'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      await handleUploadPickedAsset(result.assets[0]);
+    } catch (err) {
+      setActionError(getSafeErrorMessage(err, 'Không thể chọn tệp đính kèm lúc này.'));
     }
   };
 
   const handleSendOrEdit = async () => {
     const trimmed = draftText.trim();
-    if (!trimmed || sending || !conversationId) return;
+    if (sending || !conversationId) return;
+    if (editingMsg && !trimmed) return;
+    if (!editingMsg && !trimmed && pendingAttachments.length === 0) return;
+
     setSending(true);
     setActionError('');
     try {
@@ -226,22 +446,40 @@ export default function ChatRoomScreen() {
         return;
       }
 
+      const attachmentIds = pendingAttachments.map((a) => a.attachment_id);
+      const fingerprint = `${conversationId}|${trimmed}|${attachmentIds.join(',')}`;
+      let pendingKey = pendingSendKeyRef.current;
+      if (!pendingKey || pendingKey.fingerprint !== fingerprint) {
+        pendingKey = {
+          fingerprint,
+          clientMessageId: generateMessageIdempotencyKey('cli'),
+          idempotencyKey: generateMessageIdempotencyKey('msg'),
+        };
+        pendingSendKeyRef.current = pendingKey;
+      }
+
       const sent = await mobileMessageApi.sendMessage(
         conversationId,
         {
-          client_message_id: generateMessageIdempotencyKey('cli'),
-          body: trimmed,
+          client_message_id: pendingKey.clientMessageId,
+          body: trimmed || undefined,
+          attachment_ids: attachmentIds.length > 0 ? attachmentIds : undefined,
         },
-        { idempotencyKey: generateMessageIdempotencyKey('msg') }
+        { idempotencyKey: pendingKey.idempotencyKey }
       );
+      pendingSendKeyRef.current = null;
       if (sent) {
-        setMessages((prev) => mergeMessages(prev, [sent]));
+        setMessages((prev) => mergeMessagesBySequence(prev, [sent]));
+        if (Number.isInteger(sent.sequence)) {
+          wsRef.current?.updateLastSequence(conversationId, sent.sequence);
+        }
         setDraftText('');
-        wsRef.current?.sendTyping(conversationId, false);
+        setPendingAttachments([]);
+        stopSelfTyping(conversationId);
       }
     } catch (err) {
       if (err?.response?.status === 409) {
-        loadRoom();
+        loadRoom({ silent: true });
       }
       setActionError(getSafeErrorMessage(err, 'Không thể gửi tin nhắn. Vui lòng thử lại.'));
     } finally {
@@ -267,7 +505,7 @@ export default function ChatRoomScreen() {
             }
           } catch (err) {
             if (err?.response?.status === 409) {
-              loadRoom();
+              loadRoom({ silent: true });
             }
             setActionError(getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.'));
           }
@@ -277,10 +515,11 @@ export default function ChatRoomScreen() {
   };
 
   const title = conversation?.shop?.shop_name || headerTitleParam || 'Trò chuyện';
-  const isReadOnly =
-    Boolean(conversation?.status) && conversation.status !== 'ACTIVE';
-  const readOnlyLabel =
-    conversation?.status === 'BLOCKED' ? 'Đã bị khóa' : 'Đã đóng';
+  const readOnlyMeta = getConversationReadOnlyMeta(conversation?.status);
+  const isReadOnly = readOnlyMeta.isReadOnly;
+  const readOnlyLabel = readOnlyMeta.badge;
+  const contextPrefix = getConversationContextPrefix(conversation?.context?.type);
+  const contextRoute = resolveMobileContextRoute(conversation?.context);
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -299,15 +538,52 @@ export default function ChatRoomScreen() {
             {title}
           </Text>
           {conversation?.context?.label ? (
-            <Text numberOfLines={1} className="text-center text-[11px] text-taca-buyer">
-              {conversation.context.label}
-            </Text>
+            contextRoute ? (
+              <Pressable
+                onPress={() => router.push(contextRoute)}
+                hitSlop={6}
+                accessibilityRole="link"
+                accessibilityLabel="Xem chi tiết ngữ cảnh"
+                className="flex-row items-center justify-center gap-1"
+              >
+                <Text numberOfLines={1} className="text-center text-[11px] text-taca-buyer underline">
+                  {contextPrefix ? `${contextPrefix}: ` : ''}
+                  {conversation.context.label}
+                </Text>
+                <ExternalLink size={10} color="#0068A0" />
+              </Pressable>
+            ) : (
+              <Text numberOfLines={1} className="text-center text-[11px] text-taca-buyer">
+                {contextPrefix ? `${contextPrefix}: ` : ''}
+                {conversation.context.label}
+              </Text>
+            )
           ) : null}
         </View>
-        <View className="w-11 items-end">
+        <View className="min-w-[44px] items-end">
           {isReadOnly ? <Badge label={readOnlyLabel} variant="neutral" /> : null}
         </View>
       </View>
+
+      {!isMockMode() && wsStatus === 'disconnected' && !loading ? (
+        <View className="flex-row items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3.5 py-2">
+          <View className="flex-1 flex-row items-center gap-1.5">
+            <WifiOff size={14} color="#B45309" />
+            <Text className="flex-1 text-[11px] text-amber-800">
+              Mất kết nối trực tuyến — đang thử kết nối lại...
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => wsRef.current?.reconnectNow()}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Kết nối lại"
+            className="rounded-md bg-amber-100 px-2.5 py-1"
+          >
+            <Text className="text-[11px] font-bold text-amber-900">Kết nối lại</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {loading ? (
         <LoadingState message="Đang tải cuộc trò chuyện..." />
@@ -320,9 +596,11 @@ export default function ChatRoomScreen() {
       ) : (
         <KeyboardAvoidingView
           className="flex-1"
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
         >
           <FlatList
+            ref={flatListRef}
             data={messages}
             keyExtractor={(item) => item.message_id || item.client_message_id}
             contentContainerStyle={{ padding: 14, gap: 10 }}
@@ -346,114 +624,141 @@ export default function ChatRoomScreen() {
                 </Text>
               ) : null
             }
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
               const isMine = String(item.sender_user_id) === String(currentUserId);
-              const editable = isMessageEditable(item, currentUserId);
+              const editable = isMessageEditable(item, currentUserId, nowTickMs);
+              const currentDateKey = getMessageDateKey(item.created_at);
+              const prevDateKey =
+                index > 0 ? getMessageDateKey(messages[index - 1]?.created_at) : '';
+              const showDateSep = Boolean(currentDateKey && currentDateKey !== prevDateKey);
+
               return (
-                <View className={isMine ? 'items-end' : 'items-start'}>
-                  <View
-                    className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 ${
-                      item.deleted
-                        ? 'border border-slate-200 bg-slate-100'
-                        : isMine
-                          ? 'rounded-br-sm bg-taca-buyer'
-                          : 'rounded-bl-sm border border-taca-border bg-white'
-                    }`}
-                  >
-                    {item.deleted ? (
-                      <Text className="text-xs italic text-slate-400">
-                        Tin nhắn đã được thu hồi
-                      </Text>
-                    ) : (
-                      <>
-                        {item.body ? (
-                          <Text
-                            className={`text-sm leading-5 ${
-                              isMine ? 'text-white' : 'text-taca-text-main'
-                            }`}
-                          >
-                            {item.body}
-                          </Text>
-                        ) : null}
-                        {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
-                          <View className="mt-2 gap-1.5">
-                            {item.attachments.map((att) =>
-                              String(att.content_type || '').startsWith('image/') ? (
-                                <Pressable
-                                  key={att.attachment_id}
-                                  onPress={() => att.url && Linking.openURL(att.url)}
-                                >
-                                  <Image
-                                    source={{ uri: att.url }}
-                                    contentFit="cover"
-                                    style={{ width: 180, height: 140, borderRadius: 8 }}
-                                  />
-                                </Pressable>
-                              ) : (
-                                <Pressable
-                                  key={att.attachment_id}
-                                  onPress={() => att.url && Linking.openURL(att.url)}
-                                  className="flex-row items-center gap-1.5 rounded-lg bg-black/10 px-2.5 py-1.5"
-                                >
-                                  <FileText size={14} color={isMine ? '#FFFFFF' : '#334155'} />
-                                  <Text
-                                    className={`text-xs font-semibold underline ${
-                                      isMine ? 'text-white' : 'text-slate-700'
-                                    }`}
-                                  >
-                                    Tệp đính kèm
-                                  </Text>
-                                </Pressable>
-                              )
-                            )}
-                          </View>
-                        ) : null}
-                      </>
-                    )}
-
-                    <View className="mt-1 flex-row items-center justify-end gap-1">
-                      {item.edited_at && !item.deleted ? (
-                        <Text
-                          className={`text-[10px] ${
-                            isMine ? 'text-white/75' : 'text-slate-400'
-                          }`}
-                        >
-                          Đã sửa
+                <View>
+                  {showDateSep ? (
+                    <View className="my-2 items-center">
+                      <View className="rounded-full bg-slate-200/80 px-3 py-0.5">
+                        <Text className="text-[10px] font-semibold text-slate-600">
+                          {formatMessageDateSeparator(item.created_at)}
                         </Text>
-                      ) : null}
-                      {isMine && !item.deleted && item.delivery_status === 'READ' ? (
-                        <CheckCheck size={12} color="#BAE6FD" />
-                      ) : isMine && !item.deleted && item.delivery_status === 'DELIVERED' ? (
-                        <CheckCheck size={12} color="#E2E8F0" />
-                      ) : isMine && !item.deleted && item.delivery_status === 'SENT' ? (
-                        <Check size={12} color="#E2E8F0" />
-                      ) : null}
-                    </View>
-                  </View>
-
-                  {isMine && !item.deleted ? (
-                    <View className="mt-1 flex-row items-center gap-3 px-1">
-                      {editable ? (
-                        <Pressable
-                          onPress={() => {
-                            setEditingMsg(item);
-                            setDraftText(item.body || '');
-                          }}
-                          className="flex-row items-center gap-1"
-                        >
-                          <Edit3 size={11} color="#64748B" />
-                          <Text className="text-[11px] text-slate-500">Sửa</Text>
-                        </Pressable>
-                      ) : null}
-                      <Pressable
-                        onPress={() => handleDeleteMessage(item)}
-                        className="flex-row items-center gap-1"
-                      >
-                        <Trash2 size={11} color="#E11D48" />
-                        <Text className="text-[11px] text-rose-600">Thu hồi</Text>
-                      </Pressable>
+                      </View>
                     </View>
                   ) : null}
+                  <View className={isMine ? 'items-end' : 'items-start'}>
+                    <View
+                      className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 ${
+                        item.deleted
+                          ? 'border border-slate-200 bg-slate-100'
+                          : isMine
+                            ? 'rounded-br-sm bg-taca-buyer'
+                            : 'rounded-bl-sm border border-taca-border bg-white'
+                      }`}
+                    >
+                      {item.deleted ? (
+                        <Text className="text-xs italic text-slate-400">
+                          Tin nhắn đã được thu hồi
+                        </Text>
+                      ) : (
+                        <>
+                          {item.body ? (
+                            <Text
+                              className={`text-sm leading-5 ${
+                                isMine ? 'text-white' : 'text-taca-text-main'
+                              }`}
+                            >
+                              {item.body}
+                            </Text>
+                          ) : null}
+                          {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
+                            <View className="mt-2 gap-1.5">
+                              {item.attachments.map((att) =>
+                                String(att.content_type || '').startsWith('image/') ? (
+                                  <Pressable
+                                    key={att.attachment_id}
+                                    onPress={() => att.url && Linking.openURL(att.url)}
+                                  >
+                                    <Image
+                                      source={{ uri: att.url }}
+                                      contentFit="cover"
+                                      style={{ width: 180, height: 140, borderRadius: 8 }}
+                                    />
+                                  </Pressable>
+                                ) : (
+                                  <Pressable
+                                    key={att.attachment_id}
+                                    onPress={() => att.url && Linking.openURL(att.url)}
+                                    className="flex-row items-center gap-1.5 rounded-lg bg-black/10 px-2.5 py-1.5"
+                                  >
+                                    <FileText size={14} color={isMine ? '#FFFFFF' : '#334155'} />
+                                    <Text
+                                      className={`text-xs font-semibold underline ${
+                                        isMine ? 'text-white' : 'text-slate-700'
+                                      }`}
+                                    >
+                                      {formatAttachmentMeta(att)}
+                                    </Text>
+                                  </Pressable>
+                                )
+                              )}
+                            </View>
+                          ) : null}
+                        </>
+                      )}
+
+                      <View className="mt-1 flex-row items-center justify-end gap-1.5">
+                        {item.edited_at && !item.deleted ? (
+                          <Text
+                            className={`text-[10px] ${
+                              isMine ? 'text-white/75' : 'text-slate-400'
+                            }`}
+                          >
+                            Đã sửa
+                          </Text>
+                        ) : null}
+                        {item.created_at ? (
+                          <Text
+                            className={`text-[10px] ${
+                              isMine && !item.deleted ? 'text-white/75' : 'text-slate-400'
+                            }`}
+                          >
+                            {formatMessageTime(item.created_at)}
+                          </Text>
+                        ) : null}
+                        {isMine && !item.deleted && item.delivery_status === 'READ' ? (
+                          <CheckCheck size={12} color="#BAE6FD" />
+                        ) : isMine && !item.deleted && item.delivery_status === 'DELIVERED' ? (
+                          <CheckCheck size={12} color="#E2E8F0" />
+                        ) : isMine && !item.deleted && item.delivery_status === 'SENT' ? (
+                          <Check size={12} color="#E2E8F0" />
+                        ) : null}
+                      </View>
+                    </View>
+
+                    {isMine && !item.deleted ? (
+                      <View className="mt-1 flex-row items-center gap-3 px-1">
+                        {editable ? (
+                          <Pressable
+                            onPress={() => {
+                              setEditingMsg(item);
+                              setDraftText(item.body || '');
+                            }}
+                            hitSlop={8}
+                            className="flex-row items-center gap-1 rounded px-1.5 py-1"
+                          >
+                            <Edit3 size={12} color="#64748B" />
+                            <Text className="text-[11px] font-medium text-slate-500">Sửa</Text>
+                          </Pressable>
+                        ) : null}
+                        <Pressable
+                          onPress={() => handleDeleteMessage(item)}
+                          hitSlop={8}
+                          className="flex-row items-center gap-1 rounded px-1.5 py-1"
+                        >
+                          <Trash2 size={12} color="#E11D48" />
+                          <Text className="text-[11px] font-medium text-rose-600">Thu hồi</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
               );
             }}
@@ -485,15 +790,60 @@ export default function ChatRoomScreen() {
             </View>
           ) : null}
 
+          {!editingMsg && pendingAttachments.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="border-t border-taca-border bg-slate-50 px-3 py-2"
+              contentContainerStyle={{ gap: 8, alignItems: 'center' }}
+            >
+              {pendingAttachments.map((att) => (
+                <View
+                  key={att.attachment_id}
+                  className="flex-row items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1"
+                >
+                  {String(att.content_type || '').startsWith('image/') && att.previewUri ? (
+                    <Image
+                      source={{ uri: att.previewUri }}
+                      contentFit="cover"
+                      style={{ width: 24, height: 24, borderRadius: 4 }}
+                    />
+                  ) : (
+                    <FileText size={14} color="#0068A0" />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    className="max-w-[110px] text-[11px] font-medium text-taca-buyer"
+                  >
+                    {att.name}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      setPendingAttachments((prev) =>
+                        prev.filter((item) => item.attachment_id !== att.attachment_id)
+                      )
+                    }
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Gỡ tệp đính kèm"
+                  >
+                    <X size={13} color="#0068A0" />
+                  </Pressable>
+                </View>
+              ))}
+              <Text className="text-[11px] text-slate-400">
+                {pendingAttachments.length}/{MESSAGE_MAX_ATTACHMENTS}
+              </Text>
+            </ScrollView>
+          ) : null}
+
           {isReadOnly ? (
             <SafeAreaView
               edges={['bottom']}
               className="border-t border-taca-border bg-slate-50 px-4 py-3"
             >
               <Text className="text-center text-xs text-taca-text-muted">
-                {conversation?.status === 'BLOCKED'
-                  ? 'Cuộc trò chuyện này đã bị khóa, không thể gửi tin nhắn mới.'
-                  : 'Cuộc trò chuyện này đã đóng.'}
+                {readOnlyMeta.notice}
               </Text>
             </SafeAreaView>
           ) : (
@@ -501,29 +851,83 @@ export default function ChatRoomScreen() {
               edges={['bottom']}
               className="border-t border-taca-border bg-white px-3 py-2"
             >
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row items-center gap-1.5">
+                {!editingMsg ? (
+                  <>
+                    <Pressable
+                      onPress={handlePickImage}
+                      disabled={
+                        uploadingAttachment ||
+                        pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Chọn hình ảnh đính kèm"
+                      className="h-11 w-10 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                    >
+                      {uploadingAttachment ? (
+                        <ActivityIndicator size="small" color="#0068A0" />
+                      ) : (
+                        <ImagePlus size={18} color="#475569" />
+                      )}
+                    </Pressable>
+                    <Pressable
+                      onPress={handlePickDocument}
+                      disabled={
+                        uploadingAttachment ||
+                        pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Đính kèm tệp PDF hoặc văn bản"
+                      className="h-11 w-10 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                    >
+                      <Paperclip size={18} color="#475569" />
+                    </Pressable>
+                  </>
+                ) : null}
                 <TextInput
                   value={draftText}
                   onChangeText={(text) => {
                     setDraftText(text);
+                    if (!text.trim()) {
+                      stopSelfTyping(conversationId);
+                      return;
+                    }
+                    const state = selfTypingRef.current;
                     const now = Date.now();
-                    if (text.trim() && now - lastTypingRef.current > 2500) {
-                      lastTypingRef.current = now;
+                    if (!state.isTyping || now - state.lastSentAt >= TYPING_THROTTLE_MS) {
+                      state.isTyping = true;
+                      state.lastSentAt = now;
                       wsRef.current?.sendTyping(conversationId, true);
                     }
+                    if (state.stopTimer) clearTimeout(state.stopTimer);
+                    state.stopTimer = setTimeout(() => {
+                      stopSelfTyping(conversationId);
+                    }, TYPING_AUTO_STOP_MS);
                   }}
                   placeholder="Nhập tin nhắn..."
                   placeholderTextColor="#94A3B8"
-                  maxLength={5000}
+                  maxLength={MESSAGE_MAX_BODY_LENGTH}
                   className="h-11 flex-1 rounded-control border border-taca-border bg-taca-surface px-3.5 text-sm text-taca-text-main"
                 />
                 <Pressable
                   onPress={handleSendOrEdit}
-                  disabled={sending || !draftText.trim()}
+                  disabled={
+                    sending ||
+                    uploadingAttachment ||
+                    (editingMsg
+                      ? !draftText.trim()
+                      : !draftText.trim() && pendingAttachments.length === 0)
+                  }
                   accessibilityRole="button"
                   accessibilityLabel="Gửi tin nhắn"
                   className={`h-11 w-11 items-center justify-center rounded-control ${
-                    sending || !draftText.trim() ? 'bg-slate-200' : 'bg-taca-buyer'
+                    sending ||
+                    uploadingAttachment ||
+                    (editingMsg
+                      ? !draftText.trim()
+                      : !draftText.trim() && pendingAttachments.length === 0)
+                      ? 'bg-slate-200'
+                      : 'bg-taca-buyer'
                   }`}
                 >
                   <Send size={18} color="#FFFFFF" />

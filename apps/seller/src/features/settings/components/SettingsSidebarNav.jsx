@@ -11,6 +11,7 @@ export default function SettingsSidebarNav({ subTabs, activeSubTab, onSelectTab 
         <button
           key={t.id}
           type="button"
+          aria-current={activeSubTab === t.id ? 'page' : undefined}
           onClick={() => onSelectTab(t.id)}
           className={`w-full text-left px-4 py-2.5 rounded-lg text-[13px] font-semibold transition-colors flex items-center justify-between cursor-pointer ${
             activeSubTab === t.id

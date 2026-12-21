@@ -51,7 +51,7 @@ export default function ProfileStep({ profileForm, setProfileForm, onSaveProfile
         <div className="sm:col-span-2">
           <div className="flex items-center justify-between mb-1.5">
             <label htmlFor="onb-tax-code" className="block text-[11px] font-bold text-slate-700 uppercase">
-              Mã số thuế doanh nghiệp (10–14 chữ số) {!profileForm.tax_code_masked && <span className="text-rose-600">*</span>}
+              Mã số thuế doanh nghiệp (10–14 chữ số) <span className="text-rose-600">*</span>
             </label>
             {profileForm.tax_code_masked && (
               <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
@@ -62,7 +62,7 @@ export default function ProfileStep({ profileForm, setProfileForm, onSaveProfile
           <input
             id="onb-tax-code"
             type="text"
-            required={!profileForm.tax_code_masked}
+            required
             value={profileForm.tax_code}
             placeholder={profileForm.tax_code_masked || 'Nhập mã số thuế 10–14 chữ số'}
             onChange={(e) => setProfileForm({ ...profileForm, tax_code: e.target.value.replace(/\D/g, '') })}
@@ -70,7 +70,7 @@ export default function ProfileStep({ profileForm, setProfileForm, onSaveProfile
           />
           {profileForm.tax_code_masked && !profileForm.tax_code && (
             <p className="text-[11px] text-slate-500 mt-1">
-              Hệ thống đã lưu mã số thuế <strong>{profileForm.tax_code_masked}</strong>. Bạn có thể để trống để giữ nguyên hoặc nhập mã mới để cập nhật.
+              Hệ thống đã lưu mã số thuế <strong>{profileForm.tax_code_masked}</strong>. Vì lý do bảo mật, vui lòng nhập lại đầy đủ 10–14 chữ số khi cập nhật bước này.
             </p>
           )}
         </div>

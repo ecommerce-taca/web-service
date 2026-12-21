@@ -59,6 +59,7 @@ export default function ShopScreen() {
   const [savedVouchers, setSavedVouchers] = useState(() => new Set());
   const { isLiked, toggleWishlist } = useWishlist();
   const [notice, setNotice] = useState('');
+  const [openingChat, setOpeningChat] = useState(false);
 
   const {
     data: shop,
@@ -113,9 +114,11 @@ export default function ShopScreen() {
   };
 
   const handleChatShop = () => {
-    if (!shop) return;
+    if (!shop || openingChat) return;
     requireAuth(
       async () => {
+        if (openingChat) return;
+        setOpeningChat(true);
         try {
           const shopIdStr = String(shop.id || shopId || '');
           const conv = await mobileMessageApi.createOrGetConversation(
@@ -142,9 +145,11 @@ export default function ShopScreen() {
             });
             return;
           }
-          router.push('/messages');
+          setNotice('Không thể mở cuộc trò chuyện lúc này. Vui lòng thử lại.');
         } catch (err) {
           setNotice(getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện lúc này.'));
+        } finally {
+          setOpeningChat(false);
         }
       },
       {

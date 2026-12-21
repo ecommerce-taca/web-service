@@ -2,8 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Plus,
   Edit2,
-  ShieldCheck,
-  Percent,
+  ShieldAlert,
   FileText,
   Search,
   RefreshCw,
@@ -11,17 +10,32 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useToast } from '@taca/ui-components';
+import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getAdminUser } from '../../../services/admin-auth.api';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import CreateFeeRuleModal from '../components/CreateFeeRuleModal';
 import EditTaxRuleModal from '../components/EditTaxRuleModal';
-import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import {
+  VERSION_STATUS_META,
+  computeVersionStatuses,
+  flattenCategoryOptions,
+} from '../utils/feeTaxVersioning';
+
+const MOCK_CATEGORIES = [
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d901', name: 'Điện thoại & Máy tính bảng' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d902', name: 'Mỹ phẩm & Làm đẹp' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d903', name: 'Laptop & Thiết bị tin học' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d904', name: 'Nhà cửa & Đời sống' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d905', name: 'Thời trang & Phụ kiện' },
+];
 
 export default function AdminFeesTaxesPage() {
   const { toast } = useToast();
   const [fees, setFees] = useState([]);
   const [taxes, setTaxes] = useState([]);
+  const [categories, setCategories] = useState(() => (isMockMode() ? MOCK_CATEGORIES : []));
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -33,10 +47,13 @@ export default function AdminFeesTaxesPage() {
   const [selectedFeeTemplate, setSelectedFeeTemplate] = useState(null);
   const [isTaxModalOpen, setIsTaxModalOpen] = useState(false);
   const [selectedTax, setSelectedTax] = useState(null);
-  const [ruleToApprove, setRuleToApprove] = useState(null);
-  const [isMfaOpen, setIsMfaOpen] = useState(false);
   const loadAbortRef = useRef(null);
   const isMountedRef = useRef(true);
+  const mockMode = isMockMode();
+  const currentAdmin = getAdminUser();
+  const hasFinanceOpsRole =
+    mockMode ||
+    Boolean(Array.isArray(currentAdmin?.roles) && currentAdmin.roles.includes('FINANCE_OPS'));
 
   const loadData = useCallback(async () => {
     loadAbortRef.current?.abort();
@@ -46,9 +63,12 @@ export default function AdminFeesTaxesPage() {
     try {
       setLoading(true);
       setLoadError('');
-      const [feeRes, taxRes] = await Promise.allSettled([
+      const [feeRes, taxRes, catRes] = await Promise.allSettled([
         adminFinanceApi.getFees({ signal: controller.signal }),
         adminFinanceApi.getTaxes({ signal: controller.signal }),
+        mockMode
+          ? Promise.resolve({ data: MOCK_CATEGORIES })
+          : apiClient.get('/categories', { signal: controller.signal }),
       ]);
       if (!isMountedRef.current || controller.signal.aborted) return;
 
@@ -65,6 +85,14 @@ export default function AdminFeesTaxesPage() {
         failedMessages.push(getSafeErrorMessage(taxRes.reason, 'Không thể tải cấu hình thuế.'));
       }
 
+      if (catRes.status === 'fulfilled') {
+        const rawCats = catRes.value?.data?.items || catRes.value?.data || [];
+        const flattened = flattenCategoryOptions(Array.isArray(rawCats) ? rawCats : []);
+        if (flattened.length > 0) {
+          setCategories(flattened);
+        }
+      }
+
       if (failedMessages.length > 0) {
         setLoadError(failedMessages.join(' '));
       }
@@ -73,7 +101,7 @@ export default function AdminFeesTaxesPage() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [mockMode]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -87,72 +115,58 @@ export default function AdminFeesTaxesPage() {
     };
   }, [loadData]);
 
+  const categoryNameById = useMemo(() => {
+    const map = new Map();
+    categories.forEach((c) => map.set(c.id, c.name));
+    return map;
+  }, [categories]);
+
+  const versionedFees = useMemo(() => computeVersionStatuses(fees), [fees]);
+  const versionedTaxes = useMemo(() => computeVersionStatuses(taxes), [taxes]);
+
   const filteredFees = useMemo(() => {
     const q = feeSearch.trim().toLowerCase();
-    return fees.filter((r) => {
-      if (feeStatusFilter !== 'ALL' && r.status !== feeStatusFilter) return false;
+    return versionedFees.filter((r) => {
+      if (feeStatusFilter !== 'ALL' && r.version_status !== feeStatusFilter) return false;
       if (feeScopeFilter !== 'ALL' && r.scope !== feeScopeFilter) return false;
       if (q) {
-        const hay = `${r.name || ''} ${r.version_id || ''} ${r.scope_label || ''}`.toLowerCase();
+        const catName = r.category_id ? categoryNameById.get(r.category_id) || '' : '';
+        const scopeText = r.scope === 'CATEGORY' ? 'danh mục sản phẩm' : 'toàn sàn';
+        const hay = `${r.id || ''} ${r.note || ''} ${scopeText} ${catName} ${r.category_id || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [fees, feeSearch, feeStatusFilter, feeScopeFilter]);
+  }, [versionedFees, feeSearch, feeStatusFilter, feeScopeFilter, categoryNameById]);
 
   const activeFeesCount = useMemo(
-    () => fees.filter((r) => r.status === 'ACTIVE').length,
-    [fees]
+    () => versionedFees.filter((r) => r.version_status === 'ACTIVE').length,
+    [versionedFees]
   );
-  const pendingFeesCount = useMemo(
-    () => fees.filter((r) => r.status === 'PENDING').length,
-    [fees]
+  const scheduledFeesCount = useMemo(
+    () => versionedFees.filter((r) => r.version_status === 'SCHEDULED').length,
+    [versionedFees]
   );
-  const rawTaxRate = taxes[0]?.rate_bps ?? taxes[0]?.tax_rate_bps;
+
+  const activePlatformTax = useMemo(
+    () =>
+      versionedTaxes.find((t) => t.scope === 'PLATFORM' && t.version_status === 'ACTIVE') ||
+      versionedTaxes[0] ||
+      null,
+    [versionedTaxes]
+  );
+  const rawTaxRate = activePlatformTax?.rate_bps ?? activePlatformTax?.tax_rate_bps;
   const currentTaxRate =
     rawTaxRate != null && Number.isFinite(Number(rawTaxRate))
       ? `${(Number(rawTaxRate) / 100).toFixed(1)}%`
       : '—';
 
-  const handleOpenApproveMfa = (rule) => {
-    setRuleToApprove(rule);
-    setIsMfaOpen(true);
+  const handleOpenFeeModal = (template = null) => {
+    setSelectedFeeTemplate(template);
+    setIsCreateModalOpen(true);
   };
 
-  const handleConfirmApprove = async (stepUpToken) => {
-    if (!ruleToApprove) return;
-    const ruleId = ruleToApprove.id || ruleToApprove.version_id;
-    try {
-      await adminFinanceApi.updateFees(
-        {
-          scope: ruleToApprove.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM',
-          category_id: ruleToApprove.scope === 'CATEGORY' ? (ruleToApprove.category_id || null) : null,
-          rate_bps: Number(ruleToApprove.rate_bps) || 0,
-          effective_from: ruleToApprove.effective_from || new Date().toISOString(),
-          note: ruleToApprove.note || `Phê duyệt biểu phí ${ruleToApprove.name || ''}`.trim(),
-        },
-        stepUpToken
-      );
-
-      setFees((prev) =>
-        prev.map((r) =>
-          (r.id || r.version_id) === ruleId
-            ? { ...r, status: 'ACTIVE', status_label: 'Hoạt động' }
-            : r
-        )
-      );
-      toast.success(`Đã xác thực 2FA và kích hoạt quy tắc biểu phí #${ruleId}.`);
-    } catch (err) {
-      if (!isCancellation(err)) {
-        toast.error(getSafeErrorMessage(err, 'Không thể phê duyệt biểu phí. Vui lòng thử lại.'));
-      }
-    } finally {
-      setRuleToApprove(null);
-      setIsMfaOpen(false);
-    }
-  };
-
-  const handleEditTax = (tax) => {
+  const handleOpenTaxModal = (tax = null) => {
     setSelectedTax(tax);
     setIsTaxModalOpen(true);
   };
@@ -163,15 +177,30 @@ export default function AdminFeesTaxesPage() {
     setFeeScopeFilter('ALL');
   };
 
+  const formatScopeDisplay = (rule) => {
+    if (rule.scope === 'CATEGORY') {
+      const catName = rule.category_id ? categoryNameById.get(rule.category_id) : '';
+      return {
+        primary: catName || 'Danh mục sản phẩm',
+        secondary: catName
+          ? 'Theo danh mục'
+          : rule.category_id
+          ? `Mã danh mục: ${String(rule.category_id).slice(0, 8)}...`
+          : null,
+      };
+    }
+    return { primary: 'Toàn sàn', secondary: 'Áp dụng mặc định mọi ngành hàng' };
+  };
+
   return (
     <div className="space-y-5">
       <AdminPageGuide
         title="Cấu hình Biểu phí sàn & Thuế GTGT khấu trừ"
-        description="Thiết lập tỷ lệ phí dịch vụ thu từ người bán theo từng nhóm ngành hàng và mức thuế khấu trừ theo quy định. Mọi thay đổi cần xác thực 2FA."
+        description="Thiết lập tỷ lệ hoa hồng sàn và thuế suất GTGT khấu trừ áp dụng cho toàn sàn hoặc từng danh mục sản phẩm. Mỗi lần cập nhật sẽ tạo phiên bản hiệu lực mới từ ngày bạn chọn và yêu cầu xác thực 2FA."
       />
 
-      {/* Compact Actions Toolbar */}
-      <div className="flex flex-wrap items-center justify-end gap-2.5">
+      {/* Compact Refresh Action */}
+      <div className="flex items-center justify-end">
         <button
           type="button"
           onClick={loadData}
@@ -179,31 +208,21 @@ export default function AdminFeesTaxesPage() {
           className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>Làm mới</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedTax(taxes[0] || null);
-            setIsTaxModalOpen(true);
-          }}
-          className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer"
-        >
-          <Percent className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-          <span>Sửa thuế GTGT</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedFeeTemplate(null);
-            setIsCreateModalOpen(true);
-          }}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Tạo biểu phí</span>
+          <span>Làm mới dữ liệu</span>
         </button>
       </div>
+
+      {!hasFinanceOpsRole && (
+        <div
+          role="alert"
+          className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] font-semibold flex items-start gap-2.5"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chỉ có thể xem hoặc sẽ bị từ chối khi cập nhật.
+          </span>
+        </div>
+      )}
 
       {loadError && (
         <div
@@ -225,53 +244,62 @@ export default function AdminFeesTaxesPage() {
         </div>
       )}
 
-      {/* Real Computed Summary Cards */}
+      {/* 4 Summary Cards aligned with BE versioned model */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Tổng quy tắc phí
+            Tổng phiên bản phí
           </span>
-          <div className="text-[24px] font-black text-slate-900 mt-1">{fees.length}</div>
-          <span className="text-[11px] text-slate-400">Phiên bản cấu hình</span>
+          <div className="text-[24px] font-black text-slate-900 mt-1">{versionedFees.length}</div>
+          <span className="text-[11px] text-slate-400">Bao gồm lịch sử đã lưu</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Đang hoạt động
+            Đang áp dụng
           </span>
           <div className="text-[24px] font-black text-emerald-600 mt-1">{activeFeesCount}</div>
-          <span className="text-[11px] text-slate-400">Trạng thái ACTIVE</span>
+          <span className="text-[11px] text-slate-400">Hiệu lực tính đến hôm nay</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Chờ duyệt (2FA)
+            Sắp áp dụng
           </span>
-          <div className="text-[24px] font-black text-amber-600 mt-1">{pendingFeesCount}</div>
-          <span className="text-[11px] text-slate-400">Trạng thái PENDING</span>
+          <div className="text-[24px] font-black text-amber-600 mt-1">{scheduledFeesCount}</div>
+          <span className="text-[11px] text-slate-400">Hẹn ngày hiệu lực trong tương lai</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Thuế GTGT khấu trừ
+            Thuế GTGT toàn sàn
           </span>
           <div className="text-[24px] font-black text-indigo-600 mt-1">{currentTaxRate}</div>
-          <span className="text-[11px] text-slate-400">Theo Thông tư 40/2021</span>
+          <span className="text-[11px] text-slate-400">Mức khấu trừ hiện hành</span>
         </div>
       </div>
 
-      {/* Section 1: Fee Rules Table with Search & Filters */}
+      {/* Section 1: Fee Rules Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-200 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-[14px] font-bold text-slate-900 m-0">
-                Biểu phí hoa hồng sàn ({filteredFees.length}/{fees.length})
+                Biểu phí hoa hồng sàn ({filteredFees.length}/{versionedFees.length})
               </h2>
               <p className="text-[11px] text-slate-500 m-0 mt-0.5">
-                Quy tắc commission, phí thanh toán và VAT theo phiên bản hiệu lực.
+                Tỷ lệ hoa hồng thu trên mỗi đơn hàng hoàn tất theo phạm vi toàn sàn hoặc từng danh mục.
               </p>
             </div>
+            <button
+              type="button"
+              disabled={!hasFinanceOpsRole}
+              onClick={() => handleOpenFeeModal(null)}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Tạo biểu phí mới (2FA)</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -284,7 +312,7 @@ export default function AdminFeesTaxesPage() {
                 type="text"
                 value={feeSearch}
                 onChange={(e) => setFeeSearch(e.target.value)}
-                placeholder="Tìm theo tên quy tắc, phạm vi..."
+                placeholder="Tìm theo ghi chú, tên danh mục..."
                 aria-label="Tìm quy tắc biểu phí"
                 className="w-full pl-8 pr-7 py-2 border border-slate-200 rounded-xl text-[12px] bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500"
               />
@@ -302,14 +330,14 @@ export default function AdminFeesTaxesPage() {
 
             <select
               value={feeStatusFilter}
-              aria-label="Lọc trạng thái biểu phí"
+              aria-label="Lọc trạng thái hiệu lực"
               onChange={(e) => setFeeStatusFilter(e.target.value)}
               className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-indigo-500"
             >
-              <option value="ALL">Trạng thái: Tất cả</option>
-              <option value="ACTIVE">Hoạt động (ACTIVE)</option>
-              <option value="PENDING">Chờ duyệt (PENDING)</option>
-              <option value="DRAFT">Bản nháp (DRAFT)</option>
+              <option value="ALL">Hiệu lực: Tất cả</option>
+              <option value="ACTIVE">Đang áp dụng</option>
+              <option value="SCHEDULED">Sắp áp dụng</option>
+              <option value="SUPERSEDED">Đã thay thế</option>
             </select>
 
             <select
@@ -319,10 +347,8 @@ export default function AdminFeesTaxesPage() {
               className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 bg-white focus:outline-none focus:border-indigo-500"
             >
               <option value="ALL">Phạm vi: Tất cả</option>
-              <option value="CATEGORY">Ngành hàng (CATEGORY)</option>
-              <option value="SELLER_TIER">Hạng người bán (SELLER_TIER)</option>
-              <option value="CAMPAIGN">Chiến dịch (CAMPAIGN)</option>
-              <option value="PLATFORM">Toàn sàn (PLATFORM)</option>
+              <option value="PLATFORM">Toàn sàn</option>
+              <option value="CATEGORY">Danh mục sản phẩm</option>
             </select>
 
             <button
@@ -339,12 +365,10 @@ export default function AdminFeesTaxesPage() {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">Quy tắc</th>
-                <th className="py-3 px-6">Phạm vi</th>
-                <th className="py-3 px-6 text-right">Commission</th>
-                <th className="py-3 px-6 text-right">Payment</th>
-                <th className="py-3 px-6 text-right">VAT</th>
-                <th className="py-3 px-6 text-center">Hiệu lực</th>
+                <th className="py-3 px-6">Phạm vi áp dụng</th>
+                <th className="py-3 px-6">Ghi chú / Mô tả</th>
+                <th className="py-3 px-6 text-right">Hoa hồng</th>
+                <th className="py-3 px-6 text-center">Hiệu lực từ</th>
                 <th className="py-3 px-6 text-center">Trạng thái</th>
                 <th className="py-3 px-6 text-center">Thao tác</th>
               </tr>
@@ -353,99 +377,78 @@ export default function AdminFeesTaxesPage() {
               {loading && filteredFees.length === 0 ? (
                 Array.from({ length: 3 }).map((_, idx) => (
                   <tr key={`fee-skel-${idx}`} className="animate-pulse">
-                    <td colSpan="8" className="py-4 px-6">
+                    <td colSpan={6} className="py-4 px-6">
                       <div className="h-4 bg-slate-100 rounded w-full" />
                     </td>
                   </tr>
                 ))
               ) : filteredFees.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-400 text-[12px]">
-                    Không có quy tắc biểu phí phù hợp bộ lọc.
+                  <td colSpan={6} className="py-10 text-center text-slate-400 text-[12px] space-y-2">
+                    <div>Không có phiên bản biểu phí nào phù hợp bộ lọc.</div>
+                    {(feeSearch || feeStatusFilter !== 'ALL' || feeScopeFilter !== 'ALL') && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                      >
+                        Đặt lại bộ lọc
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
                 filteredFees.map((rule, idx) => {
                   const ruleId = rule.id || rule.version_id || `fee-row-${idx}`;
-                  const isApproved = !rule.status || rule.status === 'ACTIVE';
-                  const isPending = rule.status === 'PENDING';
-                  const displayName =
-                    rule.name ||
-                    rule.note ||
-                    (rule.scope === 'CATEGORY'
-                      ? `Biểu phí danh mục ${rule.category_id || ''}`.trim()
-                      : 'Biểu phí toàn sàn');
+                  const statusMeta = VERSION_STATUS_META[rule.version_status] || VERSION_STATUS_META.ACTIVE;
+                  const scopeDisplay = formatScopeDisplay(rule);
                   return (
-                    <tr key={ruleId} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3.5 px-6 font-bold text-slate-900">
-                        <div>{displayName}</div>
-                        <div className="text-[11px] font-normal text-slate-400 font-mono">
-                          {ruleId}
+                    <tr
+                      key={ruleId}
+                      className={`hover:bg-slate-50/60 transition-colors ${
+                        rule.version_status === 'SUPERSEDED' ? 'opacity-65' : ''
+                      }`}
+                    >
+                      <td className="py-3.5 px-6">
+                        <div className="font-bold text-slate-900">{scopeDisplay.primary}</div>
+                        {scopeDisplay.secondary && (
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {scopeDisplay.secondary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-6 text-slate-700 max-w-sm">
+                        <div className="line-clamp-2 text-[12.5px]">
+                          {rule.note || 'Cấu hình biểu phí hoa hồng'}
                         </div>
                       </td>
-                      <td className="py-3.5 px-6 text-slate-700">
-                        <span className="font-medium text-slate-800">
-                          {rule.scope_label || rule.scope}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600">
+                      <td className="py-3.5 px-6 text-right font-extrabold text-indigo-600 whitespace-nowrap">
                         {Number.isFinite(Number(rule.rate_bps))
-                          ? `${(Number(rule.rate_bps) / 100).toFixed(1)}%`
+                          ? `${(Number(rule.rate_bps) / 100).toFixed(2)}%`
                           : '—'}
                       </td>
-                      <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {Number.isFinite(Number(rule.payment_rate_bps ?? 0))
-                          ? `${(Number(rule.payment_rate_bps || 0) / 100).toFixed(1)}%`
+                      <td className="py-3.5 px-6 text-center text-slate-600 font-medium whitespace-nowrap">
+                        {rule.effective_from
+                          ? new Date(rule.effective_from).toLocaleDateString('vi-VN')
                           : '—'}
                       </td>
-                      <td className="py-3.5 px-6 text-right font-bold text-slate-700">
-                        {Number.isFinite(Number(rule.vat_rate_bps ?? 0))
-                          ? `${(Number(rule.vat_rate_bps || 0) / 100).toFixed(0)}%`
-                          : '—'}
-                      </td>
-                      <td className="py-3.5 px-6 text-center text-slate-600 font-medium">
-                        {rule.effective_range ||
-                          (rule.effective_from
-                            ? new Date(rule.effective_from).toLocaleDateString('vi-VN')
-                            : '—')}
-                      </td>
-                      <td className="py-3.5 px-6 text-center">
+                      <td className="py-3.5 px-6 text-center whitespace-nowrap">
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-bold ${
-                            isApproved
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : isPending
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusMeta.className}`}
                         >
-                          {rule.status_label ||
-                            (isApproved ? 'Hoạt động' : isPending ? 'Chờ duyệt' : 'Bản nháp')}
+                          {statusMeta.label}
                         </span>
                       </td>
-                      <td className="py-3.5 px-6 text-center">
-                        {isPending ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenApproveMfa(rule)}
-                            className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-                            <span>Duyệt (2FA)</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedFeeTemplate(rule);
-                              setIsCreateModalOpen(true);
-                            }}
-                            className="px-2.5 py-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Edit2 className="w-3 h-3" aria-hidden="true" />
-                            <span>Tạo bản mới</span>
-                          </button>
-                        )}
+                      <td className="py-3.5 px-6 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={!hasFinanceOpsRole}
+                          onClick={() => handleOpenFeeModal(rule)}
+                          className="px-2.5 py-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Tạo bản mới</span>
+                        </button>
                       </td>
                     </tr>
                   );
@@ -460,24 +463,25 @@ export default function AdminFeesTaxesPage() {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
               <FileText className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
               <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-900 m-0">
-                Thuế GTGT khấu trừ tại nguồn (Thông tư 40/2021/TT-BTC)
+                Thuế GTGT khấu trừ tại nguồn
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5 m-0">
-                Cấu hình tỷ lệ khấu trừ tự động khi đơn hàng hoàn tất.
+                Tỷ lệ khấu trừ tự động khi đơn hàng hoàn tất (áp dụng toàn sàn hoặc riêng theo danh mục).
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => handleEditTax(taxes[0] || null)}
-            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[12px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1 self-start sm:self-auto"
+            disabled={!hasFinanceOpsRole}
+            onClick={() => handleOpenTaxModal(activePlatformTax)}
+            className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed text-indigo-700 rounded-xl text-[12px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
           >
-            <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Cập nhật thuế suất (2FA)</span>
           </button>
         </div>
@@ -486,64 +490,85 @@ export default function AdminFeesTaxesPage() {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-6">Phiên bản</th>
-                <th className="py-3 px-6 text-center">Thuế suất GTGT</th>
-                <th className="py-3 px-6 text-center">BPS</th>
-                <th className="py-3 px-6">Ngày hiệu lực</th>
-                <th className="py-3 px-6">Ghi chú</th>
+                <th className="py-3 px-6">Phạm vi áp dụng</th>
+                <th className="py-3 px-6">Ghi chú / Căn cứ</th>
+                <th className="py-3 px-6 text-right">Thuế suất GTGT</th>
+                <th className="py-3 px-6 text-center">Hiệu lực từ</th>
+                <th className="py-3 px-6 text-center">Trạng thái</th>
                 <th className="py-3 px-6 text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {loading && taxes.length === 0 ? (
+              {loading && versionedTaxes.length === 0 ? (
                 Array.from({ length: 2 }).map((_, idx) => (
                   <tr key={`tax-skel-${idx}`} className="animate-pulse">
-                    <td colSpan="6" className="py-4 px-6">
+                    <td colSpan={6} className="py-4 px-6">
                       <div className="h-4 bg-slate-100 rounded w-full" />
                     </td>
                   </tr>
                 ))
-              ) : taxes.length === 0 ? (
+              ) : versionedTaxes.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="py-6 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400 text-[12px]">
                     Chưa có cấu hình thuế nào.
                   </td>
                 </tr>
               ) : (
-                taxes.map((t) => {
-                  const rawBps = t.tax_rate_bps ?? t.rate_bps;
+                versionedTaxes.map((t, idx) => {
+                  const taxId = t.id || t.version_id || `tax-row-${idx}`;
+                  const rawBps = t.rate_bps ?? t.tax_rate_bps;
                   const bpsNum = Number(rawBps);
                   const hasValidBps = rawBps != null && Number.isFinite(bpsNum);
+                  const statusMeta = VERSION_STATUS_META[t.version_status] || VERSION_STATUS_META.ACTIVE;
+                  const scopeDisplay = formatScopeDisplay(t);
+
                   return (
-                  <tr key={t.version_id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3.5 px-6 font-mono font-bold text-slate-900">
-                      {t.version_id}
-                    </td>
-                    <td className="py-3.5 px-6 text-center font-black text-rose-600 text-[15px]">
-                      {hasValidBps ? `${(bpsNum / 100).toFixed(1)}%` : '—'}
-                    </td>
-                    <td className="py-3.5 px-6 text-center font-mono font-bold text-slate-700">
-                      {hasValidBps ? `${bpsNum} bps` : '—'}
-                    </td>
-                    <td className="py-3.5 px-6 text-slate-700 font-medium">
-                      {t.effective_from
-                        ? new Date(t.effective_from).toLocaleDateString('vi-VN')
-                        : '—'}
-                    </td>
-                    <td className="py-3.5 px-6 text-slate-600 text-[12px]">
-                      {t.note || 'Thuế suất GTGT khấu trừ tại nguồn'}
-                    </td>
-                    <td className="py-3.5 px-6 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleEditTax(t)}
-                        className="px-2.5 py-1 text-indigo-600 hover:bg-indigo-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Edit2 className="w-3 h-3" aria-hidden="true" />
-                        <span>Sửa</span>
-                      </button>
-                    </td>
-                  </tr>
+                    <tr
+                      key={taxId}
+                      className={`hover:bg-slate-50/60 transition-colors ${
+                        t.version_status === 'SUPERSEDED' ? 'opacity-65' : ''
+                      }`}
+                    >
+                      <td className="py-3.5 px-6">
+                        <div className="font-bold text-slate-900">{scopeDisplay.primary}</div>
+                        {scopeDisplay.secondary && (
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {scopeDisplay.secondary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-6 text-slate-600 text-[12.5px] max-w-sm">
+                        <div className="line-clamp-2">
+                          {t.note || 'Thuế suất GTGT khấu trừ tại nguồn'}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-6 text-right font-black text-rose-600 text-[15px] whitespace-nowrap">
+                        {hasValidBps ? `${(bpsNum / 100).toFixed(1)}%` : '—'}
+                      </td>
+                      <td className="py-3.5 px-6 text-center text-slate-700 font-medium whitespace-nowrap">
+                        {t.effective_from
+                          ? new Date(t.effective_from).toLocaleDateString('vi-VN')
+                          : '—'}
+                      </td>
+                      <td className="py-3.5 px-6 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusMeta.className}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-6 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={!hasFinanceOpsRole}
+                          onClick={() => handleOpenTaxModal(t)}
+                          className="px-2.5 py-1 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Tạo bản mới</span>
+                        </button>
+                      </td>
+                    </tr>
                   );
                 })
               )}
@@ -555,37 +580,26 @@ export default function AdminFeesTaxesPage() {
       <CreateFeeRuleModal
         isOpen={isCreateModalOpen}
         initialRule={selectedFeeTemplate}
+        categories={categories}
         onClose={() => {
           setIsCreateModalOpen(false);
           setSelectedFeeTemplate(null);
         }}
         onSuccess={() => {
           loadData();
-          toast.success('Đã tạo thành công quy tắc biểu phí mới.');
+          toast.success('Đã tạo phiên bản biểu phí mới thành công.');
         }}
       />
 
       <EditTaxRuleModal
         isOpen={isTaxModalOpen}
+        categories={categories}
         onClose={() => setIsTaxModalOpen(false)}
         onSuccess={() => {
           loadData();
-          toast.success('Đã cập nhật cấu hình thuế suất thành công.');
+          toast.success('Đã lưu phiên bản thuế suất mới thành công.');
         }}
         currentTax={selectedTax}
-      />
-
-      <StepUpMfaModal
-        isOpen={isMfaOpen}
-        onClose={() => {
-          setIsMfaOpen(false);
-          setRuleToApprove(null);
-        }}
-        onSuccess={handleConfirmApprove}
-        title="Xác thực 2FA Phê duyệt Biểu phí"
-        description={`Kích hoạt hiệu lực quy tắc biểu phí ${ruleToApprove?.name || ''} (#${
-          ruleToApprove?.version_id || ''
-        }) yêu cầu mã OTP 2FA.`}
       />
     </div>
   );

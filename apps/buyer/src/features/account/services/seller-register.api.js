@@ -62,10 +62,6 @@ export const fetchSellerRegistrationStatus = async (targetUserId) => {
     const res = await apiClient.get('/seller/shop');
     const shop = res?.data || res;
     if (shop && shop.id) {
-      const user = targetUserId ? { id: targetUserId } : getCurrentUser();
-      if (user?.id) {
-        localStorage.setItem(`${STORAGE_KEY_SHOP}_${user.id}`, JSON.stringify(shop));
-      }
       return {
         hasShop: true,
         shop,
@@ -78,7 +74,7 @@ export const fetchSellerRegistrationStatus = async (targetUserId) => {
     if (err?.response?.status === 404 || err?.response?.status === 403) {
       return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
     }
-    return getSellerRegistrationStatus(targetUserId);
+    throw err;
   }
 };
 
@@ -167,7 +163,7 @@ export const registerSeller = async ({ name, business_name, tax_code, slug, desc
     };
   }
 
-  // Live API call khi kết nối Backend thực tế
+  // Live API call khi kết nối Backend thực tế (không lưu plaintext tax_code vào localStorage)
   const res = await apiClient.post('/users/register-seller', {
     name,
     business_name,
@@ -176,34 +172,5 @@ export const registerSeller = async ({ name, business_name, tax_code, slug, desc
     description,
   });
 
-  const payload = res?.data || res;
-  const shopData = payload?.shop || payload;
-  const cleanTax = String(tax_code || '').replace(/\D/g, '');
-  const currentUser = getCurrentUser();
-  const currentUserId = currentUser?.id || shopData?.owner_user_id;
-
-  if (cleanTax) {
-    try {
-      if (currentUserId) {
-        localStorage.setItem(`taca_seller_tax_code_${currentUserId}`, cleanTax);
-      }
-      localStorage.setItem('taca_seller_tax_code', cleanTax);
-    } catch {
-      // storage quota fallback
-    }
-  }
-
-  if (shopData?.id) {
-    const enrichedShop = {
-      ...shopData,
-      tax_code: cleanTax || shopData.tax_code,
-      tax_code_masked: cleanTax ? `${cleanTax.slice(0, 3)}*****${cleanTax.slice(-2)}` : (shopData.tax_code_masked || ''),
-    };
-    if (currentUserId) {
-      localStorage.setItem(`${STORAGE_KEY_SHOP}_${currentUserId}`, JSON.stringify(enrichedShop));
-    }
-    localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(enrichedShop));
-  }
-
-  return payload;
+  return res?.data || res;
 };

@@ -7,6 +7,72 @@ const generateIdempotencyKey = () => {
   return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
+const MOCK_FEES_STORE = [
+  {
+    id: '01912f50-0001-7000-8000-000000000001',
+    scope: 'PLATFORM',
+    category_id: null,
+    rate_bps: 500,
+    effective_from: '2026-01-01T00:00:00Z',
+    note: 'Biểu phí hoa hồng tiêu chuẩn toàn sàn',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2026-01-01T08:00:00Z',
+  },
+  {
+    id: '01912f50-0002-7000-8000-000000000002',
+    scope: 'CATEGORY',
+    category_id: '01912f20-7a1b-7c12-9c55-8b1c34a6d901',
+    rate_bps: 450,
+    effective_from: '2026-02-01T00:00:00Z',
+    note: 'Ưu đãi hoa hồng ngành Điện thoại & Máy tính bảng',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2026-02-01T08:00:00Z',
+  },
+  {
+    id: '01912f50-0003-7000-8000-000000000003',
+    scope: 'CATEGORY',
+    category_id: '01912f20-7a1b-7c12-9c55-8b1c34a6d902',
+    rate_bps: 800,
+    effective_from: '2026-06-01T00:00:00Z',
+    note: 'Biểu phí ngành Mỹ phẩm & Làm đẹp cao cấp',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2026-06-01T08:00:00Z',
+  },
+  {
+    id: '01912f50-0004-7000-8000-000000000004',
+    scope: 'PLATFORM',
+    category_id: null,
+    rate_bps: 550,
+    effective_from: '2027-01-01T00:00:00Z',
+    note: 'Điều chỉnh biểu phí toàn sàn áp dụng năm 2027',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2026-12-15T10:00:00Z',
+  },
+  {
+    id: '01912f50-0005-7000-8000-000000000005',
+    scope: 'PLATFORM',
+    category_id: null,
+    rate_bps: 400,
+    effective_from: '2025-06-01T00:00:00Z',
+    note: 'Biểu phí giai đoạn ra mắt sàn (đã thay thế)',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2025-05-20T08:00:00Z',
+  },
+];
+
+const MOCK_TAXES_STORE = [
+  {
+    id: '01912f60-0001-7000-8000-000000000001',
+    scope: 'PLATFORM',
+    category_id: null,
+    rate_bps: 100,
+    effective_from: '2026-01-01T00:00:00Z',
+    note: 'Thuế suất GTGT khấu trừ tại nguồn toàn sàn (Thông tư 40/2021/TT-BTC)',
+    created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+    created_at: '2026-01-01T08:00:00Z',
+  },
+];
+
 export const adminFinanceApi = {
   /**
    * Đối soát giao dịch sàn và VNPAY: GET /admin/payments/reconciliation (#10)
@@ -77,98 +143,7 @@ export const adminFinanceApi = {
       return response;
     }
     return {
-      data: [
-        {
-          version_id: 'fee-01',
-          name: 'Điện thoại chính hãng',
-          scope: 'CATEGORY',
-          scope_label: 'Điện thoại › Apple',
-          category_id: 'cat-01912f20',
-          rate_bps: 500, // 5.0%
-          payment_rate_bps: 150, // 1.5%
-          vat_rate_bps: 1000, // 10%
-          effective_from: '2026-01-01T00:00:00Z',
-          effective_to: '2026-12-31T23:59:59Z',
-          effective_range: '01/01 – 31/12',
-          status: 'ACTIVE',
-          status_label: 'Hoạt động',
-          note: 'Quy tắc biểu phí Apple chính hãng',
-          created_by: 'admin-01912f01',
-          created_at: '2026-01-01T08:00:00Z'
-        },
-        {
-          version_id: 'fee-02',
-          name: 'Làm đẹp cao cấp',
-          scope: 'CATEGORY',
-          scope_label: 'Làm đẹp › Premium',
-          category_id: 'cat-beauty-01',
-          rate_bps: 800, // 8.0%
-          payment_rate_bps: 150, // 1.5%
-          vat_rate_bps: 1000, // 10%
-          effective_from: '2026-06-01T00:00:00Z',
-          effective_to: '2026-12-31T23:59:59Z',
-          effective_range: '01/06 – 31/12',
-          status: 'ACTIVE',
-          status_label: 'Hoạt động',
-          note: 'Mỹ phẩm và chăm sóc sắc đẹp cao cấp',
-          created_by: 'admin-01912f01',
-          created_at: '2026-06-01T08:00:00Z'
-        },
-        {
-          version_id: 'fee-03',
-          name: 'Miễn phí seller mới',
-          scope: 'SELLER_TIER',
-          scope_label: 'Shop KYC < 30 ngày',
-          category_id: null,
-          rate_bps: 0, // 0.0%
-          payment_rate_bps: 150, // 1.5%
-          vat_rate_bps: 1000, // 10%
-          effective_from: '2026-01-01T00:00:00Z',
-          effective_to: null,
-          effective_range: 'Rolling 30d',
-          status: 'ACTIVE',
-          status_label: 'Hoạt động',
-          note: 'Chính sách ưu đãi kích cầu người bán mới',
-          created_by: 'admin-01912f01',
-          created_at: '2026-01-01T08:00:00Z'
-        },
-        {
-          version_id: 'fee-04',
-          name: 'Campaign 9.9',
-          scope: 'CAMPAIGN',
-          scope_label: 'SPU tham gia 9.9',
-          category_id: null,
-          rate_bps: 400, // 4.0%
-          payment_rate_bps: 100, // 1.0%
-          vat_rate_bps: 1000, // 10%
-          effective_from: '2026-09-01T00:00:00Z',
-          effective_to: '2026-09-12T23:59:59Z',
-          effective_range: '01/09 – 12/09',
-          status: 'PENDING',
-          status_label: 'Chờ duyệt',
-          note: 'Khuyến mãi mùa Siêu sale 9.9',
-          created_by: 'admin-01912f02',
-          created_at: '2026-08-20T10:00:00Z'
-        },
-        {
-          version_id: 'fee-05',
-          name: 'Cross-border',
-          scope: 'PLATFORM',
-          scope_label: 'Shop quốc tế',
-          category_id: null,
-          rate_bps: 950, // 9.5%
-          payment_rate_bps: 200, // 2.0%
-          vat_rate_bps: 0, // 0%
-          effective_from: '2026-10-01T00:00:00Z',
-          effective_to: '2026-12-31T23:59:59Z',
-          effective_range: '01/10 – 31/12',
-          status: 'DRAFT',
-          status_label: 'Bản nháp',
-          note: 'Quy chuẩn hàng nhập khẩu xuyên biên giới',
-          created_by: 'admin-01912f02',
-          created_at: '2026-08-25T11:00:00Z'
-        }
-      ]
+      data: [...MOCK_FEES_STORE],
     };
   },
 
@@ -177,21 +152,28 @@ export const adminFinanceApi = {
    * Yêu cầu header 2FA: X-MFA-Step-Up
    */
   updateFees: async (feePayload, stepUpToken) => {
+    const strictScope = feePayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
+    const strictBody = {
+      scope: strictScope,
+      category_id: strictScope === 'CATEGORY' ? (feePayload?.category_id || null) : null,
+      rate_bps: Math.round(Number(feePayload?.rate_bps) || 0),
+      effective_from: feePayload?.effective_from || new Date().toISOString(),
+      note: String(feePayload?.note || '').trim() || 'Cập nhật biểu phí sàn',
+    };
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       // Strict DTO AdminFeeConfigRequest (payment-wallet-service): chỉ gửi 5 field chuẩn BE
-      const strictScope = feePayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
-      const strictBody = {
-        scope: strictScope,
-        category_id: strictScope === 'CATEGORY' ? (feePayload?.category_id || null) : null,
-        rate_bps: Math.round(Number(feePayload?.rate_bps) || 0),
-        effective_from: feePayload?.effective_from || new Date().toISOString(),
-        note: String(feePayload?.note || '').trim() || 'Cập nhật biểu phí sàn',
-      };
       const response = await apiClient.put('/admin/fees', strictBody, { headers });
       return response;
     }
-    return { data: { success: true, version_id: `fee-${Date.now()}` } };
+    const created = {
+      id: generateIdempotencyKey(),
+      ...strictBody,
+      created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+      created_at: new Date().toISOString(),
+    };
+    MOCK_FEES_STORE.unshift(created);
+    return { data: created };
   },
 
   /**
@@ -203,14 +185,7 @@ export const adminFinanceApi = {
       return response;
     }
     return {
-      data: [
-        {
-          version_id: 'tax-version-01',
-          tax_rate_bps: 100, // 1%
-          effective_from: '2026-01-01T00:00:00Z',
-          note: 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC'
-        }
-      ]
+      data: [...MOCK_TAXES_STORE],
     };
   },
 
@@ -218,35 +193,43 @@ export const adminFinanceApi = {
    * Cập nhật cấu hình thuế: PUT /admin/taxes (#14)
    */
   updateTaxes: async (taxPayload, stepUpToken) => {
+    const strictScope = taxPayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
+    const strictBody = {
+      scope: strictScope,
+      category_id: strictScope === 'CATEGORY' ? (taxPayload?.category_id || null) : null,
+      rate_bps: Math.round(Number(taxPayload?.rate_bps) || 0),
+      effective_from: taxPayload?.effective_from || new Date().toISOString(),
+      note: String(taxPayload?.note || '').trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC',
+    };
     if (!isMockMode()) {
       const headers = stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : {};
       // Strict DTO AdminTaxConfigRequest (payment-wallet-service): scope chuẩn PLATFORM / CATEGORY
-      const strictScope = taxPayload?.scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
-      const strictBody = {
-        scope: strictScope,
-        category_id: strictScope === 'CATEGORY' ? (taxPayload?.category_id || null) : null,
-        rate_bps: Math.round(Number(taxPayload?.rate_bps) || 0),
-        effective_from: taxPayload?.effective_from || new Date().toISOString(),
-        note: String(taxPayload?.note || '').trim() || 'Thuế suất GTGT khấu trừ tại nguồn theo Thông tư 40/2021/TT-BTC',
-      };
       const response = await apiClient.put('/admin/taxes', strictBody, { headers });
       return response;
     }
-    return { data: { success: true, version_id: `tax-${Date.now()}` } };
+    const created = {
+      id: generateIdempotencyKey(),
+      ...strictBody,
+      created_by: '01912f53-7a1b-7c12-9c55-8b1c34a6d921',
+      created_at: new Date().toISOString(),
+    };
+    MOCK_TAXES_STORE.unshift(created);
+    return { data: created };
   },
 
   /**
    * Danh sách đợt quyết toán cho Shop: GET /admin/settlements (#15)
-   * Khớp Penpot Board Taca Admin / Finance
+   * BE AdminSettlementController không nhận query params phân trang.
    */
   getSettlements: async (params = { page: 1, size: 20 }, options = {}) => {
     if (!isMockMode()) {
       const response = await apiClient.get('/admin/settlements', {
-        params,
         signal: options?.signal,
       });
       return response;
     }
+    const page = Number(params?.page) || 1;
+    const size = Number(params?.size) || 20;
     return {
       data: [
         {
@@ -280,7 +263,7 @@ export const adminFinanceApi = {
           status_label: 'Lỗi quyết toán'
         }
       ],
-      meta: { page: 1, size: 20, total: 3, total_pages: 1 }
+      meta: { page, size, total: 3, total_pages: 1 }
     };
   },
 
@@ -364,11 +347,12 @@ export const adminFinanceApi = {
 
   /**
    * Báo cáo tài chính toàn sàn: GET /admin/finance/summary (#18)
+   * BE AdminFinanceSummaryController trả ảnh chụp tích lũy toàn sàn (không nhận from/to).
    */
-  getFinanceSummary: async (params = {}, options = {}) => {
+  getFinanceSummary: async (...args) => {
+    const options = args[1] || {};
     if (!isMockMode()) {
       const response = await apiClient.get('/admin/finance/summary', {
-        params,
         signal: options?.signal,
       });
       return response;
@@ -385,17 +369,15 @@ export const adminFinanceApi = {
   },
 
   /**
-   * Xuất báo cáo tài chính toàn sàn ra Excel/CSV: GET /admin/finance/summary/export (#18a)
+   * Xuất báo cáo tài chính toàn sàn: GET /admin/finance/summary/export (#18a)
+   * BE trả { download_url: "/api/v1/admin/finance/summary/exports/{token}", expires_at } (không nhận from/to/format).
    */
-  exportFinanceSummary: async (params = { format: 'xlsx' }) => {
+  exportFinanceSummary: async (params = { format: 'xlsx' }, options = {}) => {
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.get('/admin/finance/summary/export', { params });
-        return response;
-      } catch (err) {
-        console.error('API Gateway GET /admin/finance/summary/export failed:', err);
-        throw err;
-      }
+      const response = await apiClient.get('/admin/finance/summary/export', {
+        signal: options?.signal,
+      });
+      return response;
     }
     return {
       data: {
@@ -404,6 +386,40 @@ export const adminFinanceApi = {
         generated_at: new Date().toISOString()
       }
     };
+  },
+
+  /**
+   * Tải tệp báo cáo tài chính qua API Gateway có đính kèm Bearer token (GET /admin/finance/summary/exports/{token}).
+   * Tránh dùng window.open trực tiếp gây 401 PAYMENT_UNAUTHENTICATED trên endpoint có bảo vệ FINANCE_OPS.
+   */
+  downloadFinanceExport: async (downloadUrl, options = {}) => {
+    if (!downloadUrl || typeof downloadUrl !== 'string') {
+      throw new Error('EXPORT_URL_MISSING');
+    }
+    const trimmed = downloadUrl.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+      return { externalUrl: trimmed };
+    }
+    const normalizedPath = trimmed.replace(/^\/api\/v1(?=\/)/i, '');
+    const response = await apiClient.get(normalizedPath, {
+      responseType: 'blob',
+      signal: options?.signal,
+    });
+    const blob =
+      response instanceof Blob
+        ? response
+        : response?.data instanceof Blob
+          ? response.data
+          : new Blob([response?.data ?? response ?? ''], { type: 'text/csv;charset=utf-8' });
+    const disposition =
+      response?.headers?.['content-disposition'] ||
+      response?.headers?.['Content-Disposition'] ||
+      '';
+    const fileMatch = /filename\*?=(?:UTF-8''|")?([^";\n]+)/i.exec(disposition);
+    const filename = fileMatch
+      ? decodeURIComponent(fileMatch[1].replace(/"/g, '').trim())
+      : `bao-cao-tai-chinh-${new Date().toISOString().slice(0, 10)}.csv`;
+    return { blob, filename };
   },
 
   /**

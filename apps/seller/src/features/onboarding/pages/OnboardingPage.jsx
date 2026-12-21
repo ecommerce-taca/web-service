@@ -15,8 +15,9 @@ import {
   getKycDocuments,
   updateOnboardingBank,
   getShopProfile,
-  VIETNAM_BANK_CATALOG,
+  getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 
 import OnboardingStepper from '../components/OnboardingStepper';
@@ -28,11 +29,15 @@ const WarehouseStep = lazy(() => import('../components/steps/WarehouseStep'));
 const BankStep = lazy(() => import('../components/steps/BankStep'));
 import { useSellerRealtimeStatus } from '../../../hooks/useSellerRealtimeStatus';
 
+const VALID_ONBOARDING_STEPS = ['PROFILE', 'KYC', 'WAREHOUSE', 'BANK'];
+
 const KYC_BADGE_MAP = {
   APPROVED: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   PENDING: { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   NEEDS_INFO: { label: 'Cần bổ sung', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   REJECTED: { label: 'Cần chỉnh sửa', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  EXPIRED: { label: 'Hết hạn nộp', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  SUSPENDED: { label: 'Tạm đình chỉ', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
   DRAFT: { label: 'Đang thiết lập', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
@@ -109,7 +114,8 @@ export default function OnboardingPage() {
   const [wards, setWards] = useState([]);
 
   // Step 4: Bank State
-  const defaultBank = VIETNAM_BANK_CATALOG[0] || { code: 'VCB', name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)' };
+  const bankCatalog = getAvailableBankCatalog();
+  const defaultBank = bankCatalog[0] || { code: 'NCB', name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)' };
   const [bankForm, setBankForm] = useState({
     bank_code: defaultBank.code,
     bank_name: defaultBank.name,
@@ -124,7 +130,7 @@ export default function OnboardingPage() {
       setKycStatus(progress.kyc_status || 'DRAFT');
       setShopStatus(progress.shop_status || 'DRAFT');
       setBlockers(progress.blockers || []);
-      setRejectReason(progress.reject_reason || '');
+      setRejectReason(progress.kyc_decision_reason || progress.reject_reason || '');
 
       const map = {};
       (progress.steps || []).forEach((s) => {
@@ -132,26 +138,21 @@ export default function OnboardingPage() {
       });
       setStepStatuses((prev) => ({ ...prev, ...map }));
 
-      if (progress.current_step && progress.current_step !== 'COMPLETED') {
-        setCurrentStep(progress.current_step);
+      if (progress.current_step) {
+        if (VALID_ONBOARDING_STEPS.includes(progress.current_step)) {
+          setCurrentStep(progress.current_step);
+        } else {
+          // BE chuyển current_step sang FIRST_PRODUCT / COMPLETED sau Bước 4 -> mở Bước 4 để Seller nộp hồ sơ KYC
+          setCurrentStep('BANK');
+        }
       }
     }
 
     if (shop) {
-      if (shop.reject_reason) setRejectReason(shop.reject_reason);
-      const userRaw = localStorage.getItem('taca_user');
-      let userId = null;
-      try {
-        userId = userRaw ? JSON.parse(userRaw)?.id : null;
-      } catch {
-        // ignore
+      if (shop.kyc_decision_reason || shop.reject_reason) {
+        setRejectReason(shop.kyc_decision_reason || shop.reject_reason);
       }
-
-      const cachedTax =
-        (userId && localStorage.getItem(`taca_seller_tax_code_${userId}`)) ||
-        localStorage.getItem('taca_seller_tax_code') ||
-        '';
-      const resolvedTaxCode = shop.tax_code || cachedTax || '';
+      const resolvedTaxCode = shop.tax_code || '';
       const resolvedTaxMasked =
         shop.tax_code_masked ||
         (resolvedTaxCode ? `${resolvedTaxCode.slice(0, 3)}*****${resolvedTaxCode.slice(-2)}` : '');
@@ -186,10 +187,15 @@ export default function OnboardingPage() {
 
       if (shop.bank_summary) {
         setBankSummary(shop.bank_summary);
+        const matchedBank = bankCatalog.find(
+          (b) =>
+            b.code === shop.bank_summary.bank_code ||
+            b.name.toLowerCase() === String(shop.bank_summary.bank_name || '').toLowerCase()
+        );
         setBankForm((prev) => ({
           ...prev,
-          bank_code: shop.bank_summary.bank_code || defaultBank.code,
-          bank_name: shop.bank_summary.bank_name || defaultBank.name,
+          bank_code: matchedBank?.code || defaultBank.code,
+          bank_name: matchedBank?.name || defaultBank.name,
           account_name: shop.bank_summary.account_name || '',
         }));
       }
@@ -198,7 +204,7 @@ export default function OnboardingPage() {
     if (docs) {
       setKycDocs(docs);
     }
-  }, [defaultBank.code, defaultBank.name]);
+  }, [bankCatalog, defaultBank.code, defaultBank.name]);
 
   const loadAll = useCallback(() => {
     setLoading(true);
@@ -274,26 +280,13 @@ export default function OnboardingPage() {
       setErrorMessage('Mã số thuế doanh nghiệp phải gồm 10 đến 14 chữ số.');
       return;
     }
-    if (!cleanTax && !profileForm.tax_code_masked) {
-      setErrorMessage('Vui lòng nhập Mã số thuế (10–14 chữ số).');
+    if (!cleanTax && (!isMockMode() || !profileForm.tax_code_masked)) {
+      setErrorMessage('Vui lòng nhập lại đầy đủ Mã số thuế (10–14 chữ số) để cập nhật hồ sơ.');
       return;
     }
 
     setSaving(true);
     try {
-      const userRaw = localStorage.getItem('taca_user');
-      let userId = null;
-      try {
-        userId = userRaw ? JSON.parse(userRaw)?.id : null;
-      } catch {
-        // ignore
-      }
-
-      if (cleanTax && cleanTax.length >= 10 && cleanTax.length <= 14) {
-        if (userId) localStorage.setItem(`taca_seller_tax_code_${userId}`, cleanTax);
-        localStorage.setItem('taca_seller_tax_code', cleanTax);
-      }
-
       await updateOnboardingProfile({
         name: profileForm.name.trim(),
         business_name: profileForm.business_name.trim(),
@@ -450,7 +443,7 @@ export default function OnboardingPage() {
     setSaving(true);
     setErrorMessage('');
     try {
-      const selectedBank = VIETNAM_BANK_CATALOG.find((b) => b.code === bankForm.bank_code);
+      const selectedBank = bankCatalog.find((b) => b.code === bankForm.bank_code);
       const res = await updateOnboardingBank({
         bank_code: bankForm.bank_code,
         bank_name: selectedBank ? selectedBank.name : bankForm.bank_name,
@@ -477,22 +470,40 @@ export default function OnboardingPage() {
   };
 
   const handleSubmitKyc = async () => {
-    if (!profileForm.name || (!profileForm.tax_code && !profileForm.tax_code_masked)) {
+    const profileReady =
+      Boolean(stepStatuses.PROFILE) ||
+      Boolean(profileForm.name && (profileForm.tax_code || profileForm.tax_code_masked));
+    const kycReady = Boolean(stepStatuses.KYC) || isKycComplete;
+    const warehouseReady =
+      Boolean(stepStatuses.WAREHOUSE) ||
+      Boolean(
+        warehouseForm.warehouse_name &&
+          warehouseForm.contact_name &&
+          warehouseForm.contact_phone &&
+          warehouseForm.province &&
+          warehouseForm.ward &&
+          warehouseForm.line1
+      );
+    const bankReady =
+      Boolean(stepStatuses.BANK) ||
+      Boolean((bankForm.account_number || bankSummary) && bankForm.account_name);
+
+    if (!profileReady) {
       setErrorMessage('Thông tin gian hàng chưa đầy đủ. Vui lòng hoàn thiện Bước 1.');
       setCurrentStep('PROFILE');
       return;
     }
-    if (!isKycComplete) {
+    if (!kycReady) {
       setErrorMessage('Chưa có tài liệu pháp lý hợp lệ. Vui lòng tải lên Giấy chứng nhận ĐKKD ở Bước 2.');
       setCurrentStep('KYC');
       return;
     }
-    if (!warehouseForm.warehouse_name || !warehouseForm.contact_name || !warehouseForm.contact_phone || !warehouseForm.province || !warehouseForm.ward || !warehouseForm.line1) {
+    if (!warehouseReady) {
       setErrorMessage('Thông tin kho lấy hàng chưa đầy đủ. Vui lòng kiểm tra lại Bước 3.');
       setCurrentStep('WAREHOUSE');
       return;
     }
-    if ((!bankForm.account_number && !bankSummary) || !bankForm.account_name) {
+    if (!bankReady) {
       setErrorMessage('Tài khoản ngân hàng chưa được hoàn tất. Vui lòng kiểm tra Bước 4.');
       setCurrentStep('BANK');
       return;

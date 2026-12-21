@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image } from 'expo-image';
 import {
   Dimensions,
@@ -56,6 +57,7 @@ const REVIEW_FILTERS = [
 
 export default function ProductDetailScreen() {
   const { requireAuth } = useAuth();
+  const [openingChat, setOpeningChat] = useState(false);
   const {
     product,
     isLoading,
@@ -604,9 +606,12 @@ export default function ProductDetailScreen() {
                     <Store size={19} color="#0068A0" />
                   </Pressable>
                   <Pressable
+                    disabled={openingChat}
                     onPress={() =>
                       requireAuth(
                         async () => {
+                          if (openingChat) return;
+                          setOpeningChat(true);
                           try {
                             const conv = await mobileMessageApi.createOrGetConversation(
                               {
@@ -634,9 +639,17 @@ export default function ProductDetailScreen() {
                                   title: product.shop.name || 'Gian hàng Taca',
                                 },
                               });
+                              return;
                             }
-                          } catch {
-                            router.push('/messages');
+                            setActionToast?.(
+                              'Không thể mở cuộc trò chuyện lúc này. Vui lòng thử lại.'
+                            );
+                          } catch (err) {
+                            setActionToast?.(
+                              getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện với cửa hàng.')
+                            );
+                          } finally {
+                            setOpeningChat(false);
                           }
                         },
                         {

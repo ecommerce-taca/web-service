@@ -10,6 +10,13 @@ const KYC_STATUS_BADGES = {
   DRAFT: { label: 'Chưa nộp', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
+const KYC_DOC_TYPE_LABELS = {
+  BUSINESS_REGISTRATION: 'Giấy phép ĐKKD / Hộ KD',
+  TAX_CERTIFICATE: 'Giấy chứng nhận mã số thuế',
+  BANK_STATEMENT: 'Sao kê tài khoản ngân hàng',
+  AUTHORIZATION_LETTER: 'Giấy ủy quyền',
+};
+
 export default function KycStep({
   kycStatus,
   kycDocs,
@@ -23,6 +30,7 @@ export default function KycStep({
   onContinueToWarehouse
 }) {
   const statusInfo = KYC_STATUS_BADGES[kycStatus] || KYC_STATUS_BADGES.DRAFT;
+  const isKycLocked = kycStatus === 'PENDING' || kycStatus === 'APPROVED';
 
   return (
     <div className="space-y-6 text-[13px] max-w-4xl">
@@ -86,9 +94,9 @@ export default function KycStep({
               id="kyc-file-input"
               type="file"
               accept=".pdf,.png,.jpg,.jpeg"
-              disabled={uploadingDoc}
+              disabled={uploadingDoc || isKycLocked}
               onChange={onUploadKycDoc}
-              className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-[#4F46E5] hover:file:bg-indigo-100 cursor-pointer"
+              className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-[#4F46E5] hover:file:bg-indigo-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </div>
         </div>
@@ -123,9 +131,7 @@ export default function KycStep({
           <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-200">
             {kycDocs.map((doc) => {
               const typeLabel =
-                doc.document_type === 'BUSINESS_REGISTRATION'
-                  ? 'Giấy phép ĐKKD / Hộ KD'
-                  : doc.document_type;
+                KYC_DOC_TYPE_LABELS[doc.document_type] || 'Tài liệu pháp lý';
               const docStatusLabel = doc.status === 'PENDING' ? 'Đã tiếp nhận' : 'Hợp lệ';
 
               return (
@@ -148,16 +154,18 @@ export default function KycStep({
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                       {docStatusLabel}
                     </span>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => onDeleteKycDoc(doc.id)}
-                      className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Xóa tài liệu"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Xóa</span>
-                    </button>
+                    {!isKycLocked && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => onDeleteKycDoc(doc.id)}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1"
+                        title="Xóa tài liệu"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Xóa</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );

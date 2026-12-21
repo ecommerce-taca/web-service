@@ -139,9 +139,10 @@ function WithdrawModalForm({
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -155,6 +156,7 @@ function WithdrawModalForm({
               <p className="font-bold text-indigo-950">Chính sách giải ngân tự động T+2</p>
               <p className="text-indigo-800 leading-relaxed text-[11.5px]">
                 Doanh thu khả dụng được đối soát và chuyển về tài khoản ngân hàng đã liên kết theo chu kỳ T+2 (02:00 sáng Thứ Hai hàng tuần).
+                {isMockMode() && ' Biểu mẫu rút tiền thủ công hiện chỉ dùng mô phỏng ở chế độ Mock cho đến khi hệ thống mở cổng rút tiền tự phục vụ.'}
               </p>
             </div>
           </div>
@@ -286,8 +288,9 @@ function WithdrawModalForm({
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-3 shrink-0">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="px-4 py-2 text-slate-600 hover:text-slate-800 text-[12px] font-semibold cursor-pointer"
+            className="px-4 py-2 text-slate-600 hover:text-slate-800 disabled:opacity-40 text-[12px] font-semibold cursor-pointer"
           >
             Đóng
           </button>

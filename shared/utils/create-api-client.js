@@ -253,10 +253,15 @@ export function createApiClient({
       }
 
       // If refresh token already changed (rotated by another tab or switched account),
-      // do not overwrite the newer session with stale tokens.
+      // do not overwrite the newer session with stale tokens or replay User A's request under User B.
       if (latestRefreshToken !== refreshToken) {
         const latestAccessToken = await getAccessToken();
-        if (latestAccessToken && (!failedAccessToken || latestAccessToken !== failedAccessToken)) {
+        if (
+          latestAccessToken &&
+          (!failedAccessToken ||
+            (latestAccessToken !== failedAccessToken &&
+              isSameJwtSubject(failedAccessToken, latestAccessToken)))
+        ) {
           return latestAccessToken;
         }
         throw attachNormalizedError(originalError);
@@ -270,7 +275,19 @@ export function createApiClient({
       return newAccessToken;
     } catch (err) {
       const normalizedErr = attachNormalizedError(err);
-      await clearSessionAndLogout();
+      const refreshStatus = err?.response?.status;
+      const isAuthRejection =
+        refreshStatus === 400 ||
+        refreshStatus === 401 ||
+        refreshStatus === 403 ||
+        String(err?.message || '').includes('AUTH_REFRESH_TOKEN_INVALID');
+
+      if (isAuthRejection) {
+        const latestRefreshToken = await getRefreshToken();
+        if (!latestRefreshToken || latestRefreshToken === refreshToken) {
+          await clearSessionAndLogout();
+        }
+      }
       throw normalizedErr;
     }
   };
@@ -332,6 +349,9 @@ export function createApiClient({
       return Promise.reject(attachNormalizedError(error));
     }
   );
+
+  client.refreshAccessToken = (failedAccessToken = null) =>
+    resolveRefreshedAccessToken(failedAccessToken, new Error('AUTH_TOKEN_EXPIRED'));
 
   return client;
 }

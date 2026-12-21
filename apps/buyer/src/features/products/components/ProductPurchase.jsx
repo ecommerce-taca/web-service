@@ -362,6 +362,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
           {buyerChat && (product.shop_id || product.shop?.shop_id || product.shop?.id) && (
             <button
               type="button"
+              disabled={buyerChat.openingConversation}
               onClick={() =>
                 buyerChat.openChatWithShop({
                   shopId: product.shop_id || product.shop?.shop_id || product.shop?.id,
@@ -374,7 +375,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
               }
               aria-label="Chat với cửa hàng về sản phẩm này"
               title="Chat với cửa hàng"
-              className="h-[48px] px-3.5 rounded-[8px] border border-taca-border bg-white hover:border-taca-primary hover:text-taca-primary text-taca-text-main inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold cursor-pointer transition-colors shrink-0"
+              className="h-[48px] px-3.5 rounded-[8px] border border-taca-border bg-white hover:border-taca-primary hover:text-taca-primary text-taca-text-main inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold cursor-pointer transition-colors shrink-0 disabled:opacity-50"
             >
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Chat</span>
