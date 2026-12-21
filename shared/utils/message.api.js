@@ -3,6 +3,7 @@ import defaultApiClient, {
   createResponseEnvelope,
   unwrapApiResponse,
 } from './api-client';
+import { sha256Bytes } from './file-hash';
 
 /**
  * Shared Message Service Client (ecommerce-taca/message-service @ develop)
@@ -29,8 +30,158 @@ export const MESSAGE_ALLOWED_MIME_TYPES = Object.freeze({
 });
 
 export const MESSAGE_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MESSAGE_MAX_ATTACHMENTS = 6;
 export const MESSAGE_EDIT_WINDOW_MS = 15 * 60 * 1000;
 export const MESSAGE_MAX_BODY_LENGTH = 5000;
+
+export const getConversationContextPrefix = (contextType) => {
+  switch (String(contextType || '').toUpperCase()) {
+    case 'ORDER':
+      return 'Đơn hàng';
+    case 'PRODUCT':
+      return 'Sản phẩm';
+    case 'SHOP':
+      return 'Gian hàng';
+    case 'SUPPORT_TICKET':
+      return 'Yêu cầu hỗ trợ';
+    default:
+      return '';
+  }
+};
+
+export const getConversationReadOnlyMeta = (status) => {
+  const normalized = String(status || '').toUpperCase();
+  if (normalized === 'BLOCKED') {
+    return {
+      isReadOnly: true,
+      badge: 'Đã bị khóa',
+      notice: 'Cuộc trò chuyện này đã bị khóa, không thể gửi tin nhắn mới.',
+    };
+  }
+  if (normalized === 'ARCHIVED') {
+    return {
+      isReadOnly: true,
+      badge: 'Đã lưu trữ',
+      notice: 'Cuộc trò chuyện này đã được lưu trữ, chỉ có thể xem lại lịch sử.',
+    };
+  }
+  if (normalized === 'CLOSED') {
+    return {
+      isReadOnly: true,
+      badge: 'Đã đóng',
+      notice: 'Cuộc trò chuyện này đã đóng.',
+    };
+  }
+  return { isReadOnly: false, badge: '', notice: '' };
+};
+
+export const formatMessageTime = (iso) => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+};
+
+export const formatMessageFullDateTime = (iso) => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const time = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const day = date.toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  return `${time} · ${day}`;
+};
+
+export const getMessageDateKey = (iso) => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+export const formatMessageDateSeparator = (iso, nowDate = new Date()) => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+  const diffDays = Math.round((today.getTime() - targetDay.getTime()) / (24 * 60 * 60 * 1000));
+
+  if (diffDays === 0) return 'Hôm nay';
+  if (diffDays === 1) return 'Hôm qua';
+  return date.toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+};
+
+export const formatAttachmentSize = (sizeBytes) => {
+  const bytes = Number(sizeBytes || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${bytes} B`;
+};
+
+export const formatAttachmentMeta = (att = {}) => {
+  const mime = String(att.content_type || '').toLowerCase();
+  const typeLabel =
+    mime === 'application/pdf'
+      ? 'PDF'
+      : mime === 'text/plain'
+        ? 'TXT'
+        : mime.startsWith('image/')
+          ? 'Ảnh'
+          : 'Tệp đính kèm';
+  const sizeLabel = formatAttachmentSize(att.size_bytes);
+  return sizeLabel ? `${typeLabel} · ${sizeLabel}` : typeLabel;
+};
+
+/**
+ * Gộp và khử trùng lặp tin nhắn theo message_id / client_message_id và sắp xếp theo sequence tăng dần.
+ */
+export const mergeMessagesBySequence = (prevList = [], incomingList = []) => {
+  const byKey = new Map();
+  const upsert = (msg) => {
+    if (!msg) return;
+    const key = msg.message_id || msg.client_message_id;
+    if (!key) return;
+    if (msg.message_id && msg.client_message_id) {
+      for (const [existingKey, existing] of byKey.entries()) {
+        if (
+          existingKey !== msg.message_id &&
+          existing.client_message_id &&
+          existing.client_message_id === msg.client_message_id
+        ) {
+          byKey.delete(existingKey);
+        }
+      }
+    }
+    byKey.set(key, { ...(byKey.get(key) || {}), ...msg });
+  };
+
+  prevList.forEach(upsert);
+  incomingList.forEach(upsert);
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    const seqA = Number(a.sequence || 0);
+    const seqB = Number(b.sequence || 0);
+    if (seqA !== seqB) return seqA - seqB;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+};
 
 export const generateMessageIdempotencyKey = (prefix = 'msg') => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -39,9 +190,21 @@ export const generateMessageIdempotencyKey = (prefix = 'msg') => {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
+const readBlobAsArrayBuffer = (blob) =>
+  new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('Định dạng tệp không hỗ trợ tính SHA-256.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Không thể đọc dữ liệu tệp.'));
+    reader.readAsArrayBuffer(blob);
+  });
+
 /**
  * Tính SHA-256 (64-character lowercase hex) cho File/Blob/ArrayBuffer/Uint8Array.
- * Hỗ trợ trình duyệt (Web Crypto API) & môi trường có globalThis.crypto.subtle.
+ * Ưu tiên Web Crypto API; tự động fallback sang pure-JS FIPS 180-4 SHA-256 trên HTTP/LAN hoặc React Native.
  */
 export const computeSha256Hex = async (input) => {
   if (!input) {
@@ -54,19 +217,25 @@ export const computeSha256Hex = async (input) => {
     buffer = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength);
   } else if (typeof input.arrayBuffer === 'function') {
     buffer = await input.arrayBuffer();
+  } else if (typeof Blob !== 'undefined' && input instanceof Blob) {
+    buffer = await readBlobAsArrayBuffer(input);
   } else {
     throw new Error('Định dạng tệp không hỗ trợ tính SHA-256.');
   }
 
   const subtle = typeof globalThis !== 'undefined' ? globalThis.crypto?.subtle : null;
-  if (!subtle || typeof subtle.digest !== 'function') {
-    throw new Error('Trình duyệt không hỗ trợ Web Crypto SHA-256 (cần HTTPS hoặc localhost).');
+  if (subtle && typeof subtle.digest === 'function') {
+    try {
+      const digest = await subtle.digest('SHA-256', buffer);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      // Fallback sang pure-JS SHA-256 (HTTP/LAN hoặc runtime không hỗ trợ SubtleCrypto)
+    }
   }
 
-  const digest = await subtle.digest('SHA-256', buffer);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  return sha256Bytes(new Uint8Array(buffer));
 };
 
 /**
@@ -179,12 +348,26 @@ export function createMessageApi({
     /**
      * 1. GET /api/v1/conversations
      */
-    listConversations: async ({ status, type, page = 1, size = 20, signal } = {}) => {
+    listConversations: async ({ status, type, q, page = 1, size = 20, signal } = {}) => {
+      const trimmedQ = typeof q === 'string' ? q.trim().slice(0, 100) : '';
       if (isMockMode()) {
         const store = getMock();
+        const lowerQ = trimmedQ.toLowerCase();
         const filtered = store.conversations.filter((c) => {
           if (status && status !== 'ALL' && c.status !== status) return false;
           if (type && type !== 'ALL' && c.type !== type) return false;
+          if (lowerQ) {
+            const haystack = [
+              c.shop?.shop_name,
+              c.context?.label,
+              c.last_message?.preview,
+              ...(Array.isArray(c.participants) ? c.participants.map((p) => p.display_name) : []),
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!haystack.includes(lowerQ)) return false;
+          }
           return true;
         });
         return createResponseEnvelope(filtered, {
@@ -200,6 +383,7 @@ export function createMessageApi({
         size,
         ...(status && status !== 'ALL' ? { status } : {}),
         ...(type && type !== 'ALL' ? { type } : {}),
+        ...(trimmedQ ? { q: trimmedQ } : {}),
       };
       const res = await apiClient.get('/conversations', {
         params,

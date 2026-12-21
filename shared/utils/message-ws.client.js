@@ -8,6 +8,29 @@
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 const HEARTBEAT_INTERVAL_MS = 25000;
+const JWT_EXPIRY_SKEW_MS = 30 * 1000;
+
+export const isJwtTokenExpired = (token, skewMs = JWT_EXPIRY_SKEW_MS, nowMs = Date.now()) => {
+  if (typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json =
+      typeof atob === 'function'
+        ? atob(padded)
+        : typeof Buffer !== 'undefined'
+          ? Buffer.from(padded, 'base64').toString('utf8')
+          : '';
+    if (!json) return false;
+    const payload = JSON.parse(json);
+    if (typeof payload?.exp !== 'number') return false;
+    return payload.exp * 1000 <= nowMs + skewMs;
+  } catch {
+    return false;
+  }
+};
 
 export const resolveDefaultWebWsUrl = () => {
   const configured =
@@ -27,10 +50,12 @@ export class MessageWsClient {
     getWsUrl = resolveDefaultWebWsUrl,
     getAccessToken = () =>
       typeof localStorage !== 'undefined' ? localStorage.getItem('taca_access_token') : null,
+    refreshAccessToken = null,
     WebSocketImpl = typeof WebSocket !== 'undefined' ? WebSocket : null,
   } = {}) {
     this.getWsUrl = getWsUrl;
     this.getAccessToken = getAccessToken;
+    this.refreshAccessToken = refreshAccessToken;
     this.WebSocketImpl = WebSocketImpl;
 
     this.socket = null;
@@ -42,6 +67,10 @@ export class MessageWsClient {
     this.reconnectTimer = null;
     this.heartbeatTimer = null;
     this.manualDisconnect = false;
+    this.lastToken = null;
+    this.consecutiveAuthFailures = 0;
+    this.refreshedFromToken = null;
+    this.refreshingAuth = false;
   }
 
   subscribe(listener) {
@@ -67,18 +96,52 @@ export class MessageWsClient {
     });
   }
 
+  async _tryRefreshToken(failedToken) {
+    if (typeof this.refreshAccessToken !== 'function' || this.refreshingAuth) {
+      return null;
+    }
+    if (failedToken && this.refreshedFromToken === failedToken) {
+      return null;
+    }
+    this.refreshingAuth = true;
+    this.refreshedFromToken = failedToken || '__empty__';
+    try {
+      const nextToken = await Promise.resolve(this.refreshAccessToken(failedToken));
+      if (nextToken) {
+        this.consecutiveAuthFailures = 0;
+        this.reconnectAttempt = 0;
+        return String(nextToken);
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      this.refreshingAuth = false;
+    }
+  }
+
   async connect() {
     if (!this.WebSocketImpl) return;
     if (this.socket && (this.socket.readyState === 0 || this.socket.readyState === 1)) {
       return;
     }
 
-    const token = await Promise.resolve(this.getAccessToken());
+    let token = await Promise.resolve(this.getAccessToken());
     if (!token) {
       this._setStatus('disconnected');
       return;
     }
 
+    if (isJwtTokenExpired(token)) {
+      const refreshed = await this._tryRefreshToken(token);
+      if (!refreshed) {
+        this._setStatus('disconnected');
+        return;
+      }
+      token = refreshed;
+    }
+
+    this.lastToken = String(token);
     this.manualDisconnect = false;
     this._clearTimers();
     this._setStatus('connecting');
@@ -97,6 +160,8 @@ export class MessageWsClient {
     ws.onopen = () => {
       if (this.socket !== ws) return;
       this.reconnectAttempt = 0;
+      this.consecutiveAuthFailures = 0;
+      this.refreshedFromToken = null;
       this._setStatus('connected');
       this._startHeartbeat();
 
@@ -133,17 +198,48 @@ export class MessageWsClient {
       // onclose sẽ xử lý reconnect
     };
 
-    ws.onclose = (evt) => {
+    ws.onclose = async (evt) => {
+      const wasConnected = this.status === 'connected';
       if (this.socket === ws) {
         this.socket = null;
       }
       this._stopHeartbeat();
       this._setStatus('disconnected');
-      // Không reconnect nếu chủ động đóng hoặc server từ chối auth (4001/1008)
-      if (!this.manualDisconnect && evt?.code !== 1008 && evt?.code !== 4001) {
-        this._scheduleReconnect();
+      if (this.manualDisconnect) return;
+
+      const isExplicitAuthClose = evt?.code === 1008 || evt?.code === 4001;
+      const isHandshakeAuthSuspect = !wasConnected && evt?.code === 1006;
+
+      if (isExplicitAuthClose || isHandshakeAuthSuspect) {
+        this.consecutiveAuthFailures += 1;
+        if (
+          typeof this.refreshAccessToken === 'function' &&
+          (isExplicitAuthClose || this.consecutiveAuthFailures >= 2 || isJwtTokenExpired(this.lastToken))
+        ) {
+          const refreshed = await this._tryRefreshToken(this.lastToken);
+          if (refreshed && !this.manualDisconnect) {
+            this._scheduleReconnect(300);
+            return;
+          }
+          if (isExplicitAuthClose) {
+            return;
+          }
+        } else if (isExplicitAuthClose) {
+          return;
+        }
       }
+
+      this._scheduleReconnect();
     };
+  }
+
+  reconnectNow() {
+    this.manualDisconnect = false;
+    this.reconnectAttempt = 0;
+    this.consecutiveAuthFailures = 0;
+    this.refreshedFromToken = null;
+    this._clearTimers();
+    return this.connect();
   }
 
   disconnect() {
@@ -183,15 +279,23 @@ export class MessageWsClient {
     }
   }
 
-  _scheduleReconnect() {
+  _scheduleReconnect(overrideDelayMs = null) {
     if (this.manualDisconnect || this.reconnectTimer) return;
-    const delay =
-      RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
-    this.reconnectAttempt += 1;
+    const baseDelay =
+      overrideDelayMs !== null
+        ? overrideDelayMs
+        : RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
+    const jitteredDelay =
+      overrideDelayMs !== null
+        ? baseDelay
+        : Math.max(250, Math.round(baseDelay * (0.75 + Math.random() * 0.5)));
+    if (overrideDelayMs === null) {
+      this.reconnectAttempt += 1;
+    }
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, delay);
+    }, jitteredDelay);
   }
 
   _sendRaw(frame) {

@@ -14,7 +14,7 @@ const SHA256_K = new Uint32Array([
 const rotr = (value, bits) => (value >>> bits) | (value << (32 - bits));
 
 /**
- * Pure-JS FIPS 180-4 SHA-256 fallback for HTTP/LAN origins where SubtleCrypto is unavailable.
+ * Pure-JS FIPS 180-4 SHA-256 fallback for HTTP/LAN origins and React Native runtimes.
  */
 export const sha256Bytes = (bytes) => {
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import {
+  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -89,6 +91,8 @@ function OrderDetailContent({ orderId }) {
     paymentMeta,
     shipmentStatusInfo,
   } = useMobileOrderDetail({ orderId });
+
+  const [openingChat, setOpeningChat] = useState(false);
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -313,7 +317,10 @@ function OrderDetailContent({ orderId }) {
               </View>
               {order.shopId ? (
                 <Pressable
+                  disabled={openingChat}
                   onPress={async () => {
+                    if (openingChat) return;
+                    setOpeningChat(true);
                     try {
                       const conv = await mobileMessageApi.createOrGetConversation(
                         {
@@ -339,9 +346,17 @@ function OrderDetailContent({ orderId }) {
                         });
                         return;
                       }
-                      router.push('/messages');
-                    } catch {
-                      router.push('/messages');
+                      Alert.alert(
+                        'Không thể mở trò chuyện',
+                        'Không thể tạo cuộc trò chuyện lúc này. Vui lòng thử lại.'
+                      );
+                    } catch (err) {
+                      Alert.alert(
+                        'Không thể mở trò chuyện',
+                        getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện với cửa hàng.')
+                      );
+                    } finally {
+                      setOpeningChat(false);
                     }
                   }}
                   hitSlop={6}

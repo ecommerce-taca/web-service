@@ -285,6 +285,7 @@ const OrderDetailPage = () => {
                 {buyerChat && order.shopId && (
                   <button
                     type="button"
+                    disabled={buyerChat.openingConversation}
                     onClick={() =>
                       buyerChat.openChatWithShop({
                         shopId: order.shopId,
@@ -294,7 +295,7 @@ const OrderDetailPage = () => {
                         contextLabel: order.orderNumber || order.id,
                       })
                     }
-                    className="px-3 py-1.5 rounded-lg border border-taca-primary/30 text-taca-primary bg-taca-primary-light/60 hover:bg-taca-primary-light text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-3 py-1.5 rounded-lg border border-taca-primary/30 text-taca-primary bg-taca-primary-light/60 hover:bg-taca-primary-light text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                   >
                     <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Chat với shop</span>

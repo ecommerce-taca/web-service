@@ -243,6 +243,7 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
           <Button
             type="button"
             variant="primary"
+            disabled={buyerChat.openingConversation}
             onClick={() =>
               buyerChat.openChatWithShop({
                 shopId: resolvedShopId,
