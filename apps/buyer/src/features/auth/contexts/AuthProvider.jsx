@@ -2,18 +2,26 @@ import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { AuthContext } from './AuthContext';
 import { authApi } from '../services/auth.api';
-import { broadcastAuthLogout } from '../../../../../../shared/utils/api-client';
+import { broadcastAuthLogout, isMockMode } from '../../../../../../shared/utils/api-client';
 
-const initialState = {
-  user: (() => {
-    try {
-      const savedUser = localStorage.getItem('taca_user');
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
+const getInitialUser = () => {
+  try {
+    const savedUser = localStorage.getItem('taca_user');
+    if (!savedUser) return null;
+    if (!isMockMode() && !localStorage.getItem('taca_access_token')) {
       return null;
     }
-  })(),
-  isAuthenticated: !!localStorage.getItem('taca_user'),
+    return JSON.parse(savedUser);
+  } catch {
+    return null;
+  }
+};
+
+const initialUser = getInitialUser();
+
+const initialState = {
+  user: initialUser,
+  isAuthenticated: Boolean(initialUser),
   isAuthModalOpen: false,
 };
 
@@ -44,10 +52,16 @@ function authReducer(state, action) {
       localStorage.removeItem('taca_user');
       localStorage.removeItem('taca_access_token');
       localStorage.removeItem('taca_refresh_token');
-      localStorage.removeItem('taca_seller_kyc_documents');
-      localStorage.removeItem('taca_seller_onboarding_data');
-      localStorage.removeItem('taca_seller_shop_data');
       localStorage.removeItem('taca_buyer_submitted_reviews');
+      try {
+        Object.keys(localStorage).forEach((key) => {
+          if (key.startsWith('taca_seller_')) {
+            localStorage.removeItem(key);
+          }
+        });
+      } catch {
+        // Ignore storage enumeration errors
+      }
       return {
         ...state,
         user: null,
@@ -83,8 +97,8 @@ export const AuthProvider = ({ children }) => {
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
-    } catch (error) {
-      console.error('Logout error:', error);
+    } catch {
+      // Đảm bảo vẫn đăng xuất cục bộ ngay cả khi BE signout thất bại
     } finally {
       broadcastAuthLogout();
       dispatch({ type: 'LOGOUT' });

@@ -315,9 +315,12 @@ export default function CartPage() {
                           <button
                             type="button"
                             aria-label="Giảm số lượng"
-                            disabled={item.availabilityStatus === 'PRODUCT_UNAVAILABLE'}
-                            className="w-8 h-full flex items-center justify-center text-taca-text-main hover:bg-slate-50 cursor-pointer border-none bg-transparent disabled:opacity-40 disabled:cursor-not-allowed"
-                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                            disabled={item.quantity <= 1 || item.availabilityStatus === 'PRODUCT_UNAVAILABLE'}
+                            className="w-8 h-full flex items-center justify-center text-taca-text-main enabled:hover:bg-slate-50 enabled:active:bg-slate-100 cursor-pointer border-none bg-transparent disabled:opacity-40 disabled:text-slate-400 disabled:cursor-not-allowed disabled:pointer-events-none"
+                            onClick={() => {
+                              if (item.quantity <= 1) return;
+                              updateQuantity(item.id, item.quantity - 1);
+                            }}
                           >
                             <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

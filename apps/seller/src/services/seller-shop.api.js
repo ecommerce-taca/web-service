@@ -5,7 +5,6 @@ export { calculateFileSha256 };
 import { toBackendPhone } from '../../../../shared/utils/phone';
 
 import {
-  STORAGE_KEY_SHOP,
   getCurrentUser,
   getStoredShop,
   saveStoredShop,
@@ -78,36 +77,7 @@ export const registerSeller = async ({ name, business_name, tax_code, slug, desc
     description,
   });
 
-  const payload = res?.data || res;
-  const shopData = payload?.shop || payload;
-  const cleanTax = String(tax_code || '').replace(/\D/g, '');
-  const currentUser = getCurrentUser();
-  const currentUserId = currentUser?.id || shopData?.owner_user_id;
-
-  if (cleanTax) {
-    try {
-      if (currentUserId) {
-        localStorage.setItem(`taca_seller_tax_code_${currentUserId}`, cleanTax);
-      }
-      localStorage.setItem('taca_seller_tax_code', cleanTax);
-    } catch {
-      // storage quota fallback
-    }
-  }
-
-  if (shopData?.id) {
-    const enrichedShop = {
-      ...shopData,
-      tax_code: cleanTax || shopData.tax_code,
-      tax_code_masked: cleanTax ? `${cleanTax.slice(0, 3)}*****${cleanTax.slice(-2)}` : (shopData.tax_code_masked || ''),
-    };
-    if (currentUserId) {
-      localStorage.setItem(`${STORAGE_KEY_SHOP}_${currentUserId}`, JSON.stringify(enrichedShop));
-    }
-    localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(enrichedShop));
-  }
-
-  return payload;
+  return res?.data || res;
 };
 
 // ==========================================
@@ -161,19 +131,6 @@ export const updateOnboardingProfile = async ({ name, business_name, tax_code, d
   }
 
   const cleanTax = String(tax_code || '').replace(/\D/g, '');
-  const currentUser = getCurrentUser();
-  const currentUserId = currentUser?.id;
-
-  if (cleanTax && cleanTax.length >= 10 && cleanTax.length <= 14) {
-    try {
-      if (currentUserId) {
-        localStorage.setItem(`taca_seller_tax_code_${currentUserId}`, cleanTax);
-      }
-      localStorage.setItem('taca_seller_tax_code', cleanTax);
-    } catch {
-      // storage quota fallback
-    }
-  }
 
   const res = await apiClient.put('/seller/onboarding/profile', {
     name,
@@ -255,18 +212,30 @@ export const updateOnboardingWarehouse = async ({
 // ==========================================
 // 5. POST /seller/onboarding/kyc/documents/presign (§2.23)
 // ==========================================
-const ALLOWED_KYC_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
+const ALLOWED_KYC_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 const MAX_KYC_FILE_SIZE = 10 * 1024 * 1024; // 10 MiB (10485760 bytes theo §2.23)
 
+export const normalizeKycContentType = (rawType, fileName = '') => {
+  const lower = String(rawType || '').trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  if (ALLOWED_KYC_MIME_TYPES.includes(lower)) return lower;
+  const ext = String(fileName || '').trim().toLowerCase().split('.').pop();
+  if (ext === 'pdf') return 'application/pdf';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  return lower;
+};
+
 export const presignKycDocument = async ({ document_type, file_name, filename, content_type, size_bytes, sha256 }) => {
+  const name = file_name || filename;
+  const normalizedType = normalizeKycContentType(content_type, name);
   if (size_bytes && size_bytes > MAX_KYC_FILE_SIZE) {
     throw new Error('Tệp tài liệu vượt quá dung lượng tối đa cho phép (10 MB). Vui lòng nén hoặc chọn tệp khác.');
   }
-  if (content_type && !ALLOWED_KYC_MIME_TYPES.includes(content_type.toLowerCase())) {
+  if (!normalizedType || !ALLOWED_KYC_MIME_TYPES.includes(normalizedType)) {
     throw new Error('Định dạng tệp không hợp lệ. Hệ thống chỉ chấp nhận tài liệu PDF, JPG hoặc PNG.');
   }
 
-  const name = file_name || filename;
   const hash = sha256 && /^[a-fA-F0-9]{64}$/.test(sha256)
     ? sha256
     : 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -280,7 +249,7 @@ export const presignKycDocument = async ({ document_type, file_name, filename, c
       upload_url: `https://storage.example/mock-upload/${docId}`,
       expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
       required_headers: {
-        'Content-Type': content_type,
+        'Content-Type': normalizedType,
         'x-content-sha256': hash,
       },
     };
@@ -289,7 +258,7 @@ export const presignKycDocument = async ({ document_type, file_name, filename, c
   const res = await apiClient.post('/seller/onboarding/kyc/documents/presign', {
     document_type,
     file_name: name,
-    content_type,
+    content_type: normalizedType,
     size_bytes: Number(size_bytes),
     sha256: hash,
   });
@@ -308,6 +277,7 @@ export const completeKycDocument = async ({
   document_type,
   file_name,
 }) => {
+  const normalizedType = normalizeKycContentType(content_type, file_name || object_key);
   const hash = sha256 && /^[a-fA-F0-9]{64}$/.test(sha256)
     ? sha256
     : 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -319,7 +289,7 @@ export const completeKycDocument = async ({
       id: document_id,
       document_type: document_type || 'BUSINESS_REGISTRATION',
       original_file_name: file_name || (object_key ? object_key.split('/').pop() : 'document.pdf'),
-      content_type,
+      content_type: normalizedType,
       size_bytes,
       status: 'VERIFIED',
       download_url: `https://storage.example/mock-download/${document_id}`,
@@ -333,33 +303,14 @@ export const completeKycDocument = async ({
     };
   }
 
-  // Khớp 100% CompleteKycDocumentRequest.java: đúng 5 trường, không có trường thừa
+  // Khớp 100% CompleteKycDocumentRequest.java: đúng 5 trường, không ghi rò dữ liệu Live vào localStorage mock
   const res = await apiClient.post('/seller/onboarding/kyc/documents/complete', {
     document_id,
     object_key,
     size_bytes: Number(size_bytes),
-    content_type,
+    content_type: normalizedType,
     sha256: hash,
   });
-
-  // Lưu trữ metadata của document vừa tải lên thành công vào client storage
-  const currentDocs = getStoredKycDocs();
-  const existingIndex = currentDocs.findIndex((d) => d.id === document_id);
-  const newDoc = {
-    id: document_id,
-    document_type: document_type || 'BUSINESS_REGISTRATION',
-    original_file_name: file_name || (object_key ? object_key.split('/').pop() : 'Giấy chứng nhận ĐKKD.pdf'),
-    content_type: content_type || 'application/pdf',
-    size_bytes: Number(size_bytes) || 2048576,
-    status: 'UPLOADED',
-    uploaded_at: new Date().toISOString(),
-  };
-
-  const updatedDocs = existingIndex >= 0
-    ? currentDocs.map((d, i) => (i === existingIndex ? newDoc : d))
-    : [...currentDocs, newDoc];
-
-  saveStoredKycDocs(updatedDocs);
   return res?.data ?? res;
 };
 
@@ -368,7 +319,7 @@ export const completeKycDocument = async ({
  * Giữ UI page không gọi trực tiếp fetch().
  */
 export const uploadKycDocumentFile = async (file, documentType) => {
-  const contentType = file.type || 'application/pdf';
+  const contentType = normalizeKycContentType(file?.type, file?.name);
   const sha256 = await calculateFileSha256(file);
 
   const presign = await presignKycDocument({
@@ -526,48 +477,14 @@ export const submitKyc = async () => {
 
 // Lấy danh sách tài liệu KYC hiện tại (Helper cho UI KYC Step)
 export const getKycDocuments = async () => {
-  const stored = getStoredKycDocs();
   if (isMockMode()) {
     await new Promise((r) => setTimeout(r, 150));
-    return stored;
+    return getStoredKycDocs();
   }
 
-  // Live mode: Nếu backend trả về kyc_documents trong progress hoặc shop, ưu tiên sử dụng
-  try {
-    const progress = await getOnboardingProgress();
-    if (Array.isArray(progress?.kyc_documents) && progress.kyc_documents.length > 0) {
-      saveStoredKycDocs(progress.kyc_documents);
-      return progress.kyc_documents;
-    }
-
-    // Nếu stored đang có tài liệu, trả về stored
-    if (stored && stored.length > 0) {
-      return stored;
-    }
-
-    // Fallback: nếu backend báo bước KYC đã hoàn thành nhưng client chưa có cache
-    if (
-      progress?.steps?.find((s) => s.key === 'KYC')?.completed ||
-      progress?.kyc_status === 'APPROVED' ||
-      progress?.kyc_status === 'PENDING'
-    ) {
-      const fallbackDoc = {
-        id: `kyc-doc-${progress.shop_id || 'verified'}`,
-        document_type: 'BUSINESS_REGISTRATION',
-        original_file_name: 'Giấy chứng nhận ĐKKD / Hộ kinh doanh đã tải lên',
-        content_type: 'application/pdf',
-        size_bytes: 2048576,
-        status: progress.kyc_status === 'APPROVED' ? 'APPROVED' : 'VERIFIED',
-        uploaded_at: new Date().toISOString(),
-      };
-      saveStoredKycDocs([fallbackDoc]);
-      return [fallbackDoc];
-    }
-  } catch (err) {
-    console.warn('Lỗi kiểm tra tiến độ KYC từ server:', err);
-  }
-
-  return stored || [];
+  // Live mode: Chỉ đọc từ Backend GET /seller/onboarding -> kyc_documents (không rò mock / không tự bịa tài liệu)
+  const progress = await getOnboardingProgress();
+  return Array.isArray(progress?.kyc_documents) ? progress.kyc_documents : [];
 };
 
 // ==========================================
@@ -708,9 +625,20 @@ export const getShopFollowersCount = async (shopId) => {
 };
 
 /**
- * Danh sách Ngân hàng chuẩn phục vụ thanh toán / rút tiền (Tối ưu cho VNPAY Sandbox & VietQR)
+ * Danh mục ngân hàng BE user-auth-service@main đang chấp nhận ở Live mode (MockBankCatalogAdapter.java).
+ * UpdateSellerBankService so khớp chính xác bank_code + bank_name (equalsIgnoreCase).
+ */
+export const LIVE_BANK_CATALOG = [
+  { code: 'NCB', name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)' },
+  { code: 'MOCK_BANK', name: 'Mock Bank' },
+];
+
+/**
+ * Danh sách Ngân hàng mẫu cho Mock mode
  */
 export const VIETNAM_BANK_CATALOG = [
+  { code: 'NCB', name: 'Ngân hàng Quốc Dân (NCB - VNPAY Sandbox)' },
+  { code: 'MOCK_BANK', name: 'Mock Bank' },
   { code: 'VCB', name: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)' },
   { code: 'TCB', name: 'Ngân hàng TMCP Kỹ thương Việt Nam (Techcombank)' },
   { code: 'BIDV', name: 'Ngân hàng TMCP Đầu tư và Phát triển Việt Nam (BIDV)' },
@@ -720,5 +648,7 @@ export const VIETNAM_BANK_CATALOG = [
   { code: 'VPB', name: 'Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)' },
   { code: 'TPB', name: 'Ngân hàng TMCP Tiên Phong (TPBank)' },
   { code: 'STB', name: 'Ngân hàng TMCP Sài Gòn Thương Tín (Sacombank)' },
-  { code: 'NCB', name: 'Ngân hàng TMCP Quốc Dân (NCB)' },
 ];
+
+export const getAvailableBankCatalog = () =>
+  isMockMode() ? VIETNAM_BANK_CATALOG : LIVE_BANK_CATALOG;

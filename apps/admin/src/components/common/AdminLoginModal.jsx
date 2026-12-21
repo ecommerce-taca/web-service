@@ -7,13 +7,14 @@ import { isMockMode } from '../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
 export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
-  const showDemoControls = isMockMode() || !import.meta.env?.PROD;
+  const showDemoControls = isMockMode();
   // Step: 'CREDENTIALS' | 'MFA_CHALLENGE'
   const [step, setStep] = useState('CREDENTIALS');
   const [identifier, setIdentifier] = useState(() => (showDemoControls ? 'admin@taca.vn' : ''));
   const [password, setPassword] = useState(() => (showDemoControls ? 'AdminSecret#2026' : ''));
   const [force2fa, setForce2fa] = useState(false);
   const [challengeId, setChallengeId] = useState('');
+  const [supportedMethods, setSupportedMethods] = useState(['TOTP', 'RECOVERY_CODE']);
   const [mfaMethod, setMfaMethod] = useState('TOTP');
   const [totpCode, setTotpCode] = useState('');
 
@@ -29,6 +30,16 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
     try {
       const res = await signinAdmin({ identifier, password, force2fa });
       if (res?.mfa_required) {
+        const nextMethods =
+          Array.isArray(res.supported_methods) && res.supported_methods.length > 0
+            ? res.supported_methods
+            : ['TOTP', 'RECOVERY_CODE'];
+        setSupportedMethods(nextMethods);
+        setMfaMethod(
+          !nextMethods.includes('TOTP') && nextMethods.includes('RECOVERY_CODE')
+            ? 'RECOVERY_CODE'
+            : 'TOTP'
+        );
         setChallengeId(res.challenge_id);
         setStep('MFA_CHALLENGE');
         setTotpCode('');
@@ -252,17 +263,19 @@ export default function AdminLoginModal({ isOpen, onClose, onSuccess }) {
                     <label htmlFor="admin-totp-code" className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                       {mfaMethod === 'TOTP' ? 'Mã xác thực 6 số (TOTP)' : 'Mã khôi phục (Recovery Code)'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMfaMethod((prev) => (prev === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
-                        setTotpCode('');
-                        setErrorMessage('');
-                      }}
-                      className="text-[11px] font-semibold text-[#38BDF8] hover:underline cursor-pointer"
-                    >
-                      {mfaMethod === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã Authenticator'}
-                    </button>
+                    {supportedMethods.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMfaMethod((prev) => (prev === 'TOTP' ? 'RECOVERY_CODE' : 'TOTP'));
+                          setTotpCode('');
+                          setErrorMessage('');
+                        }}
+                        className="text-[11px] font-semibold text-[#38BDF8] hover:underline cursor-pointer"
+                      >
+                        {mfaMethod === 'TOTP' ? 'Dùng mã khôi phục' : 'Dùng mã Authenticator'}
+                      </button>
+                    )}
                   </div>
                   <input
                     id="admin-totp-code"

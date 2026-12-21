@@ -12,21 +12,24 @@ const newIdempotencyKey = () =>
     ? crypto.randomUUID()
     : `ref-idem-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId, defaultAmount }) {
   const resolvedInitialPaymentId =
     initialPayment?.payment_id || defaultPaymentId || (isMockMode() ? 'payment-01912fa1' : '');
-  const resolvedInitialOrderId =
-    initialPayment?.order_id || (isMockMode() ? 'ord-01912fa0' : '');
   const rawDefaultAmt = initialPayment?.amount ?? defaultAmount;
+  const maxRefundableAmount =
+    rawDefaultAmt != null && rawDefaultAmt !== '' && Number.isFinite(Number(rawDefaultAmt))
+      ? Number(rawDefaultAmt)
+      : null;
   const resolvedInitialAmount =
-    rawDefaultAmt != null && rawDefaultAmt !== ''
-      ? String(rawDefaultAmt)
+    maxRefundableAmount != null
+      ? String(maxRefundableAmount)
       : isMockMode()
         ? '1094000'
         : '';
 
   const [paymentId, setPaymentId] = useState(resolvedInitialPaymentId);
-  const [orderId, setOrderId] = useState(resolvedInitialOrderId);
   const [amount, setAmount] = useState(resolvedInitialAmount);
   const [reason, setReason] = useState('Khách hàng hủy đơn / đối soát hoàn hàng');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -58,19 +61,30 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!paymentId.trim()) {
-      setError('Vui lòng nhập mã giao dịch thanh toán (Payment ID)');
+    const trimmedPaymentId = paymentId.trim();
+    if (!trimmedPaymentId) {
+      setError('Vui lòng nhập mã giao dịch thanh toán');
+      return;
+    }
+    if (!isMockMode() && !UUID_RE.test(trimmedPaymentId)) {
+      setError('Mã giao dịch thanh toán phải đúng định dạng UUID hợp lệ.');
       return;
     }
     if (numericAmount <= 0) {
       setError('Số tiền hoàn trả phải lớn hơn 0 ₫');
       return;
     }
+    if (maxRefundableAmount != null && maxRefundableAmount > 0 && numericAmount > maxRefundableAmount) {
+      setError(
+        `Số tiền hoàn trả không được vượt quá giá trị giao dịch (${maxRefundableAmount.toLocaleString('vi-VN')} ₫).`
+      );
+      return;
+    }
     if (reason.trim().length > 500) {
       setError('Lý do hoàn tiền không được vượt quá 500 ký tự.');
       return;
     }
-    const fingerprint = `${paymentId.trim()}|${numericAmount}|${reason.trim()}`;
+    const fingerprint = `${trimmedPaymentId}|${numericAmount}|${reason.trim()}`;
     if (lastFingerprintRef.current !== fingerprint) {
       idempotencyKeyRef.current = newIdempotencyKey();
       lastFingerprintRef.current = fingerprint;
@@ -134,18 +148,19 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
             </div>
             <div>
               <h2 id="create-refund-title" className="text-[17px] font-black text-slate-900 tracking-tight">
-                Tạo Lệnh Hoàn Tiền (Refund)
+                Tạo lệnh hoàn tiền
               </h2>
               <p className="text-[12px] text-slate-500 mt-0.5">
-                Hoàn tiền giao dịch cổng thanh toán và hạch toán đảo sổ cái (REQ-04)
+                Hoàn tiền giao dịch cổng thanh toán và hạch toán đảo bút toán sổ cái
               </p>
             </div>
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -160,33 +175,19 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
             </div>
           )}
 
-          {/* Payment ID & Order ID */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Mã Payment ID *
-              </label>
-              <input
-                type="text"
-                required
-                value={paymentId}
-                onChange={(e) => setPaymentId(e.target.value)}
-                placeholder="payment-01912fa1"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[12px] font-bold text-slate-900 focus:outline-none focus:border-rose-500 bg-slate-50/50"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Mã Order ID
-              </label>
-              <input
-                type="text"
-                value={orderId}
-                onChange={(e) => setOrderId(e.target.value)}
-                placeholder="ord-01912fa0"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[12px] font-medium text-slate-800 focus:outline-none focus:border-rose-500 bg-slate-50/50"
-              />
-            </div>
+          {/* Payment ID */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              Mã giao dịch thanh toán *
+            </label>
+            <input
+              type="text"
+              required
+              value={paymentId}
+              onChange={(e) => setPaymentId(e.target.value)}
+              placeholder={isMockMode() ? 'payment-01912fa1' : 'Nhập UUID giao dịch thanh toán'}
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[12px] font-bold text-slate-900 focus:outline-none focus:border-rose-500 bg-slate-50/50"
+            />
           </div>
 
           {/* Amount input */}
@@ -235,8 +236,9 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 text-slate-600 hover:text-slate-800 text-[12px] font-semibold cursor-pointer"
+              className="px-4 py-2 text-slate-600 hover:text-slate-800 disabled:opacity-40 text-[12px] font-semibold cursor-pointer"
             >
               Hủy
             </button>

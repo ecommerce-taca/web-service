@@ -17,9 +17,28 @@ const ADMIN_INVENTORY_ERROR_MESSAGES = {
   INVENTORY_INVALID_INPUT: 'Tham số truy vấn đối soát (UUID, status hoặc khoảng thời gian from/to) không hợp lệ.',
   INVENTORY_UNAUTHENTICATED: 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.',
   INVENTORY_FORBIDDEN:
-    'Từ chối truy cập: yêu cầu role ADMIN/SUPER_ADMIN, permission inventory.reconciliation.read và xác thực 2FA Step-Up.',
+    'Từ chối truy cập: tài khoản không có quyền đối soát tồn kho (yêu cầu quyền đối soát của Quản trị viên).',
+  INVENTORY_FORBIDDEN_MFA:
+    'Từ chối truy cập: phiên xác thực 2FA Step-Up đã hết hạn hoặc chưa được kích hoạt. Vui lòng xác thực lại OTP 2FA.',
   INVENTORY_DEPENDENCY_UNAVAILABLE: 'Dịch vụ Inventory tạm thời gián đoạn. Vui lòng thử lại sau.',
   INVENTORY_INTERNAL_ERROR: 'Lỗi hệ thống khi đối soát tồn kho.',
+};
+
+const isMfaStepUpError = (status, apiError, err, baseNormalized) => {
+  if (status === 428 || Boolean(baseNormalized?.requiresMfa) || Boolean(err?.requiresMfa)) {
+    return true;
+  }
+  const rawCode = String(apiError?.code || err?.code || '').toUpperCase();
+  const rawMessage = String(apiError?.message || err?.response?.data?.message || '').toLowerCase();
+  if (rawCode.includes('MFA') || rawCode.includes('STEP_UP')) {
+    return true;
+  }
+  return (
+    rawMessage.includes('mfa') ||
+    rawMessage.includes('2fa') ||
+    rawMessage.includes('step-up') ||
+    rawMessage.includes('step_up')
+  );
 };
 
 export const normalizeAdminInventoryError = (err) => {
@@ -51,20 +70,18 @@ export const normalizeAdminInventoryError = (err) => {
     else code = 'INVENTORY_INTERNAL_ERROR';
   }
 
+  const requiresMfa = isMfaStepUpError(status, apiError, err, baseNormalized);
+
   const message =
-    ADMIN_INVENTORY_ERROR_MESSAGES[code] ||
+    (code === 'INVENTORY_FORBIDDEN' && requiresMfa
+      ? ADMIN_INVENTORY_ERROR_MESSAGES.INVENTORY_FORBIDDEN_MFA
+      : ADMIN_INVENTORY_ERROR_MESSAGES[code]) ||
     getSafeErrorMessage(
       err,
       baseNormalized.category === ERROR_CATEGORIES.UNKNOWN
         ? 'Không thể tải dữ liệu đối soát tồn kho.'
         : ''
     );
-
-  const requiresMfa =
-    status === 403 ||
-    status === 428 ||
-    Boolean(baseNormalized.requiresMfa) ||
-    Boolean(err?.requiresMfa);
 
   const normalized = new Error(message, err !== undefined ? { cause: err } : undefined);
   normalized.code = code;
@@ -210,13 +227,13 @@ const MOCK_RECONCILIATION_ITEMS = [
  */
 export const getInventoryReconciliation = async (
   params = {},
-  { stepUpToken = '', signal } = {}
+  { stepUpToken = '', stepUpVerified = false, signal } = {}
 ) => {
   const query = buildReconciliationQuery(params);
 
   if (!isMockMode()) {
     const cleanToken = typeof stepUpToken === 'string' ? stepUpToken.trim() : '';
-    if (!cleanToken) {
+    if (!cleanToken && !stepUpVerified) {
       const err = new Error('Vui lòng hoàn tất xác thực 2FA Step-Up trước khi đối soát tồn kho.');
       err.code = 'INVENTORY_FORBIDDEN';
       err.status = 403;
@@ -225,12 +242,11 @@ export const getInventoryReconciliation = async (
     }
 
     try {
+      const headers = cleanToken ? { 'X-MFA-Step-Up': cleanToken } : undefined;
       const res = await apiClient.get('/admin/inventory/reconciliation', {
         params: query,
         signal,
-        headers: {
-          'X-MFA-Step-Up': cleanToken,
-        },
+        ...(headers ? { headers } : {}),
       });
 
       const items = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);

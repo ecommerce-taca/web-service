@@ -18,7 +18,7 @@ export async function run(ctx = {}) {
     if (!client.getToken('seller')) skip('Chưa có token Seller');
     const res = await client.get('/seller/inventory', {
       role: 'seller',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(res, 'GET /seller/inventory');
 
@@ -51,10 +51,15 @@ export async function run(ctx = {}) {
 
   await runner.test('GET /admin/inventory/reconciliation — đối soát tồn kho toàn sàn', async () => {
     if (!client.getToken('admin')) skip('Chưa có token Admin');
+    const stepUpToken = process.env.TACA_ADMIN_STEP_UP_TOKEN || state.adminStepUpToken || '';
     const res = await client.get('/admin/inventory/reconciliation', {
       role: 'admin',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
+      headers: stepUpToken ? { 'X-MFA-Step-Up': stepUpToken } : undefined,
     });
+    if (!CONFIG.dryRun && !stepUpToken && (res.status === 403 || res.status === 428)) {
+      skip('Admin đối soát tồn kho yêu cầu X-MFA-Step-Up (cung cấp TACA_ADMIN_STEP_UP_TOKEN để chạy live)');
+    }
     assertOk(res, 'GET /admin/inventory/reconciliation');
   });
 

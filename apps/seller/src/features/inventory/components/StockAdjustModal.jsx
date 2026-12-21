@@ -33,6 +33,7 @@ export default function StockAdjustModal({
   const [isConcurrencyError, setIsConcurrencyError] = useState(false);
 
   const idempotencyKeyRef = useRef(generateInventoryIdempotencyKey('seller-adj'));
+  const submittingRef = useRef(false);
 
   const regenerateIdempotencyKey = () => {
     idempotencyKeyRef.current = generateInventoryIdempotencyKey('seller-adj');
@@ -72,6 +73,7 @@ export default function StockAdjustModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
     setErrorMsg(null);
     setIsConcurrencyError(false);
 
@@ -119,6 +121,7 @@ export default function StockAdjustModal({
     }
 
     try {
+      submittingRef.current = true;
       setLoading(true);
       const res = await adjustSellerInventory(
         item.sku_id,
@@ -139,6 +142,7 @@ export default function StockAdjustModal({
       setIsConcurrencyError(Boolean(err?.isConcurrencyConflict));
       setErrorMsg(getSafeErrorMessage(err, 'Điều chỉnh tồn kho thất bại.'));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -163,9 +167,10 @@ export default function StockAdjustModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => !loading && onClose()}
+            disabled={loading}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

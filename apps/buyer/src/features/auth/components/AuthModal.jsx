@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, Check, Mail } from 'lucide-react';
+import { Loader2, Check, Mail, ArrowLeft } from 'lucide-react';
 import { Modal, Input, Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
@@ -57,6 +57,7 @@ const AuthModal = () => {
   const [successMessage, setSuccessMessage] = useState('');
   const [verifiedBanner, setVerifiedBanner] = useState('');
   const googleInitializedRef = useRef(false);
+  const googleCredentialHandlerRef = useRef(null);
   const isMountedRef = useRef(true);
   const isOpenRef = useRef(isAuthModalOpen);
   const requestEpochRef = useRef(0);
@@ -173,9 +174,19 @@ const AuthModal = () => {
   useEffect(() => {
     if (!isWaitingEmailLink || !pendingEmail) return;
 
-    const handleEmailVerifiedEvent = (verifiedEmail) => {
-      if (!verifiedEmail) return;
-      if (verifiedEmail.toLowerCase() === pendingEmail.toLowerCase()) {
+    const handleEmailVerifiedEvent = (eventPayload) => {
+      const payload =
+        typeof eventPayload === 'string'
+          ? { email: eventPayload, userId: '', verified: true }
+          : eventPayload || {};
+      const verifiedEmail = String(payload.email || '').trim();
+      const verifiedUserId = String(payload.userId || '').trim();
+      const matchedByEmail =
+        verifiedEmail && verifiedEmail.toLowerCase() === pendingEmail.toLowerCase();
+      // Live BE POST /auth/email/verify chỉ trả { user_id, email_verified, verified_at } (không trả user.email)
+      const matchedByLiveVerify = !verifiedEmail && Boolean(verifiedUserId || payload.verified);
+
+      if (matchedByEmail || matchedByLiveVerify) {
         const reqEpoch = requestEpochRef.current;
         const targetEmail = pendingEmail;
         authApi.clearPendingVerification?.();
@@ -202,7 +213,7 @@ const AuthModal = () => {
       if (e.key === 'taca_auth_verified_event' && e.newValue) {
         try {
           const eventData = JSON.parse(e.newValue);
-          handleEmailVerifiedEvent(eventData?.email);
+          handleEmailVerifiedEvent(eventData);
         } catch {
           // ignore
         }
@@ -210,7 +221,7 @@ const AuthModal = () => {
     };
 
     const handleCustomEvent = (e) => {
-      handleEmailVerifiedEvent(e.detail?.email);
+      handleEmailVerifiedEvent(e.detail);
     };
 
     window.addEventListener('storage', handleStorageChange);
@@ -221,42 +232,58 @@ const AuthModal = () => {
     };
   }, [isWaitingEmailLink, pendingEmail, isRequestActive]);
 
-  // Khởi tạo Google Identity Services (GIS) khi mở AuthModal
+  // Khởi tạo Google Identity Services (GIS) đúng 1 lần, luôn điều hướng qua callback ref mới nhất
   useEffect(() => {
-    if (!isAuthModalOpen || typeof window === 'undefined') return;
+    googleCredentialHandlerRef.current = (credentialResponse) => {
+      const idToken = credentialResponse?.credential;
+      if (!idToken) {
+        setError('Google không trả về ID Token. Vui lòng thử lại.');
+        setGoogleLoading(false);
+        return;
+      }
+      const reqEpoch = requestEpochRef.current;
+      setGoogleLoading(true);
+      setError('');
+      executeGoogleLogin({
+        idToken,
+        loginWithGoogle: authApi.loginWithGoogle,
+        onSuccess: (user, tokens) => {
+          login(user, tokens);
+          handleClose();
+        },
+        onError: setError,
+        onLoadingChange: setGoogleLoading,
+        isActive: () => isRequestActive(reqEpoch),
+      });
+    };
+  }, [login, handleClose, isRequestActive]);
+
+  useEffect(() => {
+    if (!isAuthModalOpen || typeof window === 'undefined' || googleInitializedRef.current) return;
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     if (window.google?.accounts?.id && clientId) {
       try {
         window.google.accounts.id.initialize({
           client_id: clientId,
           callback: (credentialResponse) => {
-            if (!credentialResponse?.credential) return;
-            const reqEpoch = requestEpochRef.current;
-            setGoogleLoading(true);
-            setError('');
-            executeGoogleLogin({
-              idToken: credentialResponse.credential,
-              loginWithGoogle: authApi.loginWithGoogle,
-              onSuccess: (user, tokens) => {
-                login(user, tokens);
-                handleClose();
-              },
-              onError: setError,
-              onLoadingChange: setGoogleLoading,
-              isActive: () => isRequestActive(reqEpoch),
-            });
+            googleCredentialHandlerRef.current?.(credentialResponse);
           },
           auto_select: false,
           cancel_on_tap_outside: true,
         });
+        googleInitializedRef.current = true;
       } catch {
         // bỏ qua nếu SDK chưa sẵn sàng
       }
     }
-  }, [isAuthModalOpen, login, handleClose, isRequestActive]);
+  }, [isAuthModalOpen]);
 
   const validatePassword = (pwd) => {
     return pwd.length >= 12 && pwd.length <= 72;
+  };
+
+  const validateSignInPassword = (pwd) => {
+    return pwd.length > 0 && pwd.length <= 72;
   };
 
   const validateIdentifier = (id) => {
@@ -266,8 +293,9 @@ const AuthModal = () => {
       if (!emailRegex.test(trimmedId)) return 'Email không đúng định dạng.';
       return null;
     }
+    const compactPhone = trimmedId.replace(/\s+/g, '');
     const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(trimmedId)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
     return null;
   };
 
@@ -279,10 +307,10 @@ const AuthModal = () => {
   };
 
   const validatePhoneOnly = (phone) => {
-    const trimmedPhone = phone.trim();
-    if (!trimmedPhone) return null; // Không bắt buộc
+    const compactPhone = phone.trim().replace(/\s+/g, '');
+    if (!compactPhone) return null; // Không bắt buộc
     const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(trimmedPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
     return null;
   };
 
@@ -308,16 +336,19 @@ const AuthModal = () => {
       return;
     }
 
-    if (!validatePassword(password)) {
-      setError('Mật khẩu không hợp lệ (cần từ 12-72 ký tự).');
+    if (!validateSignInPassword(password)) {
+      setError('Mật khẩu không hợp lệ (tối đa 72 ký tự).');
       return;
     }
 
     setLoading(true);
     setVerifiedBanner('');
     let finalIdentifier = identifier.trim();
-    if (!finalIdentifier.includes('@') && finalIdentifier.startsWith('0')) {
-      finalIdentifier = '+84' + finalIdentifier.slice(1);
+    if (!finalIdentifier.includes('@')) {
+      finalIdentifier = finalIdentifier.replace(/\s+/g, '');
+      if (finalIdentifier.startsWith('0')) {
+        finalIdentifier = '+84' + finalIdentifier.slice(1);
+      }
     }
 
     const reqEpoch = requestEpochRef.current;
@@ -484,35 +515,6 @@ const AuthModal = () => {
     }
   };
 
-  // Hoàn tất đăng nhập sau khi nhận được ID Token
-  const completeGoogleLogin = (idToken) => {
-    const reqEpoch = requestEpochRef.current;
-    return executeGoogleLogin({
-      idToken,
-      loginWithGoogle: authApi.loginWithGoogle,
-      onSuccess: (user, tokens) => {
-        login(user, tokens);
-        handleClose();
-      },
-      onError: setError,
-      onLoadingChange: setGoogleLoading,
-      isActive: () => isRequestActive(reqEpoch),
-    });
-  };
-
-  // Callback nhận Google ID Token
-  const handleGoogleCredential = (response) => {
-    const idToken = response?.credential;
-
-    if (!idToken) {
-      setError('Google không trả về ID Token. Vui lòng thử lại.');
-      setGoogleLoading(false);
-      return;
-    }
-
-    completeGoogleLogin(idToken);
-  };
-
   // Xử lý khi người dùng nhấn nút Đăng nhập Google
   const handleGoogleSignIn = () => {
     setGoogleLoading(true);
@@ -538,8 +540,10 @@ const AuthModal = () => {
       if (!googleInitializedRef.current) {
         window.google.accounts.id.initialize({
           client_id: clientId,
-          callback: handleGoogleCredential,
-          auto_select: false
+          callback: (credentialResponse) => {
+            googleCredentialHandlerRef.current?.(credentialResponse);
+          },
+          auto_select: false,
         });
 
         googleInitializedRef.current = true;
@@ -554,7 +558,7 @@ const AuthModal = () => {
         ) {
           setGoogleLoading(false);
           setError(
-            'Google Sign-In chưa hoàn tất. Vui lòng thử lại hoặc kiểm tra cấu hình Google.'
+            'Trình duyệt đang tạm ẩn hộp thoại Google One Tap. Vui lòng bật pop-up/cookie bên thứ ba hoặc đăng nhập bằng email & mật khẩu.'
           );
         }
       });
@@ -570,6 +574,15 @@ const AuthModal = () => {
     <Modal
       isOpen={isAuthModalOpen}
       onClose={handleClose}
+      title={
+        isWaitingEmailLink
+          ? 'Xác thực email'
+          : isForgot
+          ? 'Quên mật khẩu'
+          : isSignIn
+          ? 'Đăng nhập'
+          : 'Đăng ký tài khoản'
+      }
       width="max-w-[500px]"
       hideHeader={true}
     >
@@ -802,7 +815,7 @@ const AuthModal = () => {
             <div className="text-center text-[13px] text-slate-600 pt-3 border-t border-slate-100">
               {isForgot ? (
                 <button type="button" onClick={() => switchMode('signin')} className="font-bold cursor-pointer hover:text-taca-primary focus:outline-none flex items-center justify-center mx-auto gap-1">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   Quay lại đăng nhập
                 </button>
               ) : (

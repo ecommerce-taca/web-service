@@ -39,8 +39,12 @@ export async function run(ctx = {}) {
     if (!CONFIG.dryRun && Array.isArray(res.data) && res.data.length > 0) {
       const firstCode = res.data[0].code || res.data[0].id;
       if (firstCode) {
+        state.sampleProvinceCode = firstCode;
         const wardsRes = await client.get(`/locations/vn/provinces/${firstCode}/wards`);
         assertOk(wardsRes, 'GET wards');
+        if (Array.isArray(wardsRes.data) && wardsRes.data.length > 0) {
+          state.sampleWardCode = wardsRes.data[0].code || wardsRes.data[0].id;
+        }
       }
     }
   });
@@ -56,16 +60,29 @@ export async function run(ctx = {}) {
       return;
     }
 
+    let provinceCode = state.sampleProvinceCode || '79';
+    let wardCode = state.sampleWardCode || '26734';
+    if (!CONFIG.dryRun && (!state.sampleProvinceCode || !state.sampleWardCode)) {
+      const provRes = await client.get('/locations/vn/provinces');
+      if (provRes.ok && Array.isArray(provRes.data) && provRes.data.length > 0) {
+        provinceCode = provRes.data[0].code || provinceCode;
+        const wardsRes = await client.get(`/locations/vn/provinces/${provinceCode}/wards`);
+        if (wardsRes.ok && Array.isArray(wardsRes.data) && wardsRes.data.length > 0) {
+          wardCode = wardsRes.data[0].code || wardCode;
+        }
+      }
+    }
+
     const createRes = await client.post(
       '/users/me/addresses',
       {
-        recipient_name: CONFIG.accounts.buyer.full_name,
+        recipient: CONFIG.accounts.buyer.full_name,
         phone: CONFIG.accounts.buyer.phone,
-        province_name: 'Thành phố Hồ Chí Minh',
-        ward_name: 'Phường Bến Nghé',
-        street_address: '28 Đường Nguyễn Huệ',
+        line1: '28 Đường Nguyễn Huệ',
+        country_code: 'VN',
+        province_code: provinceCode,
+        ward_code: wardCode,
         is_default: true,
-        label: 'Nhà riêng',
       },
       { role: 'buyer' }
     );

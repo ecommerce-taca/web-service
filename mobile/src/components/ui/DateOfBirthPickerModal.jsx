@@ -93,7 +93,15 @@ export function DateOfBirthPickerModal({
   onConfirm,
   onClear,
 }) {
-  const maxYear = useMemo(() => new Date().getFullYear() - 14, []);
+  const cutoff = useMemo(() => {
+    const now = new Date();
+    return {
+      year: now.getUTCFullYear() - 14,
+      month: now.getUTCMonth() + 1,
+      day: now.getUTCDate(),
+    };
+  }, []);
+  const maxYear = cutoff.year;
   const initialParts = useMemo(
     () => parseIsoDate(value, Math.min(1999, maxYear)),
     [value, maxYear]
@@ -126,16 +134,23 @@ export function DateOfBirthPickerModal({
     return list;
   }, [maxYear]);
 
+  const maxAllowedMonth = selectedYear === cutoff.year ? cutoff.month : 12;
+  const effectiveMonth = Math.min(selectedMonth, maxAllowedMonth);
+
   const monthOptions = useMemo(
     () =>
-      Array.from({ length: 12 }, (_, idx) => ({
+      Array.from({ length: maxAllowedMonth }, (_, idx) => ({
         value: idx + 1,
         label: `Th${idx + 1}`,
       })),
-    []
+    [maxAllowedMonth]
   );
 
-  const maxDays = getDaysInMonth(selectedYear, selectedMonth);
+  const monthDays = getDaysInMonth(selectedYear, effectiveMonth);
+  const maxDays =
+    selectedYear === cutoff.year && effectiveMonth === cutoff.month
+      ? Math.min(monthDays, cutoff.day)
+      : monthDays;
   const effectiveDay = Math.min(selectedDay, maxDays);
 
   const dayOptions = useMemo(
@@ -162,7 +177,7 @@ export function DateOfBirthPickerModal({
   const handleConfirm = () => {
     const iso = formatIsoDate({
       year: selectedYear,
-      month: selectedMonth,
+      month: effectiveMonth,
       day: effectiveDay,
     });
     onConfirm?.(iso);
@@ -187,7 +202,7 @@ export function DateOfBirthPickerModal({
                   Chọn ngày sinh
                 </Text>
                 <Text className="text-xs font-medium text-taca-buyer">
-                  {String(effectiveDay).padStart(2, '0')} tháng {selectedMonth},{' '}
+                  {String(effectiveDay).padStart(2, '0')} tháng {effectiveMonth},{' '}
                   {selectedYear}
                 </Text>
               </View>

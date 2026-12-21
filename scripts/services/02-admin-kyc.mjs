@@ -15,7 +15,7 @@ export async function run(ctx = {}) {
     if (!client.getToken('admin')) skip('Chưa có token Admin');
     const res = await client.get('/admin/shops/kyc', {
       role: 'admin',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(res, 'GET /admin/shops/kyc');
 
@@ -40,17 +40,24 @@ export async function run(ctx = {}) {
     assertOk(res, 'GET /admin/shops/{shopId}/kyc');
   });
 
-  await runner.test('PUT /admin/shops/kyc/{shopId}/approve — duyệt KYC shop nếu đang PENDING', async () => {
+  await runner.test('POST /admin/shops/{shopId}/kyc/review — duyệt KYC shop nếu đang PENDING', async () => {
     if (!client.getToken('admin')) skip('Chưa có token Admin');
     if (!state.pendingKycShopId && !CONFIG.dryRun) {
       skip('Không có shop KYC ở trạng thái PENDING để duyệt');
     }
     const shopId = state.pendingKycShopId || 'shop-demo';
-    const res = await client.put(`/admin/shops/kyc/${shopId}/approve`, {}, { role: 'admin' });
+    const res = await client.post(
+      `/admin/shops/${shopId}/kyc/review`,
+      {
+        decision: 'APPROVED',
+        reason: 'API functional test KYC approval',
+      },
+      { role: 'admin' }
+    );
     if (res.status === 403 || res.status === 428) {
       skip('Endpoint yêu cầu MFA Step-Up token từ phiên Admin');
     }
-    assertOk(res, 'PUT /admin/shops/kyc/{shopId}/approve');
+    assertOk(res, 'POST /admin/shops/{shopId}/kyc/review');
   });
 
   if (!ctx.shared) saveState(state);

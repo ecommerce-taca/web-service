@@ -5,13 +5,17 @@ import {
   updateUserRole,
   updateUserStatus,
 } from '../../../services/admin-kyc.api';
-import { ADMIN_ROLE_LABELS_VI, getAdminRoleLabel } from '../../../services/admin-auth.api';
+import {
+  ADMIN_ROLE_LABELS_VI,
+  getAdminRoleLabel,
+  getAdminUser,
+} from '../../../services/admin-auth.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { ConfirmDialog, useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-const ROLE_OPTIONS = [
+const FILTER_ROLE_OPTIONS = [
   'BUYER',
   'SELLER',
   'SELLER_STAFF',
@@ -22,7 +26,24 @@ const ROLE_OPTIONS = [
   'SUPPORT_VIEWER',
 ];
 
+// BE AdminRoleAssignmentPolicy chỉ cho phép gán/thu hồi SELLER_STAFF (+ UUID shop_id) và 5 vai trò Admin
+const MUTABLE_ROLE_OPTIONS = [
+  'SELLER_STAFF',
+  'SUPER_ADMIN',
+  'RISK_MANAGER',
+  'CATALOG_ADMIN',
+  'FINANCE_OPS',
+  'SUPPORT_VIEWER',
+];
+
+const READONLY_ROLE_OPTIONS = ['BUYER', 'SELLER'];
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function AdminUsersRolesPage() {
+  const currentAdmin = useMemo(() => getAdminUser(), []);
+  const canMutateRolesAndStatus = Boolean(currentAdmin?.roles?.includes('SUPER_ADMIN'));
+
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -31,6 +52,7 @@ export default function AdminUsersRolesPage() {
   const [roleEditorUser, setRoleEditorUser] = useState(null);
   const [staffShopId, setStaffShopId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [modalError, setModalError] = useState('');
   const { toast } = useToast();
 
   useEffect(() => {
@@ -67,6 +89,14 @@ export default function AdminUsersRolesPage() {
   }, [users, roleFilter]);
 
   const handleUpdateStatus = (user, newStatus) => {
+    if (!canMutateRolesAndStatus) {
+      setErrorMessage('Chỉ Siêu quản trị (SUPER_ADMIN) mới có quyền đình chỉ hoặc khôi phục tài khoản.');
+      return;
+    }
+    if (currentAdmin?.id && user.user_id === currentAdmin.id) {
+      setErrorMessage('Bạn không thể tự thay đổi trạng thái tài khoản quản trị của chính mình.');
+      return;
+    }
     setStatusConfirmTarget({ user, newStatus });
   };
 
@@ -106,19 +136,40 @@ export default function AdminUsersRolesPage() {
     });
   };
 
-  const handleToggleRole = (user, roleToToggle) => {
-    const existingAssignment = user.assignments.find((a) => a.role === roleToToggle);
-    const action = existingAssignment ? 'REVOKE' : 'GRANT';
-    const roleLabel = getAdminRoleLabel(roleToToggle);
+  const handleToggleRole = (user, roleToToggle, targetShopId = null) => {
+    setModalError('');
+    if (!canMutateRolesAndStatus) {
+      setModalError('Chỉ Siêu quản trị (SUPER_ADMIN) mới có quyền cấp hoặc thu hồi vai trò.');
+      return;
+    }
+    if (currentAdmin?.id && user.user_id === currentAdmin.id) {
+      setModalError('Bạn không thể tự cấp hoặc thu hồi vai trò của chính mình.');
+      return;
+    }
+    if (!MUTABLE_ROLE_OPTIONS.includes(roleToToggle)) {
+      setModalError('Vai trò Người mua / Chủ gian hàng được quản lý tự động qua đăng ký và thẩm định KYC.');
+      return;
+    }
 
+    const normalizedTargetShop = targetShopId ? String(targetShopId).trim() : null;
     let resolvedShopId = null;
+    let existingAssignment = null;
+
     if (roleToToggle === 'SELLER_STAFF') {
-      resolvedShopId = (existingAssignment?.shop_id || staffShopId).trim();
-      if (!resolvedShopId) {
-        setErrorMessage('Vai trò Nhân viên gian hàng yêu cầu nhập mã gian hàng (Shop ID).');
+      resolvedShopId = (normalizedTargetShop || staffShopId).trim();
+      if (!UUID_REGEX.test(resolvedShopId)) {
+        setModalError('Vai trò Nhân viên gian hàng yêu cầu mã gian hàng (Shop ID) đúng định dạng UUID hợp lệ.');
         return;
       }
+      existingAssignment = user.assignments.find(
+        (a) => a.role === 'SELLER_STAFF' && a.shop_id === resolvedShopId
+      );
+    } else {
+      existingAssignment = user.assignments.find((a) => a.role === roleToToggle);
     }
+
+    const action = existingAssignment ? 'REVOKE' : 'GRANT';
+    const roleLabel = getAdminRoleLabel(roleToToggle);
 
     setMfaModalConfig({
       isOpen: true,
@@ -126,6 +177,7 @@ export default function AdminUsersRolesPage() {
       description: 'Thao tác thay đổi vai trò của người dùng yêu cầu nhập mã xác thực 2FA.',
       onConfirm: async (stepUpToken) => {
         setLoading(true);
+        setModalError('');
         try {
           await updateUserRole(
             user.user_id,
@@ -140,7 +192,11 @@ export default function AdminUsersRolesPage() {
           const applyRoleUpdate = (u) => {
             if (u.user_id !== user.user_id) return u;
             const nextAssignments = existingAssignment
-              ? u.assignments.filter((a) => a.role !== roleToToggle)
+              ? u.assignments.filter((a) =>
+                  roleToToggle === 'SELLER_STAFF'
+                    ? !(a.role === 'SELLER_STAFF' && a.shop_id === resolvedShopId)
+                    : a.role !== roleToToggle
+                )
               : [
                   ...u.assignments,
                   {
@@ -153,10 +209,15 @@ export default function AdminUsersRolesPage() {
           };
           setUsers((prev) => prev.map(applyRoleUpdate));
           setRoleEditorUser((prev) => (prev ? applyRoleUpdate(prev) : null));
+          if (roleToToggle === 'SELLER_STAFF' && action === 'GRANT') {
+            setStaffShopId('');
+          }
           showToast(`Đã ${action === 'GRANT' ? 'cấp' : 'thu hồi'} vai trò ${roleLabel}`);
         } catch (err) {
           if (!isCancellation(err)) {
-            setErrorMessage(getSafeErrorMessage(err, 'Cập nhật vai trò thất bại'));
+            const msg = getSafeErrorMessage(err, 'Cập nhật vai trò thất bại');
+            setModalError(msg);
+            setErrorMessage(msg);
           }
         } finally {
           setLoading(false);
@@ -206,7 +267,11 @@ export default function AdminUsersRolesPage() {
     <div className="space-y-5">
       <AdminPageGuide
         title="Quản lý tài khoản & phân quyền vận hành"
-        description="Tra cứu người dùng theo User ID để xem danh sách vai trò hiện có, cấp/thu hồi vai trò hoặc đình chỉ/khôi phục tài khoản (yêu cầu xác thực 2FA)."
+        description={
+          canMutateRolesAndStatus
+            ? 'Tra cứu người dùng theo User ID để xem danh sách vai trò hiện có, cấp/thu hồi vai trò quản trị hoặc đình chỉ/khôi phục tài khoản (yêu cầu xác thực 2FA).'
+            : 'Bạn đang xem ở chế độ chỉ đọc (tra cứu phân quyền theo User ID). Các thao tác thay đổi vai trò và trạng thái chỉ dành cho Siêu quản trị.'
+        }
       />
 
       {errorMessage && (
@@ -251,7 +316,7 @@ export default function AdminUsersRolesPage() {
           className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-700 focus:outline-none"
         >
           <option value="ALL">Vai trò: Tất cả</option>
-          {ROLE_OPTIONS.map((role) => (
+          {FILTER_ROLE_OPTIONS.map((role) => (
             <option key={role} value={role}>
               {ADMIN_ROLE_LABELS_VI[role] || role}
             </option>
@@ -344,37 +409,48 @@ export default function AdminUsersRolesPage() {
                       )}
                     </td>
                     <td className="py-4 px-6 text-right space-x-2">
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => {
-                          setStaffShopId('');
-                          setRoleEditorUser(user);
-                        }}
-                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Shield className="w-3 h-3 text-slate-600" aria-hidden="true" />
-                        <span>Phân quyền</span>
-                      </button>
-                      {user.status !== 'SUSPENDED' && (
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={() => handleUpdateStatus(user, 'SUSPENDED')}
-                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
-                        >
-                          Đình chỉ
-                        </button>
-                      )}
-                      {user.status !== 'ACTIVE' && (
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={() => handleUpdateStatus(user, 'ACTIVE')}
-                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
-                        >
-                          Khôi phục
-                        </button>
+                      {!canMutateRolesAndStatus ? (
+                        <span className="text-[11px] font-semibold text-slate-400">Chỉ xem</span>
+                      ) : currentAdmin?.id && user.user_id === currentAdmin.id ? (
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Tài khoản hiện tại
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => {
+                              setStaffShopId('');
+                              setModalError('');
+                              setRoleEditorUser(user);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Shield className="w-3 h-3 text-slate-600" aria-hidden="true" />
+                            <span>Phân quyền</span>
+                          </button>
+                          {user.status !== 'SUSPENDED' && (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => handleUpdateStatus(user, 'SUSPENDED')}
+                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                            >
+                              Đình chỉ
+                            </button>
+                          )}
+                          {user.status !== 'ACTIVE' && (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => handleUpdateStatus(user, 'ACTIVE')}
+                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                            >
+                              Khôi phục
+                            </button>
+                          )}
+                        </>
                       )}
                     </td>
                   </tr>
@@ -412,24 +488,94 @@ export default function AdminUsersRolesPage() {
               </button>
             </div>
             <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+              {modalError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[12px] font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              {/* Vai trò hệ thống cơ bản (chỉ xem theo BE AdminRoleAssignmentPolicy) */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-500">
+                  Vai trò mặc định (tự động cấp qua đăng ký / KYC):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {READONLY_ROLE_OPTIONS.map((role) => {
+                    const hasRole = roleEditorUser.assignments.some((a) => a.role === role);
+                    return (
+                      <span
+                        key={role}
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          hasRole
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200/70 text-slate-500'
+                        }`}
+                      >
+                        {getAdminRoleLabel(role)} {hasRole ? '· Đang có' : '· Chưa có'}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label
                   htmlFor="staff-shop-id"
                   className="block text-[11px] font-bold text-slate-600 mb-1"
                 >
-                  Mã gian hàng (Shop ID — bắt buộc khi cấp Nhân viên gian hàng)
+                  Mã gian hàng (Shop ID — UUID bắt buộc khi cấp Nhân viên gian hàng)
                 </label>
-                <input
-                  id="staff-shop-id"
-                  type="text"
-                  value={staffShopId}
-                  onChange={(e) => setStaffShopId(e.target.value)}
-                  placeholder="Nhập UUID gian hàng..."
-                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-mono focus:outline-none focus:border-[#0A68FF] focus:bg-white"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    id="staff-shop-id"
+                    type="text"
+                    value={staffShopId}
+                    onChange={(e) => {
+                      setStaffShopId(e.target.value);
+                      if (modalError) setModalError('');
+                    }}
+                    placeholder="Nhập UUID gian hàng..."
+                    className="flex-1 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-mono focus:outline-none focus:border-[#0A68FF] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleToggleRole(roleEditorUser, 'SELLER_STAFF', staffShopId)}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-[#0A68FF] border border-blue-200 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    Cấp NV Shop
+                  </button>
+                </div>
+                {roleEditorUser.assignments.filter((a) => a.role === 'SELLER_STAFF').length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    {roleEditorUser.assignments
+                      .filter((a) => a.role === 'SELLER_STAFF')
+                      .map((a) => (
+                        <div
+                          key={`staff-${a.shop_id}`}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-[11px]"
+                        >
+                          <span className="font-mono text-indigo-900 truncate mr-2">
+                            Nhân viên shop · {a.shop_id}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() =>
+                              handleToggleRole(roleEditorUser, 'SELLER_STAFF', a.shop_id)
+                            }
+                            className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold shrink-0 cursor-pointer"
+                          >
+                            Thu hồi
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
-                {ROLE_OPTIONS.map((role) => {
+                {MUTABLE_ROLE_OPTIONS.filter((r) => r !== 'SELLER_STAFF').map((role) => {
                   const assigned = roleEditorUser.assignments.some((a) => a.role === role);
                   return (
                     <div
@@ -483,9 +629,9 @@ export default function AdminUsersRolesPage() {
         title={mfaModalConfig.title}
         description={mfaModalConfig.description}
         onClose={() => setMfaModalConfig((prev) => ({ ...prev, isOpen: false }))}
-        onSuccess={(stepUpToken) => {
+        onSuccess={async (stepUpToken) => {
           if (mfaModalConfig.onConfirm) {
-            mfaModalConfig.onConfirm(stepUpToken);
+            await mfaModalConfig.onConfirm(stepUpToken);
           }
         }}
       />

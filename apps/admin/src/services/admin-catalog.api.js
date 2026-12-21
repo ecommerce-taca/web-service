@@ -224,19 +224,17 @@ export const adminCatalogApi = {
    * Quản trị taxonomy, hiển thị toàn bộ cây danh mục active/inactive/archived
    * @param {Object} params - { status, parent_id, page, size }
    */
-  getAdminCategories: async (params = {}) => {
+  getAdminCategories: async (params = {}, options = {}) => {
     const { status, parent_id, page = 1, size = 50 } = params;
 
     if (!isMockMode()) {
-      try {
-        const query = { page, size };
-        if (status && status !== 'ALL') query.status = status;
-        if (parent_id) query.parent_id = parent_id;
-        return await apiClient.get('/admin/catalog/categories', { params: query });
-      } catch (err) {
-        console.error('API Gateway GET /admin/catalog/categories failed:', err);
-        throw err;
-      }
+      const query = { page, size };
+      if (status && status !== 'ALL') query.status = status;
+      if (parent_id) query.parent_id = parent_id;
+      return apiClient.get('/admin/catalog/categories', {
+        params: query,
+        signal: options?.signal,
+      });
     }
 
     await new Promise((res) => setTimeout(res, 100));
@@ -277,20 +275,15 @@ export const adminCatalogApi = {
     }
 
     if (!isMockMode()) {
-      try {
-        return await apiClient.post('/admin/catalog/categories', {
-          parent_id: payload.parent_id || null,
-          name: payload.name.trim(),
-          slug: payload.slug?.trim() || payload.name.trim().toLowerCase().replace(/\s+/g, '-'),
-          sort_order: Number(payload.sort_order) || 1,
-          tax_rate_bps: payload.tax_rate_bps !== undefined && payload.tax_rate_bps !== null
-            ? Number(payload.tax_rate_bps)
-            : null,
-        });
-      } catch (err) {
-        console.error('API Gateway POST /admin/catalog/categories failed:', err);
-        throw err;
-      }
+      return apiClient.post('/admin/catalog/categories', {
+        parent_id: payload.parent_id || null,
+        name: payload.name.trim(),
+        slug: payload.slug?.trim() || payload.name.trim().toLowerCase().replace(/\s+/g, '-'),
+        sort_order: Number(payload.sort_order) || 1,
+        tax_rate_bps: payload.tax_rate_bps !== undefined && payload.tax_rate_bps !== null
+          ? Number(payload.tax_rate_bps)
+          : null,
+      });
     }
 
     await new Promise((res) => setTimeout(res, 150));
@@ -338,12 +331,7 @@ export const adminCatalogApi = {
    */
   updateCategory: async (categoryId, payload) => {
     if (!isMockMode()) {
-      try {
-        return await apiClient.patch(`/admin/catalog/categories/${categoryId}`, payload);
-      } catch (err) {
-        console.error(`API Gateway PATCH /admin/catalog/categories/${categoryId} failed:`, err);
-        throw err;
-      }
+      return apiClient.patch(`/admin/catalog/categories/${categoryId}`, payload);
     }
 
     await new Promise((res) => setTimeout(res, 120));
@@ -355,6 +343,9 @@ export const adminCatalogApi = {
     if (payload.name) target.name = payload.name.trim();
     if (payload.slug) target.slug = payload.slug.trim();
     if (payload.status) target.status = payload.status;
+    if (payload.sort_order !== undefined && payload.sort_order !== null) {
+      target.sort_order = Number(payload.sort_order);
+    }
     if (payload.tax_rate_bps !== undefined) {
       target.tax_rate_bps = payload.tax_rate_bps === null ? null : Number(payload.tax_rate_bps);
     }
@@ -381,15 +372,10 @@ export const adminCatalogApi = {
    */
   archiveCategory: async (categoryId, { version = 1, reason = '' } = {}) => {
     if (!isMockMode()) {
-      try {
-        return await apiClient.post(`/admin/catalog/categories/${categoryId}/archive`, {
-          version: Number(version),
-          reason: reason ? reason.trim() : 'Taxonomy mới',
-        });
-      } catch (err) {
-        console.error(`API Gateway POST /admin/catalog/categories/${categoryId}/archive failed:`, err);
-        throw err;
-      }
+      return apiClient.post(`/admin/catalog/categories/${categoryId}/archive`, {
+        version: Number(version),
+        reason: reason ? reason.trim() : 'Cập nhật cấu trúc danh mục mới',
+      });
     }
 
     await new Promise((res) => setTimeout(res, 120));
@@ -417,7 +403,7 @@ export const adminCatalogApi = {
    * Xem lịch sử kiểm toán danh mục (Catalog Audit Logs)
    * GET /admin/catalog/audits
    */
-  getCatalogAudits: async (params = {}) => {
+  getCatalogAudits: async (params = {}, options = {}) => {
     const query = {};
     if (params.target_id) query.target_id = String(params.target_id);
     if (params.target_type) query.target_type = String(params.target_type);
@@ -427,12 +413,10 @@ export const adminCatalogApi = {
     if (params.size !== undefined) query.size = Number(params.size) || 20;
 
     if (!isMockMode()) {
-      try {
-        return await apiClient.get('/admin/catalog/audits', { params: query });
-      } catch (err) {
-        console.error('API Gateway GET /admin/catalog/audits failed:', err);
-        throw err;
-      }
+      return apiClient.get('/admin/catalog/audits', {
+        params: query,
+        signal: options?.signal,
+      });
     }
     await new Promise((res) => setTimeout(res, 100));
     return {

@@ -54,9 +54,11 @@ export const sellerFinanceApi = {
    * Lấy thông tin ví người bán: GET /seller/wallet
    * Hợp đồng payment-wallet-service §3.4
    */
-  getWallet: async () => {
+  getWallet: async (options = {}) => {
     if (!isMockMode()) {
-      const response = await apiClient.get('/seller/wallet');
+      const response = await apiClient.get('/seller/wallet', {
+        signal: options?.signal,
+      });
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data);
     }
@@ -84,7 +86,7 @@ export const sellerFinanceApi = {
    * Hợp đồng payment-wallet-service §3.5 (endpoint 7)
    * @param {Object} params - { from, to, granularity: 'DAY' | 'WEEK' | 'MONTH' }
    */
-  getRevenue: async (params = { granularity: 'MONTH' }) => {
+  getRevenue: async (params = { granularity: 'MONTH' }, options = {}) => {
     const now = new Date();
     const defaultTo = now.toISOString().slice(0, 10);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -97,7 +99,10 @@ export const sellerFinanceApi = {
     };
 
     if (!isMockMode()) {
-      const response = await apiClient.get('/seller/revenue', { params: queryParams });
+      const response = await apiClient.get('/seller/revenue', {
+        params: queryParams,
+        signal: options?.signal,
+      });
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data);
     }
@@ -186,7 +191,7 @@ export const sellerFinanceApi = {
    * Hợp đồng payment-wallet-service §3.5
    * @param {Object} params - { page, size, from, to, type }
    */
-  getLedger: async (params = { page: 1, size: 20 }) => {
+  getLedger: async (params = { page: 1, size: 20 }, options = {}) => {
     const normalizedFrom = toLedgerInstant(params?.from, { endExclusive: false });
     const normalizedTo = toLedgerInstant(params?.to, { endExclusive: true });
     const queryParams = {
@@ -198,7 +203,10 @@ export const sellerFinanceApi = {
     };
 
     if (!isMockMode()) {
-      const response = await apiClient.get('/seller/wallet/ledger', { params: queryParams });
+      const response = await apiClient.get('/seller/wallet/ledger', {
+        params: queryParams,
+        signal: options?.signal,
+      });
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data || [], response?.meta);
     }

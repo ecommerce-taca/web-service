@@ -14,9 +14,13 @@ import {
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { getInventoryReconciliation } from '../../../services/admin-inventory.api';
+import { getInventoryReconciliation, isValidUuid } from '../../../services/admin-inventory.api';
 import { getKycQueue } from '../../../services/admin-kyc.api';
-import { getAdminUser, canAccessAdminPath } from '../../../services/admin-auth.api';
+import {
+  getAdminUser,
+  canAccessAdminPath,
+  requestStepUpChallenge,
+} from '../../../services/admin-auth.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
@@ -42,7 +46,9 @@ const FALLBACK_MOCK_SKU_NAMES = {
 
 export default function AdminInventoryReconciliationPage() {
   const [stepUpToken, setStepUpToken] = useState(() => (isMockMode() ? 'mock-stepup-token' : ''));
+  const [stepUpVerified, setStepUpVerified] = useState(() => isMockMode());
   const [isMfaModalOpen, setIsMfaModalOpen] = useState(false);
+  const hasStepUpAccess = Boolean(stepUpToken) || stepUpVerified;
 
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
@@ -63,7 +69,27 @@ export default function AdminInventoryReconciliationPage() {
   const [size, setSize] = useState(20);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Load Shop & SKU names from KYC + Catalog (chỉ gọi các endpoint mà vai trò hiện tại có quyền để tránh 403)
+  // Kiểm tra nhanh phiên Step-Up hiện tại lúc mount để tự mở khóa nếu Admin đã xác thực 2FA trước đó
+  useEffect(() => {
+    if (isMockMode()) return undefined;
+    let isMounted = true;
+    requestStepUpChallenge()
+      .then((res) => {
+        if (!isMounted) return;
+        if (res?.already_verified) {
+          setStepUpToken(res?.step_up_token || '');
+          setStepUpVerified(true);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi kiểm tra ban đầu — người dùng vẫn có thể bấm nút Xác thực 2FA
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Load Shop & SKU names from KYC (APPROVED) + Catalog (chỉ gọi các endpoint mà vai trò hiện tại có quyền để tránh 403)
   useEffect(() => {
     let isMounted = true;
     const adminUser = getAdminUser();
@@ -71,7 +97,7 @@ export default function AdminInventoryReconciliationPage() {
     const canReadProducts = isMockMode() || canAccessAdminPath(adminUser, '/products');
 
     Promise.allSettled([
-      canReadKyc ? getKycQueue({ status: 'PENDING', size: 100 }) : Promise.resolve(null),
+      canReadKyc ? getKycQueue({ status: 'APPROVED', size: 100 }) : Promise.resolve(null),
       canReadProducts ? adminCatalogApi.getAdminProducts({ page: 1, size: 100 }) : Promise.resolve(null),
     ]).then(([kycRes, prodRes]) => {
       if (!isMounted) return;
@@ -134,9 +160,12 @@ export default function AdminInventoryReconciliationPage() {
     return null;
   }, [fromDateTime, toDateTime]);
 
+  const trimmedKeyword = keyword.trim();
+  const serverSkuId = isValidUuid(trimmedKeyword) ? trimmedKeyword : '';
+
   const loadReconciliation = useCallback(
     async (signal) => {
-      if (!stepUpToken) {
+      if (!hasStepUpAccess) {
         setItems([]);
         setLoading(false);
         return;
@@ -152,6 +181,7 @@ export default function AdminInventoryReconciliationPage() {
         setError(null);
         const res = await getInventoryReconciliation(
           {
+            sku_id: serverSkuId || undefined,
             shop_id: selectedShopId || undefined,
             status: statusFilter || undefined,
             from: fromDateTime || undefined,
@@ -159,7 +189,7 @@ export default function AdminInventoryReconciliationPage() {
             page,
             size,
           },
-          { stepUpToken, signal }
+          { stepUpToken, stepUpVerified, signal }
         );
         setItems(Array.isArray(res?.data) ? res.data : []);
         setMeta(
@@ -174,13 +204,26 @@ export default function AdminInventoryReconciliationPage() {
         if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
         if (err?.requiresMfa) {
           setStepUpToken('');
+          setStepUpVerified(false);
         }
         setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
       } finally {
         setLoading(false);
       }
     },
-    [stepUpToken, dateValidationError, selectedShopId, statusFilter, fromDateTime, toDateTime, page, size]
+    [
+      hasStepUpAccess,
+      stepUpToken,
+      stepUpVerified,
+      dateValidationError,
+      serverSkuId,
+      selectedShopId,
+      statusFilter,
+      fromDateTime,
+      toDateTime,
+      page,
+      size,
+    ]
   );
 
   useEffect(() => {
@@ -253,7 +296,7 @@ export default function AdminInventoryReconciliationPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {stepUpToken ? (
+          {hasStepUpAccess ? (
             <button
               type="button"
               onClick={() => setRefreshTick((t) => t + 1)}
@@ -284,17 +327,17 @@ export default function AdminInventoryReconciliationPage() {
         description="Trang này giúp Admin phát hiện sớm các sản phẩm bị sai lệch tồn kho trước khi dẫn đến bán vượt số lượng thực tế hoặc kẹt đơn hàng."
         items={[
           {
-            label: 'Tồn hiện tại (Balance)',
+            label: 'Tồn hiện tại',
             detail: 'Gồm 2 số: hàng còn có thể bán (Bán) và hàng đang giữ tạm cho đơn chưa hoàn tất (Giữ) tại thời điểm kiểm tra.',
             tone: 'default',
           },
           {
-            label: 'Biến động sổ kho (Movement)',
+            label: 'Biến động sổ kho',
             detail: 'Tổng cộng dồn mọi lần nhập kho, bán ra, hủy đơn và điều chỉnh. Dữ liệu chuẩn luôn có Tồn hiện tại = Biến động sổ kho.',
             tone: 'positive',
           },
           {
-            label: 'Khi trạng thái là Lệch (Mismatch)',
+            label: 'Khi trạng thái là Lệch số liệu',
             detail: 'Nghĩa là tồn kho hiện tại không khớp với tổng lịch sử biến động (Chênh lệch ≠ 0). Cần tạm rà soát gian hàng/đơn hàng hoặc báo kỹ thuật kiểm tra.',
             tone: 'warning',
           },
@@ -302,7 +345,7 @@ export default function AdminInventoryReconciliationPage() {
       />
 
       {/* 2FA Gate */}
-      {!stepUpToken ? (
+      {!hasStepUpAccess ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-4 shadow-2xs">
           <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600">
             <ShieldCheck className="w-7 h-7" aria-hidden="true" />
@@ -347,7 +390,7 @@ export default function AdminInventoryReconciliationPage() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] font-bold uppercase text-slate-500">
-                Khớp sổ cái
+                Khớp sổ cái (trang này)
               </div>
               <div className="text-[22px] font-extrabold text-emerald-600 mt-1">
                 {matchedCount.toLocaleString('vi-VN')}
@@ -357,7 +400,7 @@ export default function AdminInventoryReconciliationPage() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] font-bold uppercase text-slate-500">
-                Lệch dữ liệu
+                Lệch dữ liệu (trang này)
               </div>
               <div
                 className={`text-[22px] font-extrabold mt-1 ${
@@ -371,12 +414,12 @@ export default function AdminInventoryReconciliationPage() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] font-bold uppercase text-slate-500">
-                Đang giữ đơn
+                Đang giữ đơn (trang này)
               </div>
               <div className="text-[22px] font-extrabold text-blue-600 mt-1">
                 {activeReservationsTotal.toLocaleString('vi-VN')}
               </div>
-              <div className="text-[11px] text-slate-400 mt-1">Lệnh giữ hàng RESERVED</div>
+              <div className="text-[11px] text-slate-400 mt-1">Lệnh đang giữ chỗ</div>
             </div>
           </div>
 
@@ -391,15 +434,25 @@ export default function AdminInventoryReconciliationPage() {
                 <input
                   type="text"
                   value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Tìm theo tên shop, mã SKU, tên sản phẩm..."
-                  aria-label="Tìm theo tên shop, mã SKU hoặc tên sản phẩm"
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setKeyword(nextVal);
+                    if (isValidUuid(nextVal.trim()) || isValidUuid(keyword.trim())) {
+                      setPage(1);
+                    }
+                  }}
+                  placeholder="Lọc tên shop/SKU (trang hiện tại) hoặc dán UUID SKU để tìm toàn sàn..."
+                  aria-label="Lọc tên shop hoặc mã SKU trên trang hiện tại, hoặc nhập UUID SKU để tìm toàn sàn"
                   className="w-full pl-8 pr-7 py-2 border border-slate-200 rounded-xl text-[12px] text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
                 />
                 {keyword && (
                   <button
                     type="button"
-                    onClick={() => setKeyword('')}
+                    onClick={() => {
+                      const wasUuid = isValidUuid(keyword.trim());
+                      setKeyword('');
+                      if (wasUuid) setPage(1);
+                    }}
                     aria-label="Xóa từ khóa"
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                   >
@@ -435,8 +488,8 @@ export default function AdminInventoryReconciliationPage() {
                 className="px-3 py-2 border border-slate-200 rounded-xl text-[12px] font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
               >
                 <option value="">Tất cả trạng thái</option>
-                <option value="MATCHED">Khớp (MATCHED)</option>
-                <option value="MISMATCH">Lệch (MISMATCH)</option>
+                <option value="MATCHED">Khớp số liệu</option>
+                <option value="MISMATCH">Lệch số liệu</option>
               </select>
 
               <input
@@ -651,7 +704,8 @@ export default function AdminInventoryReconciliationPage() {
         isOpen={isMfaModalOpen}
         onClose={() => setIsMfaModalOpen(false)}
         onSuccess={(token) => {
-          setStepUpToken(token);
+          setStepUpToken(token || '');
+          setStepUpVerified(true);
           setError(null);
           setRefreshTick((t) => t + 1);
         }}

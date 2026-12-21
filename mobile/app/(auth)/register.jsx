@@ -18,6 +18,7 @@ import {
   Phone,
   User,
 } from 'lucide-react-native';
+import { isValidVietnamesePhone } from '../../../shared/utils/phone';
 import { BrandLogo, Button, Input } from '../../src/components/ui';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -63,9 +64,8 @@ export default function RegisterScreen() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errors.email = 'Địa chỉ email không hợp lệ.';
     }
-    const cleanDigits = phone.replace(/\D/g, '');
-    if (phone.trim() && (cleanDigits.length < 9 || cleanDigits.length > 11)) {
-      errors.phone = 'Số điện thoại cần có 9–11 chữ số.';
+    if (phone.trim() && !isValidVietnamesePhone(phone.trim())) {
+      errors.phone = 'Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).';
     }
     if (password.length < 12 || password.length > 72) {
       errors.password = 'Mật khẩu cần từ 12 đến 72 ký tự theo yêu cầu bảo mật.';

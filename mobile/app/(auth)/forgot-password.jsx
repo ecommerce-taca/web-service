@@ -25,7 +25,12 @@ export default function ForgotPasswordScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
 
-  const initialToken = typeof params?.token === 'string' ? params.token : '';
+  const initialToken =
+    typeof params?.t === 'string' && params.t
+      ? params.t
+      : typeof params?.token === 'string'
+        ? params.token
+        : '';
   const [step, setStep] = useState(initialToken ? 'reset' : 'request'); // 'request' | 'reset' | 'done'
   const [identifier, setIdentifier] = useState('');
   const [token, setToken] = useState(initialToken);

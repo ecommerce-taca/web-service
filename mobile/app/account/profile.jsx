@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import {
   KeyboardAvoidingView,
@@ -63,10 +63,38 @@ export default function ProfileSecurityScreen() {
 
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
+  useEffect(() => {
+    let active = true;
+    authApi
+      .getCurrentUser()
+      .then((fresh) => {
+        if (!active || !fresh || typeof fresh !== 'object') return;
+        const dob = fresh.date_of_birth ? String(fresh.date_of_birth).split('T')[0] : '';
+        setFullName(fresh.full_name || fresh.name || '');
+        setPhone(formatPhoneDisplay(fresh.phone || ''));
+        setDateOfBirth(dob);
+        updateUser(fresh);
+      })
+      .catch(() => {
+        // Giữ dữ liệu hiện có trong AuthProvider nếu GET /users/me tạm lỗi
+      });
+    return () => {
+      active = false;
+    };
+  }, [updateUser]);
+
   const handleSaveProfile = async () => {
     setFeedback({ type: '', text: '' });
     if (!fullName.trim()) {
       setFeedback({ type: 'error', text: 'Vui lòng nhập họ và tên.' });
+      return;
+    }
+    const trimmedPhone = phone.trim();
+    if (trimmedPhone && !isValidVietnamesePhone(trimmedPhone)) {
+      setFeedback({
+        type: 'error',
+        text: 'Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).',
+      });
       return;
     }
     if (dateOfBirth.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim())) {
@@ -81,10 +109,10 @@ export default function ProfileSecurityScreen() {
       setSavingProfile(true);
       const updated = await authApi.updateProfile({
         full_name: fullName.trim(),
-        phone: phone.trim() || undefined,
+        phone: trimmedPhone || null,
         date_of_birth: dateOfBirth.trim() || null,
       });
-      const resolvedPhone = updated?.phone ?? (phone.trim() || null);
+      const resolvedPhone = updated?.phone !== undefined ? updated.phone : (trimmedPhone || null);
       await updateUser({
         full_name: updated?.full_name || fullName.trim(),
         phone: resolvedPhone,
@@ -93,9 +121,7 @@ export default function ProfileSecurityScreen() {
           ? { phone_verified: Boolean(updated.phone_verified) }
           : {}),
       });
-      if (resolvedPhone) {
-        setPhone(formatPhoneDisplay(resolvedPhone));
-      }
+      setPhone(resolvedPhone ? formatPhoneDisplay(resolvedPhone) : '');
       setFeedback({
         type: 'success',
         text: updated?.phone_verification_required

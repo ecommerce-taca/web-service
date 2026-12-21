@@ -20,28 +20,41 @@ export async function run(ctx = {}) {
 
     const ledgerRes = await client.get('/seller/wallet/ledger', {
       role: 'seller',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(ledgerRes, 'GET /seller/wallet/ledger');
   });
 
   await runner.test('Seller: GET /seller/revenue & /seller/payouts — báo cáo doanh thu & lịch sử rút tiền', async () => {
     if (!client.getToken('seller')) skip('Chưa có token Seller');
-    const revRes = await client.get('/seller/revenue', { role: 'seller' });
+    const now = new Date();
+    const to = now.toISOString().slice(0, 10);
+    const from = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const revRes = await client.get('/seller/revenue', {
+      role: 'seller',
+      params: { from, to, granularity: 'DAY' },
+    });
     assertOk(revRes, 'GET /seller/revenue');
 
     const payoutsRes = await client.get('/seller/payouts', {
       role: 'seller',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(payoutsRes, 'GET /seller/payouts');
   });
 
-  await runner.test('Admin: GET /admin/payments/reconciliation, /admin/fees, /admin/taxes, /admin/settlements', async () => {
+  await runner.test('Admin: GET /admin/finance/summary, /export, /reconciliation, /fees, /taxes, /settlements', async () => {
     if (!client.getToken('admin')) skip('Chưa có token Admin');
+    const summaryRes = await client.get('/admin/finance/summary', { role: 'admin' });
+    assertOk(summaryRes, 'GET /admin/finance/summary');
+
+    const exportRes = await client.get('/admin/finance/summary/export', { role: 'admin' });
+    assertOk(exportRes, 'GET /admin/finance/summary/export');
+
     const reconRes = await client.get('/admin/payments/reconciliation', {
       role: 'admin',
-      params: { page: 1, limit: 20 },
+      params: { page: 1, size: 20 },
     });
     assertOk(reconRes, 'GET /admin/payments/reconciliation');
 
@@ -53,7 +66,6 @@ export async function run(ctx = {}) {
 
     const settleRes = await client.get('/admin/settlements', {
       role: 'admin',
-      params: { page: 1, limit: 20 },
     });
     assertOk(settleRes, 'GET /admin/settlements');
   });

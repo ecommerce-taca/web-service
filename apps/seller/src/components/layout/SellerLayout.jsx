@@ -20,6 +20,7 @@ import SellerNav from './SellerNav';
 import SellerPolicyModal from '../common/SellerPolicyModal';
 import { getShopProfile } from '../../services/seller-shop.api';
 import { getSellerUser, isAuthenticated } from '../../services/seller-auth.api';
+import { sellerRealtimeService } from '../../services/seller-realtime.service';
 
 const resolveSellerAuthStatus = () => {
   if (!isAuthenticated()) return 'unauthenticated';
@@ -34,8 +35,14 @@ const resolveSellerAuthStatus = () => {
 export default function SellerLayout() {
   const location = useLocation();
   const isShell = location.pathname.startsWith('/seller');
-  const buyerHomeUrl = isShell ? '/' : '/';
-  const buyerRegisterUrl = isShell ? '/account/seller-register' : '/account/seller-register';
+  const buyerOrigin =
+    !isShell && typeof window !== 'undefined' && window.location.port === '5175'
+      ? import.meta.env.VITE_BUYER_URL || `http://${window.location.hostname}:5173`
+      : '';
+  const buyerHomeUrl = buyerOrigin ? `${buyerOrigin}/` : '/';
+  const buyerRegisterUrl = buyerOrigin
+    ? `${buyerOrigin}/account/seller-register`
+    : '/account/seller-register';
 
   const [shop, setShop] = useState(null);
   const [authStatus, setAuthStatus] = useState(() => resolveSellerAuthStatus());
@@ -144,6 +151,12 @@ export default function SellerLayout() {
   const isApproved = kycStatus === 'APPROVED';
   const isOnboarding = location.pathname.endsWith('/onboarding') || location.pathname.includes('/onboarding');
 
+  // Tự động đồng bộ realtime khi người bán đang đứng ở màn hình chờ Admin duyệt (PENDING)
+  useEffect(() => {
+    if (kycStatus !== 'PENDING') return undefined;
+    return sellerRealtimeService.subscribe(() => {});
+  }, [kycStatus]);
+
   // Loading skeleton
   if (loading) {
     return (
@@ -221,8 +234,8 @@ export default function SellerLayout() {
     );
   }
 
-  // Cho phép người bán có shop DRAFT, NEEDS_INFO hoặc REJECTED vào trang Onboarding để hoàn thiện hoặc chỉnh sửa hồ sơ
-  const canAccessOnboarding = ['DRAFT', 'NEEDS_INFO', 'REJECTED'].includes(kycStatus) && isOnboarding;
+  // Cho phép người bán có shop DRAFT, NEEDS_INFO, REJECTED hoặc EXPIRED vào trang Onboarding để hoàn thiện/nộp lại
+  const canAccessOnboarding = ['DRAFT', 'NEEDS_INFO', 'REJECTED', 'EXPIRED'].includes(kycStatus) && isOnboarding;
   if (canAccessOnboarding) {
     return (
       <div className="seller-page-shell flex flex-col">
@@ -395,30 +408,36 @@ export default function SellerLayout() {
                   </button>
                 </div>
               </>
-            ) : kycStatus === 'REJECTED' || kycStatus === 'NEEDS_INFO' ? (
+            ) : kycStatus === 'REJECTED' || kycStatus === 'NEEDS_INFO' || kycStatus === 'EXPIRED' ? (
               <>
                 <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 ${
-                  kycStatus === 'NEEDS_INFO'
+                  kycStatus === 'NEEDS_INFO' || kycStatus === 'EXPIRED'
                     ? 'bg-amber-50 border border-amber-200 text-amber-600'
                     : 'bg-rose-50 border border-rose-200 text-rose-600'
                 }`}>
-                  {kycStatus === 'NEEDS_INFO' ? (
+                  {kycStatus === 'NEEDS_INFO' || kycStatus === 'EXPIRED' ? (
                     <AlertTriangle className="w-8 h-8 text-amber-600" aria-hidden="true" />
                   ) : (
                     <XCircle className="w-8 h-8 text-rose-600" aria-hidden="true" />
                   )}
                 </div>
                 <div className={`inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-3 ${
-                  kycStatus === 'NEEDS_INFO'
+                  kycStatus === 'NEEDS_INFO' || kycStatus === 'EXPIRED'
                     ? 'bg-amber-100 text-amber-800'
                     : 'bg-rose-100 text-rose-800'
                 }`}>
-                  {kycStatus === 'NEEDS_INFO' ? 'Cần bổ sung thông tin' : 'Hồ sơ cần chỉnh sửa'}
+                  {kycStatus === 'NEEDS_INFO'
+                    ? 'Cần bổ sung thông tin'
+                    : kycStatus === 'EXPIRED'
+                      ? 'Hồ sơ đã hết hạn'
+                      : 'Hồ sơ cần chỉnh sửa'}
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">
                   {kycStatus === 'NEEDS_INFO'
                     ? 'Hồ sơ gian hàng cần bổ sung thông tin'
-                    : 'Hồ sơ đăng ký chưa được phê duyệt'}
+                    : kycStatus === 'EXPIRED'
+                      ? 'Hồ sơ đăng ký gian hàng đã hết hạn'
+                      : 'Hồ sơ đăng ký chưa được phê duyệt'}
                 </h1>
                 <p className="text-slate-600 text-sm max-w-lg mx-auto leading-relaxed mb-6">
                   Toàn bộ thông tin bạn đã nhập trước đó vẫn được lưu giữ. Bạn có thể mở lại trang hồ sơ để cập nhật chứng từ và gửi xét duyệt lại.
@@ -427,7 +446,9 @@ export default function SellerLayout() {
                 <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-4 max-w-lg mx-auto text-left mb-6 text-xs text-rose-900">
                   <span className="font-bold block mb-1">Phản hồi từ Ban Quản Trị:</span>
                   <p className="font-medium bg-white p-3 rounded-lg border border-rose-100 text-slate-800">
-                    "{shop?.reject_reason || 'Tài liệu hoặc thông tin định danh chưa khớp với hồ sơ đăng ký. Vui lòng kiểm tra lại giấy tờ pháp lý.'}"
+                    "{shop?.kyc_decision_reason || shop?.reject_reason || (kycStatus === 'EXPIRED'
+                      ? 'Hồ sơ KYC đã quá thời hạn hiệu lực. Vui lòng kiểm tra lại tài liệu pháp lý và gửi lại.'
+                      : 'Tài liệu hoặc thông tin định danh chưa khớp với hồ sơ đăng ký. Vui lòng kiểm tra lại giấy tờ pháp lý.')}"
                   </p>
                 </div>
 
@@ -445,6 +466,30 @@ export default function SellerLayout() {
                   >
                     <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Về Kênh Người Mua</span>
+                  </a>
+                </div>
+              </>
+            ) : kycStatus === 'SUSPENDED' ? (
+              <>
+                <div className="w-16 h-16 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-center mx-auto mb-5 text-rose-600">
+                  <XCircle className="w-8 h-8 text-rose-600" aria-hidden="true" />
+                </div>
+                <div className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-xs font-bold uppercase tracking-wider mb-3">
+                  Gian hàng tạm đình chỉ
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">
+                  Gian hàng của bạn hiện đang tạm đình chỉ
+                </h1>
+                <p className="text-slate-600 text-sm max-w-lg mx-auto leading-relaxed mb-8">
+                  Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để kiểm tra nguyên nhân và hướng dẫn khôi phục hoạt động gian hàng.
+                </p>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                  <a
+                    href={buyerHomeUrl}
+                    className="w-full sm:w-auto px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all no-underline inline-flex items-center justify-center gap-2"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Quay về Kênh Người Mua</span>
                   </a>
                 </div>
               </>

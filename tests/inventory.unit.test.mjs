@@ -22,6 +22,10 @@ const {
   normalizeAdminInventoryError,
 } = await import('../apps/admin/src/services/admin-inventory.api.js');
 
+const { formatCheckoutSubmitError } = await import(
+  '../mobile/src/features/orders/services/order-mapper.js'
+);
+
 const SKU_1 = '01912f33-0001-7000-8000-000000000101';
 const PROD_1 = '01912f31-0001-7000-8000-000000000001';
 const SHOP_1 = '01912f31-7a1b-7c12-9c55-8b1c34a6d921';
@@ -349,8 +353,50 @@ test('Admin reconciliation query builder & live API contract (GET /admin/invento
   assert.equal(res.data[0].difference, 5);
   assert.equal(res.meta.total, 1);
 
-  const errForbidden = normalizeAdminInventoryError({
-    response: { status: 403, data: { error: { code: 'INVENTORY_FORBIDDEN' } } },
+  const errMfa = normalizeAdminInventoryError({
+    response: {
+      status: 403,
+      data: { error: { code: 'INVENTORY_FORBIDDEN', message: 'MFA step-up required' } },
+    },
   });
-  assert.equal(errForbidden.requiresMfa, true);
+  assert.equal(errMfa.requiresMfa, true);
+
+  const errRbac = normalizeAdminInventoryError({
+    response: {
+      status: 403,
+      data: { error: { code: 'INVENTORY_FORBIDDEN', message: 'Missing required admin permission' } },
+    },
+  });
+  assert.equal(errRbac.requiresMfa, false);
+  assert.match(errRbac.message, /không có quyền/);
+
+  // stepUpVerified: true (already_verified session) allows calling reconciliation without an opaque token
+  capturedConfig = null;
+  await getInventoryReconciliation(
+    { status: 'MATCHED', page: 1, size: 20 },
+    { stepUpToken: '', stepUpVerified: true }
+  );
+  assert.equal(capturedConfig.url, '/admin/inventory/reconciliation');
+  assert.equal(capturedConfig.headers?.['X-MFA-Step-Up'], undefined);
+});
+
+test('adjustSellerInventory (LIVE) rejects non-UUID skuId & mobile handles INVENTORY_RESERVATION_EXPIRED', async () => {
+  setMockMode(false);
+  await assert.rejects(
+    () =>
+      adjustSellerInventory('not-a-uuid', {
+        delta_available: 5,
+        reason: 'Restock',
+        version: 1,
+      }),
+    (err) => err.code === 'INVENTORY_INVALID_INPUT' && err.status === 400
+  );
+
+  const expiredMsg = formatCheckoutSubmitError({
+    response: {
+      status: 409,
+      data: { error: { code: 'INVENTORY_RESERVATION_EXPIRED', message: 'Reservation expired' } },
+    },
+  });
+  assert.match(expiredMsg, /giữ hàng đã hết hạn/i);
 });

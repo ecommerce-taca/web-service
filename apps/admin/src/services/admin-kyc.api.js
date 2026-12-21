@@ -193,7 +193,7 @@ const saveStoredQueue = (queue) => {
   }
 };
 
-export const getKycQueue = async (params = {}) => {
+export const getKycQueue = async (params = {}, options = {}) => {
   const { status = 'ALL', page = 1, size = 20, q = '' } = params;
 
   if (isMockMode()) {
@@ -242,20 +242,17 @@ export const getKycQueue = async (params = {}) => {
     };
   }
 
-  try {
-    const queryParams = { page, size };
-    if (status && status !== 'ALL') queryParams.status = status;
-    if (q) queryParams.q = q;
+  const queryParams = { page, size };
+  if (status && status !== 'ALL') queryParams.status = status;
+  if (q) queryParams.q = q;
 
-    const response = await apiClient.get('/admin/shops/kyc', { params: queryParams });
-    return response;
-  } catch (err) {
-    console.error('[AdminKycApi] getKycQueue remote error:', err);
-    throw err;
-  }
+  return apiClient.get('/admin/shops/kyc', {
+    params: queryParams,
+    signal: options?.signal,
+  });
 };
 
-export const getKycDetail = async (shopId) => {
+export const getKycDetail = async (shopId, options = {}) => {
   if (isMockMode()) {
     await new Promise((res) => setTimeout(res, 150));
     const queue = getStoredQueue();
@@ -285,13 +282,9 @@ export const getKycDetail = async (shopId) => {
     };
   }
 
-  try {
-    const response = await apiClient.get(`/admin/shops/${shopId}/kyc`);
-    return response;
-  } catch (err) {
-    console.error('[AdminKycApi] getKycDetail failed:', err);
-    throw err;
-  }
+  return apiClient.get(`/admin/shops/${shopId}/kyc`, {
+    signal: options?.signal,
+  });
 };
 
 export const reviewKyc = async (shopId, { decision, reason = '' }, stepUpToken = '') => {
@@ -451,23 +444,18 @@ export const reviewKyc = async (shopId, { decision, reason = '' }, stepUpToken =
     };
   }
 
-  try {
-    const headers = {};
-    if (stepUpToken) {
-      headers['X-MFA-Step-Up'] = stepUpToken;
-    }
-
-    // Khớp contract BE user-auth-service: POST /api/v1/admin/shops/{shopId}/kyc/review
-    const response = await apiClient.post(
-      `/admin/shops/${shopId}/kyc/review`,
-      { decision, reason: (reason || '').trim() },
-      { headers }
-    );
-    return response?.data || response;
-  } catch (err) {
-    console.error('[AdminKycApi] reviewKyc failed:', err);
-    throw err;
+  const headers = {};
+  if (stepUpToken) {
+    headers['X-MFA-Step-Up'] = stepUpToken;
   }
+
+  // Khớp contract BE user-auth-service: POST /api/v1/admin/shops/{shopId}/kyc/review
+  const response = await apiClient.post(
+    `/admin/shops/${shopId}/kyc/review`,
+    { decision, reason: (reason || '').trim() },
+    { headers }
+  );
+  return response?.data || response;
 };
 
 
@@ -539,7 +527,7 @@ export const updateUserStatus = async (userId, { status, reason = '' }, stepUpTo
  * Truy vấn nhật ký kiểm toán hệ thống
  * @param {Object} params - { actor_id, action, target_type, target_id, from_date, to_date, page, size }
  */
-export const getAuditLogs = async (params = {}) => {
+export const getAuditLogs = async (params = {}, options = {}) => {
   if (isMockMode()) {
     return {
       data: [],
@@ -551,6 +539,9 @@ export const getAuditLogs = async (params = {}) => {
       },
     };
   }
-  return apiClient.get('/admin/audit-logs', { params });
+  return apiClient.get('/admin/audit-logs', {
+    params,
+    signal: options?.signal,
+  });
 };
 
