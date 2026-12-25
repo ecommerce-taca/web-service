@@ -115,7 +115,13 @@ export default function NotificationsScreen() {
     enabled: isAuthenticated,
   });
 
-  const { data: preferences = [], isLoading: isLoadingPrefs } = useQuery({
+  const {
+    data: preferences = [],
+    isLoading: isLoadingPrefs,
+    isError: isPrefsError,
+    error: prefsError,
+    refetch: refetchPrefs,
+  } = useQuery({
     queryKey: ['notifications', 'preferences', userScopeKey],
     queryFn: () => notificationApi.getPreferences(),
     enabled: isAuthenticated && prefsVisible,
@@ -190,6 +196,33 @@ export default function NotificationsScreen() {
       router.push(target);
     }
   };
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">Thông báo</Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<Bell size={26} color="#0068A0" />}
+          title="Đăng nhập để xem thông báo"
+          description="Cập nhật trạng thái đơn hàng, thanh toán và khuyến mãi dành riêng cho bạn."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -400,6 +433,17 @@ export default function NotificationsScreen() {
             {isLoadingPrefs ? (
               <View className="py-10">
                 <LoadingState message="Đang tải cấu hình..." />
+              </View>
+            ) : isPrefsError ? (
+              <View className="py-6">
+                <ErrorState
+                  title="Không thể tải cài đặt thông báo"
+                  message={getSafeErrorMessage(
+                    prefsError,
+                    'Kết nối không ổn định. Vui lòng thử lại.'
+                  )}
+                  onRetry={refetchPrefs}
+                />
               </View>
             ) : (
               <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>

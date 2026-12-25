@@ -62,12 +62,26 @@ export default function MyReviewsScreen() {
   const updateMutation = useMutation({
     mutationFn: ({ reviewId, version, rating, comment }) =>
       accountListsApi.updateReview(reviewId, { version, rating, comment }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['product', 'reviews'] });
+      if (vars?.productId) {
+        queryClient.invalidateQueries({ queryKey: ['product', 'detail', String(vars.productId)] });
+      }
       setEditingReview(null);
       setEditError('');
     },
     onError: (err) => {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+        setEditingReview(null);
+        Alert.alert(
+          'Đánh giá không còn tồn tại',
+          'Đánh giá này đã bị xóa trước đó nên đã được gỡ khỏi danh sách.'
+        );
+        return;
+      }
       setEditError(
         getSafeErrorMessage(
           err,
@@ -80,10 +94,18 @@ export default function MyReviewsScreen() {
   const deleteMutation = useMutation({
     mutationFn: ({ reviewId, version }) =>
       accountListsApi.deleteReview(reviewId, { version }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['product', 'reviews'] });
+      if (vars?.productId) {
+        queryClient.invalidateQueries({ queryKey: ['product', 'detail', String(vars.productId)] });
+      }
     },
     onError: (err) => {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      }
       Alert.alert(
         'Không thể xóa đánh giá',
         getSafeErrorMessage(err, 'Không thể xóa đánh giá lúc này. Vui lòng thử lại.')
@@ -110,6 +132,7 @@ export default function MyReviewsScreen() {
           onPress: () =>
             deleteMutation.mutate({
               reviewId: review.review_id,
+              productId: review.product_id,
               version: review.version || 1,
             }),
         },
@@ -325,6 +348,7 @@ export default function MyReviewsScreen() {
                   editingReview &&
                   updateMutation.mutate({
                     reviewId: editingReview.review_id,
+                    productId: editingReview.product_id,
                     version: editingReview.version || 1,
                     rating: editRating,
                     comment: editComment,

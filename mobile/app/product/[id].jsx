@@ -38,7 +38,10 @@ import {
   resolveShopConversationParticipantId,
 } from '../../src/features/messages/services/message.api';
 import { useAuth } from '../../src/providers/AuthProvider';
-import { SkuBottomSheet } from '../../src/features/products/components/SkuBottomSheet';
+import {
+  formatStockLabel,
+  SkuBottomSheet,
+} from '../../src/features/products/components/SkuBottomSheet';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import {
   formatCompactNumber,
@@ -92,6 +95,9 @@ export default function ProductDetailScreen() {
     handleChangeQuantity,
     activePrice,
     activeOriginalPrice,
+    activeDiscountPercent,
+    variantAttributes,
+    specAttributes,
     activeStock,
     activeStockStatus,
     isOutOfStock,
@@ -282,9 +288,9 @@ export default function ProductDetailScreen() {
                       {formatPriceVnd(activeOriginalPrice)}
                     </Text>
                   ) : null}
-                  {product.discountPercent > 0 ? (
+                  {activeDiscountPercent > 0 ? (
                     <Badge
-                      label={`-${product.discountPercent}%`}
+                      label={`-${activeDiscountPercent}%`}
                       variant="sale"
                     />
                   ) : null}
@@ -342,7 +348,7 @@ export default function ProductDetailScreen() {
             </View>
 
             {/* SKU Selector Row / Stock Status Bar */}
-            {product.attributeDefinitions?.length > 0 ? (
+            {variantAttributes.length > 0 ? (
               <Pressable
                 onPress={() => openSkuSheet('cart')}
                 className="mt-2.5 flex-row items-center justify-between border-y border-taca-border bg-white px-4 py-3.5"
@@ -364,20 +370,17 @@ export default function ProductDetailScreen() {
                         : activeStockStatus === 'LOW_STOCK' ||
                             activeStockStatus === 'STALE'
                           ? 'text-amber-600'
-                          : 'text-taca-success'
+                          : activeStockStatus === 'UNKNOWN'
+                            ? 'text-taca-text-muted'
+                            : 'text-taca-success'
                     }`}
                   >
-                    {isOutOfStock
-                      ? 'Tạm hết hàng'
-                      : activeStockStatus === 'LOW_STOCK'
-                        ? activeStock !== null
-                          ? `Sắp hết hàng (chỉ còn ${activeStock}) · SL: ${quantity}`
-                          : `Sắp hết hàng · SL: ${quantity}`
-                        : activeStockStatus === 'STALE'
-                          ? `Tồn kho đang đồng bộ · SL: ${quantity}`
-                          : activeStock !== null
-                            ? `Còn ${activeStock} sản phẩm · Số lượng: ${quantity}`
-                            : `Còn hàng · Số lượng: ${quantity}`}
+                    {formatStockLabel({
+                      stock: activeStock,
+                      stockStatus: activeStockStatus,
+                      isOutOfStock,
+                    })}
+                    {!isOutOfStock ? ` · Số lượng: ${quantity}` : ''}
                   </Text>
                 </View>
                 <View className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1.5">
@@ -397,23 +400,44 @@ export default function ProductDetailScreen() {
                       : activeStockStatus === 'LOW_STOCK' ||
                           activeStockStatus === 'STALE'
                         ? 'text-amber-600'
-                        : 'text-taca-success'
+                        : activeStockStatus === 'UNKNOWN'
+                          ? 'text-taca-text-muted'
+                          : 'text-taca-success'
                   }`}
                 >
-                  {isOutOfStock
-                    ? 'Tạm hết hàng'
-                    : activeStockStatus === 'LOW_STOCK'
-                      ? activeStock !== null
-                        ? `Sắp hết hàng (chỉ còn ${activeStock})`
-                        : 'Sắp hết hàng'
-                      : activeStockStatus === 'STALE'
-                        ? 'Tồn kho đang đồng bộ'
-                        : activeStock !== null
-                          ? `Còn ${activeStock} sản phẩm`
-                          : 'Còn hàng'}
+                  {formatStockLabel({
+                    stock: activeStock,
+                    stockStatus: activeStockStatus,
+                    isOutOfStock,
+                  })}
                 </Text>
               </View>
             )}
+
+            {specAttributes.length > 0 ? (
+              <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-3.5">
+                <Text className="mb-2 text-xs font-bold text-taca-text-main">
+                  Thông số kỹ thuật
+                </Text>
+                <View className="gap-1.5">
+                  {specAttributes.map((spec) => (
+                    <View
+                      key={spec.key || spec.name}
+                      className="flex-row justify-between gap-3"
+                    >
+                      <Text className="text-xs text-taca-text-muted">
+                        {spec.name || spec.key}
+                      </Text>
+                      <Text className="flex-1 text-right text-xs font-semibold text-taca-text-main">
+                        {Array.isArray(spec.options)
+                          ? spec.options.join(', ')
+                          : String(spec.value || '')}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
 
             {/* Shipping & Trust Bar */}
             <View className="mt-2.5 gap-2.5 border-y border-taca-border bg-white px-4 py-3.5">

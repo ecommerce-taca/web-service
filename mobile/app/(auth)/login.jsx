@@ -94,7 +94,9 @@ export default function LoginScreen() {
         password,
         rememberMe,
       });
-      if (router.canGoBack()) {
+      if (typeof router.dismissAll === 'function' && router.canDismiss?.()) {
+        router.dismissAll();
+      } else if (router.canGoBack()) {
         router.back();
       } else {
         router.replace('/(tabs)');

@@ -1,10 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCart } from '../../cart/hooks/useCart';
+import { createCartIdempotencyKey } from '../../cart/services/cart-mapper';
 import { catalogApi } from '../../home/services/catalog.api';
 import { isStockUnavailable } from '../../home/services/catalog-mapper';
-import { findMatchingSku } from '../components/SkuBottomSheet';
+import {
+  findMatchingSku,
+  partitionProductAttributes,
+} from '../components/SkuBottomSheet';
 import { useWishlist } from './useWishlist';
 import { getSafeErrorMessage } from '../../../lib/api';
 import { formatPriceVnd } from '../../../lib/format';
@@ -27,6 +31,8 @@ export function useMobileProductDetail() {
   const { addItem, totalBadgeCount } = useCart();
   const [reviewFilter, setReviewFilter] = useState('all');
   const [actionToast, setActionToast] = useState({ type: 'success', text: '', showCartLink: false });
+  const addingToCartRef = useRef(false);
+  const addIdempotencyRef = useRef({ fingerprint: '', key: '' });
 
   const {
     data: product,
@@ -142,13 +148,27 @@ export function useMobileProductDetail() {
     hasMissingSku ||
     isStockUnavailable({ stock: activeStock, stockStatus: activeStockStatus });
 
+  const { variantAttributes, specAttributes } = useMemo(
+    () =>
+      partitionProductAttributes(
+        product?.attributeDefinitions || [],
+        product?.skus || []
+      ),
+    [product?.attributeDefinitions, product?.skus]
+  );
+
   const selectedLabel =
-    product?.attributeDefinitions?.length > 0
-      ? product.attributeDefinitions
+    variantAttributes.length > 0
+      ? variantAttributes
           .map((g) => selectedAttrs[g.key || g.name])
           .filter(Boolean)
           .join(' · ')
       : '';
+
+  const activeDiscountPercent =
+    activeOriginalPrice > activePrice && activeOriginalPrice > 0
+      ? Math.round(((activeOriginalPrice - activePrice) / activeOriginalPrice) * 100)
+      : 0;
 
   const openSkuSheet = (mode) => {
     setSkuSheetState({ visible: true, mode });
@@ -173,11 +193,21 @@ export function useMobileProductDetail() {
 
     requireAuth(
       async () => {
+        if (addingToCartRef.current) return;
+        addingToCartRef.current = true;
+        const fingerprint = `${product.id}|${resolvedSkuId}|${qty}`;
+        if (addIdempotencyRef.current.fingerprint !== fingerprint || !addIdempotencyRef.current.key) {
+          addIdempotencyRef.current = {
+            fingerprint,
+            key: createCartIdempotencyKey(),
+          };
+        }
         try {
           await addItem({
             productId: product.id,
             skuId: resolvedSkuId,
             quantity: qty,
+            _idempotencyKey: addIdempotencyRef.current.key,
             meta: {
               name: product.name,
               variant: selectedLabel || 'Bản tiêu chuẩn',
@@ -187,6 +217,7 @@ export function useMobileProductDetail() {
               shopName: product.shop?.name || 'Gian hàng Taca',
             },
           });
+          addIdempotencyRef.current = { fingerprint: '', key: '' };
 
           if (mode === 'buy') {
             router.push('/(tabs)/cart');
@@ -199,6 +230,10 @@ export function useMobileProductDetail() {
             showCartLink: true,
           });
         } catch (err) {
+          const status = Number(err?.response?.status || err?.status || 0);
+          if (status >= 400 && status < 500 && status !== 429) {
+            addIdempotencyRef.current = { fingerprint: '', key: '' };
+          }
           setActionToast({
             type: 'error',
             text: getSafeErrorMessage(
@@ -207,6 +242,8 @@ export function useMobileProductDetail() {
             ),
             showCartLink: false,
           });
+        } finally {
+          addingToCartRef.current = false;
         }
       },
       {
@@ -266,6 +303,9 @@ export function useMobileProductDetail() {
     handleChangeQuantity,
     activePrice,
     activeOriginalPrice,
+    activeDiscountPercent,
+    variantAttributes,
+    specAttributes,
     activeStock,
     activeStockStatus,
     isOutOfStock,

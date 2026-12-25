@@ -78,7 +78,20 @@ export const buildSearchQueryParams = (params = {}) => {
     (params.category && params.category !== 'all' ? params.category : undefined);
   if (categoryId) query.category_id = String(categoryId);
 
+  const shopId = params.shop_id || params.shopId;
+  if (shopId && String(shopId).trim()) query.shop_id = String(shopId).trim();
+
   if (brand && String(brand).trim()) query.brand = String(brand).trim().slice(0, 120);
+
+  if (params.attributes && typeof params.attributes === 'object') {
+    for (const [attrKey, attrVal] of Object.entries(params.attributes)) {
+      const cleanKey = String(attrKey || '').trim();
+      const cleanVal = String(attrVal || '').trim();
+      if (cleanKey && cleanVal) {
+        query[`attribute[${cleanKey}]`] = cleanVal;
+      }
+    }
+  }
 
   const parseBoundedPrice = (val) => {
     if (val === undefined || val === null || val === '') return undefined;

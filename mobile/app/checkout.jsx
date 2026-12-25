@@ -78,7 +78,7 @@ function CheckoutScreenContent({ userScopeKey }) {
     voucherCandidates,
     validateVoucherMutation,
     handleValidateVoucherCode,
-    applyValidatedVoucher,
+    handleSelectVoucherCandidate,
     paymentMethod,
     setPaymentMethod,
     codDisabled,
@@ -670,12 +670,14 @@ function CheckoutScreenContent({ userScopeKey }) {
                   {voucherCandidates.map((cand) => (
                     <Pressable
                       key={cand.id}
-                      onPress={() => applyValidatedVoucher(cand)}
+                      disabled={validateVoucherMutation.isPending}
+                      onPress={() => handleSelectVoucherCandidate(cand)}
                       className="flex-row items-center justify-between rounded-control border border-taca-buyer/40 bg-taca-buyer-light/30 px-3 py-2"
                     >
                       <View className="flex-1 pr-2">
                         <Text className="text-xs font-bold text-taca-text-main">
-                          {cand.code} · {cand.shopName || 'Cửa hàng'}
+                          {(voucherCodeInput || cand.code || '').trim().toUpperCase()} ·{' '}
+                          {cand.shopName || 'Cửa hàng'}
                         </Text>
                         <Text className="text-[11px] text-taca-text-muted">
                           {cand.title}

@@ -590,7 +590,7 @@ export const orderApi = {
    * Kiểm tra hợp lệ mã voucher nhập tay:
    * GET /api/v1/vouchers/validate (voucher.md §3.1)
    */
-  validateVoucher: async ({ code, cartId, selectedItemIds = [] } = {}, { signal } = {}) => {
+  validateVoucher: async ({ code, cartId, shopId, selectedItemIds = [] } = {}, { signal } = {}) => {
     const cleanCode = String(code || '').trim().toUpperCase();
     if (!cleanCode) {
       throw new Error('Vui lòng nhập mã giảm giá.');
@@ -620,9 +620,11 @@ export const orderApi = {
       };
     }
 
+    const cleanShopId = shopId ? String(shopId).trim() : '';
     const params = {
       code: cleanCode,
       cart_id: cleanCartId,
+      ...(cleanShopId ? { shop_id: cleanShopId } : {}),
       ...(Array.isArray(selectedItemIds) && selectedItemIds.length > 0
         ? { item_ids: selectedItemIds.map(String).join(',') }
         : {}),
@@ -630,19 +632,39 @@ export const orderApi = {
     const response = await apiClient.get('/vouchers/validate', { params, signal });
     const data = unwrapApiResponse(response) || {};
     const candidates = Array.isArray(data.candidates)
-      ? data.candidates.map(normalizeVoucher).filter(Boolean)
+      ? data.candidates
+          .map((raw) => ({
+            ...normalizeVoucher(raw),
+            code: raw?.code || cleanCode,
+            shopId: raw?.shop_id ? String(raw.shop_id) : null,
+            title: raw?.title || cleanCode,
+          }))
+          .filter(Boolean)
       : [];
     const voucher = data.voucher
       ? normalizeVoucher(data.voucher)
       : data.voucher_id
         ? normalizeVoucher(data)
         : null;
+    const reasonMessages = {
+      NOT_FOUND: 'Mã giảm giá không tồn tại hoặc đã hết hiệu lực.',
+      EXPIRED: 'Mã giảm giá đã hết hạn sử dụng.',
+      NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng.',
+      MIN_ORDER_NOT_MET: 'Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã này.',
+      USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng.',
+      SCOPE_MISMATCH: 'Mã giảm giá không áp dụng cho cửa hàng hoặc sản phẩm đã chọn.',
+      ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó.',
+    };
     return {
       valid: data.valid !== false && Boolean(voucher),
       ambiguous: data.reason === 'AMBIGUOUS_CODE' || candidates.length > 1,
       voucher,
       candidates,
-      message: data.message || '',
+      reason: data.reason || null,
+      message:
+        data.message ||
+        (data.reason && reasonMessages[String(data.reason).toUpperCase()]) ||
+        '',
     };
   },
 

@@ -37,7 +37,7 @@ import {
   Input,
   LoadingState,
 } from '../../src/components/ui';
-import { formatPhoneDisplay } from '../../../shared/utils/phone';
+import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../shared/utils/phone';
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
@@ -62,7 +62,7 @@ const EMPTY_FORM = {
 export default function AddressesScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
   const [formVisible, setFormVisible] = useState(false);
@@ -81,6 +81,7 @@ export default function AddressesScreen() {
   } = useQuery({
     queryKey: ['account', 'addresses', userScopeKey],
     queryFn: () => addressApi.getAddresses(),
+    enabled: isAuthenticated,
   });
 
   const { data: provinces = [] } = useQuery({
@@ -126,6 +127,13 @@ export default function AddressesScreen() {
   });
 
   const openCreateForm = () => {
+    if (addresses.length >= 20) {
+      Alert.alert(
+        'Đã đạt giới hạn địa chỉ',
+        'Tài khoản chỉ lưu tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ trước khi thêm mới.'
+      );
+      return;
+    }
     setFormError('');
     setForm({ ...EMPTY_FORM, is_default: addresses.length === 0, was_default: false });
     setFormVisible(true);
@@ -175,6 +183,10 @@ export default function AddressesScreen() {
       setFormError('Vui lòng nhập số điện thoại nhận hàng.');
       return;
     }
+    if (!isValidVietnamesePhone(form.phone.trim())) {
+      setFormError('Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).');
+      return;
+    }
     if (!form.province_code) {
       setFormError('Vui lòng chọn Tỉnh / Thành phố.');
       return;
@@ -197,6 +209,35 @@ export default function AddressesScreen() {
     return source.filter((item) => item.name.toLowerCase().includes(q));
   }, [pickerType, provinces, wards, pickerSearch]);
 
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Sổ địa chỉ nhận hàng
+          </Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<MapPin size={26} color="#0068A0" />}
+          title="Vui lòng đăng nhập"
+          description="Đăng nhập để quản lý sổ địa chỉ giao hàng của bạn."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       {/* Header */}
@@ -214,16 +255,7 @@ export default function AddressesScreen() {
           Sổ địa chỉ nhận hàng
         </Text>
         <Pressable
-          onPress={() => {
-            if (addresses.length >= 20) {
-              Alert.alert(
-                'Đã đạt giới hạn địa chỉ',
-                'Tài khoản chỉ lưu tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ trước khi thêm mới.'
-              );
-              return;
-            }
-            openCreateForm();
-          }}
+          onPress={openCreateForm}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Thêm địa chỉ mới"
@@ -489,14 +521,15 @@ export default function AddressesScreen() {
             </ScrollView>
           </KeyboardAvoidingView>
 
-          {/* Picker Modal cho Tỉnh / Phường */}
-          <Modal
-            visible={Boolean(pickerType)}
-            animationType="fade"
-            transparent
-            onRequestClose={() => setPickerType(null)}
-          >
-            <View className="flex-1 justify-end bg-black/40">
+          {/* Picker Overlay cho Tỉnh / Phường (tránh nested Modal gây kẹt trên iOS) */}
+          {pickerType ? (
+            <View className="absolute inset-0 z-50 justify-end bg-black/40">
+              <Pressable
+                className="flex-1"
+                accessibilityRole="button"
+                accessibilityLabel="Đóng danh sách chọn"
+                onPress={() => setPickerType(null)}
+              />
               <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-3">
                 <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
                   <Text className="text-base font-bold text-taca-text-main">
@@ -507,6 +540,8 @@ export default function AddressesScreen() {
                   <Pressable
                     onPress={() => setPickerType(null)}
                     hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Đóng"
                     className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
                   >
                     <X size={18} color="#475569" />
@@ -530,6 +565,13 @@ export default function AddressesScreen() {
                   data={pickerOptions}
                   keyExtractor={(item) => item.code}
                   keyboardShouldPersistTaps="handled"
+                  ListEmptyComponent={
+                    <View className="items-center px-4 py-8">
+                      <Text className="text-xs text-taca-text-muted">
+                        Không tìm thấy địa danh phù hợp.
+                      </Text>
+                    </View>
+                  }
                   renderItem={({ item }) => (
                     <Pressable
                       onPress={() => {
@@ -558,7 +600,7 @@ export default function AddressesScreen() {
                 />
               </View>
             </View>
-          </Modal>
+          ) : null}
         </SafeAreaView>
       </Modal>
     </SafeAreaView>

@@ -474,6 +474,45 @@ export default function SearchScreen() {
                 </Pressable>
               ) : null}
 
+              {filters.shopId ? (
+                <Pressable
+                  onPress={() => {
+                    setFilters((prev) => ({ ...prev, shopId: '', shopName: '' }));
+                    setPage(1);
+                  }}
+                  className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1"
+                >
+                  <Text className="text-xs font-semibold text-taca-buyer">
+                    Shop: {filters.shopName || filters.shopId}
+                  </Text>
+                  <X size={12} color="#0068A0" />
+                </Pressable>
+              ) : null}
+
+              {filters.attributes && typeof filters.attributes === 'object'
+                ? Object.entries(filters.attributes).map(([attrKey, attrVal]) =>
+                    attrVal ? (
+                      <Pressable
+                        key={`chip-${attrKey}`}
+                        onPress={() => {
+                          setFilters((prev) => {
+                            const nextAttrs = { ...(prev.attributes || {}) };
+                            delete nextAttrs[attrKey];
+                            return { ...prev, attributes: nextAttrs };
+                          });
+                          setPage(1);
+                        }}
+                        className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1"
+                      >
+                        <Text className="text-xs font-semibold text-taca-buyer">
+                          {attrKey}: {attrVal}
+                        </Text>
+                        <X size={12} color="#0068A0" />
+                      </Pressable>
+                    ) : null
+                  )
+                : null}
+
               {filters.minPrice || filters.maxPrice ? (
                 <Pressable
                   onPress={() => {
@@ -586,6 +625,11 @@ export default function SearchScreen() {
           Array.isArray(searchResult?.facets?.brand)
             ? searchResult.facets.brand.map((b) => String(b?.value || '')).filter(Boolean)
             : []
+        }
+        availableAttributes={
+          searchResult?.facets?.attributes && typeof searchResult.facets.attributes === 'object'
+            ? searchResult.facets.attributes
+            : {}
         }
         onClose={() => setFilterSheetOpen(false)}
         onApply={(nextFilters) => {

@@ -15,7 +15,9 @@ export function useMobileSearch() {
 
   const initialCategory = typeof params.category === 'string' ? params.category : '';
   const initialQuery = typeof params.q === 'string' ? params.q : '';
-  const shouldStartWithResults = Boolean(initialCategory || initialQuery);
+  const initialShopId = typeof params.shopId === 'string' ? params.shopId : '';
+  const initialShopName = typeof params.shopName === 'string' ? params.shopName : '';
+  const shouldStartWithResults = Boolean(initialCategory || initialQuery || initialShopId);
 
   const [keyword, setKeyword] = useState(initialQuery);
   const [debouncedKeyword, setDebouncedKeyword] = useState(initialQuery);
@@ -25,6 +27,8 @@ export function useMobileSearch() {
   const [filters, setFilters] = useState({
     ...EMPTY_FILTERS,
     category: initialCategory,
+    shopId: initialShopId,
+    shopName: initialShopName,
   });
   const [filterSheetOpen, setFilterSheetOpen] = useState(
     params.openFilter === '1'
@@ -72,9 +76,11 @@ export function useMobileSearch() {
         {
           q: submittedQuery,
           category: filters.category,
+          shopId: filters.shopId || undefined,
           brand: filters.brand || undefined,
           minPrice: filters.minPrice || undefined,
           maxPrice: filters.maxPrice || undefined,
+          attributes: filters.attributes,
           sort,
           page: pageParam,
           size: PAGE_SIZE,
@@ -133,8 +139,12 @@ export function useMobileSearch() {
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.category) count += 1;
+    if (filters.shopId) count += 1;
     if (filters.brand) count += 1;
     if (filters.minPrice || filters.maxPrice) count += 1;
+    if (filters.attributes && typeof filters.attributes === 'object') {
+      count += Object.values(filters.attributes).filter((v) => String(v || '').trim()).length;
+    }
     return count;
   }, [filters]);
 

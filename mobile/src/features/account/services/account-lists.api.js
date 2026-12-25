@@ -164,25 +164,36 @@ export const accountListsApi = {
     const nowIso = new Date().toISOString();
 
     if (!isMockMode()) {
-      const response = await apiClient.patch(
-        `/reviews/${encodeURIComponent(reviewId)}`,
-        body
-      );
-      const updated = unwrapApiResponse(response) || {};
-      const current = await readStoredReviews();
-      const next = current.map((item) =>
-        String(item.review_id) === String(reviewId)
-          ? {
-              ...item,
-              rating: updated.rating ?? body.rating ?? item.rating,
-              comment: updated.comment ?? body.comment ?? item.comment,
-              version: Number(updated.version ?? body.version + 1),
-              edited_at: updated.edited_at || nowIso,
-            }
-          : item
-      );
-      await writeStoredReviews(next);
-      return updated;
+      try {
+        const response = await apiClient.patch(
+          `/reviews/${encodeURIComponent(reviewId)}`,
+          body
+        );
+        const updated = unwrapApiResponse(response) || {};
+        const current = await readStoredReviews();
+        const next = current.map((item) =>
+          String(item.review_id) === String(reviewId)
+            ? {
+                ...item,
+                rating: updated.rating ?? body.rating ?? item.rating,
+                comment: updated.comment ?? body.comment ?? item.comment,
+                version: Number(updated.version ?? body.version + 1),
+                edited_at: updated.edited_at || nowIso,
+              }
+            : item
+        );
+        await writeStoredReviews(next);
+        return updated;
+      } catch (err) {
+        const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+        if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+          const current = await readStoredReviews();
+          await writeStoredReviews(
+            current.filter((item) => String(item.review_id) !== String(reviewId))
+          );
+        }
+        throw err;
+      }
     }
 
     await mockDelay(220);
@@ -206,9 +217,20 @@ export const accountListsApi = {
     const body = buildDeleteReviewBody({ version, reason });
 
     if (!isMockMode()) {
-      await apiClient.delete(`/reviews/${encodeURIComponent(reviewId)}`, {
-        data: body,
-      });
+      try {
+        await apiClient.delete(`/reviews/${encodeURIComponent(reviewId)}`, {
+          data: body,
+        });
+      } catch (err) {
+        const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+        if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+          const current = await readStoredReviews();
+          await writeStoredReviews(
+            current.filter((item) => String(item.review_id) !== String(reviewId))
+          );
+        }
+        throw err;
+      }
     } else {
       await mockDelay(200);
     }

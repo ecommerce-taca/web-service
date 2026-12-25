@@ -90,8 +90,8 @@ export const resolveNotificationTarget = (item, { portal = 'buyer', basePath = '
   if (portal === 'mobile') {
     switch (refType) {
       case 'ORDER':
-      case 'SHIPMENT':
         return encodedId ? `/account/order/${encodedId}` : '/(tabs)/orders';
+      case 'SHIPMENT':
       case 'PAYMENT':
         return '/(tabs)/orders';
       case 'REVIEW':
@@ -150,8 +150,8 @@ export const resolveNotificationTarget = (item, { portal = 'buyer', basePath = '
   // Buyer Web
   switch (refType) {
     case 'ORDER':
-    case 'SHIPMENT':
       return encodedId ? `/account/orders/${encodedId}` : '/account/orders';
+    case 'SHIPMENT':
     case 'PAYMENT':
       return '/account/orders';
     case 'REVIEW':

@@ -154,8 +154,17 @@ export default function PaymentResultScreen() {
     };
   }, [effectiveStatus, reason, checkoutGroupId]);
 
-  const isSuccess = effectiveStatus === 'SUCCESS';
-  const isPending = effectiveStatus === 'PENDING';
+  const normalizedStatus = String(effectiveStatus || '').toUpperCase();
+  const isSuccess =
+    normalizedStatus === 'SUCCESS' ||
+    normalizedStatus === 'PAID' ||
+    normalizedStatus === 'CAPTURED' ||
+    normalizedStatus === 'SUCCEEDED';
+  const isPending = normalizedStatus === 'PENDING';
+  const isPendingCod = normalizedStatus === 'PENDING_COD';
+  const isRefunded =
+    normalizedStatus === 'REFUNDED' || normalizedStatus === 'PARTIALLY_REFUNDED';
+  const isCancelled = normalizedStatus === 'CANCELLED';
 
   const config = isSuccess
     ? {
@@ -170,31 +179,70 @@ export default function PaymentResultScreen() {
         badge: 'Thành công',
         badgeVariant: 'success',
       }
-    : isPending
+    : isPendingCod
       ? {
-          Icon: Clock,
-          iconColor: '#D97706',
-          bg: 'bg-amber-50',
-          title: 'Đơn hàng đang chờ thanh toán',
+          Icon: CheckCircle2,
+          iconColor: '#0068A0',
+          bg: 'bg-sky-50',
+          title: 'Đặt hàng COD thành công!',
           subtitle:
-            reason === 'RETRY_LATER'
-              ? 'Đơn hàng đã được tạo và giữ chỗ, nhưng cổng VNPAY tạm thời bận. Bạn có thể mở Chi tiết đơn hàng để thanh toán lại sau ít phút.'
-              : 'Đơn hàng đã được giữ chỗ. Bạn có thể mở chi tiết đơn để thanh toán lại VNPAY trước khi hết hạn.',
-          badge: 'Chờ thanh toán',
-          badgeVariant: 'warning',
+            'Đơn hàng đã được xác nhận thanh toán khi nhận hàng (COD). Vui lòng chuẩn bị tiền mặt khi nhận hàng.',
+          badge: 'Thanh toán khi nhận hàng',
+          badgeVariant: 'info',
         }
-      : {
-          Icon: AlertCircle,
-          iconColor: '#E11D48',
-          bg: 'bg-rose-50',
-          title: 'Thanh toán chưa hoàn tất',
-          subtitle:
-            resolvedStatusOverride === 'FAILED'
-              ? 'Đơn hàng đã tự động hủy do hết hàng hoặc lỗi thanh toán. Bạn có thể quay lại giỏ hàng để đặt lại.'
-              : 'Giao dịch thanh toán thất bại hoặc đã hết hạn. Vui lòng kiểm tra lại đơn hàng của bạn.',
-          badge: effectiveStatus === 'EXPIRED' ? 'Hết hạn' : 'Thất bại',
-          badgeVariant: 'danger',
-        };
+      : isRefunded
+        ? {
+            Icon: CheckCircle2,
+            iconColor: '#0068A0',
+            bg: 'bg-sky-50',
+            title:
+              normalizedStatus === 'PARTIALLY_REFUNDED'
+                ? 'Đã hoàn tiền một phần'
+                : 'Giao dịch đã được hoàn tiền',
+            subtitle:
+              'Khoản tiền hoàn đang được xử lý về phương thức thanh toán ban đầu của bạn.',
+            badge:
+              normalizedStatus === 'PARTIALLY_REFUNDED'
+                ? 'Hoàn tiền một phần'
+                : 'Đã hoàn tiền',
+            badgeVariant: 'info',
+          }
+        : isPending
+          ? {
+              Icon: Clock,
+              iconColor: '#D97706',
+              bg: 'bg-amber-50',
+              title: 'Đơn hàng đang chờ thanh toán',
+              subtitle:
+                reason === 'RETRY_LATER'
+                  ? 'Đơn hàng đã được tạo và giữ chỗ, nhưng cổng VNPAY tạm thời bận. Bạn có thể mở Chi tiết đơn hàng để thanh toán lại sau ít phút.'
+                  : 'Đơn hàng đã được giữ chỗ. Bạn có thể mở chi tiết đơn để thanh toán lại VNPAY trước khi hết hạn.',
+              badge: 'Chờ thanh toán',
+              badgeVariant: 'warning',
+            }
+          : isCancelled
+            ? {
+                Icon: AlertCircle,
+                iconColor: '#64748B',
+                bg: 'bg-slate-100',
+                title: 'Giao dịch đã bị hủy',
+                subtitle:
+                  'Giao dịch thanh toán đã bị hủy. Bạn có thể kiểm tra lại đơn hàng hoặc đặt đơn mới.',
+                badge: 'Đã hủy',
+                badgeVariant: 'neutral',
+              }
+            : {
+                Icon: AlertCircle,
+                iconColor: '#E11D48',
+                bg: 'bg-rose-50',
+                title: 'Thanh toán chưa hoàn tất',
+                subtitle:
+                  resolvedStatusOverride === 'FAILED'
+                    ? 'Đơn hàng đã tự động hủy do hết hàng hoặc lỗi thanh toán. Bạn có thể quay lại giỏ hàng để đặt lại.'
+                    : 'Giao dịch thanh toán thất bại hoặc đã hết hạn. Vui lòng kiểm tra lại đơn hàng của bạn.',
+                badge: normalizedStatus === 'EXPIRED' ? 'Hết hạn' : 'Thất bại',
+                badgeVariant: 'danger',
+              };
 
   const IconComp = config.Icon;
 

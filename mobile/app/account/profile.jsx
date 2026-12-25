@@ -30,6 +30,7 @@ import {
   Badge,
   Button,
   DateOfBirthPickerModal,
+  EmptyState,
   formatDisplayDateVi,
   Input,
 } from '../../src/components/ui';
@@ -39,7 +40,48 @@ import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function ProfileSecurityScreen() {
   const router = useRouter();
-  const { user, updateUser } = useAuth();
+  const { user, isAuthenticated, updateUser } = useAuth();
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Hồ sơ & Bảo mật
+          </Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<User size={26} color="#0068A0" />}
+          title="Vui lòng đăng nhập"
+          description="Đăng nhập để xem và cập nhật thông tin hồ sơ cá nhân cùng cài đặt bảo mật."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <AuthenticatedProfileSecurity
+      key={user?.id || 'authenticated'}
+      user={user}
+      updateUser={updateUser}
+    />
+  );
+}
+
+function AuthenticatedProfileSecurity({ user, updateUser }) {
+  const router = useRouter();
 
   const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'password'
 
@@ -185,7 +227,18 @@ export default function ProfileSecurityScreen() {
         challengeId: otpChallengeId,
         otp: otpCode.trim(),
       });
-      await updateUser({ phone_verified: true });
+      const freshUser = await authApi.getCurrentUser().catch(() => null);
+      if (freshUser && typeof freshUser === 'object') {
+        await updateUser({ ...freshUser, phone_verified: true });
+        if (freshUser.phone) {
+          setPhone(formatPhoneDisplay(freshUser.phone));
+        }
+      } else {
+        await updateUser({
+          phone: phone.trim() || user?.phone || null,
+          phone_verified: true,
+        });
+      }
       setOtpChallengeId('');
       setOtpCode('');
       setFeedback({

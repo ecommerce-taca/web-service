@@ -41,7 +41,12 @@ export default function MessagesListScreen() {
   const userScopeKey = getUserScopeKey(user);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearchRef = useRef('');
   const lastWsRefetchRef = useRef(0);
+
+  useEffect(() => {
+    debouncedSearchRef.current = debouncedSearch;
+  }, [debouncedSearch]);
 
   useEffect(() => {
     setMobileMessageCurrentUserId(currentUserId);
@@ -101,7 +106,7 @@ export default function MessagesListScreen() {
 
         let foundInCache = false;
         queryClient.setQueryData(
-          ['messages', 'conversations', userScopeKey, debouncedSearch],
+          ['messages', 'conversations', userScopeKey, debouncedSearchRef.current],
           (prev) => {
             if (!Array.isArray(prev)) return prev;
             const exists = prev.some((c) => c.conversation_id === convId);
@@ -154,14 +159,16 @@ export default function MessagesListScreen() {
       unsub();
       client.disconnect();
     };
-  }, [user, currentUserId, userScopeKey, debouncedSearch, queryClient]);
+  }, [user, currentUserId, userScopeKey, queryClient]);
 
   const filtered = conversations.filter((c) => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return true;
+    if (debouncedSearch && debouncedSearch.toLowerCase() === q) return true;
     const name = String(c.shop?.shop_name || 'Hỗ trợ Taca').toLowerCase();
     const preview = String(c.last_message?.preview || '').toLowerCase();
-    return name.includes(q) || preview.includes(q);
+    const contextLabel = String(c.context?.label || '').toLowerCase();
+    return name.includes(q) || preview.includes(q) || contextLabel.includes(q);
   });
 
   if (!user) {

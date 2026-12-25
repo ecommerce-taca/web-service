@@ -53,6 +53,7 @@ export function useWishlist() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: scopedWishlistKey });
+      queryClient.invalidateQueries({ queryKey: ['account', 'wishlist-products', userScopeKey] });
     },
   });
   const { mutate: mutateWishlist } = toggleMutation;
