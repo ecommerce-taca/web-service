@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import { Star } from 'lucide-react';
@@ -5,28 +6,67 @@ import { Button } from '@taca/ui-components';
 import { buildShopUrl } from '../utils/shopCardLink';
 
 const ProductShopCard = ({ shop }) => {
+  const [logoBroken, setLogoBroken] = useState(false);
   const shopUrl = buildShopUrl(shop);
+  const hasLogo = Boolean(shop.logo_url) && !logoBroken;
+  const ratingValue = Number(shop.rating);
+  const hasRating = Number.isFinite(ratingValue) && ratingValue > 0;
+  const hasFollowers = Boolean(shop.followers && String(shop.followers).trim());
+  const isOfficial = Boolean(shop.isOfficial ?? shop.is_official);
+
+  const metaParts = [];
+  if (isOfficial) {
+    metaParts.push(<span key="official">Gian hàng chính hãng</span>);
+  }
+  if (hasRating) {
+    metaParts.push(
+      <span key="rating" className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
+        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+        <span>{ratingValue.toFixed(1)}</span>
+      </span>
+    );
+  }
+  if (hasFollowers) {
+    metaParts.push(<span key="followers">{shop.followers} người theo dõi</span>);
+  }
 
   const shopInfoContent = (
     <>
-      {/* Avatar Placeholder */}
-      <div className="w-[64px] h-[64px] sm:w-[80px] sm:h-[80px] shrink-0 bg-taca-primary-light flex items-center justify-center text-[20px] sm:text-[24px] font-bold text-taca-primary rounded-card">
-        {shop.avatar || 'TA'}
+      {/* Avatar / Logo */}
+      <div className="w-[64px] h-[64px] sm:w-[80px] sm:h-[80px] shrink-0 bg-taca-primary-light flex items-center justify-center text-[20px] sm:text-[24px] font-bold text-taca-primary rounded-card overflow-hidden border border-taca-border/60">
+        {hasLogo ? (
+          <img
+            src={shop.logo_url}
+            alt={shop.name}
+            width={80}
+            height={80}
+            loading="lazy"
+            decoding="async"
+            onError={() => setLogoBroken(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          shop.avatar || (shop.name || 'TC').slice(0, 2).toUpperCase()
+        )}
       </div>
 
       {/* Shop Info */}
-      <div className="flex flex-col gap-2">
-        <span className="text-[18px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors">{shop.name}</span>
-        <span className="text-[14px] text-taca-text-muted flex items-center gap-1.5 flex-wrap">
-          <span>Official Store</span>
-          <span className="text-slate-300">·</span>
-          <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
-            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-            <span>{shop.rating}</span>
-          </span>
-          <span className="text-slate-300">·</span>
-          <span>{shop.followers} người theo dõi</span>
+      <div className="flex flex-col gap-1.5 min-w-0">
+        <span className="text-[18px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors truncate">
+          {shop.name}
         </span>
+        {metaParts.length > 0 ? (
+          <span className="text-[14px] text-taca-text-muted flex items-center gap-1.5 flex-wrap">
+            {metaParts.map((part, idx) => (
+              <span key={part.key} className="inline-flex items-center gap-1.5">
+                {idx > 0 && <span className="text-slate-300" aria-hidden="true">·</span>}
+                {part}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="text-[13px] text-taca-text-muted">Gian hàng đối tác Taca</span>
+        )}
       </div>
     </>
   );
@@ -72,6 +112,8 @@ ProductShopCard.propTypes = {
     name: PropTypes.string.isRequired,
     avatar: PropTypes.string,
     logo_url: PropTypes.string,
+    isOfficial: PropTypes.bool,
+    is_official: PropTypes.bool,
     rating: PropTypes.number,
     followers: PropTypes.string
   }).isRequired

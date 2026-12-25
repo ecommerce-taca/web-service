@@ -13,7 +13,8 @@
 - **Giới hạn nghiệp vụ (`application.yml`):**
   - `cart.max-items`: `100` (tối đa 100 dòng SKU trong 1 giỏ hàng).
   - `cart.item-qty-min`: `1`, `cart.item-qty-max`: `999`.
-- **Optimistic Locking (CAS):** `CartCasPersistence` dùng `version` trên MongoDB document theo `buyerUserId`. Các thao tác ghi tuần tự hoặc debounce trên client giúp tránh `CART_VERSION_CONFLICT`.
+- **Optimistic Locking (CAS):** `CartCasPersistence` dùng `version` trên MongoDB document theo `buyerUserId`. Các thao tác ghi tuần tự, `AbortController`/sequence guard trên `PUT /cart/items/{itemId}` và tải lại giỏ khi gặp `409 CART_VERSION_CONFLICT` giúp tránh ghi đè dữ liệu cũ.
+- **Cô lập phiên & Zero Mock Leakage:** Ở Live mode, FE tuyệt đối không ghi Live Cart vào `localStorage` guest cache, xóa sạch cache `CART_ID`/`CART_ITEM_META` khi đăng xuất, và đồng bộ xóa `taca_pending_buy_now` khi khách xóa/sửa item trong giỏ Guest.
 
 ---
 

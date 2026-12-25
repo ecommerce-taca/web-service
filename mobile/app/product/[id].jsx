@@ -441,10 +441,18 @@ export default function ProductDetailScreen() {
               <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
                 <View className="flex-row items-center justify-between gap-3">
                   <View className="flex-1 flex-row items-center gap-3">
-                    <View className="h-12 w-12 items-center justify-center rounded-full bg-taca-buyer">
-                      <Text className="text-sm font-bold text-white">
-                        {product.shop.initials || 'TC'}
-                      </Text>
+                    <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-taca-buyer">
+                      {product.shop.logo_url ? (
+                        <Image
+                          source={{ uri: product.shop.logo_url }}
+                          contentFit="cover"
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      ) : (
+                        <Text className="text-sm font-bold text-white">
+                          {product.shop.initials || (product.shop.name || 'TC').slice(0, 2).toUpperCase()}
+                        </Text>
+                      )}
                     </View>
                     <View className="flex-1">
                       <View className="flex-row items-center gap-1.5">
@@ -455,14 +463,38 @@ export default function ProductDetailScreen() {
                           {product.shop.name}
                         </Text>
                       </View>
-                      <View className="mt-0.5 flex-row flex-wrap items-center gap-1">
-                        <Star size={11} color="#D97706" fill="#D97706" />
-                        <Text className="text-xs text-taca-text-muted">
-                          {Number(product.shop.rating || 4.9).toFixed(1)} ·{' '}
-                          {formatCompactNumber(product.shop.followers_count)} theo
-                          dõi · Phản hồi {product.shop.response_rate || '98%'}
+                      {Number(product.shop.rating) > 0 ||
+                      Number(product.shop.followers_count) > 0 ||
+                      product.shop.response_rate ? (
+                        <View className="mt-0.5 flex-row flex-wrap items-center gap-1">
+                          {Number(product.shop.rating) > 0 ? (
+                            <>
+                              <Star size={11} color="#D97706" fill="#D97706" />
+                              <Text className="text-xs text-taca-text-muted">
+                                {Number(product.shop.rating).toFixed(1)}
+                              </Text>
+                            </>
+                          ) : null}
+                          {Number(product.shop.followers_count) > 0 ? (
+                            <Text className="text-xs text-taca-text-muted">
+                              {Number(product.shop.rating) > 0 ? '· ' : ''}
+                              {formatCompactNumber(product.shop.followers_count)} theo dõi
+                            </Text>
+                          ) : null}
+                          {product.shop.response_rate ? (
+                            <Text className="text-xs text-taca-text-muted">
+                              {Number(product.shop.rating) > 0 || Number(product.shop.followers_count) > 0
+                                ? '· '
+                                : ''}
+                              Phản hồi {product.shop.response_rate}
+                            </Text>
+                          ) : null}
+                        </View>
+                      ) : (
+                        <Text className="mt-0.5 text-xs text-taca-text-muted">
+                          Gian hàng đối tác Taca
                         </Text>
-                      </View>
+                      )}
                     </View>
                   </View>
 

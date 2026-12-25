@@ -88,12 +88,7 @@ export const adminCatalogApi = {
    */
   getAdminProductById: async (productId) => {
     if (!isMockMode()) {
-      try {
-        return await apiClient.get(`/admin/catalog/products/${productId}`);
-      } catch (err) {
-        console.error(`API Gateway GET /admin/catalog/products/${productId} failed:`, err);
-        throw err;
-      }
+      return await apiClient.get(`/admin/catalog/products/${productId}`);
     }
 
     await new Promise((res) => setTimeout(res, 80));
@@ -122,15 +117,10 @@ export const adminCatalogApi = {
     }
 
     if (!isMockMode()) {
-      try {
-        return await apiClient.post(`/admin/catalog/products/${productId}/block`, {
-          version: Number(version),
-          reason: reason.trim(),
-        });
-      } catch (err) {
-        console.error(`API Gateway POST /admin/catalog/products/${productId}/block failed:`, err);
-        throw err;
-      }
+      return await apiClient.post(`/admin/catalog/products/${productId}/block`, {
+        version: Number(version),
+        reason: reason.trim(),
+      });
     }
 
     await new Promise((res) => setTimeout(res, 150));
@@ -172,15 +162,10 @@ export const adminCatalogApi = {
    */
   unblockProduct: async (productId, { version = 1, reason = '' } = {}) => {
     if (!isMockMode()) {
-      try {
-        return await apiClient.post(`/admin/catalog/products/${productId}/unblock`, {
-          version: Number(version),
-          reason: reason ? reason.trim() : 'Đã xác minh khắc phục vi phạm',
-        });
-      } catch (err) {
-        console.error(`API Gateway POST /admin/catalog/products/${productId}/unblock failed:`, err);
-        throw err;
-      }
+      return await apiClient.post(`/admin/catalog/products/${productId}/unblock`, {
+        version: Number(version),
+        reason: reason ? reason.trim() : 'Đã xác minh khắc phục vi phạm',
+      });
     }
 
     await new Promise((res) => setTimeout(res, 150));

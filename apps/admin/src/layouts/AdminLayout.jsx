@@ -24,6 +24,42 @@ export default function AdminLayout() {
 
   const headerInfo = useMemo(() => {
     const path = location.pathname;
+    if (path.includes('/dashboard')) {
+      return {
+        title: 'Tổng quan hệ thống',
+        subtitle: 'Theo dõi chỉ số vận hành toàn sàn, kiểm duyệt, tài chính và tình trạng đồng bộ tìm kiếm.',
+      };
+    }
+    if (path.includes('/orders')) {
+      return {
+        title: 'Quản lý đơn hàng',
+        subtitle: 'Tra cứu chi tiết đơn hàng, thanh toán, mã giảm giá và lịch sử trạng thái toàn sàn.',
+      };
+    }
+    if (path.includes('/shipments')) {
+      return {
+        title: 'Quản lý vận đơn',
+        subtitle: 'Theo dõi trạng thái giao hàng, mã vận đơn và tiến độ bàn giao của các đối tác vận chuyển.',
+      };
+    }
+    if (path.includes('/reviews')) {
+      return {
+        title: 'Quản lý đánh giá',
+        subtitle: 'Tra cứu và giám sát đánh giá sản phẩm từ người mua trên toàn sàn.',
+      };
+    }
+    if (path.includes('/shops/kyc')) {
+      return {
+        title: 'Thẩm định hồ sơ KYC',
+        subtitle: 'Xét duyệt hồ sơ pháp lý người bán mới đăng ký để mở hoặc từ chối gian hàng.',
+      };
+    }
+    if (path.includes('/shops')) {
+      return {
+        title: 'Quản lý gian hàng',
+        subtitle: 'Theo dõi danh sách gian hàng, trạng thái hoạt động và tình trạng thẩm định KYC.',
+      };
+    }
     if (path.includes('/categories')) {
       return {
         title: 'Danh mục sàn',

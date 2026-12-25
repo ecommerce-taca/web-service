@@ -590,9 +590,19 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="text-[11px] text-slate-500">Trạng thái Reindex</div>
+                  <div className="text-[11px] text-slate-500">Trạng thái đồng bộ</div>
                   <div className="text-[15px] font-bold text-slate-900 mt-0.5">
-                    {searchStatus.data?.reindex_state || '—'}
+                    {({
+                      IDLE: 'Sẵn sàng',
+                      REQUESTED: 'Đang chờ',
+                      RUNNING: 'Đang đồng bộ',
+                      VALIDATING: 'Đang kiểm tra',
+                      SWAPPED: 'Đã hoàn tất',
+                      FAILED: 'Gặp lỗi',
+                      CANCELLED: 'Đã hủy',
+                    }[searchStatus.data?.reindex_state] ||
+                      searchStatus.data?.reindex_state ||
+                      '—')}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">

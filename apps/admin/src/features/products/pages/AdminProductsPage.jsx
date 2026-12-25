@@ -582,7 +582,11 @@ export default function AdminProductsPage() {
                       <td className="px-4 py-3.5">
                         <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
                           <Layers className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                          <span>{item.category_name || item.category_id}</span>
+                          <span>
+                            {item.category_name ||
+                              categories.find((c) => c.category_id === item.category_id)?.name ||
+                              (item.category_id ? `Danh mục #${String(item.category_id).slice(0, 8)}` : '—')}
+                          </span>
                         </span>
                       </td>
 

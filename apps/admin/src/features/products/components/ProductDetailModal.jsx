@@ -172,19 +172,33 @@ export default function ProductDetailModal({
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
               <div className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Hồ sơ Shop & KYC (Auth-User Projection)
+                Thông tin gian hàng & KYC
               </div>
               <div className="text-xs space-y-1 text-slate-600">
-                <div>Shop ID: <span className="font-mono text-slate-800">{product.shop_id}</span></div>
-                <div>Trạng thái gian hàng: <strong className="text-emerald-700">{product.shop_projection?.status || 'ACTIVE'}</strong></div>
-                <div>Thẩm định KYC: <strong className="text-blue-700">{product.shop_projection?.kyc_status || 'APPROVED'}</strong></div>
+                <div>Mã gian hàng: <span className="font-mono text-slate-800">{product.shop_id}</span></div>
+                <div>
+                  Trạng thái gian hàng:{' '}
+                  <strong className="text-emerald-700">
+                    {({ ACTIVE: 'Đang hoạt động', SUSPENDED: 'Tạm ngưng', INACTIVE: 'Ngừng hoạt động' }[
+                      product.shop_projection?.status
+                    ] || 'Đang hoạt động')}
+                  </strong>
+                </div>
+                <div>
+                  Thẩm định KYC:{' '}
+                  <strong className="text-blue-700">
+                    {({ APPROVED: 'Đã phê duyệt', PENDING: 'Chờ duyệt', NEEDS_INFO: 'Cần bổ sung', REJECTED: 'Đã từ chối' }[
+                      product.shop_projection?.kyc_status
+                    ] || 'Đã phê duyệt')}
+                  </strong>
+                </div>
               </div>
             </div>
 
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
               <div className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-500" />
-                Tín hiệu giám sát rủi ro (Risk Signals)
+                Tín hiệu giám sát rủi ro
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {product.risk_signals && product.risk_signals.length > 0 ? (
@@ -241,7 +255,7 @@ export default function ProductDetailModal({
                         </td>
                         <td className="px-4 py-2.5 text-center">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                            {sku.status}
+                            {({ ACTIVE: 'Đang bán', INACTIVE: 'Tạm ẩn', ARCHIVED: 'Đã lưu trữ' }[sku.status] || sku.status)}
                           </span>
                         </td>
                       </tr>
@@ -263,7 +277,7 @@ export default function ProductDetailModal({
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-slate-500" />
-                Lịch sử kiểm toán (Audit Summary)
+                Lịch sử kiểm toán
               </h4>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 text-xs text-slate-600">
                 {product.audit_summary.map((audit, idx) => (

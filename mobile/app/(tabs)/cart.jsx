@@ -468,11 +468,18 @@ export default function CartScreen() {
                                   onPress={() =>
                                     handleChangeQuantity(item, item.quantity - 1)
                                   }
-                                  disabled={isBusy}
+                                  disabled={
+                                    isBusy ||
+                                    item.availabilityStatus === 'PRODUCT_UNAVAILABLE'
+                                  }
                                   hitSlop={6}
                                   accessibilityRole="button"
                                   accessibilityLabel="Giảm số lượng"
-                                  className="h-8 w-8 items-center justify-center"
+                                  className={`h-8 w-8 items-center justify-center ${
+                                    item.availabilityStatus === 'PRODUCT_UNAVAILABLE'
+                                      ? 'opacity-30'
+                                      : ''
+                                  }`}
                                 >
                                   <Minus size={14} color="#0F172A" />
                                 </Pressable>

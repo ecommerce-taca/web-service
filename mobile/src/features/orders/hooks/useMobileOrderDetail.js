@@ -13,6 +13,7 @@ import {
   createCheckoutIdempotencyKey,
   getOrderStatusMeta,
   getPaymentStatusMeta,
+  resolveCancelOrderReason,
 } from '../services/order-mapper';
 import { getSafeErrorMessage } from '../../../lib/api';
 import { useAuth } from '../../../providers/AuthProvider';
@@ -27,6 +28,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState(CANCEL_ORDER_REASONS[0].code);
+  const [customCancelReason, setCustomCancelReason] = useState('');
   const [actionNotice, setActionNotice] = useState({ type: '', text: '' });
   const [invoiceData, setInvoiceData] = useState(null);
   const [invoiceNotice, setInvoiceNotice] = useState('');
@@ -160,11 +162,12 @@ export function useMobileOrderDetail({ orderId } = {}) {
     mutationFn: () =>
       orderApi.cancelOrder(order.id, {
         version: order.version,
-        reason: selectedReason,
+        reason: resolveCancelOrderReason(selectedReason, customCancelReason),
         idempotencyKey: cancelKeyRef.current,
       }),
     onSuccess: () => {
       setCancelModalVisible(false);
+      setCustomCancelReason('');
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
       refetch();
@@ -240,6 +243,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
     setCancelModalVisible,
     selectedReason,
     setSelectedReason,
+    customCancelReason,
+    setCustomCancelReason,
     actionNotice,
     invoiceData,
     invoiceNotice,

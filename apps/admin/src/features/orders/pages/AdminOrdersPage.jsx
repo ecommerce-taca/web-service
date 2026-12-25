@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, RefreshCw, AlertCircle, ShoppingBag, ChevronLeft, ChevronRight, X, RotateCcw } from 'lucide-react';
+import { Search, RefreshCw, AlertCircle, ShoppingBag, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { Modal } from '@taca/ui-components';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -13,6 +14,45 @@ const ORDER_STATUS_OPTIONS = [
   'DELIVERED',
   'CANCELLED',
 ];
+
+const ORDER_STATUS_LABELS = {
+  PENDING_INVENTORY: 'Đang giữ kho',
+  PENDING_PAYMENT: 'Chờ thanh toán',
+  CONFIRMED: 'Chờ xác nhận',
+  PROCESSING: 'Đang chuẩn bị hàng',
+  SHIPPED: 'Đang giao hàng',
+  DELIVERED: 'Đã giao thành công',
+  CANCELLED: 'Đã hủy',
+};
+
+const PAYMENT_STATUS_LABELS = {
+  PENDING: 'Chờ thanh toán',
+  PENDING_COD: 'Thanh toán khi nhận hàng',
+  CAPTURED: 'Đã thanh toán',
+  SUCCEEDED: 'Đã thanh toán',
+  PAID: 'Đã thanh toán',
+  FAILED: 'Thanh toán thất bại',
+  EXPIRED: 'Hết hạn thanh toán',
+  REFUNDED: 'Đã hoàn tiền',
+  PARTIALLY_REFUNDED: 'Hoàn tiền một phần',
+  CANCELLED: 'Đã hủy',
+};
+
+const SHIPMENT_STATUS_LABELS = {
+  NOT_CREATED: 'Chưa tạo vận đơn',
+  CREATED: 'Đã tạo vận đơn',
+  PICKED_UP: 'Đã lấy hàng',
+  IN_TRANSIT: 'Đang trung chuyển',
+  OUT_FOR_DELIVERY: 'Đang giao đến khách',
+  DELIVERED: 'Giao thành công',
+  FAILED_DELIVERY: 'Giao không thành công',
+  RETURNED: 'Đã hoàn trả',
+  CANCELLED: 'Đã hủy vận đơn',
+};
+
+const formatOrderStatus = (s) => ORDER_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
+const formatPaymentStatus = (s) => PAYMENT_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
+const formatShipmentStatus = (s) => SHIPMENT_STATUS_LABELS[String(s || '').toUpperCase()] || s || 'Chưa tạo vận đơn';
 
 const formatVnd = (v) => (typeof v === 'number' ? `${v.toLocaleString('vi-VN')} ₫` : '—');
 
@@ -131,7 +171,7 @@ export default function AdminOrdersPage() {
         <div>
           <h1 className="text-[22px] font-black text-slate-900 tracking-tight">Quản lý Đơn hàng</h1>
           <p className="text-[13px] text-slate-500 mt-0.5">
-            Chế độ chỉ đọc từ <code className="font-mono">GET /api/v1/admin/orders</code> (không thay đổi trạng thái trái nghiệp vụ).
+            Chế độ tra cứu chỉ đọc dành cho vận hành (không thay đổi trực tiếp trạng thái đơn hàng).
           </p>
         </div>
         <button
@@ -165,7 +205,7 @@ export default function AdminOrdersPage() {
           className="px-3 py-2 rounded-xl border border-slate-200 text-[13px] bg-white"
         >
           {ORDER_STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái' : s}</option>
+            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái' : formatOrderStatus(s)}</option>
           ))}
         </select>
         <button type="submit" className="px-4 py-2 rounded-xl bg-[#0A68FF] text-white text-[13px] font-bold hover:bg-blue-700 cursor-pointer">
@@ -207,7 +247,17 @@ export default function AdminOrdersPage() {
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
                     <ShoppingBag className="w-7 h-7 mx-auto mb-2 text-slate-300" aria-hidden="true" />
-                    Không có đơn hàng phù hợp.
+                    <p className="m-0">Không có đơn hàng phù hợp.</p>
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        onClick={handleReset}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Đặt lại bộ lọc
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -215,9 +265,9 @@ export default function AdminOrdersPage() {
                   <tr key={o.order_id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">{o.order_number || o.order_id}</td>
                     <td className="py-3 px-4 text-slate-700">{o.shop_name || '—'}</td>
-                    <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{o.status}</span></td>
-                    <td className="py-3 px-4 text-[12px] text-slate-600">{o.payment?.method} · {o.payment?.status}</td>
-                    <td className="py-3 px-4 text-[12px] text-slate-600">{o.shipment?.status || 'NOT_CREATED'} {o.shipment?.tracking_code ? `(${o.shipment.tracking_code})` : ''}</td>
+                    <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{formatOrderStatus(o.status)}</span></td>
+                    <td className="py-3 px-4 text-[12px] text-slate-600">{o.payment?.method || '—'} · {formatPaymentStatus(o.payment?.status)}</td>
+                    <td className="py-3 px-4 text-[12px] text-slate-600">{formatShipmentStatus(o.shipment?.status || 'NOT_CREATED')} {o.shipment?.tracking_code ? `(${o.shipment.tracking_code})` : ''}</td>
                     <td className="py-3 px-4 text-right font-bold tabular-nums">{formatVnd(o.grand_total)}</td>
                     <td className="py-3 px-4 text-right">
                       <button type="button" onClick={() => openDetail(o.order_id)} className="text-[12px] font-bold text-[#0A68FF] hover:underline cursor-pointer">
@@ -240,113 +290,106 @@ export default function AdminOrdersPage() {
         </div>
       </div>
 
-      {detail && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[16px] font-black text-slate-900">Chi tiết đơn hàng {detail.order_number || detail.order_id}</h2>
-              <button type="button" onClick={closeDetail} aria-label="Đóng" className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
+      <Modal
+        isOpen={Boolean(detail)}
+        onClose={closeDetail}
+        title={`Chi tiết đơn hàng ${detail?.order_number || detail?.order_id || ''}`}
+        size="lg"
+      >
+        {detailLoading ? (
+          <div className="py-8 text-center text-slate-400">Đang tải chi tiết...</div>
+        ) : detailError ? (
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-[13px] text-rose-700 flex items-center justify-between gap-3">
+            <span>{detailError}</span>
+            <button
+              type="button"
+              onClick={() => openDetail(detail.order_id)}
+              className="font-bold underline cursor-pointer shrink-0"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : detail ? (
+          <div className="space-y-4 text-[13px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">
+              <div><span className="text-slate-500">Trạng thái:</span> <strong>{formatOrderStatus(detail.status)}</strong></div>
+              <div><span className="text-slate-500">Tổng tiền:</span> <strong>{formatVnd(detail.amounts?.grand_total ?? detail.grand_total)}</strong></div>
+              <div><span className="text-slate-500">Thanh toán:</span> <strong>{detail.payment?.method || '—'} · {formatPaymentStatus(detail.payment?.status)}</strong></div>
+              <div><span className="text-slate-500">Vận chuyển:</span> <strong>{formatShipmentStatus(detail.shipment?.status || 'NOT_CREATED')} {detail.shipment?.tracking_code || ''}</strong></div>
             </div>
-            {detailLoading ? (
-              <div className="py-8 text-center text-slate-400">Đang tải chi tiết...</div>
-            ) : detailError ? (
-              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-[13px] text-rose-700 flex items-center justify-between gap-3">
-                <span>{detailError}</span>
-                <button
-                  type="button"
-                  onClick={() => openDetail(detail.order_id)}
-                  className="font-bold underline cursor-pointer shrink-0"
-                >
-                  Thử lại
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4 text-[13px]">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">
-                  <div><span className="text-slate-500">Trạng thái:</span> <strong>{detail.status}</strong></div>
-                  <div><span className="text-slate-500">Tổng tiền:</span> <strong>{formatVnd(detail.amounts?.grand_total ?? detail.grand_total)}</strong></div>
-                  <div><span className="text-slate-500">Thanh toán:</span> <strong>{detail.payment?.method || '—'} / {detail.payment?.status || '—'}</strong></div>
-                  <div><span className="text-slate-500">Vận chuyển:</span> <strong>{detail.shipment?.status || 'NOT_CREATED'} {detail.shipment?.tracking_code || ''}</strong></div>
+
+            {detail.address_snapshot && (
+              <div className="p-3 rounded-xl border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-700">Địa chỉ giao hàng</div>
+                <div className="text-slate-700">
+                  {detail.address_snapshot.recipient_masked || detail.address_snapshot.recipient || '—'}
+                  {detail.address_snapshot.phone_masked ? ` · ${detail.address_snapshot.phone_masked}` : ''}
                 </div>
+                <div className="text-slate-500 text-[12px]">
+                  {[
+                    detail.address_snapshot.line1,
+                    detail.address_snapshot.ward_name || detail.address_snapshot.ward_code,
+                    detail.address_snapshot.province_name || detail.address_snapshot.province_code,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || '—'}
+                </div>
+              </div>
+            )}
 
-                {detail.address_snapshot && (
-                  <div className="p-3 rounded-xl border border-slate-100 space-y-1">
-                    <div className="font-bold text-slate-700">Địa chỉ giao hàng</div>
-                    <div className="text-slate-700">
-                      {detail.address_snapshot.recipient_masked || detail.address_snapshot.recipient || '—'}
-                      {detail.address_snapshot.phone_masked ? ` · ${detail.address_snapshot.phone_masked}` : ''}
-                    </div>
-                    <div className="text-slate-500 text-[12px]">
-                      {[
-                        detail.address_snapshot.line1,
-                        detail.address_snapshot.ward_name || detail.address_snapshot.ward_code,
-                        detail.address_snapshot.province_name || detail.address_snapshot.province_code,
-                      ]
-                        .filter(Boolean)
-                        .join(', ') || '—'}
-                    </div>
-                  </div>
+            {detail.amounts && (
+              <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
+                <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
+                <div className="flex justify-between text-slate-600"><span>Phí vận chuyển</span><span className="tabular-nums">{formatVnd(detail.amounts.shipping_fee)}</span></div>
+                {typeof detail.amounts.discount === 'number' && detail.amounts.discount > 0 && (
+                  <div className="flex justify-between text-emerald-700"><span>Giảm giá</span><span className="tabular-nums">-{formatVnd(detail.amounts.discount)}</span></div>
                 )}
+                {typeof detail.amounts.tax === 'number' && (
+                  <div className="flex justify-between text-slate-500 text-[12px]"><span>Thuế GTGT (đã bao gồm)</span><span className="tabular-nums">{formatVnd(detail.amounts.tax)}</span></div>
+                )}
+                <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-1.5"><span>Tổng cộng</span><span className="tabular-nums">{formatVnd(detail.amounts.grand_total)}</span></div>
+              </div>
+            )}
 
-                {detail.amounts && (
-                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
-                    <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
-                    <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
-                    <div className="flex justify-between text-slate-600"><span>Phí vận chuyển</span><span className="tabular-nums">{formatVnd(detail.amounts.shipping_fee)}</span></div>
-                    {typeof detail.amounts.discount === 'number' && detail.amounts.discount > 0 && (
-                      <div className="flex justify-between text-emerald-700"><span>Giảm giá</span><span className="tabular-nums">-{formatVnd(detail.amounts.discount)}</span></div>
-                    )}
-                    {typeof detail.amounts.tax === 'number' && (
-                      <div className="flex justify-between text-slate-500 text-[12px]"><span>Thuế GTGT (đã bao gồm)</span><span className="tabular-nums">{formatVnd(detail.amounts.tax)}</span></div>
-                    )}
-                    <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-1.5"><span>Tổng cộng</span><span className="tabular-nums">{formatVnd(detail.amounts.grand_total)}</span></div>
+            {Array.isArray(detail.applied_vouchers) && detail.applied_vouchers.length > 0 && (
+              <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                <div className="font-bold text-slate-700">Mã giảm giá đã áp dụng</div>
+                {detail.applied_vouchers.map((v, idx) => (
+                  <div key={`${v.code || idx}-${idx}`} className="flex justify-between text-[12px] text-slate-700">
+                    <span>{v.code || '—'}</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">-{formatVnd(v.discount_amount)}</span>
                   </div>
-                )}
+                ))}
+              </div>
+            )}
 
-                {Array.isArray(detail.applied_vouchers) && detail.applied_vouchers.length > 0 && (
-                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
-                    <div className="font-bold text-slate-700">Mã giảm giá đã áp dụng</div>
-                    {detail.applied_vouchers.map((v, idx) => (
-                      <div key={`${v.code || idx}-${idx}`} className="flex justify-between text-[12px] text-slate-700">
-                        <span>{v.code || '—'} {v.scope ? `(${v.scope})` : ''}</span>
-                        <span className="font-semibold text-emerald-700 tabular-nums">-{formatVnd(v.discount_amount)}</span>
-                      </div>
-                    ))}
+            {Array.isArray(detail.items) && detail.items.length > 0 && (
+              <div className="space-y-2">
+                <div className="font-bold text-slate-700">Sản phẩm ({detail.items.length})</div>
+                {detail.items.map((it) => (
+                  <div key={it.order_item_id} className="flex justify-between p-2 rounded-lg border border-slate-100">
+                    <span>{it.title_snapshot} × {it.quantity}</span>
+                    <span className="font-semibold tabular-nums">{formatVnd(it.line_total)}</span>
                   </div>
-                )}
+                ))}
+              </div>
+            )}
 
-                {Array.isArray(detail.items) && detail.items.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="font-bold text-slate-700">Sản phẩm ({detail.items.length})</div>
-                    {detail.items.map((it) => (
-                      <div key={it.order_item_id} className="flex justify-between p-2 rounded-lg border border-slate-100">
-                        <span>{it.title_snapshot} × {it.quantity}</span>
-                        <span className="font-semibold tabular-nums">{formatVnd(it.line_total)}</span>
-                      </div>
-                    ))}
+            {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
+              <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                <div className="font-bold text-slate-700">Lịch sử trạng thái</div>
+                {detail.timeline.map((ev, idx) => (
+                  <div key={`${ev.status || idx}-${ev.occurred_at || idx}`} className="flex justify-between text-[12px] text-slate-600">
+                    <span className="font-semibold text-slate-800">{formatOrderStatus(ev.status)}</span>
+                    <span className="tabular-nums">{ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : '—'}</span>
                   </div>
-                )}
-
-                {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
-                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
-                    <div className="font-bold text-slate-700">Lịch sử trạng thái</div>
-                    {detail.timeline.map((ev, idx) => (
-                      <div key={`${ev.status || idx}-${ev.occurred_at || idx}`} className="flex justify-between text-[12px] text-slate-600">
-                        <span className="font-semibold text-slate-800">{ev.status}</span>
-                        <span className="tabular-nums">{ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : '—'}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                ))}
               </div>
             )}
           </div>
-        </div>
-      )}
+        ) : null}
+      </Modal>
     </div>
   );
 }

@@ -278,8 +278,21 @@ const ProductReviews = ({ productId, rating, reviewCount }) => {
             </div>
           ))
         ) : (
-          <div className="text-center py-12 text-slate-500 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
-            Chưa có đánh giá nào phù hợp với bộ lọc đã chọn
+          <div className="text-center py-12 px-4 text-slate-500 bg-slate-50/70 rounded-xl border border-dashed border-slate-200 space-y-3">
+            <p className="m-0 text-[14px]">
+              {selectedRating || withMediaOnly
+                ? 'Chưa có đánh giá nào phù hợp với bộ lọc đã chọn.'
+                : 'Sản phẩm này chưa có đánh giá nào.'}
+            </p>
+            {(selectedRating || withMediaOnly) && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-4 py-1.5 rounded-lg border border-taca-border bg-white text-[13px] font-bold text-taca-primary hover:bg-taca-primary-light cursor-pointer transition-colors"
+              >
+                Xem tất cả đánh giá
+              </button>
+            )}
           </div>
         )}
       </div>

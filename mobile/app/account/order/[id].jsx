@@ -4,12 +4,15 @@ import { Image } from 'expo-image';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   Share,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -83,6 +86,8 @@ function OrderDetailContent({ orderId }) {
     setCancelModalVisible,
     selectedReason,
     setSelectedReason,
+    customCancelReason,
+    setCustomCancelReason,
     actionNotice,
     invoiceData,
     invoiceNotice,
@@ -745,7 +750,10 @@ function OrderDetailContent({ orderId }) {
         transparent
         onRequestClose={() => setCancelModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/40">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          className="flex-1 justify-end bg-black/40"
+        >
           <View className="rounded-t-2xl bg-white px-4 pb-8 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
@@ -786,6 +794,28 @@ function OrderDetailContent({ orderId }) {
               })}
             </View>
 
+            {selectedReason === 'OTHER' ? (
+              <View className="mt-3">
+                <Text className="mb-1 text-xs font-semibold text-taca-text-main">
+                  Nhập lý do cụ thể (tùy chọn)
+                </Text>
+                <TextInput
+                  value={customCancelReason}
+                  onChangeText={(text) => {
+                    cancelKeyRef.current = createCheckoutIdempotencyKey();
+                    setCustomCancelReason(text);
+                  }}
+                  multiline
+                  maxLength={500}
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                  placeholder="Mô tả lý do bạn muốn hủy đơn hàng..."
+                  placeholderTextColor="#94A3B8"
+                  className="min-h-[76px] rounded-control border border-taca-border bg-taca-surface p-3 text-xs text-taca-text-main"
+                />
+              </View>
+            ) : null}
+
             <View className="mt-5">
               <Button
                 title="Xác nhận hủy đơn"
@@ -794,7 +824,7 @@ function OrderDetailContent({ orderId }) {
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

@@ -133,17 +133,24 @@ const OrdersPage = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm nhanh theo Mã đơn hoặc phương thức..."
+              aria-label="Tìm nhanh đơn hàng trên trang hiện tại"
               className="pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[13px] outline-none focus:border-taca-primary focus:bg-white w-full sm:w-[320px] transition-all"
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             {search && (
               <button
                 type="button"
+                aria-label="Xóa từ khóa tìm kiếm"
                 onClick={() => setSearch('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+            )}
+            {search.trim() && pagination.totalPages > 1 && (
+              <p className="text-[11px] text-slate-400 mt-1 mb-0">
+                Đang lọc nhanh trên {orders.length} đơn thuộc trang {pagination.page}/{pagination.totalPages}.
+              </p>
             )}
           </div>
         </div>
