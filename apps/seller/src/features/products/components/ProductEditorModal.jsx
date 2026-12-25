@@ -275,7 +275,11 @@ function ProductEditorForm({ product, onClose, onSave }) {
               onClick={handlePublish}
               className="px-6 py-2.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[13px] shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
-              {loading ? 'Đang xử lý...' : 'Đăng bán ngay'}
+              {loading
+                ? 'Đang xử lý...'
+                : String(product?.status || '').toUpperCase() === 'ACTIVE'
+                  ? 'Lưu thay đổi'
+                  : 'Đăng bán ngay'}
             </button>
           )}
         </div>

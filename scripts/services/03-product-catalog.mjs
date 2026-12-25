@@ -60,7 +60,7 @@ export async function run(ctx = {}) {
 
     const sellerListRes = await client.get('/seller/products', {
       role: 'seller',
-      params: { page: 1, limit: 100 },
+      params: { page: 1, size: 100 },
     });
     const existingSellerProducts = Array.isArray(sellerListRes.data)
       ? sellerListRes.data
@@ -76,11 +76,10 @@ export async function run(ctx = {}) {
       const catDef = DIVERSE_CATEGORIES.find((c) => c.key === item.categoryKey);
       const categoryId = catDef ? categoryMap.get(catDef.slug) : null;
 
-      let productId =
-        existingBySlug.get(item.slug)?.id ||
-        existingBySlug.get(item.spu_code)?.id ||
-        null;
-      let version = existingBySlug.get(item.slug)?.version || 1;
+      const existing = existingBySlug.get(item.slug) || existingBySlug.get(item.spu_code) || null;
+      let productId = existing?.product_id || existing?.id || null;
+      let version = existing?.version || 1;
+      const existingStatus = String(existing?.status || '').toUpperCase();
 
       if (!productId) {
         const createRes = await client.post(
@@ -89,29 +88,43 @@ export async function run(ctx = {}) {
             title: item.title,
             slug: item.slug,
             brand: item.brand,
-            spu_code: item.spu_code,
             description: item.description,
-            category_ids: categoryId ? [categoryId] : [],
+            price_summary: {
+              base_price: item.base_price,
+              sale_price: item.base_price,
+              currency: 'VND',
+            },
           },
           { role: 'seller' }
         );
         assertOk(createRes, `POST /seller/products (${item.spu_code})`);
-        productId = createRes.data?.id || createRes.data?.product_id || `dry-${item.spu_code}`;
-        version = createRes.data?.version || 1;
+        productId = createRes.data?.product_id || createRes.data?.id || `dry-${item.spu_code}`;
+        version = Number(createRes.data?.version) || 1;
       }
 
       if (categoryId) {
-        await client.put(
+        const catRes = await client.put(
           `/seller/products/${productId}/categories`,
-          { category_ids: [categoryId] },
+          {
+            primary_category_id: categoryId,
+            secondary_category_ids: [],
+            version,
+          },
           { role: 'seller' }
         );
+        version = Number(catRes.data?.version) || version + 1;
       }
 
       const skuBody = {
-        attribute_definitions: item.attribute_definitions,
+        attribute_definitions: (item.attribute_definitions || []).map((def) => ({
+          key: def.key,
+          label: def.label,
+          type: 'ENUM',
+          is_variant_dimension: true,
+          allowed_values: def.allowed_values || def.values || ['Default'],
+        })),
         skus: item.skus.map((s) => ({
-          sku_code: s.sku_code,
+          seller_sku: s.sku_code,
           attributes: s.attributes,
           price_override: s.price_override,
           status: 'ACTIVE',
@@ -121,19 +134,28 @@ export async function run(ctx = {}) {
       const skuRes = await client.put(`/seller/products/${productId}/skus`, skuBody, {
         role: 'seller',
       });
+      if (skuRes.ok) {
+        version = Number(skuRes.data?.version) || version + 1;
+      }
       if (skuRes.ok && Array.isArray(skuRes.data?.skus)) {
         for (const s of skuRes.data.skus) {
           seededSkus.push({
             product_id: productId,
-            sku_id: s.id || s.sku_id,
-            sku_code: s.sku_code,
+            sku_id: s.sku_id || s.id,
+            sku_code: s.seller_sku || s.sku_code,
             price: s.price_override || item.base_price,
           });
         }
       }
 
-      // Publish sản phẩm nếu đang ở trạng thái DRAFT
-      await client.post(`/seller/products/${productId}/publish`, {}, { role: 'seller' });
+      // Publish sản phẩm nếu chưa ở trạng thái ACTIVE
+      if (existingStatus !== 'ACTIVE') {
+        await client.post(
+          `/seller/products/${productId}/publish`,
+          { version },
+          { role: 'seller' }
+        );
+      }
 
       seededProducts.push({
         id: productId,
@@ -150,7 +172,7 @@ export async function run(ctx = {}) {
 
   if (!CONFIG.seedOnly) {
     await runner.test('GET /products — kiểm tra danh sách sản phẩm công khai đa ngành hàng', async () => {
-      const res = await client.get('/products', { params: { page: 1, limit: 20 } });
+      const res = await client.get('/products', { params: { page: 1, size: 20 } });
       assertOk(res, 'GET /products');
     });
 
@@ -165,7 +187,7 @@ export async function run(ctx = {}) {
       if (!client.getToken('admin')) skip('Chưa có token Admin');
       const res = await client.get('/admin/catalog/products', {
         role: 'admin',
-        params: { page: 1, limit: 20 },
+        params: { page: 1, size: 20 },
       });
       assertOk(res, 'GET /admin/catalog/products');
     });

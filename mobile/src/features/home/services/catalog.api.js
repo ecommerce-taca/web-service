@@ -195,9 +195,10 @@ export const catalogApi = {
       };
     }
 
-    // Real BE (search-service SuggestQueryDto): dùng ?prefix=...&limit=... (không dùng q!)
+    // Real BE (search-service SuggestQueryDto): dùng ?prefix=...&limit=... (tối đa 100 ký tự)
+    const boundedPrefix = trimmed.slice(0, 100);
     const response = await apiClient.get('/search/suggest', {
-      params: { prefix: trimmed, limit: 8 },
+      params: { prefix: boundedPrefix, limit: 8 },
       signal,
     });
     const unwrapped = unwrapApiResponse(response);
@@ -406,6 +407,7 @@ export const catalogApi = {
       return {
         items,
         total: response?.meta?.total ?? items.length,
+        facets: response?.meta?.facets || null,
         page,
         size,
       };

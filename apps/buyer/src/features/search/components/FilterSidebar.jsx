@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { productApi } from '../../products/services/product.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const CATEGORY_ICON_MAP = {
   all: Layers,
@@ -71,7 +72,10 @@ const FilterSidebar = ({
   showUnsupportedSearchFilters = true,
 }) => {
   const instanceId = useId();
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const isMock = isMockMode();
+  const [categories, setCategories] = useState(() =>
+    isMock ? DEFAULT_CATEGORIES : [{ id: 'all', label: 'Tất cả danh mục' }]
+  );
 
   const brandOptions = useMemo(() => {
     const facetBrands = Array.isArray(facets?.brand) ? facets.brand : [];
@@ -84,8 +88,11 @@ const FilterSidebar = ({
       }
       return mapped;
     }
-    return BRANDS.map((b) => ({ value: b, count: null }));
-  }, [facets, selectedBrand]);
+    if (isMock) {
+      return BRANDS.map((b) => ({ value: b, count: null }));
+    }
+    return selectedBrand ? [{ value: selectedBrand, count: 0 }] : [];
+  }, [facets, selectedBrand, isMock]);
 
   const attributeFacetGroups = useMemo(() => {
     const rawAttrs = facets?.attributes;

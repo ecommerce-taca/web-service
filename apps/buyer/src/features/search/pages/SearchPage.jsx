@@ -22,16 +22,20 @@ const SUGGESTED_KEYWORDS = [
 const SearchPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // URL state
-  const query = searchParams.get('q') || '';
+  // URL state (giới hạn chặt theo SearchProductsQueryDto của search-service)
+  const query = (searchParams.get('q') || '').slice(0, 200);
   const category = searchParams.get('category') || 'all';
   const brand = searchParams.get('brand') || '';
   const priceRange = searchParams.get('priceRange') || 'all';
   const sort = searchParams.get('sort') || 'popular';
   const isOfficial = searchParams.get('official') === 'true';
   const minRating = Number(searchParams.get('rating')) || 0;
-  const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const pageSize = 20;
+  const maxAllowedPage = Math.floor(10000 / pageSize);
+  const parsedPage = Number(searchParams.get('page'));
+  const page = Number.isFinite(parsedPage)
+    ? Math.max(1, Math.min(maxAllowedPage, Math.trunc(parsedPage)))
+    : 1;
 
   const attributeParamsEntries = [];
   searchParams.forEach((value, key) => {

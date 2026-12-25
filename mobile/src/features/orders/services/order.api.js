@@ -1,7 +1,7 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { fetchProductCoverMap } from '../../../../../shared/utils/adapters/product.adapter';
 import { mockDelay } from '../../../lib/mock-data';
-import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
+import { appStorage, STORAGE_KEYS, tokenStorage } from '../../../lib/storage';
 import {
   DEFAULT_MOCK_VOUCHERS,
   readMockOrders,
@@ -770,10 +770,13 @@ export const orderApi = {
       };
     }
 
-    // Lưu bản ghi cục bộ để hiển thị ngay trong màn "Đánh giá của tôi"
+    // Lưu bản ghi cục bộ có gắn user_id để cô lập dữ liệu giữa các tài khoản trong "Đánh giá của tôi"
+    const currentUser = await tokenStorage.getUser();
+    const currentUserId = String(currentUser?.user_id || currentUser?.id || '').trim();
     const stored = await appStorage.getJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, []);
     const record = {
       review_id: String(created.review_id || `rv-${Date.now()}`),
+      user_id: currentUserId || null,
       product_id: String(created.product_id || productId),
       order_id: body.order_id,
       sku_id: body.sku_id,
@@ -786,12 +789,16 @@ export const orderApi = {
       created_at: created.created_at || new Date().toISOString(),
       edited_at: null,
     };
-    const nextList = [
-      record,
-      ...(Array.isArray(stored)
-        ? stored.filter((r) => String(r.review_id) !== record.review_id)
-        : []),
-    ];
+    const scopedStored = Array.isArray(stored)
+      ? stored.filter((r) => {
+          if (String(r?.review_id) === record.review_id) return false;
+          if (!isMockMode() && currentUserId) {
+            return String(r?.user_id || '') === currentUserId;
+          }
+          return true;
+        })
+      : [];
+    const nextList = [record, ...scopedStored];
     await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, nextList);
     return record;
   },

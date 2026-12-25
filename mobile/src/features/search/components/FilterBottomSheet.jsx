@@ -9,7 +9,10 @@ import {
 } from 'react-native';
 import { X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
+import { isMockMode } from '../../../lib/api';
 import { MOCK_BRANDS } from '../../../lib/mock-data';
+
+const MAX_SEARCH_PRICE = 1_000_000_000_000;
 
 const PRICE_PRESETS = [
   { label: 'Dưới 1 triệu', min: '', max: '1000000' },
@@ -34,18 +37,29 @@ export const EMPTY_FILTERS = Object.freeze({
 function FilterBottomSheetContent({
   initialFilters,
   categories,
+  availableBrands = [],
   onClose,
   onApply,
 }) {
+  const isMock = isMockMode();
   const [draft, setDraft] = useState(() => ({
     ...EMPTY_FILTERS,
     ...initialFilters,
   }));
+  const [priceError, setPriceError] = useState('');
+
+  const brandChips =
+    availableBrands.length > 0
+      ? availableBrands
+      : isMock
+        ? MOCK_BRANDS
+        : [];
 
   const applyPresetPrice = (preset) => {
     const isSame =
       String(draft.minPrice) === preset.min &&
       String(draft.maxPrice) === preset.max;
+    setPriceError('');
     setDraft((prev) => ({
       ...prev,
       minPrice: isSame ? '' : preset.min,
@@ -54,7 +68,26 @@ function FilterBottomSheetContent({
   };
 
   const handleReset = () => {
+    setPriceError('');
     setDraft({ ...EMPTY_FILTERS });
+  };
+
+  const handleApply = () => {
+    const hasMin = String(draft.minPrice || '').trim() !== '';
+    const hasMax = String(draft.maxPrice || '').trim() !== '';
+    const minVal = hasMin ? Number(draft.minPrice) : null;
+    const maxVal = hasMax ? Number(draft.maxPrice) : null;
+    if ((minVal !== null && minVal > MAX_SEARCH_PRICE) || (maxVal !== null && maxVal > MAX_SEARCH_PRICE)) {
+      setPriceError('Mức giá tối đa hợp lệ là 1.000 tỷ đ.');
+      return;
+    }
+    if (minVal !== null && maxVal !== null && minVal > maxVal) {
+      setPriceError('Giá tối thiểu không được lớn hơn giá tối đa.');
+      return;
+    }
+    setPriceError('');
+    onApply(draft);
+    onClose();
   };
 
   return (
@@ -140,12 +173,13 @@ function FilterBottomSheetContent({
           <View className="mb-3 flex-row items-center gap-2.5">
             <TextInput
               value={String(draft.minPrice || '')}
-              onChangeText={(val) =>
+              onChangeText={(val) => {
+                setPriceError('');
                 setDraft((prev) => ({
                   ...prev,
-                  minPrice: val.replace(/[^0-9]/g, ''),
-                }))
-              }
+                  minPrice: val.replace(/[^0-9]/g, '').slice(0, 13),
+                }));
+              }}
               placeholder="Từ (VD: 500000)"
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
@@ -154,18 +188,24 @@ function FilterBottomSheetContent({
             <Text className="text-slate-400">–</Text>
             <TextInput
               value={String(draft.maxPrice || '')}
-              onChangeText={(val) =>
+              onChangeText={(val) => {
+                setPriceError('');
                 setDraft((prev) => ({
                   ...prev,
-                  maxPrice: val.replace(/[^0-9]/g, ''),
-                }))
-              }
+                  maxPrice: val.replace(/[^0-9]/g, '').slice(0, 13),
+                }));
+              }}
               placeholder="Đến (VD: 5000000)"
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
               className="h-11 flex-1 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-medium text-taca-text-main"
             />
           </View>
+          {priceError ? (
+            <Text className="mb-2.5 text-xs font-medium text-rose-600">
+              {priceError}
+            </Text>
+          ) : null}
 
           <View className="flex-row flex-wrap gap-2">
             {PRICE_PRESETS.map((preset) => {
@@ -200,35 +240,50 @@ function FilterBottomSheetContent({
           <Text className="mb-2.5 text-sm font-bold text-taca-text-main">
             Thương hiệu
           </Text>
-          <View className="flex-row flex-wrap gap-2">
-            {MOCK_BRANDS.map((brand) => {
-              const active = draft.brand === brand;
-              return (
-                <Pressable
-                  key={brand}
-                  onPress={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      brand: active ? '' : brand,
-                    }))
-                  }
-                  className={`rounded-pill border px-3.5 py-2 ${
-                    active
-                      ? 'border-taca-buyer bg-taca-buyer-light'
-                      : 'border-taca-border bg-white'
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-semibold ${
-                      active ? 'text-taca-buyer' : 'text-taca-text-main'
+          {brandChips.length > 0 ? (
+            <View className="flex-row flex-wrap gap-2">
+              {brandChips.map((brand) => {
+                const active = draft.brand === brand;
+                return (
+                  <Pressable
+                    key={brand}
+                    onPress={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        brand: active ? '' : brand,
+                      }))
+                    }
+                    className={`rounded-pill border px-3.5 py-2 ${
+                      active
+                        ? 'border-taca-buyer bg-taca-buyer-light'
+                        : 'border-taca-border bg-white'
                     }`}
                   >
-                    {brand}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <Text
+                      className={`text-xs font-semibold ${
+                        active ? 'text-taca-buyer' : 'text-taca-text-main'
+                      }`}
+                    >
+                      {brand}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <TextInput
+              value={String(draft.brand || '')}
+              onChangeText={(val) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  brand: val.slice(0, 120),
+                }))
+              }
+              placeholder="Nhập tên thương hiệu (VD: Apple, Sony...)"
+              placeholderTextColor="#94A3B8"
+              className="h-11 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-medium text-taca-text-main"
+            />
+          )}
         </View>
       </ScrollView>
 
@@ -240,10 +295,7 @@ function FilterBottomSheetContent({
         <View className="flex-[1.5]">
           <Button
             title="Áp dụng"
-            onPress={() => {
-              onApply(draft);
-              onClose();
-            }}
+            onPress={handleApply}
           />
         </View>
       </View>
@@ -255,6 +307,7 @@ export function FilterBottomSheet({
   visible,
   filters,
   categories = [],
+  availableBrands = [],
   onClose,
   onApply,
 }) {
@@ -271,6 +324,7 @@ export function FilterBottomSheet({
           <FilterBottomSheetContent
             initialFilters={filters}
             categories={categories}
+            availableBrands={availableBrands}
             onClose={onClose}
             onApply={onApply}
           />

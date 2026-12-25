@@ -71,17 +71,34 @@ export const productApi = {
     if (isMockMode()) {
       return productApi.getProducts(params, options);
     }
-    const q = (params.q || '').trim();
+    const MAX_SEARCH_PRICE = 1_000_000_000_000;
+    const q = String(params.q || '').trim().slice(0, 200);
+    const safeSize = Math.max(1, Math.min(100, Math.trunc(Number(params.size) || 20)));
+    const maxAllowedPage = Math.max(1, Math.floor(10000 / safeSize));
+    const safePage = Math.max(1, Math.min(maxAllowedPage, Math.trunc(Number(params.page) || 1)));
+
+    const parseBoundedPrice = (val) => {
+      if (val === undefined || val === null || val === '') return undefined;
+      const n = Number(val);
+      if (!Number.isFinite(n)) return undefined;
+      return Math.max(0, Math.min(MAX_SEARCH_PRICE, Math.trunc(n)));
+    };
+    let safeMinPrice = parseBoundedPrice(params.minPrice);
+    let safeMaxPrice = parseBoundedPrice(params.maxPrice);
+    if (safeMinPrice !== undefined && safeMaxPrice !== undefined && safeMinPrice > safeMaxPrice) {
+      [safeMinPrice, safeMaxPrice] = [safeMaxPrice, safeMinPrice];
+    }
+
     const query = {
       q: q || undefined,
       category_id: params.category && params.category !== 'all' ? params.category : undefined,
-      brand: params.brand || undefined,
-      min_price: params.minPrice,
-      max_price: params.maxPrice,
+      brand: params.brand ? String(params.brand).trim().slice(0, 120) : undefined,
+      min_price: safeMinPrice,
+      max_price: safeMaxPrice,
       // 'popular'/'sales' không có ở Search → relevance khi có từ khoá, newest khi chỉ duyệt
       sort: SEARCH_SORT_MAP[params.sort] || (q ? 'relevance' : 'newest'),
-      page: params.page,
-      size: params.size,
+      page: safePage,
+      size: safeSize,
     };
     if (params.attributes && typeof params.attributes === 'object') {
       Object.entries(params.attributes).forEach(([attrKey, attrVal]) => {

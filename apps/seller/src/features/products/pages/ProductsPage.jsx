@@ -94,6 +94,15 @@ export default function ProductsPage() {
   };
 
   const handleTogglePublish = async (spu) => {
+    const status = String(spu?.status || '').toUpperCase();
+    if (status === 'BLOCKED' || status === 'ARCHIVED') {
+      toast.warning(
+        status === 'BLOCKED'
+          ? 'Sản phẩm đang bị khóa bởi quản trị viên nên không thể đăng bán.'
+          : 'Sản phẩm đã lưu trữ vĩnh viễn và không thể khôi phục.'
+      );
+      return;
+    }
     try {
       const productId = spu.product_id || spu.id || spu.productId;
       let currentVersion = spu.version;

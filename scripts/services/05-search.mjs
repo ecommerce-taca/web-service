@@ -19,16 +19,16 @@ export async function run(ctx = {}) {
   const runner = new ServiceRunner('05-search');
 
   await runner.test('GET /search/suggest — gợi ý từ khóa đa ngành hàng', async () => {
-    for (const q of ['áo sơ mi', 'serum', 'cà phê', 'nồi chiên']) {
-      const res = await client.get('/search/suggest', { params: { q, limit: 5 } });
-      assertOk(res, `GET /search/suggest?q=${q}`);
+    for (const prefix of ['áo sơ mi', 'serum', 'cà phê', 'nồi chiên']) {
+      const res = await client.get('/search/suggest', { params: { prefix, limit: 5 } });
+      assertOk(res, `GET /search/suggest?prefix=${prefix}`);
     }
   });
 
   await runner.test('GET /products/search — tìm kiếm toàn văn nhiều ngành hàng', async () => {
     for (const q of SEARCH_KEYWORDS) {
       const res = await client.get('/products/search', {
-        params: { q, page: 1, limit: 10 },
+        params: { q, page: 1, size: 10 },
       });
       assertOk(res, `GET /products/search?q=${q}`);
     }
@@ -41,7 +41,7 @@ export async function run(ctx = {}) {
         max_price: 2000000,
         sort: 'price_asc',
         page: 1,
-        limit: 12,
+        size: 12,
       },
     });
     assertOk(res, 'GET /products/search (facet filter)');
