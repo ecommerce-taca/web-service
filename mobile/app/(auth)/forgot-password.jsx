@@ -132,7 +132,15 @@ export default function ForgotPasswordScreen() {
               <View className="mt-6 w-full">
                 <Button
                   title="Quay lại đăng nhập"
-                  onPress={() => router.replace('/(auth)/login')}
+                  onPress={() => {
+                    if (typeof router.dismissTo === 'function') {
+                      router.dismissTo('/(auth)/login');
+                    } else if (router.canGoBack()) {
+                      router.back();
+                    } else {
+                      router.replace('/(auth)/login');
+                    }
+                  }}
                 />
               </View>
             </View>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -33,7 +34,7 @@ import { getUserScopeKey } from '../../src/providers/auth-session';
 export default function FollowingShopsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
   const {
@@ -46,14 +47,53 @@ export default function FollowingShopsScreen() {
   } = useQuery({
     queryKey: ['account', 'following-shops', userScopeKey],
     queryFn: () => accountListsApi.getFollowingShops(),
+    enabled: isAuthenticated,
   });
 
   const unfollowMutation = useMutation({
     mutationFn: (shopId) => catalogApi.unfollowShop(shopId),
-    onSuccess: () => {
+    onSuccess: (_data, shopId) => {
       queryClient.invalidateQueries({ queryKey: ['account', 'following-shops'] });
+      if (shopId) {
+        queryClient.invalidateQueries({ queryKey: ['shop', 'profile', String(shopId)] });
+      }
+    },
+    onError: (err) => {
+      Alert.alert(
+        'Không thể bỏ theo dõi',
+        getSafeErrorMessage(err, 'Không thể bỏ theo dõi cửa hàng lúc này. Vui lòng thử lại.')
+      );
     },
   });
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Shop đang theo dõi
+          </Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<Store size={26} color="#4038C8" />}
+          title="Vui lòng đăng nhập"
+          description="Đăng nhập để xem danh sách gian hàng bạn đang theo dõi."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>

@@ -32,12 +32,16 @@ export const EMPTY_FILTERS = Object.freeze({
   brand: '',
   minPrice: '',
   maxPrice: '',
+  shopId: '',
+  shopName: '',
+  attributes: {},
 });
 
 function FilterBottomSheetContent({
   initialFilters,
   categories,
   availableBrands = [],
+  availableAttributes = {},
   onClose,
   onApply,
 }) {
@@ -45,6 +49,7 @@ function FilterBottomSheetContent({
   const [draft, setDraft] = useState(() => ({
     ...EMPTY_FILTERS,
     ...initialFilters,
+    attributes: { ...(initialFilters?.attributes || {}) },
   }));
   const [priceError, setPriceError] = useState('');
 
@@ -285,6 +290,56 @@ function FilterBottomSheetContent({
             />
           )}
         </View>
+
+        {/* Dynamic Attributes from Search Service facets.attributes */}
+        {availableAttributes &&
+        typeof availableAttributes === 'object' &&
+        Object.keys(availableAttributes).length > 0
+          ? Object.entries(availableAttributes).map(([attrKey, buckets]) => {
+              if (!Array.isArray(buckets) || buckets.length === 0) return null;
+              const selectedVal = draft.attributes?.[attrKey] || '';
+              return (
+                <View key={attrKey}>
+                  <Text className="mb-2.5 text-sm font-bold capitalize text-taca-text-main">
+                    {attrKey}
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {buckets.slice(0, 12).map((bucket) => {
+                      const val = String(bucket?.value || bucket || '');
+                      if (!val) return null;
+                      const active = selectedVal === val;
+                      return (
+                        <Pressable
+                          key={`${attrKey}-${val}`}
+                          onPress={() =>
+                            setDraft((prev) => {
+                              const nextAttrs = { ...(prev.attributes || {}) };
+                              if (active) delete nextAttrs[attrKey];
+                              else nextAttrs[attrKey] = val;
+                              return { ...prev, attributes: nextAttrs };
+                            })
+                          }
+                          className={`rounded-pill border px-3.5 py-2 ${
+                            active
+                              ? 'border-taca-buyer bg-taca-buyer-light'
+                              : 'border-taca-border bg-white'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? 'text-taca-buyer' : 'text-taca-text-main'
+                            }`}
+                          >
+                            {val}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })
+          : null}
       </ScrollView>
 
       {/* Footer Actions */}
@@ -308,6 +363,7 @@ export function FilterBottomSheet({
   filters,
   categories = [],
   availableBrands = [],
+  availableAttributes = {},
   onClose,
   onApply,
 }) {
@@ -325,6 +381,7 @@ export function FilterBottomSheet({
             initialFilters={filters}
             categories={categories}
             availableBrands={availableBrands}
+            availableAttributes={availableAttributes}
             onClose={onClose}
             onApply={onApply}
           />

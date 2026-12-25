@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
@@ -74,6 +74,7 @@ export default function CartScreen() {
 
   const [deselectedState, setDeselectedState] = useState({ scope: '', ids: new Set() });
   const [busyItemIds, setBusyItemIds] = useState(() => new Set());
+  const busyItemIdsRef = useRef(new Set());
   const [bannerState, setBannerState] = useState({ scope: '', type: '', text: '' });
 
   const deselectedIds = useMemo(
@@ -96,6 +97,8 @@ export default function CartScreen() {
   };
 
   const markItemBusy = (itemKey, busy) => {
+    if (busy) busyItemIdsRef.current.add(itemKey);
+    else busyItemIdsRef.current.delete(itemKey);
     setBusyItemIds((prev) => {
       const next = new Set(prev);
       if (busy) next.add(itemKey);
@@ -167,6 +170,7 @@ export default function CartScreen() {
   };
 
   const handleChangeQuantity = async (item, nextQty) => {
+    if (busyItemIdsRef.current.has(item.id)) return;
     setBanner({ type: '', text: '' });
     if (nextQty < 1) {
       confirmDelete(item);

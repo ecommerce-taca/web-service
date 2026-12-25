@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, useMemo } from 'react';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Pressable,
@@ -25,6 +30,7 @@ import {
 import { ProductCard } from '../../src/components/ProductCard';
 import {
   Badge,
+  Button,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -36,7 +42,7 @@ import {
   resolveShopConversationParticipantId,
 } from '../../src/features/messages/services/message.api';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatCompactNumber } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -73,16 +79,56 @@ export default function ShopScreen() {
     enabled: Boolean(shopId),
   });
 
+  const SHOP_PRODUCTS_PAGE_SIZE = 20;
+
   const {
-    data: products = [],
+    data: productsInfinite,
     isLoading: isLoadingProducts,
+    isError: isProductsError,
+    error: productsError,
     isRefetching,
+    hasNextPage: hasMoreProducts,
+    fetchNextPage: fetchMoreProducts,
+    isFetchingNextPage: isLoadingMoreProducts,
     refetch: refetchProducts,
-  } = useQuery({
+  } = useInfiniteQuery({
     queryKey: ['shop', 'products', shopId, sort],
-    queryFn: () => catalogApi.getShopProducts(shopId, { sort }),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      catalogApi.getShopProductsPage(shopId, {
+        sort,
+        page: pageParam,
+        size: SHOP_PRODUCTS_PAGE_SIZE,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
+      const total = Number(lastPage?.total ?? loaded);
+      const lastLen = lastPage?.items?.length || 0;
+      if (lastLen < SHOP_PRODUCTS_PAGE_SIZE || loaded >= total) return undefined;
+      return allPages.length + 1;
+    },
     enabled: Boolean(shopId),
   });
+
+  const products = useMemo(() => {
+    const pages = productsInfinite?.pages || [];
+    const seen = new Set();
+    const list = [];
+    for (const p of pages) {
+      for (const item of p?.items || []) {
+        const key = String(item?.id || '');
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        list.push(item);
+      }
+    }
+    return list;
+  }, [productsInfinite]);
+
+  const totalProducts = Number(
+    productsInfinite?.pages?.[productsInfinite.pages.length - 1]?.total ??
+      products.length
+  );
 
   const followMutation = useMutation({
     mutationFn: (currentlyFollowing) =>
@@ -91,10 +137,19 @@ export default function ShopScreen() {
         : catalogApi.followShop(shop.id),
     onSuccess: (_, wasFollowing) => {
       queryClient.invalidateQueries({ queryKey: ['shop', 'profile', shopId] });
+      queryClient.invalidateQueries({ queryKey: ['account', 'following-shops'] });
       setNotice(
         wasFollowing
           ? `Đã bỏ theo dõi ${shop?.name}.`
           : `Đã theo dõi ${shop?.name}.`
+      );
+    },
+    onError: (err) => {
+      setNotice(
+        getSafeErrorMessage(
+          err,
+          'Không thể cập nhật trạng thái theo dõi cửa hàng. Vui lòng thử lại.'
+        )
       );
     },
   });
@@ -161,6 +216,12 @@ export default function ShopScreen() {
   };
 
   const handleSaveVoucher = (voucher) => {
+    if (!isMockMode()) {
+      setNotice(
+        `Hãy nhập mã ${voucher.code} tại màn hình Thanh toán để áp dụng ưu đãi của gian hàng.`
+      );
+      return;
+    }
     requireAuth(
       () => {
         setSavedVouchers((prev) => {
@@ -204,7 +265,10 @@ export default function ShopScreen() {
             onPress={() =>
               router.push({
                 pathname: '/search',
-                params: { q: shop?.name || '' },
+                params: {
+                  shopId: String(shop?.id || shopId || ''),
+                  shopName: shop?.name || '',
+                },
               })
             }
             hitSlop={8}
@@ -336,7 +400,7 @@ export default function ShopScreen() {
                     : 'text-taca-text-muted'
                 }`}
               >
-                Sản phẩm ({products.length})
+                {isLoadingProducts ? 'Sản phẩm' : `Sản phẩm (${totalProducts})`}
               </Text>
             </Pressable>
 
@@ -478,6 +542,15 @@ export default function ShopScreen() {
 
                 {isLoadingProducts ? (
                   <LoadingState message="Đang tải sản phẩm của Shop..." />
+                ) : isProductsError ? (
+                  <ErrorState
+                    title="Không thể tải sản phẩm của Shop"
+                    message={getSafeErrorMessage(
+                      productsError,
+                      'Kết nối không ổn định. Vui lòng thử lại.'
+                    )}
+                    onRetry={refetchProducts}
+                  />
                 ) : products.length === 0 ? (
                   <EmptyState
                     icon={<Package size={26} color="#0068A0" />}
@@ -485,16 +558,32 @@ export default function ShopScreen() {
                     description="Quay lại sau để khám phá các mặt hàng mới từ gian hàng này."
                   />
                 ) : (
-                  <View className="flex-row flex-wrap justify-between gap-y-3">
-                    {products.map((product) => (
-                      <ProductCard
-                        key={product.id}
-                        product={product}
-                        isLiked={isLiked(product.id)}
-                        onPress={(p) => router.push(`/product/${p.id}`)}
-                        onToggleWishlist={toggleWishlist}
-                      />
-                    ))}
+                  <View>
+                    <View className="flex-row flex-wrap justify-between gap-y-3">
+                      {products.map((product) => (
+                        <ProductCard
+                          key={product.id}
+                          product={product}
+                          isLiked={isLiked(product.id)}
+                          onPress={(p) => router.push(`/product/${p.id}`)}
+                          onToggleWishlist={toggleWishlist}
+                        />
+                      ))}
+                    </View>
+                    {hasMoreProducts ? (
+                      <View className="mt-4">
+                        <Button
+                          title={
+                            isLoadingMoreProducts
+                              ? 'Đang tải thêm...'
+                              : `Xem thêm sản phẩm (${products.length}/${totalProducts})`
+                          }
+                          variant="outline"
+                          disabled={isLoadingMoreProducts}
+                          onPress={() => fetchMoreProducts()}
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 )}
               </View>

@@ -46,6 +46,7 @@ export default function VnpayPaymentScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [browserError, setBrowserError] = useState('');
   const navigatedRef = useRef(false);
+  const pollAttemptsRef = useRef(0);
 
   const {
     data: payment,
@@ -61,7 +62,17 @@ export default function VnpayPaymentScreen() {
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
       const st = query.state.data?.status;
-      return !st || st === 'PENDING' ? 4000 : false;
+      if (st && st !== 'PENDING') return false;
+      const exp = query.state.data?.expiresAt || initialExpiresAt;
+      const expMs = exp ? new Date(exp).getTime() : 0;
+      if (Number.isFinite(expMs) && expMs > 0 && expMs <= Date.now()) {
+        return false;
+      }
+      pollAttemptsRef.current += 1;
+      if (pollAttemptsRef.current > 180) return false;
+      if (pollAttemptsRef.current <= 6) return 2500;
+      if (pollAttemptsRef.current <= 24) return 5000;
+      return 10000;
     },
   });
 

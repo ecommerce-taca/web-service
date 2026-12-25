@@ -50,7 +50,7 @@ test('[CAT-P1-02..12] Product Catalog P1 fixes across Seller, Admin, Buyer Web a
   assert.match(purchase, /skuAttrKeySet/);
 
   const skuSheet = readRepoFile('mobile/src/features/products/components/SkuBottomSheet.jsx');
-  assert.match(skuSheet, /skuAttrKeys/);
+  assert.match(skuSheet, /partitionProductAttributes/);
 
   const mobilePdp = readRepoFile('mobile/app/product/[id].jsx');
   assert.doesNotMatch(mobilePdp, /setActionToast\?\.\(\s*'Không thể mở/);
@@ -117,8 +117,8 @@ test('[NTF-P1-02..07] Notification P1 deep-links (all 6 ReferenceTypes), Seller 
     '/account/orders/ord-1'
   );
   assert.equal(
-    resolveNotificationTarget({ reference: { type: 'SHIPMENT', id: 'ord-2' } }, { portal: 'buyer' }),
-    '/account/orders/ord-2'
+    resolveNotificationTarget({ reference: { type: 'SHIPMENT', id: 'shp-2' } }, { portal: 'buyer' }),
+    '/account/orders'
   );
   assert.equal(
     resolveNotificationTarget({ reference: { type: 'PAYMENT', id: 'pay-1' } }, { portal: 'buyer' }),

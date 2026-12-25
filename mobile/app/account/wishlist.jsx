@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
   Pressable,
@@ -20,20 +19,9 @@ import { getUserScopeKey } from '../../src/providers/auth-session';
 
 export default function WishlistScreen() {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const userScopeKey = getUserScopeKey(user);
   const { isLiked, toggleWishlist } = useWishlist();
-  const invalidateTimerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (invalidateTimerRef.current) {
-        clearTimeout(invalidateTimerRef.current);
-        invalidateTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const {
     data: products = [],
@@ -45,18 +33,41 @@ export default function WishlistScreen() {
   } = useQuery({
     queryKey: ['account', 'wishlist-products', userScopeKey],
     queryFn: () => accountListsApi.getWishlistProducts(),
+    enabled: isAuthenticated,
   });
 
   const handleToggle = (product) => {
     toggleWishlist(product);
-    if (invalidateTimerRef.current) {
-      clearTimeout(invalidateTimerRef.current);
-    }
-    invalidateTimerRef.current = setTimeout(() => {
-      invalidateTimerRef.current = null;
-      queryClient.invalidateQueries({ queryKey: ['account', 'wishlist-products', userScopeKey] });
-    }, 300);
   };
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Sản phẩm yêu thích
+          </Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          icon={<Heart size={26} color="#E11D48" />}
+          title="Vui lòng đăng nhập"
+          description="Đăng nhập để xem danh sách sản phẩm yêu thích của bạn."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>

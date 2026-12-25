@@ -326,12 +326,18 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   };
 
   const validateVoucherMutation = useMutation({
-    mutationFn: (code) =>
-      orderApi.validateVoucher({
-        code,
+    mutationFn: (input) => {
+      const payload =
+        typeof input === 'string'
+          ? { code: input, shopId: undefined }
+          : { code: input?.code, shopId: input?.shopId };
+      return orderApi.validateVoucher({
+        code: payload.code,
+        shopId: payload.shopId,
         cartId,
         selectedItemIds,
-      }),
+      });
+    },
     onSuccess: (res) => {
       if (res?.ambiguous && Array.isArray(res.candidates) && res.candidates.length > 0) {
         setVoucherCandidates(res.candidates);
@@ -362,7 +368,17 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     }
     setVoucherCodeError('');
     setVoucherCandidates([]);
-    validateVoucherMutation.mutate(clean);
+    validateVoucherMutation.mutate({ code: clean });
+  };
+
+  const handleSelectVoucherCandidate = (candidate) => {
+    const clean = (voucherCodeInput || candidate?.code || '').trim().toUpperCase();
+    if (candidate?.shopId && clean) {
+      setVoucherCodeError('');
+      validateVoucherMutation.mutate({ code: clean, shopId: candidate.shopId });
+      return;
+    }
+    applyValidatedVoucher(candidate);
   };
 
   const handleToggleDraftVoucher = (voucher) => {
@@ -451,6 +467,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     voucherCandidates,
     validateVoucherMutation,
     handleValidateVoucherCode,
+    handleSelectVoucherCandidate,
     applyValidatedVoucher,
     paymentMethod: effectivePaymentMethod,
     setPaymentMethod: handleSelectPaymentMethod,

@@ -189,14 +189,15 @@ export const authApi = {
    * Xác thực email từ mã / link: POST /auth/email/verify
    */
   verifyEmail: async (token) => {
-    pendingVerificationAccessToken = null;
     if (isMockMode()) {
       await mockDelay(400);
+      pendingVerificationAccessToken = null;
       return { verified: true, token };
     }
     const response = await apiClient.post('/auth/email/verify', {
       token: String(token || '').trim(),
     });
+    pendingVerificationAccessToken = null;
     return unwrapApiResponse(response);
   },
 

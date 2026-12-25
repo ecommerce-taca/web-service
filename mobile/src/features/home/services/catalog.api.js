@@ -330,20 +330,40 @@ export const catalogApi = {
       };
     }
 
-    // Real Mode: dùng Search Service khi có q, brand hoặc sort đặc thù của Search
+    // Real Mode: dùng Search Service khi có bất kỳ tiêu chí lọc/tìm kiếm nào để nhận đủ meta.facets & sort
     const trimmedQ = String(q || '').trim();
     const hasBrand = Boolean(Array.isArray(brand) ? brand[0] : brand);
+    const hasCategory = Boolean(category && category !== 'all');
+    const hasShopId = Boolean(params.shop_id || params.shopId);
+    const hasPrice = Boolean(
+      (minPrice !== undefined && minPrice !== null && minPrice !== '') ||
+      (maxPrice !== undefined && maxPrice !== null && maxPrice !== '')
+    );
+    const hasAttributes = Boolean(
+      params.attributes &&
+        typeof params.attributes === 'object' &&
+        Object.values(params.attributes).some((v) => String(v || '').trim())
+    );
     const useSearchService = Boolean(
-      trimmedQ || hasBrand || sort === 'rating_desc'
+      trimmedQ ||
+        hasBrand ||
+        hasCategory ||
+        hasShopId ||
+        hasPrice ||
+        hasAttributes ||
+        sort === 'rating_desc' ||
+        sort === 'relevance'
     );
 
     if (useSearchService) {
       const searchQuery = buildSearchQueryParams({
         q: trimmedQ,
         category,
+        shopId: params.shop_id || params.shopId,
         brand,
         minPrice,
         maxPrice,
+        attributes: params.attributes,
         sort,
         page,
         size,
@@ -541,6 +561,9 @@ export const catalogApi = {
         ),
       },
       reviews,
+      total: Number(response?.meta?.total ?? aggregateSource.count ?? reviews.length),
+      page: Number(response?.meta?.page ?? safePage),
+      size: Number(response?.meta?.size ?? safeSize),
     };
   },
 
@@ -606,7 +629,9 @@ export const catalogApi = {
     );
   },
 
-  getShopProducts: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
+  getShopProductsPage: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeSize = Math.max(1, Math.min(100, Number(size) || 20));
     if (isMockMode()) {
       await mockDelay(220);
       let list = MOCK_PRODUCTS.filter((p) => p.shop_id === shopId);
@@ -620,11 +645,17 @@ export const catalogApi = {
       } else if (sort === 'price_desc') {
         list = [...list].sort((a, b) => b.price - a.price);
       }
-      return list.map(mapMockProductCard);
+      const start = (safePage - 1) * safeSize;
+      return {
+        items: list.slice(start, start + safeSize).map(mapMockProductCard),
+        total: list.length,
+        page: safePage,
+        size: safeSize,
+      };
     }
 
     const response = await apiClient.get(`/shops/${shopId}/products`, {
-      params: sanitizeCatalogQueryParams({ page, size, sort }),
+      params: sanitizeCatalogQueryParams({ page: safePage, size: safeSize, sort }),
     });
     const payload = unwrapApiResponse(response);
     const items = Array.isArray(payload)
@@ -632,7 +663,22 @@ export const catalogApi = {
       : Array.isArray(payload?.items)
         ? payload.items
         : [];
-    return items.map(normalizeCatalogCard);
+    const normalized = items.map(normalizeCatalogCard);
+    return {
+      items: normalized,
+      total: Number(response?.meta?.total ?? normalized.length),
+      page: Number(response?.meta?.page ?? safePage),
+      size: Number(response?.meta?.size ?? safeSize),
+    };
+  },
+
+  getShopProducts: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
+    const pageResult = await catalogApi.getShopProductsPage(shopId, {
+      sort,
+      page,
+      size,
+    });
+    return pageResult.items;
   },
 
   followShop: async (shopId) => {

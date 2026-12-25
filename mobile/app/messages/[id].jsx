@@ -34,6 +34,7 @@ import {
 import {
   Badge,
   Button,
+  EmptyState,
   ErrorState,
   LoadingState,
 } from '../../src/components/ui';
@@ -215,7 +216,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   );
 
   useEffect(() => {
-    if (!conversationId) return undefined;
+    if (!conversationId || !user) return undefined;
     const timer = setTimeout(() => {
       loadRoom();
     }, 0);
@@ -231,10 +232,10 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       }
       stopSelfTyping(conversationId);
     };
-  }, [conversationId, loadRoom, stopSelfTyping]);
+  }, [conversationId, user, loadRoom, stopSelfTyping]);
 
   useEffect(() => {
-    if (!conversationId || isMockMode()) return undefined;
+    if (!conversationId || !currentUserId || isMockMode()) return undefined;
     const client = createMobileMessageWsClient();
     wsRef.current = client;
 
@@ -478,8 +479,15 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
         stopSelfTyping(conversationId);
       }
     } catch (err) {
-      if (err?.response?.status === 409) {
+      const status = Number(err?.response?.status || err?.status || 0);
+      if (status === 409) {
+        if (editingMsg) {
+          setEditingMsg(null);
+        }
         loadRoom({ silent: true });
+      }
+      if (!editingMsg && status >= 400 && status < 500 && status !== 429) {
+        pendingSendKeyRef.current = null;
       }
       setActionError(getSafeErrorMessage(err, 'Không thể gửi tin nhắn. Vui lòng thử lại.'));
     } finally {
@@ -520,6 +528,32 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   const readOnlyLabel = readOnlyMeta.badge;
   const contextPrefix = getConversationContextPrefix(conversation?.context?.type);
   const contextRoute = resolveMobileContextRoute(conversation?.context);
+
+  if (!user) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">Trò chuyện</Text>
+          <View className="w-11" />
+        </View>
+        <EmptyState
+          title="Vui lòng đăng nhập"
+          description="Đăng nhập tài khoản Taca để xem và trả lời tin nhắn với cửa hàng."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -733,7 +767,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                       </View>
                     </View>
 
-                    {isMine && !item.deleted ? (
+                    {!isReadOnly && isMine && !item.deleted ? (
                       <View className="mt-1 flex-row items-center gap-3 px-1">
                         {editable ? (
                           <Pressable

@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui';
 import { formatPriceVnd } from '../../../lib/format';
 import { isStockUnavailable } from '../../home/services/catalog-mapper';
 
-const formatStockLabel = ({ stock, stockStatus, isOutOfStock }) => {
+export const formatStockLabel = ({ stock, stockStatus, isOutOfStock }) => {
   if (isOutOfStock) return 'Tạm hết hàng';
   if (stockStatus === 'LOW_STOCK') {
     return stock !== null && stock !== undefined
@@ -15,12 +15,65 @@ const formatStockLabel = ({ stock, stockStatus, isOutOfStock }) => {
   }
   if (stockStatus === 'STALE') return 'Tồn kho đang đồng bộ';
   if (stockStatus === 'UNKNOWN') return 'Đang cập nhật tồn kho';
-  if (stock !== null && stock !== undefined) return `Kho: ${stock} sản phẩm`;
+  if (stock !== null && stock !== undefined) return `Còn ${stock} sản phẩm`;
   return 'Còn hàng';
 };
 
+const getAttrValueCaseInsensitive = (attrs = {}, targetKey = '') => {
+  if (!attrs || typeof attrs !== 'object') return undefined;
+  if (attrs[targetKey] !== undefined) return attrs[targetKey];
+  const lower = String(targetKey || '').toLowerCase();
+  const matchedKey = Object.keys(attrs).find((k) => String(k).toLowerCase() === lower);
+  return matchedKey !== undefined ? attrs[matchedKey] : undefined;
+};
+
 /**
- * Tìm SKU khớp hoàn toàn với map thuộc tính đang chọn
+ * Tách thuộc tính biến thể (có mặt trong skus[].attributes) với thuộc tính mô tả (chỉ đọc)
+ * và chuẩn hóa key khớp đúng casing của SKU để tránh lệch hoa/thường.
+ */
+export const partitionProductAttributes = (attributeDefinitions = [], skus = []) => {
+  const rawList = Array.isArray(attributeDefinitions) ? attributeDefinitions : [];
+  const skuList = Array.isArray(skus) ? skus : [];
+  const canonicalSkuKeyByLower = new Map();
+
+  for (const sku of skuList) {
+    if (sku?.attributes && typeof sku.attributes === 'object') {
+      for (const k of Object.keys(sku.attributes)) {
+        const lower = String(k).toLowerCase();
+        if (!canonicalSkuKeyByLower.has(lower)) {
+          canonicalSkuKeyByLower.set(lower, k);
+        }
+      }
+    }
+  }
+
+  if (skuList.length === 0) {
+    return { variantAttributes: rawList, specAttributes: [] };
+  }
+
+  const variantAttributes = [];
+  const specAttributes = [];
+
+  for (const group of rawList) {
+    const keyLower = String(group?.key || '').toLowerCase();
+    const nameLower = String(group?.name || '').toLowerCase();
+    const canonicalKey =
+      (keyLower && canonicalSkuKeyByLower.get(keyLower)) ||
+      (nameLower && canonicalSkuKeyByLower.get(nameLower)) ||
+      null;
+
+    if (canonicalKey) {
+      variantAttributes.push({ ...group, key: canonicalKey });
+    } else {
+      specAttributes.push(group);
+    }
+  }
+
+  return { variantAttributes, specAttributes };
+};
+
+/**
+ * Tìm SKU khớp hoàn toàn với map thuộc tính đang chọn (không phân biệt hoa/thường ở key)
  */
 export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
   if (!Array.isArray(skus) || skus.length === 0) return null;
@@ -28,7 +81,7 @@ export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
     const attrs = sku.attributes || {};
     const keys = Object.keys(attrs);
     if (keys.length === 0) return false;
-    return keys.every((k) => selectedAttrs[k] === attrs[k]);
+    return keys.every((k) => getAttrValueCaseInsensitive(selectedAttrs, k) === attrs[k]);
   });
   if (exact) return exact;
   // Sản phẩm đơn biến thể (không có thuộc tính phân loại)
@@ -43,12 +96,13 @@ export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
  */
 const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
   if (!Array.isArray(skus) || skus.length === 0) return true;
+  const attrLower = String(attrName || '').toLowerCase();
   const matchingWithOtherSelected = skus.filter((sku) => {
     const attrs = sku.attributes || {};
-    if (attrs[attrName] !== value) return false;
+    if (getAttrValueCaseInsensitive(attrs, attrName) !== value) return false;
     return Object.entries(selectedAttrs).every(([k, v]) => {
-      if (k === attrName || !v) return true;
-      return attrs[k] === v;
+      if (String(k).toLowerCase() === attrLower || !v) return true;
+      return getAttrValueCaseInsensitive(attrs, k) === v;
     });
   });
 
@@ -57,7 +111,9 @@ const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
   }
 
   return skus.some(
-    (sku) => sku.attributes?.[attrName] === value && !isStockUnavailable(sku)
+    (sku) =>
+      getAttrValueCaseInsensitive(sku.attributes, attrName) === value &&
+      !isStockUnavailable(sku)
   );
 };
 
@@ -77,26 +133,11 @@ export function SkuBottomSheet({
 
   if (!product) return null;
 
-  const rawAttributeGroups = product.attributeDefinitions || [];
   const skus = product.skus || [];
-  const skuAttrKeys = new Set();
-  for (const sku of skus) {
-    if (sku?.attributes && typeof sku.attributes === 'object') {
-      for (const k of Object.keys(sku.attributes)) {
-        skuAttrKeys.add(String(k).toLowerCase());
-      }
-    }
-  }
-  const attributeGroups =
-    skus.length > 0 && skuAttrKeys.size > 0
-      ? rawAttributeGroups.filter((g) => {
-          const k = String(g?.key || '').toLowerCase();
-          const n = String(g?.name || '').toLowerCase();
-          return (k && skuAttrKeys.has(k)) || (n && skuAttrKeys.has(n));
-        })
-      : skus.length > 0
-        ? []
-        : rawAttributeGroups;
+  const { variantAttributes: attributeGroups } = partitionProductAttributes(
+    product.attributeDefinitions || [],
+    skus
+  );
   const matchedSku = findMatchingSku(skus, selectedAttrs);
 
   const displayPrice = matchedSku?.price ?? product.price;
