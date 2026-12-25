@@ -11,6 +11,7 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { authApi } from '../features/auth/services/auth.api';
 import { AuthGateModal } from '../features/auth/components/AuthGateModal';
+import { setMobileMessageCurrentUserId } from '../features/messages/services/message.api';
 import { registerAuthLogoutListener } from '../lib/api';
 import { queryClient } from '../lib/query-client';
 import { appStorage, STORAGE_KEYS, tokenStorage } from '../lib/storage';
@@ -35,6 +36,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     userRef.current = user;
+    setMobileMessageCurrentUserId(user?.id || user?.user_id || null);
   }, [user]);
 
   useEffect(() => {

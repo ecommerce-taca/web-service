@@ -1,18 +1,51 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, RefreshCw, AlertCircle, Truck, ChevronLeft, ChevronRight, X, RotateCcw } from 'lucide-react';
+import { Search, RefreshCw, AlertCircle, Truck, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { Modal } from '@taca/ui-components';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getCarrierDisplayName } from '../../../../../../shared/utils/shipment';
 
 const SHIPMENT_STATUS_OPTIONS = [
   'ALL',
   'CREATED',
   'PICKED_UP',
   'IN_TRANSIT',
+  'OUT_FOR_DELIVERY',
   'DELIVERED',
   'FAILED',
+  'FAILED_DELIVERY',
+  'RETURNED',
   'CANCELLED',
   'PENDING_RECONCILIATION',
 ];
+
+const SHIPMENT_STATUS_LABELS = {
+  CREATED: 'Đã tạo vận đơn',
+  PICKED_UP: 'Đã lấy hàng',
+  IN_TRANSIT: 'Đang trung chuyển',
+  OUT_FOR_DELIVERY: 'Đang giao đến khách',
+  DELIVERED: 'Giao thành công',
+  FAILED: 'Giao thất bại',
+  FAILED_DELIVERY: 'Giao không thành công',
+  RETURNED: 'Đã hoàn trả',
+  CANCELLED: 'Đã hủy vận đơn',
+  PENDING_RECONCILIATION: 'Chờ đối soát vận đơn',
+};
+
+const SHIPMENT_STATUS_BADGE = {
+  DELIVERED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  IN_TRANSIT: 'bg-blue-50 text-blue-700 border-blue-200',
+  OUT_FOR_DELIVERY: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  PICKED_UP: 'bg-sky-50 text-sky-700 border-sky-200',
+  CREATED: 'bg-slate-100 text-slate-700 border-slate-200',
+  PENDING_RECONCILIATION: 'bg-amber-50 text-amber-800 border-amber-200',
+  FAILED: 'bg-rose-50 text-rose-700 border-rose-200',
+  FAILED_DELIVERY: 'bg-rose-50 text-rose-700 border-rose-200',
+  RETURNED: 'bg-orange-50 text-orange-700 border-orange-200',
+  CANCELLED: 'bg-slate-100 text-slate-500 border-slate-200',
+};
+
+const formatShipmentStatus = (s) => SHIPMENT_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
 
 export default function AdminShipmentsPage() {
   const [items, setItems] = useState([]);
@@ -25,7 +58,9 @@ export default function AdminShipmentsPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const abortRef = useRef(null);
+  const detailAbortRef = useRef(null);
 
   useEffect(() => {
     const trimmed = queryInput.trim();
@@ -85,17 +120,35 @@ export default function AdminShipmentsPage() {
   };
   const hasFilters = Boolean(queryInput.trim()) || status !== 'ALL';
 
+  useEffect(() => {
+    return () => {
+      detailAbortRef.current?.abort();
+    };
+  }, []);
+
+  const closeDetail = () => {
+    detailAbortRef.current?.abort();
+    setDetail(null);
+    setDetailError('');
+    setDetailLoading(false);
+  };
+
   const openDetail = async (shipmentId) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setDetailLoading(true);
+    setDetailError('');
     setDetail({ shipment_id: shipmentId });
     try {
-      const res = await adminOperationsApi.getAdminShipmentDetail(shipmentId);
+      const res = await adminOperationsApi.getAdminShipmentDetail(shipmentId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setDetail(res?.data ?? res);
     } catch (err) {
-      setError(getSafeErrorMessage(err, 'Không thể tải chi tiết vận đơn.'));
-      setDetail(null);
+      if (isCancellation(err) || controller.signal.aborted) return;
+      setDetailError(getSafeErrorMessage(err, 'Không thể tải chi tiết vận đơn.'));
     } finally {
-      setDetailLoading(false);
+      if (!controller.signal.aborted) setDetailLoading(false);
     }
   };
 
@@ -103,16 +156,16 @@ export default function AdminShipmentsPage() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-black text-slate-900 tracking-tight">Quản lý Vận đơn</h1>
+          <h1 className="text-[22px] font-black text-slate-900 tracking-tight">Tra cứu vận đơn toàn sàn</h1>
           <p className="text-[13px] text-slate-500 mt-0.5">
-            Chế độ chỉ đọc từ <code className="font-mono">GET /api/v1/admin/shipments</code>.
+            Theo dõi trạng thái giao vận, mã vận đơn và lịch sử hành trình phục vụ hỗ trợ khách hàng (chỉ đọc).
           </p>
         </div>
         <button
           type="button"
           onClick={loadShipments}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Làm mới
@@ -129,17 +182,19 @@ export default function AdminShipmentsPage() {
             type="text"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="Tìm mã vận đơn, mã đơn hàng, shop ID..."
+            placeholder="Tìm mã vận đơn, mã đơn hàng, mã gian hàng..."
+            aria-label="Tìm kiếm vận đơn"
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-[13px]"
           />
         </div>
         <select
           value={status}
+          aria-label="Lọc theo trạng thái vận đơn"
           onChange={(e) => { setStatus(e.target.value); setPage(1); }}
           className="px-3 py-2 rounded-xl border border-slate-200 text-[13px] bg-white"
         >
           {SHIPMENT_STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái' : s}</option>
+            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái' : formatShipmentStatus(s)}</option>
           ))}
         </select>
         <button type="submit" className="px-4 py-2 rounded-xl bg-[#0A68FF] text-white text-[13px] font-bold hover:bg-blue-700 cursor-pointer">
@@ -177,9 +232,19 @@ export default function AdminShipmentsPage() {
                 <tr><td colSpan={5} className="py-10 text-center text-slate-400">Đang tải vận đơn...</td></tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
-                    <Truck className="w-7 h-7 mx-auto mb-2 text-slate-300" aria-hidden="true" />
-                    Không có vận đơn phù hợp.
+                  <td colSpan={5} className="py-10 text-center text-slate-400 space-y-2">
+                    <Truck className="w-7 h-7 mx-auto text-slate-300" aria-hidden="true" />
+                    <div>Không có vận đơn phù hợp với bộ lọc hiện tại.</div>
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        onClick={handleReset}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Đặt lại bộ lọc
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -187,8 +252,19 @@ export default function AdminShipmentsPage() {
                   <tr key={s.shipment_id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">{s.tracking_code || s.shipment_id}</td>
                     <td className="py-3 px-4 font-mono text-[12px] text-slate-600">{s.order_code || s.order_id}</td>
-                    <td className="py-3 px-4 text-slate-700">{s.carrier || '—'}</td>
-                    <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{s.status}</span></td>
+                    <td className="py-3 px-4 text-slate-700">
+                      {s.carrier ? getCarrierDisplayName(s.carrier) : '—'}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                          SHIPMENT_STATUS_BADGE[String(s.status || '').toUpperCase()] ||
+                          'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {formatShipmentStatus(s.status)}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <button type="button" onClick={() => openDetail(s.shipment_id)} className="text-[12px] font-bold text-[#0A68FF] hover:underline cursor-pointer">
                         Xem
@@ -203,46 +279,75 @@ export default function AdminShipmentsPage() {
         <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-[12px] text-slate-500">
           <span>Tổng: <strong>{(meta.total || 0).toLocaleString('vi-VN')}</strong> vận đơn</span>
           <div className="flex items-center gap-2">
-            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))} className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-4 h-4" aria-hidden="true" /></button>
+            <button
+              type="button"
+              aria-label="Trang trước"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
             <span>Trang {meta.page || page} / {meta.total_pages || 1}</span>
-            <button type="button" disabled={page >= (meta.total_pages || 1) || loading} onClick={() => setPage((p) => p + 1)} className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 cursor-pointer"><ChevronRight className="w-4 h-4" aria-hidden="true" /></button>
+            <button
+              type="button"
+              aria-label="Trang sau"
+              disabled={page >= (meta.total_pages || 1) || loading}
+              onClick={() => setPage((p) => p + 1)}
+              className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
 
-      {detail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[16px] font-black text-slate-900">Vận đơn {detail.tracking_code || detail.shipment_id}</h2>
-              <button type="button" onClick={() => setDetail(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
+      <Modal
+        isOpen={Boolean(detail)}
+        onClose={closeDetail}
+        title={`Chi tiết vận đơn ${detail?.tracking_code || detail?.shipment_id || ''}`}
+        size="lg"
+      >
+        {detailLoading ? (
+          <div className="py-8 text-center text-slate-400 text-[13px]">Đang tải hành trình vận đơn...</div>
+        ) : detailError ? (
+          <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-[13px] text-rose-700 flex items-center justify-between gap-3">
+            <span>{detailError}</span>
+            <button
+              type="button"
+              onClick={() => detail?.shipment_id && openDetail(detail.shipment_id)}
+              className="font-bold underline cursor-pointer shrink-0"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : detail ? (
+          <div className="space-y-4 text-[13px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+              <div><span className="text-slate-500">Trạng thái:</span> <strong>{formatShipmentStatus(detail.status)}</strong></div>
+              <div><span className="text-slate-500">Hãng vận chuyển:</span> <strong>{detail.carrier ? getCarrierDisplayName(detail.carrier) : '—'}</strong></div>
+              <div><span className="text-slate-500">Mã đơn hàng:</span> <strong className="font-mono">{detail.order_code || detail.order_id || '—'}</strong></div>
+              <div><span className="text-slate-500">Mã vận đơn:</span> <strong className="font-mono">{detail.tracking_code || '—'}</strong></div>
             </div>
-            {detailLoading ? (
-              <div className="py-8 text-center text-slate-400">Đang tải hành trình...</div>
-            ) : (
-              <div className="space-y-3 text-[13px]">
-                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">
-                  <div><span className="text-slate-500">Trạng thái:</span> <strong>{detail.status}</strong></div>
-                  <div><span className="text-slate-500">Hãng VC:</span> <strong>{detail.carrier || '—'}</strong></div>
-                  <div><span className="text-slate-500">Mã đơn:</span> <strong className="font-mono">{detail.order_code || detail.order_id}</strong></div>
-                  <div><span className="text-slate-500">Mã vận đơn:</span> <strong className="font-mono">{detail.tracking_code || '—'}</strong></div>
-                </div>
-                {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="font-bold text-slate-700">Lịch sử hành trình</div>
-                    {detail.timeline.map((ev, idx) => (
-                      <div key={idx} className="p-2 rounded-lg border border-slate-100 flex justify-between gap-2">
-                        <span><strong>{ev.status}</strong> — {ev.note || ev.source}</span>
-                        <span className="text-[11px] text-slate-400">{ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : ''}</span>
-                      </div>
-                    ))}
+            {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
+              <div className="space-y-2">
+                <div className="font-bold text-slate-700">Lịch sử hành trình</div>
+                {detail.timeline.map((ev, idx) => (
+                  <div key={idx} className="p-2.5 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <span>
+                      <strong>{formatShipmentStatus(ev.status)}</strong>
+                      {ev.note || ev.source ? ` — ${ev.note || ev.source}` : ''}
+                    </span>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : ''}
+                    </span>
                   </div>
-                )}
+                ))}
               </div>
             )}
           </div>
-        </div>
-      )}
+        ) : null}
+      </Modal>
     </div>
   );
 }

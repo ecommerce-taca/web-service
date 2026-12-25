@@ -17,13 +17,39 @@ const readRepoFile = (relPath) => fs.readFileSync(path.join(ROOT, relPath), 'utf
 test('[P2-Admin] AdminLayout defines Vietnamese headers for /orders, /reviews, /shipments and /dashboard', () => {
   const src = readRepoFile('apps/admin/src/layouts/AdminLayout.jsx');
   assert.match(src, /path\.includes\('\/orders'\)/);
-  assert.match(src, /Quản lý đơn hàng/);
+  assert.match(src, /Tra cứu đơn hàng/);
   assert.match(src, /path\.includes\('\/reviews'\)/);
-  assert.match(src, /Quản lý đánh giá/);
+  assert.match(src, /Giám sát đánh giá/);
   assert.match(src, /path\.includes\('\/shipments'\)/);
-  assert.match(src, /Quản lý vận đơn/);
+  assert.match(src, /Tra cứu vận đơn/);
   assert.match(src, /path\.includes\('\/dashboard'\)/);
   assert.match(src, /Tổng quan hệ thống/);
+});
+
+test('[Admin-UX] AdminSidebar uses 4 platform-admin groups, merges Shops+KYC, and removes Seller Portal link', () => {
+  const sidebarSrc = readRepoFile('apps/admin/src/components/layout/AdminSidebar.jsx');
+  assert.match(sidebarSrc, /title:\s*'Tổng quan'/);
+  assert.match(sidebarSrc, /title:\s*'Gian hàng & Hàng hóa'/);
+  assert.match(sidebarSrc, /title:\s*'Giao dịch & Tài chính sàn'/);
+  assert.match(sidebarSrc, /title:\s*'Hệ thống & Phân quyền'/);
+  assert.match(sidebarSrc, /label:\s*'Gian hàng & KYC'/);
+  assert.doesNotMatch(sidebarSrc, /Kênh Người Bán/);
+
+  const kycSrc = readRepoFile('apps/admin/src/features/kyc/pages/AdminKycPage.jsx');
+  assert.match(kycSrc, /AdminShopKycTabs/);
+
+  const shopsSrc = readRepoFile('apps/admin/src/features/shops/pages/AdminShopsPage.jsx');
+  assert.match(shopsSrc, /AdminShopKycTabs/);
+  assert.doesNotMatch(shopsSrc, /GET \/api\/v1\/admin\/shops/);
+  assert.match(shopsSrc, /formatShopStatus/);
+  assert.match(shopsSrc, /formatKycStatus/);
+
+  const shipmentsSrc = readRepoFile('apps/admin/src/features/shipments/pages/AdminShipmentsPage.jsx');
+  assert.doesNotMatch(shipmentsSrc, /GET \/api\/v1\/admin\/shipments/);
+  assert.match(shipmentsSrc, /Modal/);
+  assert.match(shipmentsSrc, /getCarrierDisplayName/);
+  assert.match(shipmentsSrc, /formatShipmentStatus/);
+  assert.match(shipmentsSrc, /detailAbortRef/);
 });
 
 test('[P2-Admin] AdminOrdersPage & AdminReviewsPage use shared Modal, no raw API paths and no text star symbol', () => {
@@ -123,6 +149,19 @@ test('[P2-Mobile] Product detail removes hardcoded 4.9/98% shop fallbacks & revi
   const reviewsSrc = readRepoFile('mobile/app/account/reviews.jsx');
   assert.match(reviewsSrc, /KeyboardAvoidingView/);
   assert.match(reviewsSrc, /maxLength=\{5000\}/);
+});
+
+test('[Mobile-Chat] Home Chat button navigates to /messages, Stack registers messages routes and AuthProvider syncs currentUserId', () => {
+  const homeSrc = readRepoFile('mobile/app/(tabs)/index.jsx');
+  assert.match(homeSrc, /router\.push\('\/messages'\)/);
+  assert.doesNotMatch(homeSrc, /sẽ được mở ở Phase 6/);
+
+  const layoutSrc = readRepoFile('mobile/app/_layout.jsx');
+  assert.match(layoutSrc, /name="messages\/index"/);
+  assert.match(layoutSrc, /name="messages\/\[id\]"/);
+
+  const authSrc = readRepoFile('mobile/src/providers/AuthProvider.jsx');
+  assert.match(authSrc, /setMobileMessageCurrentUserId/);
 });
 
 test('[P2-Docs] All 5 API service specs exist and reflect verified BE contracts', () => {
