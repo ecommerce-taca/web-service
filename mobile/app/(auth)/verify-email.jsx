@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -116,21 +123,32 @@ export default function VerifyEmailScreen() {
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
           hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
           className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
         >
           <ChevronLeft size={20} color="#0F172A" />
         </Pressable>
         <Text className="text-base font-bold text-taca-text-main">Xác minh Email</Text>
-        <Pressable onPress={() => router.replace('/(tabs)')} hitSlop={10}>
+        <Pressable
+          onPress={() => router.replace('/(tabs)')}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Bỏ qua xác minh email lúc này"
+        >
           <Text className="text-xs font-bold text-taca-buyer">Để sau</Text>
         </Pressable>
       </View>
 
-      <ScrollView
+      <KeyboardAvoidingView
         className="flex-1"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 32 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
+        <ScrollView
+          className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 32 }}
+        >
         {status === 'verified' ? (
           <View className="items-center pt-6">
             <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-50">
@@ -231,6 +249,7 @@ export default function VerifyEmailScreen() {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

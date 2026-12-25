@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { Image } from 'expo-image';
 import {
   useInfiniteQuery,
   useMutation,
@@ -283,10 +284,19 @@ export default function ShopScreen() {
         {shop ? (
           <View className="mt-2 px-1">
             <View className="flex-row items-center gap-3">
-              <View className="h-14 w-14 items-center justify-center rounded-full border-2 border-white/40 bg-white">
-                <Text className="text-base font-bold text-taca-buyer">
-                  {shop.initials || 'TC'}
-                </Text>
+              <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white">
+                {shop.logo_url ? (
+                  <Image
+                    source={{ uri: shop.logo_url }}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                ) : (
+                  <Text className="text-base font-bold text-taca-buyer">
+                    {shop.initials || 'TC'}
+                  </Text>
+                )}
               </View>
 
               <View className="flex-1">
@@ -300,7 +310,8 @@ export default function ShopScreen() {
                   {shop.is_official ? (
                     <Badge
                       label="Taca Mall"
-                      className="bg-white/20"
+                      className="bg-white/25"
+                      textClassName="text-white"
                     />
                   ) : null}
                 </View>
@@ -333,7 +344,13 @@ export default function ShopScreen() {
               <Pressable
                 onPress={handleToggleFollow}
                 disabled={followMutation.isPending}
-                className={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-control ${
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  shop.is_following ? 'Bỏ theo dõi cửa hàng' : 'Theo dõi cửa hàng'
+                }
+                accessibilityState={{ selected: Boolean(shop.is_following) }}
+                className={`h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-control ${
                   shop.is_following
                     ? 'border border-white/50 bg-white/15'
                     : 'bg-white'
@@ -356,9 +373,10 @@ export default function ShopScreen() {
               <Pressable
                 onPress={handleChatShop}
                 disabled={openingChat}
+                hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel="Chat với cửa hàng"
-                className="h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-control border border-white/50 bg-white/10"
+                className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-control border border-white/50 bg-white/10"
               >
                 <MessageCircle size={15} color="#FFFFFF" />
                 <Text className="text-xs font-bold text-white">
@@ -608,7 +626,7 @@ export default function ShopScreen() {
                   <View className="flex-row items-center gap-2.5">
                     <MapPin size={15} color="#0068A0" />
                     <Text className="text-xs text-slate-700">
-                      Kho giao hàng: <Text className="font-semibold">{shop.location || 'TP.HCM'}</Text>
+                      Kho giao hàng: <Text className="font-semibold">{shop.location || 'Chưa cập nhật'}</Text>
                     </Text>
                   </View>
 

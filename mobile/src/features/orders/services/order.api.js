@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { fetchProductCoverMap } from '../../../../../shared/utils/adapters/product.adapter';
 import { mockDelay } from '../../../lib/mock-data';
@@ -681,13 +682,20 @@ export const orderApi = {
         typeof Blob !== 'undefined'
           ? new Blob([content], { type: 'application/pdf' })
           : content;
+      return { blob, textContent: content, filename: `invoice-${orderId}.pdf` };
+    }
+    if (Platform.OS === 'web') {
+      const blob = await apiClient.get(
+        `/orders/${encodeURIComponent(orderId)}/invoice/pdf`,
+        { responseType: 'blob', signal }
+      );
       return { blob, filename: `invoice-${orderId}.pdf` };
     }
-    const blob = await apiClient.get(
+    const arrayBuffer = await apiClient.get(
       `/orders/${encodeURIComponent(orderId)}/invoice/pdf`,
-      { responseType: 'blob', signal }
+      { responseType: 'arraybuffer', signal }
     );
-    return { blob, filename: `invoice-${orderId}.pdf` };
+    return { arrayBuffer, filename: `invoice-${orderId}.pdf` };
   },
 
   /**

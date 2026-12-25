@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
 import { isMockMode } from '../../../lib/api';
@@ -343,7 +346,10 @@ function FilterBottomSheetContent({
       </ScrollView>
 
       {/* Footer Actions */}
-      <View className="flex-row gap-3 border-t border-taca-border bg-white px-5 pb-6 pt-3">
+      <SafeAreaView
+        edges={['bottom']}
+        className="flex-row gap-3 border-t border-taca-border bg-white px-5 pb-4 pt-3"
+      >
         <View className="flex-1">
           <Button title="Đặt lại" variant="outline" onPress={handleReset} />
         </View>
@@ -353,7 +359,7 @@ function FilterBottomSheetContent({
             onPress={handleApply}
           />
         </View>
-      </View>
+      </SafeAreaView>
     </View>
   );
 }
@@ -374,8 +380,16 @@ export function FilterBottomSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View className="flex-1 justify-end bg-black/45">
-        <Pressable className="flex-1" onPress={onClose} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        className="flex-1 justify-end bg-black/45"
+      >
+        <Pressable
+          className="flex-1"
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng bộ lọc"
+        />
         {visible ? (
           <FilterBottomSheetContent
             initialFilters={filters}
@@ -386,7 +400,7 @@ export function FilterBottomSheet({
             onApply={onApply}
           />
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

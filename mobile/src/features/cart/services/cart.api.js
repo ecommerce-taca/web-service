@@ -121,8 +121,10 @@ export const cartApi = {
         mapCartItemFromApi(item, metaCache, hydrated)
       );
 
-      if (cartId) {
+      if (cartId && items.length > 0) {
         await appStorage.setJSON(STORAGE_KEYS.CART_ID, cartId);
+      } else {
+        await appStorage.remove(STORAGE_KEYS.CART_ID);
       }
 
       return {

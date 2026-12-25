@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Image } from 'expo-image';
 import {
   ActivityIndicator,
-  Dimensions,
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -50,8 +51,6 @@ import {
   formatSoldCount,
 } from '../../src/lib/format';
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
-
 const REVIEW_FILTERS = [
   { id: 'all', label: 'Tất cả' },
   { id: 'media', label: 'Có hình ảnh' },
@@ -63,6 +62,7 @@ const REVIEW_FILTERS = [
 ];
 
 export default function ProductDetailScreen() {
+  const { width: screenWidth } = useWindowDimensions();
   const { requireAuth } = useAuth();
   const [openingChat, setOpeningChat] = useState(false);
   const {
@@ -180,10 +180,11 @@ export default function ProductDetailScreen() {
                   : 'border-emerald-200 bg-emerald-50'
               }`}
             >
-              <CheckCircle2
-                size={16}
-                color={actionToast.type === 'error' ? '#E11D48' : '#10A048'}
-              />
+              {actionToast.type === 'error' ? (
+                <AlertCircle size={16} color="#E11D48" />
+              ) : (
+                <CheckCircle2 size={16} color="#10A048" />
+              )}
               <View className="flex-1">
                 <Text
                   className={`text-xs leading-5 ${
@@ -237,7 +238,7 @@ export default function ProductDetailScreen() {
                 showsHorizontalScrollIndicator={false}
                 onMomentumScrollEnd={(event) => {
                   const idx = Math.round(
-                    event.nativeEvent.contentOffset.x / SCREEN_WIDTH
+                    event.nativeEvent.contentOffset.x / Math.max(screenWidth, 1)
                   );
                   setActiveImageIndex(idx);
                 }}
@@ -246,7 +247,7 @@ export default function ProductDetailScreen() {
                   gallery.map((uri, index) => (
                     <View
                       key={`${uri}-${index}`}
-                      style={{ width: SCREEN_WIDTH, height: 320 }}
+                      style={{ width: screenWidth, height: 320 }}
                       className="bg-slate-100"
                     >
                       <Image
@@ -259,7 +260,7 @@ export default function ProductDetailScreen() {
                   ))
                 ) : (
                   <View
-                    style={{ width: SCREEN_WIDTH, height: 320 }}
+                    style={{ width: screenWidth, height: 320 }}
                     className="items-center justify-center bg-slate-100"
                   >
                     <ShoppingBag size={42} color="#94A3B8" />
@@ -444,8 +445,8 @@ export default function ProductDetailScreen() {
               <View className="flex-row items-center gap-2.5">
                 <Truck size={16} color="#0068A0" />
                 <Text className="flex-1 text-xs text-taca-text-main">
-                  <Text className="font-bold">Giao nhanh 2H</Text> tại TP.HCM ·
-                  Miễn phí vận chuyển đơn từ 300.000đ
+                  <Text className="font-bold">Giao hàng toàn quốc</Text> · Tính
+                  phí vận chuyển chính xác tại bước Thanh toán
                 </Text>
               </View>
               <View className="flex-row items-center gap-2.5">

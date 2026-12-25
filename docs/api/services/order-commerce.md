@@ -24,7 +24,7 @@
 | `GET` | `/api/v1/orders` | Query: `status?`, `page` (>= 1), `size` (1..100). Trả danh sách đơn + `meta` phân trang. |
 | `GET` | `/api/v1/orders/{orderId}` | Trả chi tiết đơn gồm `version`, `items[]`, `amounts`, `payment`, `address_snapshot`, `applied_vouchers[]`. |
 | `GET` | `/api/v1/orders/{orderId}/status` | Trả trạng thái hiện tại + `timeline[]` các mốc chuyển trạng thái. |
-| `PATCH` | `/api/v1/orders/{orderId}/cancel` | Header `Idempotency-Key`; Body strict `{ version, reason }`. Chỉ hủy được ở `PENDING_INVENTORY`, `PENDING_PAYMENT`, `CONFIRMED`. |
+| `PATCH` | `/api/v1/orders/{orderId}/cancel` | Header `Idempotency-Key`; Body strict `{ version, reason }`. Hủy được ở `PENDING_INVENTORY`, `PENDING_PAYMENT`, `CONFIRMED`, `PROCESSING` (theo `OrderCancellationService`). |
 | `GET` | `/api/v1/orders/{orderId}/invoice` | Thông tin hóa đơn điện tử. Nếu chưa phát hành trả `409 ORDER_INVOICE_NOT_READY`. |
 | `GET` | `/api/v1/orders/{orderId}/invoice/pdf` | Trả file PDF (`Blob`, `application/pdf`). Chưa phát hành trả `404/409 ORDER_INVOICE_NOT_READY`. |
 

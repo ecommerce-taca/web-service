@@ -52,7 +52,12 @@ export function useCart() {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
     onError: (err) => {
-      if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
+      if (
+        err?.code === 'CART_VERSION_CONFLICT' ||
+        err?.code === 'CART_ITEM_NOT_FOUND' ||
+        err?.status === 409 ||
+        err?.status === 404
+      ) {
         queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
       }
     },
@@ -64,7 +69,12 @@ export function useCart() {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
     onError: (err) => {
-      if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
+      if (
+        err?.code === 'CART_VERSION_CONFLICT' ||
+        err?.code === 'CART_ITEM_NOT_FOUND' ||
+        err?.status === 409 ||
+        err?.status === 404
+      ) {
         queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
       }
     },

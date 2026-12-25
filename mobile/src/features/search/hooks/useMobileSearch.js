@@ -51,7 +51,12 @@ export function useMobileSearch() {
     queryFn: () => catalogApi.getCategories(),
   });
 
-  const { data: suggestions } = useQuery({
+  const {
+    data: suggestions,
+    isLoading: isSuggestionsLoading,
+    isError: isSuggestionsError,
+    refetch: refetchSuggestions,
+  } = useQuery({
     queryKey: ['search', 'suggest', debouncedKeyword],
     queryFn: ({ signal }) =>
       catalogApi.getSearchSuggestions(debouncedKeyword, { signal }),
@@ -219,6 +224,9 @@ export function useMobileSearch() {
     recentSearches,
     setRecentSearches,
     suggestions,
+    isSuggestionsLoading,
+    isSuggestionsError,
+    refetchSuggestions,
     activeFilterCount,
     executeSearch,
     handleSelectCategory,

@@ -22,12 +22,14 @@
         "count": 124,
         "distribution": { "5": 100, "4": 15, "3": 5, "2": 2, "1": 2 }
       },
-      "items": [
+      "reviews": [
         {
           "review_id": "019363f2-7c00-7000-8000-000000000101",
           "product_id": "prd-01912f31",
           "order_id": "ord-01912f31",
-          "author_display": "Nguyễn V***",
+          "author": {
+            "display_name": "Nguyễn V***"
+          },
           "rating": 5,
           "comment": "Sản phẩm đúng mô tả, giao hàng nhanh.",
           "media": [],

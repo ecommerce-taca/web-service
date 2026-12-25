@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, ChevronLeft, Star } from 'lucide-react-native';
-import { Button } from '../../src/components/ui';
+import { Button, ErrorState } from '../../src/components/ui';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { REVIEW_COMMENT_MAX_LENGTH } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
@@ -79,8 +79,36 @@ export default function WriteReviewScreen() {
     submitMutation.mutate();
   };
 
+  if (!orderId || !productId || !skuId) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Viết đánh giá sản phẩm
+          </Text>
+          <View className="w-11" />
+        </View>
+        <ErrorState
+          title="Thiếu thông tin đánh giá"
+          message="Vui lòng mở trang đánh giá từ mục Chi tiết đơn hàng đã giao thành công."
+          retryLabel="Xem đơn hàng"
+          onRetry={() => router.replace('/(tabs)/orders')}
+        />
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
           onPress={() => router.back()}
@@ -99,7 +127,7 @@ export default function WriteReviewScreen() {
 
       <KeyboardAvoidingView
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           className="flex-1"
@@ -198,6 +226,7 @@ export default function WriteReviewScreen() {
                     setComment(val.slice(0, REVIEW_COMMENT_MAX_LENGTH))
                   }
                   multiline
+                  maxLength={REVIEW_COMMENT_MAX_LENGTH}
                   numberOfLines={5}
                   textAlignVertical="top"
                   placeholder="Sản phẩm đóng gói cẩn thận, chất lượng đúng mô tả..."

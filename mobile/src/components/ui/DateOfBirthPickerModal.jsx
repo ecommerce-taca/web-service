@@ -1,15 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, X } from 'lucide-react-native';
 import { Button } from './Button';
 
 const MIN_YEAR = 1940;
 const DECADE_SHORTCUTS = [
-  { label: '2000s', year: 2000 },
-  { label: '1990s', year: 1995 },
-  { label: '1980s', year: 1985 },
-  { label: '1970s', year: 1975 },
-  { label: '1960s', year: 1965 },
+  { label: '2000s', year: 2000, min: 2000, max: 2009 },
+  { label: '1990s', year: 1995, min: 1990, max: 1999 },
+  { label: '1980s', year: 1985, min: 1980, max: 1989 },
+  { label: '1970s', year: 1975, min: 1970, max: 1979 },
+  { label: '1960s', year: 1965, min: 1960, max: 1969 },
 ];
 const ITEM_HEIGHT = 40;
 
@@ -192,7 +193,13 @@ export function DateOfBirthPickerModal({
       onRequestClose={onClose}
     >
       <View className="flex-1 justify-end bg-black/45">
-        <View className="rounded-t-2xl bg-white pb-6 pt-4">
+        <Pressable
+          className="flex-1"
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng hộp chọn ngày sinh"
+        />
+        <SafeAreaView edges={['bottom']} className="rounded-t-2xl bg-white pb-6 pt-4">
           {/* Header */}
           <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
             <View className="flex-row items-center gap-2">
@@ -227,11 +234,13 @@ export function DateOfBirthPickerModal({
             >
               {DECADE_SHORTCUTS.map((item) => {
                 const inDecade =
-                  selectedYear >= item.year - 5 && selectedYear <= item.year + 9;
+                  selectedYear >= item.min && selectedYear <= item.max;
                 return (
                   <Pressable
                     key={item.label}
                     onPress={() => handleJumpDecade(item.year)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: inDecade }}
                     className={`rounded-full border px-3 py-1.5 ${
                       inDecade
                         ? 'border-taca-buyer bg-taca-buyer-light'
@@ -262,7 +271,7 @@ export function DateOfBirthPickerModal({
             <PickerColumn
               label="Tháng"
               options={monthOptions}
-              selectedValue={selectedMonth}
+              selectedValue={effectiveMonth}
               onSelect={setSelectedMonth}
             />
             <PickerColumn
@@ -296,7 +305,7 @@ export function DateOfBirthPickerModal({
               />
             </View>
           </View>
-        </View>
+        </SafeAreaView>
       </View>
     </Modal>
   );

@@ -51,6 +51,8 @@ export function Input({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           editable={editable}
+          accessibilityLabel={rest.accessibilityLabel || label || placeholder}
+          accessibilityState={{ disabled: !editable }}
           onFocus={(e) => {
             setFocused(true);
             rest.onFocus?.(e);

@@ -21,7 +21,14 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
 
-  const { cartId, items: cartItems, isLoading: isLoadingCart } = useCart();
+  const {
+    cartId,
+    items: cartItems,
+    isLoading: isLoadingCart,
+    isError: isCartError,
+    error: cartErrorObj,
+    refetch: refetchCart,
+  } = useCart();
 
   const requestedIds = useMemo(() => {
     const raw = typeof params.itemIds === 'string' ? params.itemIds : '';
@@ -299,6 +306,16 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       if (!shouldPreserveCheckoutIdempotencyKey(err)) {
         idempotencyRef.current = { fingerprint: '', key: '' };
       }
+      const errCode = String(
+        err?.response?.data?.error?.code || err?.response?.data?.code || err?.code || ''
+      ).toUpperCase();
+      if (
+        errCode === 'CHECKOUT_PRICE_CHANGED' ||
+        errCode === 'CHECKOUT_RESERVATION_EXPIRED' ||
+        errCode === 'CHECKOUT_QUOTE_EXPIRED'
+      ) {
+        refetchPreview();
+      }
       const fallback = getSafeErrorMessage(
         err,
         'Không thể đặt hàng lúc này. Vui lòng kiểm tra thông tin và thử lại.'
@@ -437,6 +454,9 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   return {
     isLoadingCart,
+    isCartError,
+    cartErrorObj,
+    refetchCart,
     isLoadingAddresses,
     isAddressesError,
     addressesErrorObj,

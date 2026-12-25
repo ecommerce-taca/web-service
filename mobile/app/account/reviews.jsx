@@ -195,7 +195,15 @@ export default function MyReviewsScreen() {
                 className="rounded-card border border-taca-border bg-white p-4"
               >
                 <View className="flex-row items-start justify-between gap-2">
-                  <View className="flex-1">
+                  <Pressable
+                    disabled={!review.product_id}
+                    onPress={() =>
+                      review.product_id && router.push(`/product/${review.product_id}`)
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem sản phẩm ${review.product_name || 'đã mua'}`}
+                    className="flex-1"
+                  >
                     <Text
                       numberOfLines={2}
                       className="text-sm font-bold text-taca-text-main"
@@ -207,7 +215,7 @@ export default function MyReviewsScreen() {
                         Phân loại: {review.variant_label}
                       </Text>
                     ) : null}
-                  </View>
+                  </Pressable>
 
                   <View className="flex-row items-center gap-1">
                     {canEdit ? (
@@ -270,10 +278,16 @@ export default function MyReviewsScreen() {
         onRequestClose={() => setEditingReview(null)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           className="flex-1 justify-end bg-black/40"
         >
-          <View className="rounded-t-2xl bg-white px-4 pb-8 pt-4">
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Đóng hộp chỉnh sửa đánh giá"
+            onPress={() => setEditingReview(null)}
+          />
+          <SafeAreaView edges={['bottom']} className="rounded-t-2xl bg-white px-4 pb-6 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Chỉnh sửa đánh giá
@@ -356,7 +370,7 @@ export default function MyReviewsScreen() {
                 }
               />
             </View>
-          </View>
+          </SafeAreaView>
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>

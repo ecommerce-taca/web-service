@@ -47,8 +47,10 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
+      hitSlop={size === 'sm' ? { top: 4, bottom: 4, left: 4, right: 4 } : undefined}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={`flex-row items-center justify-center ${VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary} ${SIZE_CLASSES[size] || SIZE_CLASSES.md} ${isDisabled ? 'opacity-50' : ''} ${className}`}
     >
       {loading ? (

@@ -106,10 +106,25 @@ export default function HomeScreen() {
           <BrandLogo height={24} />
 
           <View className="flex-row items-center gap-2">
-            <View className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-2.5 py-1.5">
+            <Pressable
+              onPress={() =>
+                requireAuth(
+                  () => router.push('/account/addresses'),
+                  {
+                    heading: 'Đăng nhập để quản lý địa chỉ',
+                    title: 'Sổ địa chỉ nhận hàng',
+                    subtitle: 'Thiết lập địa chỉ giao hàng mặc định trên toàn quốc',
+                  }
+                )
+              }
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Sổ địa chỉ giao hàng"
+              className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-2.5 py-1.5"
+            >
               <MapPin size={13} color="#0068A0" />
-              <Text className="text-[11px] font-bold text-taca-buyer">TP.HCM</Text>
-            </View>
+              <Text className="text-[11px] font-bold text-taca-buyer">Toàn quốc</Text>
+            </Pressable>
 
             <Pressable
               onPress={handleOpenChat}
@@ -181,17 +196,24 @@ export default function HomeScreen() {
         {/* Hero Banner */}
         <View className="mb-4 flex-row items-center justify-between rounded-panel bg-taca-buyer p-4">
           <View className="flex-1 pr-3">
-            <Badge label="SIÊU SALE 12.12" variant="sale" className="bg-taca-sale" />
+            <Badge
+              label="ƯU ĐÃI NỔI BẬT"
+              variant="sale"
+              className="bg-taca-sale"
+              textClassName="text-white"
+            />
             <Text className="mt-2 text-base font-bold text-white">
-              Giảm đến 40% Đồ Công Nghệ
+              Khám phá ưu đãi hôm nay
             </Text>
             <Text className="mt-0.5 text-xs text-sky-100">
-              Freeship 0đ · Áp thêm Voucher 150K
+              Săn mã giảm giá & sản phẩm chính hãng
             </Text>
           </View>
           <Pressable
             onPress={() => router.push('/(tabs)/deals')}
-            className="h-10 items-center justify-center rounded-control bg-white px-3.5"
+            accessibilityRole="button"
+            accessibilityLabel="Xem ưu đãi hôm nay"
+            className="h-11 items-center justify-center rounded-control bg-white px-3.5"
           >
             <Text className="text-xs font-bold text-taca-buyer">Săn ngay</Text>
           </Pressable>

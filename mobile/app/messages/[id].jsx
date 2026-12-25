@@ -651,6 +651,13 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                 </View>
               ) : null
             }
+            ListEmptyComponent={
+              <View className="items-center justify-center py-12">
+                <Text className="text-center text-xs leading-5 text-taca-text-muted">
+                  Chưa có tin nhắn nào trong cuộc trò chuyện này.{'\n'}Hãy gửi lời chào đến cửa hàng để bắt đầu!
+                </Text>
+              </View>
+            }
             ListFooterComponent={
               otherTyping ? (
                 <Text className="mt-1 text-xs italic text-taca-text-muted">
@@ -708,7 +715,13 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                                 String(att.content_type || '').startsWith('image/') ? (
                                   <Pressable
                                     key={att.attachment_id}
-                                    onPress={() => att.url && Linking.openURL(att.url)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Mở hình ảnh đính kèm"
+                                    onPress={() => {
+                                      if (att.url && /^https?:\/\//i.test(String(att.url))) {
+                                        Linking.openURL(att.url);
+                                      }
+                                    }}
                                   >
                                     <Image
                                       source={{ uri: att.url }}
@@ -719,7 +732,13 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                                 ) : (
                                   <Pressable
                                     key={att.attachment_id}
-                                    onPress={() => att.url && Linking.openURL(att.url)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Mở tệp đính kèm"
+                                    onPress={() => {
+                                      if (att.url && /^https?:\/\//i.test(String(att.url))) {
+                                        Linking.openURL(att.url);
+                                      }
+                                    }}
                                     className="flex-row items-center gap-1.5 rounded-lg bg-black/10 px-2.5 py-1.5"
                                   >
                                     <FileText size={14} color={isMine ? '#FFFFFF' : '#334155'} />

@@ -163,7 +163,7 @@ export default function VnpayPaymentScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-4">
         <View className="flex-row items-center gap-2">
           <CreditCard size={19} color="#0068A0" />

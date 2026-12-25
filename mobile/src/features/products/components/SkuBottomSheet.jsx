@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image } from 'expo-image';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Minus, Plus, ShoppingBag, X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
 import { formatPriceVnd } from '../../../lib/format';
@@ -458,7 +459,10 @@ export function SkuBottomSheet({
           </ScrollView>
 
           {/* Confirm CTA */}
-          <View className="border-t border-taca-border bg-white px-5 pb-6 pt-3">
+          <SafeAreaView
+            edges={['bottom']}
+            className="border-t border-taca-border bg-white px-5 pb-4 pt-3"
+          >
             <Button
               title={
                 isOutOfStock
@@ -470,7 +474,7 @@ export function SkuBottomSheet({
               disabled={isOutOfStock}
               onPress={handleConfirm}
             />
-          </View>
+          </SafeAreaView>
         </View>
       </View>
     </Modal>

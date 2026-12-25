@@ -27,6 +27,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  ErrorState,
   LoadingState,
 } from '../src/components/ui';
 import { useMobileCheckout } from '../src/features/orders/hooks/useMobileCheckout';
@@ -48,6 +49,9 @@ export default function CheckoutScreen() {
 function CheckoutScreenContent({ userScopeKey }) {
   const {
     isLoadingCart,
+    isCartError,
+    cartErrorObj,
+    refetchCart,
     isLoadingAddresses,
     isAddressesError,
     addressesErrorObj,
@@ -123,9 +127,39 @@ function CheckoutScreenContent({ userScopeKey }) {
     );
   }
 
+  if (isCartError) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
+        <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="flex-1 text-center text-base font-bold text-taca-text-main">
+            Thanh toán
+          </Text>
+          <View className="w-11" />
+        </View>
+        <ErrorState
+          title="Không thể tải giỏ hàng để thanh toán"
+          message={getSafeErrorMessage(
+            cartErrorObj,
+            'Kết nối máy chủ giỏ hàng thất bại. Vui lòng thử lại.'
+          )}
+          onRetry={refetchCart}
+        />
+      </SafeAreaView>
+    );
+  }
+
   if (checkoutItems.length === 0) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => router.back()}
@@ -153,7 +187,7 @@ function CheckoutScreenContent({ userScopeKey }) {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
@@ -553,7 +587,13 @@ function CheckoutScreenContent({ userScopeKey }) {
         onRequestClose={() => setAddressModalVisible(false)}
       >
         <View className="flex-1 justify-end bg-black/40">
-          <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-4">
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Đóng hộp chọn địa chỉ"
+            onPress={() => setAddressModalVisible(false)}
+          />
+          <SafeAreaView edges={['bottom']} className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Chọn địa chỉ nhận hàng
@@ -604,7 +644,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                 }}
               />
             </ScrollView>
-          </View>
+          </SafeAreaView>
         </View>
       </Modal>
 
@@ -615,8 +655,17 @@ function CheckoutScreenContent({ userScopeKey }) {
         transparent
         onRequestClose={() => setVoucherModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/40">
-          <View className="max-h-[78%] rounded-t-2xl bg-white pb-6 pt-4">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          className="flex-1 justify-end bg-black/40"
+        >
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Đóng hộp chọn voucher"
+            onPress={() => setVoucherModalVisible(false)}
+          />
+          <SafeAreaView edges={['bottom']} className="max-h-[78%] rounded-t-2xl bg-white pb-6 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
               <View>
                 <Text className="text-base font-bold text-taca-text-main">
@@ -764,8 +813,8 @@ function CheckoutScreenContent({ userScopeKey }) {
                 }}
               />
             </View>
-          </View>
-        </View>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
