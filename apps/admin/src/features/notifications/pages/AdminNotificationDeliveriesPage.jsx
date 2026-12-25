@@ -20,15 +20,32 @@ const CHANNEL_LABELS = {
 };
 
 const TEMPLATE_LABELS = {
+  'order-created-v1': 'Đơn hàng mới tạo',
   'order-confirmed-v1': 'Xác nhận đơn hàng',
   'order-paid-v1': 'Đơn hàng đã thanh toán',
   'order-cancelled-v1': 'Hủy đơn hàng',
   'payment-succeeded-v1': 'Thanh toán thành công',
   'payment-failed-v1': 'Thanh toán thất bại',
+  'refund-succeeded-v1': 'Hoàn tiền thành công',
+  'shipment-shipped-v1': 'Đã bàn giao vận chuyển',
   'shipment-delivered-v1': 'Giao hàng thành công',
   'shipment-failed-v1': 'Giao hàng thất bại',
+  'kyc-approved-v1': 'Phê duyệt hồ sơ KYC',
+  'kyc-rejected-v1': 'Từ chối / Yêu cầu bổ sung KYC',
   'payout-succeeded-v1': 'Giải ngân cho shop thành công',
   'payout-failed-v1': 'Giải ngân cho shop thất bại',
+  'review-created-v1': 'Đánh giá sản phẩm mới',
+  'message-received-v1': 'Tin nhắn mới',
+  'signin-alert-v1': 'Cảnh báo đăng nhập mới',
+};
+
+const PROVIDER_STATUS_LABELS = {
+  delivered: 'Đã giao tới nhà cung cấp',
+  sent: 'Đã gửi',
+  sending: 'Đang gửi',
+  queued: 'Trong hàng đợi',
+  failed: 'Thất bại',
+  bounced: 'Email bị trả lại',
 };
 
 export default function AdminNotificationDeliveriesPage() {
@@ -39,12 +56,25 @@ export default function AdminNotificationDeliveriesPage() {
 
   const [status, setStatus] = useState('ALL');
   const [channel, setChannel] = useState('ALL');
-  const [template, setTemplate] = useState('');
+  const [templateInput, setTemplateInput] = useState('');
+  const [debouncedTemplate, setDebouncedTemplate] = useState('');
+  const [recipientHashInput, setRecipientHashInput] = useState('');
+  const [debouncedRecipientHash, setDebouncedRecipientHash] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef(null);
   const isFetchingRef = useRef(false);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedTemplate(templateInput.trim());
+      setDebouncedRecipientHash(recipientHashInput.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [templateInput, recipientHashInput]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -70,7 +100,10 @@ export default function AdminNotificationDeliveriesPage() {
         size: 20,
         status,
         channel,
-        template: template.trim() || undefined,
+        template: debouncedTemplate || undefined,
+        recipient_hash: debouncedRecipientHash || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
         signal: controller.signal,
       });
       if (!isMountedRef.current || reqId !== requestSeqRef.current) return;
@@ -88,7 +121,7 @@ export default function AdminNotificationDeliveriesPage() {
         }
       }
     }
-  }, [page, status, channel, template]);
+  }, [page, status, channel, debouncedTemplate, debouncedRecipientHash, fromDate, toDate]);
 
   const handleRetry = useCallback((e) => {
     e?.stopPropagation?.();
@@ -151,19 +184,53 @@ export default function AdminNotificationDeliveriesPage() {
           <option value="IN_APP">Trong ứng dụng</option>
         </select>
 
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-[180px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
-            value={template}
+            value={templateInput}
             onChange={(e) => {
-              setTemplate(e.target.value);
+              setTemplateInput(e.target.value);
               setPage(1);
             }}
-            placeholder="Tìm theo loại thông báo..."
+            placeholder="Mã mẫu chính xác (VD: order-confirmed-v1)..."
             className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-slate-800"
           />
         </div>
+
+        <input
+          type="text"
+          value={recipientHashInput}
+          onChange={(e) => {
+            setRecipientHashInput(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Mã hash người nhận..."
+          aria-label="Lọc theo mã hash người nhận"
+          className="px-3 py-2 border border-slate-300 rounded-xl text-slate-800 min-w-[160px]"
+        />
+
+        <input
+          type="date"
+          value={fromDate}
+          onChange={(e) => {
+            setFromDate(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Từ ngày"
+          className="px-3 py-2 border border-slate-300 rounded-xl text-slate-800"
+        />
+
+        <input
+          type="date"
+          value={toDate}
+          onChange={(e) => {
+            setToDate(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Đến ngày"
+          className="px-3 py-2 border border-slate-300 rounded-xl text-slate-800"
+        />
       </div>
 
       {error && (
@@ -201,6 +268,7 @@ export default function AdminNotificationDeliveriesPage() {
                   <th className="py-3 px-4">Kênh gửi</th>
                   <th className="py-3 px-4">Người nhận</th>
                   <th className="py-3 px-4">Trạng thái</th>
+                  <th className="py-3 px-4">Nhà cung cấp</th>
                   <th className="py-3 px-4">Số lần thử</th>
                   <th className="py-3 px-4">Thời gian gửi</th>
                 </tr>
@@ -208,6 +276,7 @@ export default function AdminNotificationDeliveriesPage() {
               <tbody className="divide-y divide-slate-100">
                 {deliveries.map((d) => {
                   const st = STATUS_META[d.status] || { label: d.status, cls: 'bg-slate-100 text-slate-700' };
+                  const providerStatusKey = String(d.provider_status || '').toLowerCase();
                   return (
                     <tr key={d.notification_id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-semibold text-slate-800">
@@ -224,6 +293,9 @@ export default function AdminNotificationDeliveriesPage() {
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}`}>
                           {st.label}
                         </span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {PROVIDER_STATUS_LABELS[providerStatusKey] || d.provider_status || '—'}
                       </td>
                       <td className="py-3 px-4 text-slate-700">{d.attempt_count ?? 0}</td>
                       <td className="py-3 px-4 text-slate-500">

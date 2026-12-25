@@ -33,6 +33,7 @@ export const TARGET_TYPE_VI = {
   PRODUCT: 'Sản phẩm',
   CATEGORY: 'Danh mục',
   SKU: 'Biến thể SKU',
+  MEDIA: 'Hình ảnh / Media',
   SHOP: 'Gian hàng',
   KYC: 'Hồ sơ KYC',
   SHOP_KYC: 'Hồ sơ KYC',

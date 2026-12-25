@@ -8,6 +8,7 @@ import searchApi from '../../features/search/services/search.api';
 import SearchSuggestDropdown from '../../features/search/components/SearchSuggestDropdown';
 import { BrandLogo, NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
+import { resolveNotificationTarget } from '../../../../../shared/utils/notification-helpers';
 import MegaMenu from './MegaMenu';
 
 const getSellerUrl = (path = '/seller') => {
@@ -145,6 +146,8 @@ const Header = () => {
         }
       } catch (err) {
         if (err?.name !== 'CanceledError' && err?.name !== 'AbortError' && err?.code !== 'ERR_CANCELED') {
+          setSuggestions({ keywords: [], brands: [], categories: [], topProducts: [] });
+          setIsSuggestOpen(false);
           console.warn('Failed to fetch search suggestions', err);
         }
       } finally {
@@ -194,25 +197,16 @@ const Header = () => {
   };
 
   const handleSelectNotification = (item) => {
-    const refType = String(item?.reference?.type || item?.category || '').toUpperCase();
-    const refId = item?.reference?.id ? String(item.reference.id) : '';
-    if (refType === 'ORDER' && refId) {
-      navigate(`/account/orders/${encodeURIComponent(refId)}`);
+    const target = resolveNotificationTarget(item, { portal: 'buyer' });
+    if (target && typeof target === 'object' && target.action === 'open_chat') {
+      window.dispatchEvent(
+        new CustomEvent('taca:buyer-chat:open', {
+          detail: { conversationId: target.conversationId || undefined },
+        })
+      );
       return;
     }
-    if (refType === 'VOUCHER') {
-      navigate('/account/vouchers');
-      return;
-    }
-    if (refType === 'REVIEW') {
-      navigate('/account/reviews');
-      return;
-    }
-    if (refType === 'SECURITY') {
-      navigate('/account');
-      return;
-    }
-    navigate('/account/orders');
+    navigate(typeof target === 'string' ? target : '/account/orders');
   };
 
   return (

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   RefreshCw,
   AlertTriangle,
@@ -18,6 +18,7 @@ import AdminPageGuide from '../../../components/common/AdminPageGuide';
 import { adminSearchApi } from '../../../services/admin-search.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 
 const REINDEX_MODES = [
   {
@@ -47,11 +48,15 @@ const QUICK_REASONS = [
 
 const REINDEX_STATE_VI = {
   IDLE: { label: 'Sẵn sàng', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  REQUESTED: { label: 'Đang chờ khởi chạy', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
   RUNNING: { label: 'Đang đồng bộ', badge: 'bg-blue-50 text-[#0A68FF] border-blue-200' },
-  COMPLETED: { label: 'Hoàn tất', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  VALIDATING: { label: 'Đang kiểm tra dữ liệu', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  SWAPPED: { label: 'Đã hoàn tất & chuyển đổi', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   CANCELLED: { label: 'Đã hủy', badge: 'bg-slate-100 text-slate-600 border-slate-200' },
   FAILED: { label: 'Gặp lỗi', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
+
+const ACTIVE_REINDEX_STATES = new Set(['REQUESTED', 'RUNNING', 'VALIDATING']);
 
 export default function AdminSearchIndexPage() {
   const { toast } = useToast();
@@ -68,22 +73,30 @@ export default function AdminSearchIndexPage() {
   const [pendingAction, setPendingAction] = useState(null); // 'REINDEX' | 'CANCEL'
   const [isMfaOpen, setIsMfaOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const statusAbortRef = useRef(null);
+  const pollAbortRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
+    statusAbortRef.current?.abort();
+    const controller = new AbortController();
+    statusAbortRef.current = controller;
     setLoading(true);
     setError('');
     try {
-      const res = await adminSearchApi.getSearchStatus();
+      const res = await adminSearchApi.getSearchStatus({}, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       const data = res?.data ?? res;
       setStatus(data);
       if (data?.mapping_version != null) {
         setMappingVersion((prev) => prev || String(data.mapping_version));
       }
     } catch (err) {
-      if (isCancellation(err)) return;
+      if (isCancellation(err) || controller.signal.aborted) return;
       setError(getSafeErrorMessage(err, 'Không thể tải trạng thái hệ thống tìm kiếm. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -91,8 +104,57 @@ export default function AdminSearchIndexPage() {
     const timer = setTimeout(() => {
       loadStatus();
     }, 0);
-    return () => clearTimeout(timer);
+    const handleLogout = () => {
+      statusAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
+      setStatus(null);
+      setActiveJob(null);
+      setError('');
+      setPendingAction(null);
+      setIsMfaOpen(false);
+    };
+    const handleLogin = () => {
+      loadStatus();
+    };
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('auth:login', handleLogin);
+    return () => {
+      clearTimeout(timer);
+      statusAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('auth:login', handleLogin);
+    };
   }, [loadStatus]);
+
+  useEffect(() => {
+    const jobId = activeJob?.job_id;
+    if (!jobId || !ACTIVE_REINDEX_STATES.has(activeJob?.state)) return undefined;
+
+    const timer = setInterval(async () => {
+      pollAbortRef.current?.abort();
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
+      try {
+        const res = await adminSearchApi.getReindexJob(jobId, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const nextJob = res?.data ?? res;
+        if (nextJob) {
+          setActiveJob(nextJob);
+          if (!ACTIVE_REINDEX_STATES.has(nextJob.state)) {
+            loadStatus();
+          }
+        }
+      } catch {
+        // Silent poll retry on transient error; user can manually refresh
+      }
+    }, 4000);
+
+    return () => {
+      clearInterval(timer);
+      pollAbortRef.current?.abort();
+    };
+  }, [activeJob?.job_id, activeJob?.state, loadStatus]);
 
   const handleRequestReindex = (e) => {
     e.preventDefault();
@@ -473,7 +535,7 @@ export default function AdminSearchIndexPage() {
                 <RefreshCw className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                 Cập nhật tiến độ
               </Button>
-              {activeJob.state === 'RUNNING' && (
+              {ACTIVE_REINDEX_STATES.has(activeJob.state) && (
                 <Button type="button" variant="danger" size="sm" onClick={handleRequestCancel}>
                   <XCircle className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                   Dừng đồng bộ
@@ -482,24 +544,37 @@ export default function AdminSearchIndexPage() {
             </div>
           </div>
 
+          {activeJob.error_code && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[12px] text-rose-700 font-medium">
+              {lookupBusinessError(activeJob.error_code)?.message ||
+                'Tiến trình đồng bộ gặp lỗi kỹ thuật. Vui lòng kiểm tra và thử chạy lại.'}
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <div className="flex justify-between text-[12px] font-semibold text-slate-600">
               <span>Tiến độ xử lý sản phẩm</span>
               <span>
                 {jobTotal > 0
                   ? `${jobProcessed.toLocaleString('vi-VN')} / ${jobTotal.toLocaleString('vi-VN')} (${jobProgressPercent}%)`
-                  : activeJob.state === 'RUNNING'
+                  : ACTIVE_REINDEX_STATES.has(activeJob.state)
                   ? 'Đang chuẩn bị và quét dữ liệu...'
                   : `${jobProcessed.toLocaleString('vi-VN')} sản phẩm`}
               </span>
             </div>
             <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-              {jobTotal > 0 ? (
+              {activeJob.state === 'FAILED' ? (
+                <div className="h-full w-full bg-rose-500" />
+              ) : activeJob.state === 'CANCELLED' ? (
+                <div className="h-full w-full bg-slate-400" />
+              ) : jobTotal > 0 ? (
                 <div
-                  className="h-full bg-[#0A68FF] transition-all duration-300"
+                  className={`h-full transition-all duration-300 ${
+                    activeJob.state === 'SWAPPED' ? 'bg-emerald-500' : 'bg-[#0A68FF]'
+                  }`}
                   style={{ width: `${jobProgressPercent}%` }}
                 />
-              ) : activeJob.state === 'RUNNING' ? (
+              ) : ACTIVE_REINDEX_STATES.has(activeJob.state) ? (
                 <div className="h-full w-1/3 bg-[#0A68FF] rounded-full animate-pulse" />
               ) : (
                 <div className="h-full w-full bg-emerald-500" />

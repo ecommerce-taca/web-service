@@ -1,7 +1,16 @@
 import PropTypes from 'prop-types';
 import { Flame, Zap, Sparkles, ArrowUp, ArrowDown, Star } from 'lucide-react';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
-const SORT_OPTIONS = [
+const LIVE_SORT_OPTIONS = [
+  { id: 'relevance', label: 'Liên quan', icon: Flame },
+  { id: 'newest', label: 'Mới nhất', icon: Sparkles },
+  { id: 'rating_desc', label: 'Đánh giá cao', icon: Star },
+  { id: 'price-asc', label: 'Giá thấp đến cao', icon: ArrowUp },
+  { id: 'price-desc', label: 'Giá cao đến thấp', icon: ArrowDown },
+];
+
+const MOCK_SORT_OPTIONS = [
   { id: 'popular', label: 'Phổ biến', icon: Flame },
   { id: 'sales', label: 'Bán chạy', icon: Zap },
   { id: 'newest', label: 'Mới nhất', icon: Sparkles },
@@ -11,6 +20,12 @@ const SORT_OPTIONS = [
 ];
 
 const SortBar = ({ currentSort = 'popular', onSortChange, totalCount = 0 }) => {
+  const isMock = isMockMode();
+  const sortOptions = isMock ? MOCK_SORT_OPTIONS : LIVE_SORT_OPTIONS;
+  const normalizedCurrentSort =
+    !isMock && (currentSort === 'popular' || currentSort === 'sales')
+      ? 'relevance'
+      : currentSort;
   return (
     <div className="bg-white rounded-[12px] p-3 border border-taca-border mb-4 sm:mb-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
@@ -18,8 +33,8 @@ const SortBar = ({ currentSort = 'popular', onSortChange, totalCount = 0 }) => {
           Ưu tiên xem:
         </span>
         <div className="flex max-w-full items-center gap-1.5 min-w-0 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {SORT_OPTIONS.map((opt) => {
-            const isActive = currentSort === opt.id;
+          {sortOptions.map((opt) => {
+            const isActive = normalizedCurrentSort === opt.id;
             const IconComponent = opt.icon;
             return (
               <button

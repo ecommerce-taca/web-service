@@ -11,6 +11,7 @@ export async function run(ctx = {}) {
 
   await ensureRoleToken(client, state, 'buyer', { allowSignup: true });
   await ensureRoleToken(client, state, 'seller', { allowSignup: true });
+  await ensureRoleToken(client, state, 'admin');
 
   let cartId = null;
   let selectedItemIds = [];
@@ -340,6 +341,26 @@ export async function run(ctx = {}) {
         sellerBlockedRes.status === 409,
         `Seller cancel đơn ${sellerOrderStatus} phải trả 409, nhận ${sellerBlockedRes.status}`
       );
+    }
+  });
+
+  await runner.test('Admin: GET /admin/orders & GET /admin/orders/{id} — kiểm tra Phase 3B read-only', async () => {
+    if (!client.getToken('admin')) skip('Chưa có token Admin');
+    const listRes = await client.get('/admin/orders', {
+      role: 'admin',
+      params: { page: 1, size: 10 },
+    });
+    if (!CONFIG.dryRun && listRes.status === 403) {
+      skip('Token Admin không có quyền SUPER_ADMIN/FINANCE_OPS/SUPPORT_VIEWER cho /admin/orders');
+    }
+    assertOk(listRes, 'GET /admin/orders');
+
+    const adminItems = Array.isArray(listRes.data) ? listRes.data : listRes.data?.items || [];
+    const targetAdminOrderId =
+      adminItems[0]?.order_id || adminItems[0]?.id || buyerOrderId || (CONFIG.dryRun ? 'ord-demo' : null);
+    if (targetAdminOrderId) {
+      const detailRes = await client.get(`/admin/orders/${targetAdminOrderId}`, { role: 'admin' });
+      assertOk(detailRes, 'GET /admin/orders/{orderId}');
     }
   });
 

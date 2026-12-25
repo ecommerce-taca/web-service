@@ -69,6 +69,7 @@ export const cartApi = {
                 product_ids: missingProductIds.slice(0, 100).join(','),
                 size: Math.min(100, missingProductIds.length),
               },
+              ...(options?.signal ? { signal: options.signal } : {}),
             });
             const catalogList = Array.isArray(catalogRes?.data)
               ? catalogRes.data
@@ -106,7 +107,6 @@ export const cartApi = {
         }
 
         saveStoredCartId(cartId);
-        saveStoredLocalCart(items);
 
         return {
           data: {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { orderApi } from '../services/order.api';
 import { shipmentApi } from '../services/shipment.api';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
   cancelOrderDetailFetch,
@@ -60,7 +61,7 @@ export function useOrderDetail({ id, toast }) {
     } catch (err) {
       if (!isCancellation(err)) {
         const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-        if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+        if (errCode === 'ORDER_VERSION_CONFLICT') {
           cancelIdempotencyKeyRef.current = createCancelAttemptKey();
           setCancelError(
             'Trạng thái đơn hàng vừa được cập nhật. Hệ thống đang đồng bộ lại phiên bản mới nhất, vui lòng kiểm tra và xác nhận lại.'
@@ -150,9 +151,38 @@ export function useOrderDetail({ id, toast }) {
     setCancelError('');
     setIsCancelModalOpen(false);
     setIsVnpayModalOpen(false);
-    fetchOrderDetail();
+
+    if (isMockMode() || typeof window === 'undefined' || localStorage.getItem('taca_access_token')) {
+      fetchOrderDetail();
+    } else {
+      setOrder(null);
+      setShipment(null);
+      setLoading(false);
+    }
+
+    const handleLogout = () => {
+      cancelOrderDetailFetch(activeDetailControllerRef);
+      setOrder(null);
+      setShipment(null);
+      setInvoice(null);
+      setError('');
+      setShipmentError('');
+      setInvoiceError('');
+      setCancelError('');
+      setIsCancelModalOpen(false);
+      setIsVnpayModalOpen(false);
+      setLoading(false);
+    };
+    const handleLogin = () => {
+      fetchOrderDetail();
+    };
+
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('auth:login', handleLogin);
     return () => {
       cancelOrderDetailFetch(activeDetailControllerRef);
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('auth:login', handleLogin);
     };
   }, [fetchOrderDetail]);
 

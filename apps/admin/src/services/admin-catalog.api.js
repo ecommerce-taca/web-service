@@ -15,7 +15,7 @@ export const adminCatalogApi = {
    * Quản trị & kiểm duyệt danh sách sản phẩm toàn sàn
    * @param {Object} params - { page, size, status, shop_id, category_id, q, updated_from, updated_to }
    */
-  getAdminProducts: async (params = {}) => {
+  getAdminProducts: async (params = {}, options = {}) => {
     const {
       page = 1,
       size = 20,
@@ -26,21 +26,20 @@ export const adminCatalogApi = {
       updated_from,
       updated_to,
     } = params;
+    const signal = options?.signal || params?.signal;
 
     if (!isMockMode()) {
-      try {
-        const query = { page, size };
-        if (status && status !== 'ALL') query.status = status;
-        if (shop_id) query.shop_id = shop_id;
-        if (category_id) query.category_id = category_id;
-        if (q && q.trim()) query.q = q.trim();
-        if (updated_from) query.updated_from = updated_from;
-        if (updated_to) query.updated_to = updated_to;
-        return await apiClient.get('/admin/catalog/products', { params: query });
-      } catch (err) {
-        console.error('API Gateway GET /admin/catalog/products failed:', err);
-        throw err;
-      }
+      const query = { page, size };
+      if (status && status !== 'ALL') query.status = status;
+      if (shop_id) query.shop_id = shop_id;
+      if (category_id) query.category_id = category_id;
+      if (q && q.trim()) query.q = q.trim();
+      if (updated_from) query.updated_from = updated_from;
+      if (updated_to) query.updated_to = updated_to;
+      return await apiClient.get('/admin/catalog/products', {
+        params: query,
+        ...(signal ? { signal } : {}),
+      });
     }
 
     await new Promise((res) => setTimeout(res, 120));

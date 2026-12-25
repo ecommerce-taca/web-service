@@ -9,6 +9,15 @@ const INITIAL_NOTIFICATION_STATE = Object.freeze({
   error: '',
 });
 
+const INITIAL_PAGINATION_STATE = Object.freeze({
+  loadingMore: false,
+  hasMore: false,
+  page: 1,
+});
+
+const PAGE_SIZE = 15;
+const UNREAD_POLL_INTERVAL_MS = 60_000;
+
 /**
  * Bộ điều phối state & vòng đời request cho Notification (tách khỏi React hook để kiểm thử trực tiếp).
  * Bảo vệ chống ghi đè state từ request cũ sau khi logout hoặc đổi tài khoản thông qua epoch + AbortController.
@@ -16,8 +25,10 @@ const INITIAL_NOTIFICATION_STATE = Object.freeze({
 export const createNotificationSessionManager = ({
   api = notificationApi,
   onStateChange = () => {},
+  onPaginationChange = () => {},
 } = {}) => {
   let state = { ...INITIAL_NOTIFICATION_STATE };
+  let pagination = { ...INITIAL_PAGINATION_STATE };
   let epoch = 0;
   let enabled = false;
   let accountScope;
@@ -31,6 +42,12 @@ export const createNotificationSessionManager = ({
     state = { ...state, ...patch };
     onStateChange(state);
     return state;
+  };
+
+  const commitPagination = (patch) => {
+    pagination = { ...pagination, ...patch };
+    onPaginationChange(pagination);
+    return pagination;
   };
 
   const abortInFlight = () => {
@@ -57,6 +74,7 @@ export const createNotificationSessionManager = ({
     accountScope = nextScope;
     pendingStateSync = false;
     pendingUnreadFetch = false;
+    commitPagination({ ...INITIAL_PAGINATION_STATE });
     commit({ ...INITIAL_NOTIFICATION_STATE });
   };
 
@@ -71,6 +89,7 @@ export const createNotificationSessionManager = ({
       enabled = normalizedEnabled;
       accountScope = accountKey;
       state = { ...INITIAL_NOTIFICATION_STATE };
+      pagination = { ...INITIAL_PAGINATION_STATE };
       pendingStateSync = true;
       pendingUnreadFetch = normalizedEnabled;
       return true;
@@ -113,6 +132,7 @@ export const createNotificationSessionManager = ({
 
     if (shouldCommitReset) {
       onStateChange(state);
+      onPaginationChange(pagination);
     }
     if (shouldFetch) {
       fetchUnreadCount();
@@ -134,13 +154,22 @@ export const createNotificationSessionManager = ({
 
     commit({ loading: true, error: '' });
     try {
-      const res = await api.getNotifications({ page: 1, size: 15, signal: controller.signal });
+      const res = await api.getNotifications({ page: 1, size: PAGE_SIZE, signal: controller.signal });
       if (callEpoch !== epoch || controller.signal.aborted || !enabled) return;
       const list = Array.isArray(res?.data) ? res.data : [];
-      const patch = { notifications: list, error: '' };
+      const total = Number(res?.meta?.total ?? list.length);
+      const patch = {
+        notifications: list,
+        error: '',
+      };
       if (res?.meta?.unread_count != null) {
         patch.unreadCount = Number(res.meta.unread_count) || 0;
       }
+      commitPagination({
+        page: 1,
+        hasMore: list.length >= PAGE_SIZE && list.length < total,
+        loadingMore: false,
+      });
       commit(patch);
     } catch (err) {
       if (callEpoch !== epoch || controller.signal.aborted || !enabled || isCancellation(err)) {
@@ -153,6 +182,52 @@ export const createNotificationSessionManager = ({
       }
       if (callEpoch === epoch && !controller.signal.aborted && enabled) {
         commit({ loading: false });
+      }
+    }
+  };
+
+  const loadMore = async () => {
+    if (!enabled || state.loading || pagination.loadingMore || !pagination.hasMore) return;
+    const nextPage = (pagination.page || 1) + 1;
+    const controller = new AbortController();
+    listController = controller;
+    const callEpoch = epoch;
+
+    commitPagination({ loadingMore: true });
+    commit({ error: '' });
+    try {
+      const res = await api.getNotifications({
+        page: nextPage,
+        size: PAGE_SIZE,
+        signal: controller.signal,
+      });
+      if (callEpoch !== epoch || controller.signal.aborted || !enabled) return;
+      const incoming = Array.isArray(res?.data) ? res.data : [];
+      const existingIds = new Set(state.notifications.map((n) => n.notification_id));
+      const merged = [
+        ...state.notifications,
+        ...incoming.filter((n) => !existingIds.has(n.notification_id)),
+      ];
+      const total = Number(res?.meta?.total ?? merged.length);
+      commitPagination({
+        page: nextPage,
+        hasMore: incoming.length >= PAGE_SIZE && merged.length < total,
+      });
+      commit({
+        notifications: merged,
+        error: '',
+      });
+    } catch (err) {
+      if (callEpoch !== epoch || controller.signal.aborted || !enabled || isCancellation(err)) {
+        return;
+      }
+      commit({ error: getSafeErrorMessage(err, 'Không thể tải thêm thông báo.') });
+    } finally {
+      if (listController === controller) {
+        listController = null;
+      }
+      if (callEpoch === epoch && !controller.signal.aborted && enabled) {
+        commitPagination({ loadingMore: false });
       }
     }
   };
@@ -172,9 +247,12 @@ export const createNotificationSessionManager = ({
           n.notification_id === notificationId ? { ...n, read: true } : n
         ),
         unreadCount: shouldDecrement ? Math.max(0, state.unreadCount - 1) : state.unreadCount,
+        error: '',
       });
-    } catch {
-      // Ignore transient or canceled error
+    } catch (err) {
+      if (callEpoch === epoch && !controller.signal.aborted && enabled && !isCancellation(err)) {
+        commit({ error: getSafeErrorMessage(err, 'Không thể đánh dấu đã đọc. Vui lòng thử lại.') });
+      }
     } finally {
       mutationControllers.delete(controller);
     }
@@ -186,14 +264,19 @@ export const createNotificationSessionManager = ({
     mutationControllers.add(controller);
     const callEpoch = epoch;
     try {
-      await api.markAllRead(undefined, { signal: controller.signal });
+      const res = await api.markAllRead(undefined, { signal: controller.signal });
       if (callEpoch !== epoch || controller.signal.aborted || !enabled) return;
+      const nextUnread =
+        res?.meta?.unread_count != null ? Math.max(0, Number(res.meta.unread_count) || 0) : 0;
       commit({
         notifications: state.notifications.map((n) => ({ ...n, read: true })),
-        unreadCount: 0,
+        unreadCount: nextUnread,
+        error: '',
       });
-    } catch {
-      // Ignore transient or canceled error
+    } catch (err) {
+      if (callEpoch === epoch && !controller.signal.aborted && enabled && !isCancellation(err)) {
+        commit({ error: getSafeErrorMessage(err, 'Không thể đánh dấu đọc tất cả. Vui lòng thử lại.') });
+      }
     } finally {
       mutationControllers.delete(controller);
     }
@@ -214,6 +297,7 @@ export const createNotificationSessionManager = ({
 
   return {
     getState: () => state,
+    getPagination: () => pagination,
     isEnabled: () => enabled,
     abortInFlight,
     prepareTransition,
@@ -222,6 +306,7 @@ export const createNotificationSessionManager = ({
     syncSession,
     fetchUnreadCount,
     fetchList,
+    loadMore,
     markRead,
     markAllRead,
     dispose,
@@ -236,11 +321,21 @@ export const bindNotificationEffect = ({
   enabled,
   accountKey,
   win = typeof window !== 'undefined' ? window : null,
+  doc = typeof document !== 'undefined' ? document : null,
 }) => {
   manager.prepareTransition({ enabled, accountKey });
   const timer = setTimeout(() => {
     manager.flushTransition();
   }, 0);
+
+  const pollTimer = enabled
+    ? setInterval(() => {
+        if (doc?.hidden) return;
+        if (manager.isEnabled()) {
+          manager.fetchUnreadCount();
+        }
+      }, UNREAD_POLL_INTERVAL_MS)
+    : null;
 
   const handleAuthLogout = () => {
     manager.resetSession({ nextEnabled: false });
@@ -276,6 +371,7 @@ export const bindNotificationEffect = ({
 
   return () => {
     clearTimeout(timer);
+    if (pollTimer) clearInterval(pollTimer);
     manager.abortInFlight();
     if (win && typeof win.removeEventListener === 'function') {
       win.removeEventListener('auth:logout', handleAuthLogout);
@@ -287,12 +383,14 @@ export const bindNotificationEffect = ({
 
 export const useNotifications = (enabled = false, accountKey = undefined) => {
   const [state, setState] = useState(INITIAL_NOTIFICATION_STATE);
+  const [pagination, setPagination] = useState(INITIAL_PAGINATION_STATE);
   const managerRef = useRef(null);
 
   useEffect(() => {
     if (!managerRef.current) {
       managerRef.current = createNotificationSessionManager({
         onStateChange: setState,
+        onPaginationChange: setPagination,
       });
     }
     return bindNotificationEffect({
@@ -312,6 +410,10 @@ export const useNotifications = (enabled = false, accountKey = undefined) => {
     return managerRef.current?.fetchList();
   }, []);
 
+  const loadMore = useCallback(() => {
+    return managerRef.current?.loadMore();
+  }, []);
+
   const markRead = useCallback((notificationId) => {
     return managerRef.current?.markRead(notificationId);
   }, []);
@@ -326,9 +428,12 @@ export const useNotifications = (enabled = false, accountKey = undefined) => {
     notifications: isEnabled ? state.notifications : [],
     unreadCount: isEnabled ? state.unreadCount : 0,
     loading: isEnabled ? state.loading : false,
+    loadingMore: isEnabled ? pagination.loadingMore : false,
+    hasMore: isEnabled ? pagination.hasMore : false,
     error: isEnabled ? state.error : '',
     onOpen: fetchList,
     onRetry: fetchList,
+    onLoadMore: loadMore,
     onMarkRead: markRead,
     onMarkAllRead: markAllRead,
   };

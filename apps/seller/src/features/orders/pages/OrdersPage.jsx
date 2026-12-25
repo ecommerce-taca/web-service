@@ -509,7 +509,7 @@ export default function OrdersPage() {
         setPage={setPage}
         size={size}
         setSize={setSize}
-        onRetry={fetchOrders}
+        onRetry={() => fetchOrders({ refreshCounts: true })}
         onViewDetail={setSelectedOrderDetail}
         onAcceptSingle={handleAcceptSingleOrder}
         onPrepareShipment={setSelectedOrderShipment}

@@ -77,8 +77,26 @@ export function SkuBottomSheet({
 
   if (!product) return null;
 
-  const attributeGroups = product.attributeDefinitions || [];
+  const rawAttributeGroups = product.attributeDefinitions || [];
   const skus = product.skus || [];
+  const skuAttrKeys = new Set();
+  for (const sku of skus) {
+    if (sku?.attributes && typeof sku.attributes === 'object') {
+      for (const k of Object.keys(sku.attributes)) {
+        skuAttrKeys.add(String(k).toLowerCase());
+      }
+    }
+  }
+  const attributeGroups =
+    skus.length > 0 && skuAttrKeys.size > 0
+      ? rawAttributeGroups.filter((g) => {
+          const k = String(g?.key || '').toLowerCase();
+          const n = String(g?.name || '').toLowerCase();
+          return (k && skuAttrKeys.has(k)) || (n && skuAttrKeys.has(n));
+        })
+      : skus.length > 0
+        ? []
+        : rawAttributeGroups;
   const matchedSku = findMatchingSku(skus, selectedAttrs);
 
   const displayPrice = matchedSku?.price ?? product.price;

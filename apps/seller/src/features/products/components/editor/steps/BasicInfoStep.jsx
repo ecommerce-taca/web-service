@@ -514,7 +514,7 @@ export default function BasicInfoStep({
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={onUploadImage}
                 className="hidden"
               />
@@ -526,7 +526,7 @@ export default function BasicInfoStep({
                 <>
                   <Camera className="w-6 h-6 text-slate-400 mb-1" aria-hidden="true" />
                   <span className="text-[11px] font-bold text-slate-700">Tải ảnh lên</span>
-                  <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP</span>
+                  <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WebP · ≤20MB</span>
                 </>
               )}
             </div>

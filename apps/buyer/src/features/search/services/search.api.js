@@ -34,6 +34,7 @@ export const searchApi = {
         // BE trả mảng Suggestion[]: [{ text, type: 'QUERY'|'PRODUCT'|'BRAND', product_id? }]
         if (Array.isArray(unwrapped)) {
           const keywords = [];
+          const brands = [];
           const categories = [];
           const topProducts = [];
           const idsToResolve = [];
@@ -53,11 +54,8 @@ export const searchApi = {
                 price: rawPrice,
                 thumbnail: isHttpUrl ? rawThumb : '',
               });
-            } else if (type === 'CATEGORY') {
-              categories.push({
-                id: item.category_id || item.slug || item.text,
-                name: item.text || '',
-              });
+            } else if (type === 'BRAND' && item.text) {
+              brands.push(item.text);
             } else if (item.text) {
               keywords.push(item.text);
             }
@@ -109,11 +107,17 @@ export const searchApi = {
             }
           }
 
-          return createResponseEnvelope({ keywords, categories, topProducts });
+          return createResponseEnvelope({
+            keywords: Array.from(new Set(keywords)).slice(0, 6),
+            brands: Array.from(new Set(brands)).slice(0, 5),
+            categories,
+            topProducts: topProducts.slice(0, 5),
+          });
         }
 
         return createResponseEnvelope({
           keywords: unwrapped?.keywords || [],
+          brands: unwrapped?.brands || [],
           categories: unwrapped?.categories || [],
           topProducts: unwrapped?.topProducts || []
         });

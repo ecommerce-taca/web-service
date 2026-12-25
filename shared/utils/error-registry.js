@@ -527,6 +527,10 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     requiresAuth: true,
     retryable: false,
   }),
+  ORDER_FORBIDDEN: createEntry('Bạn không có quyền xem hoặc thao tác trên đơn hàng này.', {
+    category: 'permission',
+    retryable: false,
+  }),
   ORDER_NOT_FOUND: createEntry('Không tìm thấy đơn hàng yêu cầu.', {
     category: 'business',
     retryable: false,
@@ -787,7 +791,20 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     retryable: false,
   }),
 
-  // PRODUCT (docs/api/error-handling.md, docs/audit/product-catalog, admin-catalog.api.js)
+  // PRODUCT & CATEGORY (ecommerce-taca/Product-Catalog-Service@develop)
+  PRODUCT_INVALID_INPUT: createEntry('Thông tin sản phẩm hoặc tham số truy vấn không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để thực hiện thao tác với sản phẩm.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  PRODUCT_FORBIDDEN: createEntry('Bạn không có quyền thao tác với sản phẩm hoặc danh mục này.', {
+    category: 'permission',
+    retryable: false,
+  }),
   PRODUCT_NOT_FOUND: createEntry('Sản phẩm không tồn tại hoặc đã bị xóa.', {
     category: 'business',
     retryable: false,
@@ -796,9 +813,317 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
+  PRODUCT_STATE_INVALID: createEntry('Trạng thái sản phẩm hiện tại không cho phép thực hiện thao tác này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
   PRODUCT_INVALID_STATUS: createEntry('Trạng thái sản phẩm không hợp lệ.', {
     category: 'validation',
     retryable: false,
+  }),
+  PRODUCT_VERSION_CONFLICT: createEntry('Sản phẩm vừa được cập nhật ở phiên khác. Vui lòng tải lại phiên bản mới nhất.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  PRODUCT_SLUG_CONFLICT: createEntry('Đường dẫn (slug) sản phẩm đã tồn tại trong gian hàng. Vui lòng chọn tên hoặc đường dẫn khác.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PRODUCT_ARCHIVED: createEntry('Sản phẩm đã được lưu trữ vĩnh viễn và không thể chỉnh sửa hoặc đăng bán lại.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PRODUCT_BLOCKED: createEntry('Sản phẩm đang bị khóa bởi quản trị viên, không thể chỉnh sửa hoặc tự mở bán.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  PRODUCT_KYC_REQUIRED: createEntry('Gian hàng cần hoàn tất và được phê duyệt KYC trước khi đăng bán sản phẩm.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PRODUCT_SHOP_SUSPENDED: createEntry('Gian hàng đang tạm ngưng hoạt động, không thể đăng bán hoặc cập nhật sản phẩm.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  PRODUCT_CATEGORY_INVALID: createEntry('Danh mục đã chọn không hợp lệ hoặc đã ngừng hoạt động.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_CATEGORY_REQUIRED: createEntry('Vui lòng chọn danh mục chính hợp lệ cho sản phẩm trước khi đăng bán.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  CATEGORY_NOT_FOUND: createEntry('Không tìm thấy danh mục sản phẩm yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  CATEGORY_SLUG_CONFLICT: createEntry('Đường dẫn (slug) danh mục này đã tồn tại trên hệ thống.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  CATEGORY_DEPTH_EXCEEDED: createEntry('Cây danh mục vượt quá độ sâu tối đa cho phép (tối đa 5 cấp).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  CATEGORY_CYCLE_DETECTED: createEntry('Không thể chọn danh mục con làm danh mục cha (gây vòng lặp phân cấp).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  CATEGORY_HAS_CHILDREN: createEntry('Không thể lưu trữ danh mục khi vẫn còn danh mục con đang hoạt động.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  CATEGORY_HAS_PRODUCTS: createEntry('Không thể lưu trữ danh mục khi vẫn còn sản phẩm đang gắn vào danh mục này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  CATEGORY_ARCHIVED: createEntry('Danh mục này đã được lưu trữ nên không thể chỉnh sửa.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PRODUCT_ATTRIBUTE_INVALID: createEntry('Thuộc tính hoặc giá trị phân loại sản phẩm không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_SKU_DUPLICATE: createEntry('Mã SKU hoặc tổ hợp biến thể bị trùng lặp. Vui lòng kiểm tra lại.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  PRODUCT_SKU_REQUIRED: createEntry('Sản phẩm phải có ít nhất một biến thể SKU đang hoạt động để đăng bán.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_SKU_INVALID: createEntry('Thông tin biến thể SKU không hợp lệ. Vui lòng kiểm tra lại mã SKU và giá bán.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_SKU_LIMIT_EXCEEDED: createEntry('Số lượng biến thể SKU vượt quá giới hạn cho phép của một sản phẩm.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_TITLE_REQUIRED: createEntry('Vui lòng nhập tên sản phẩm hợp lệ trước khi đăng bán.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_DESCRIPTION_INVALID: createEntry('Mô tả sản phẩm không hợp lệ hoặc chưa đạt yêu cầu độ dài.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_PRICE_INVALID: createEntry('Giá bán sản phẩm không hợp lệ. Vui lòng nhập số tiền lớn hơn 0.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_MEDIA_REQUIRED: createEntry('Sản phẩm cần có ít nhất một ảnh bìa hợp lệ (đã hoàn tất tải lên) trước khi đăng bán.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_MEDIA_INVALID: createEntry('Tệp hình ảnh/video không hợp lệ hoặc chưa vượt qua bước kiểm tra an toàn.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_MEDIA_LIMIT_EXCEEDED: createEntry('Số lượng hình ảnh/video vượt quá giới hạn cho phép cho một sản phẩm.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_EXPORT_TOO_LARGE: createEntry('Số lượng sản phẩm xuất vượt quá giới hạn 10.000 dòng. Vui lòng lọc hẹp lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_IMPORT_INVALID_FILE: createEntry('Tệp Excel nhập sản phẩm không đúng định dạng hoặc vượt quá dung lượng cho phép.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  PRODUCT_IMPORT_JOB_RUNNING: createEntry('Gian hàng đang có một tiến trình nhập sản phẩm chạy. Vui lòng đợi hoàn tất trước khi tải tệp mới.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  PRODUCT_IMPORT_JOB_NOT_FOUND: createEntry('Không tìm thấy tiến trình nhập sản phẩm yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  PRODUCT_IMPORT_SERVICE_UNAVAILABLE: createEntry('Dịch vụ nhập/xuất tệp sản phẩm tạm thời chưa sẵn sàng. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  PRODUCT_INTERNAL_ERROR: createEntry('Hệ thống danh mục sản phẩm đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // RATING & COMMENT (ecommerce-taca/rating-comment-service@develop http-exception.filter.ts)
+  REVIEW_INVALID_INPUT: createEntry('Nội dung hoặc số sao đánh giá không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  REVIEW_MEDIA_INVALID: createEntry('Hình ảnh đính kèm đánh giá không hợp lệ hoặc chưa sẵn sàng.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  REVIEW_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để gửi hoặc quản lý đánh giá.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  REVIEW_FORBIDDEN: createEntry('Bạn không có quyền xem hoặc thao tác với đánh giá này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  REVIEW_NOT_FOUND: createEntry('Không tìm thấy đánh giá yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  REVIEW_REPLY_NOT_FOUND: createEntry('Không tìm thấy phản hồi đánh giá yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  REVIEW_NOT_ELIGIBLE: createEntry('Chỉ có thể đánh giá sản phẩm sau khi đơn hàng đã được giao thành công.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REVIEW_ALREADY_EXISTS: createEntry('Bạn đã đánh giá sản phẩm này cho đơn hàng này trước đó.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REVIEW_EDIT_EXPIRED: createEntry('Đã quá thời hạn 30 ngày để chỉnh sửa đánh giá này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REVIEW_REPLY_ALREADY_EXISTS: createEntry('Đánh giá này đã có phản hồi từ người bán.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REVIEW_MEDIA_LIMIT_EXCEEDED: createEntry('Bạn chỉ có thể đính kèm tối đa 6 hình ảnh cho mỗi đánh giá.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  REVIEW_VERSION_CONFLICT: createEntry('Đánh giá vừa được cập nhật ở nơi khác. Vui lòng tải lại trước khi lưu.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  REVIEW_DEPENDENCY_UNAVAILABLE: createEntry('Hệ thống đang đồng bộ trạng thái đơn hàng đã giao. Vui lòng thử gửi đánh giá lại sau giây lát.', {
+    category: 'server',
+    retryable: true,
+  }),
+  REVIEW_INTERNAL_ERROR: createEntry('Hệ thống đánh giá đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // SEARCH & REINDEX (ecommerce-taca/search-service@main error-codes.ts & reindex/enums.ts)
+  SEARCH_INVALID_INPUT: createEntry('Tham số tìm kiếm chưa hợp lệ. Vui lòng kiểm tra lại bộ lọc hoặc từ khóa.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SEARCH_QUERY_TOO_LONG: createEntry('Từ khóa tìm kiếm quá dài (tối đa 200 ký tự). Vui lòng rút gọn từ khóa.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SEARCH_UNAVAILABLE: createEntry('Hệ thống tìm kiếm tạm thời không khả dụng. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  SEARCH_TIMEOUT: createEntry('Tìm kiếm mất quá nhiều thời gian phản hồi. Vui lòng thử lại.', {
+    category: 'timeout',
+    retryable: true,
+  }),
+  SEARCH_INDEX_NOT_READY: createEntry('Dữ liệu tìm kiếm đang được khởi tạo. Vui lòng thử lại sau ít phút.', {
+    category: 'server',
+    retryable: true,
+  }),
+  SEARCH_ADMIN_FORBIDDEN: createEntry('Bạn không có quyền quản trị tìm kiếm hoặc thiếu xác thực 2FA Step-Up.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  SEARCH_REINDEX_CONFLICT: createEntry('Đang có một tiến trình đồng bộ chỉ mục tìm kiếm khác chạy. Vui lòng chờ hoàn tất.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  SEARCH_REINDEX_NOT_FOUND: createEntry('Không tìm thấy tiến trình đồng bộ tìm kiếm yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SEARCH_EVENT_INVALID: createEntry('Sự kiện đồng bộ tìm kiếm không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  SEARCH_EVENT_VERSION_OLD: createEntry('Sự kiện đồng bộ cũ đã được hệ thống bỏ qua.', {
+    category: 'business',
+    retryable: false,
+  }),
+  SEARCH_INTERNAL_ERROR: createEntry('Hệ thống tìm kiếm đang bận. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  REINDEX_GATE_COUNT_MISMATCH: createEntry('Kiểm tra sau đồng bộ thất bại: số lượng sản phẩm trên chỉ mục mới không khớp nguồn.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  REINDEX_GATE_VERSION_REGRESSION: createEntry('Kiểm tra sau đồng bộ thất bại: phát hiện dữ liệu chỉ mục mới cũ hơn chỉ mục hiện tại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  REINDEX_GATE_SMOKE_FAILED: createEntry('Kiểm tra truy vấn mẫu sau đồng bộ thất bại, hệ thống giữ nguyên chỉ mục hiện tại.', {
+    category: 'conflict',
+    retryable: true,
+  }),
+  REINDEX_SOURCE_UNAVAILABLE: createEntry('Nguồn dữ liệu đồng bộ tìm kiếm tạm thời không khả dụng.', {
+    category: 'server',
+    retryable: true,
+  }),
+  REINDEX_TIMEOUT: createEntry('Tiến trình đồng bộ tìm kiếm vượt quá thời gian cho phép.', {
+    category: 'timeout',
+    retryable: true,
+  }),
+  REINDEX_WORKER_ERROR: createEntry('Tiến trình đồng bộ tìm kiếm gặp lỗi nội bộ khi xử lý dữ liệu.', {
+    category: 'server',
+    retryable: true,
+  }),
+
+  // NOTIFICATION (ecommerce-taca/notification-service@develop error-code.ts)
+  NOTIFICATION_INVALID_INPUT: createEntry('Thông tin cài đặt hoặc truy vấn thông báo không hợp lệ.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  NOTIFICATION_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để xem và cài đặt thông báo.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  NOTIFICATION_FORBIDDEN: createEntry('Bạn không có quyền truy cập nhật ký hoặc thao tác thông báo này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  NOTIFICATION_NOT_FOUND: createEntry('Không tìm thấy thông báo yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  NOTIFICATION_TEMPLATE_NOT_FOUND: createEntry('Mẫu thông báo không tồn tại trong hệ thống.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  NOTIFICATION_CHANNEL_DISABLED: createEntry('Kênh nhận thông báo này hiện đã bị tắt.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  NOTIFICATION_PREFERENCE_LOCKED: createEntry('Không thể tắt thông báo bảo mật bắt buộc.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  NOTIFICATION_PROVIDER_UNAVAILABLE: createEntry('Nhà cung cấp gửi thông báo đang tạm thời không khả dụng.', {
+    category: 'server',
+    retryable: true,
+  }),
+  NOTIFICATION_DELIVERY_FAILED: createEntry('Gửi thông báo thất bại. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
+  NOTIFICATION_IDEMPOTENCY_CONFLICT: createEntry('Yêu cầu thông báo trùng lặp nhưng dữ liệu không khớp.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  NOTIFICATION_INTERNAL_ERROR: createEntry('Hệ thống thông báo đang bận. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
   }),
 
   // INVENTORY (apps/seller/src/features/inventory/services/seller-inventory.api.js)

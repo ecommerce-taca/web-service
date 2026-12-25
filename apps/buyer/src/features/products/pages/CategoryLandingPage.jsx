@@ -43,7 +43,7 @@ const findCategoryInTree = (nodes, slugOrId) => {
 const PRICE_MAP = {
   'under-5m': { minPrice: 0, maxPrice: 5000000 },
   '5m-15m': { minPrice: 5000000, maxPrice: 15000000 },
-  'over-15m': { minPrice: 15000000, maxPrice: 999999999 },
+  'over-15m': { minPrice: 15000000, maxPrice: undefined },
 };
 
 const USE_CASES = [
@@ -632,6 +632,7 @@ const CategoryLandingPage = () => {
                 onOfficialChange={(val) => updateParam('official', val)}
                 minRating={minRating}
                 onRatingChange={(val) => updateParam('rating', val)}
+                showUnsupportedSearchFilters={isMock}
                 onResetFilters={handleResetFilters}
               />
             </div>

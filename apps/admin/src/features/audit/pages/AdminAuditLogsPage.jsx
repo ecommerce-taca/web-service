@@ -218,6 +218,7 @@ export default function AdminAuditLogsPage() {
                   <option value="PRODUCT">Sản phẩm</option>
                   <option value="CATEGORY">Danh mục ngành hàng</option>
                   <option value="SKU">Biến thể SKU</option>
+                  <option value="MEDIA">Hình ảnh / Media</option>
                 </>
               ) : (
                 <>

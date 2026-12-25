@@ -457,7 +457,9 @@ export const catalogApi = {
     return normalizeRemoteProductDetail(payload);
   },
 
-  getProductReviews: async (productId, { rating, withMedia = false } = {}) => {
+  getProductReviews: async (productId, { rating, withMedia = false, page = 1, size = 10 } = {}) => {
+    const safePage = Math.max(1, Math.trunc(Number(page) || 1));
+    const safeSize = Math.max(1, Math.min(50, Math.trunc(Number(size) || 10)));
     if (isMockMode()) {
       await mockDelay(180);
       const exactMatches = MOCK_REVIEWS.filter(
@@ -482,10 +484,14 @@ export const catalogApi = {
               (basePool.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1)
             )
           : 0;
+      const start = (safePage - 1) * safeSize;
 
       return {
         aggregate: { avg, count },
-        reviews: filtered,
+        reviews: filtered.slice(start, start + safeSize),
+        total: filtered.length,
+        page: safePage,
+        size: safeSize,
       };
     }
 
@@ -493,7 +499,8 @@ export const catalogApi = {
       params: {
         ...(rating ? { rating: Number(rating) } : {}),
         ...(withMedia ? { with_media: true } : {}),
-        size: 10,
+        page: safePage,
+        size: safeSize,
       },
     });
     const payload = unwrapApiResponse(response);

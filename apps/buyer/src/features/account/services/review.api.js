@@ -245,39 +245,8 @@ export const reviewApi = {
         return response;
       } catch (err) {
         const errCode = String(err?.response?.data?.error?.code || err?.normalizedError?.code || '').toUpperCase();
-        if (err?.response?.status === 409 || errCode === 'REVIEW_ALREADY_EXISTS') {
-          // Đồng bộ lại local index khi đơn đã được đánh giá ở thiết bị khác (BE chưa có GET /users/me/reviews)
-          const stored = getStoredSubmittedReviews();
-          const alreadyTracked = stored.some(
-            (r) =>
-              String(r.order_id) === String(cleanPayload.order_id) &&
-              String(r.product_id) === String(productId) &&
-              (!cleanPayload.sku_id || String(r.sku_id) === String(cleanPayload.sku_id))
-          );
-          if (!alreadyTracked) {
-            saveStoredSubmittedReviews([
-              {
-                review_id: `rv-synced-${Date.now()}`,
-                user_id: currentUserId,
-                product_id: String(productId),
-                order_id: cleanPayload.order_id,
-                sku_id: String(cleanPayload.sku_id),
-                rating: cleanPayload.rating,
-                comment: cleanPayload.comment || '',
-                version: 1,
-                status: 'PUBLISHED',
-                is_verified_purchase: true,
-                created_at: new Date().toISOString(),
-                edited_at: null,
-                variant_label: reviewData.variant_label || '',
-                product_name: reviewData.product_name || 'Sản phẩm đã mua',
-                product_image: reviewData.product_image || '',
-                shop_name: reviewData.shop_name || 'Gian hàng Taca',
-                author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
-              },
-              ...stored,
-            ]);
-          }
+        // Chỉ đánh dấu đã đánh giá khi mã lỗi thực sự là REVIEW_ALREADY_EXISTS (tránh bắt nhầm 409 REVIEW_NOT_ELIGIBLE và không tạo review_id giả)
+        if (errCode === 'REVIEW_ALREADY_EXISTS') {
           err.isAlreadyReviewed = true;
         }
         throw err;

@@ -160,6 +160,17 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     }
     return [];
   });
+  const [coverImageUrl, setCoverImageUrl] = useState(() => {
+    if (product?.media && Array.isArray(product.media) && product.media.length > 0) {
+      const explicitCover = product.media.find((m) => m.is_cover && (m.url || m.public_url));
+      return explicitCover ? (explicitCover.url || explicitCover.public_url) : '';
+    }
+    if (product?.images && Array.isArray(product.images) && product.images.length > 0) {
+      const first = product.images[0];
+      return typeof first === 'string' ? first : (first?.url || first?.public_url || '');
+    }
+    return '';
+  });
   const [uploadingImage, setUploadingImage] = useState(false);
   const imageInputRef = useRef(null);
 
@@ -539,14 +550,26 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const handleUploadImage = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (file.type && !allowedMimes.includes(file.type.toLowerCase())) {
+      setFormError('Định dạng ảnh không hợp lệ. Chỉ chấp nhận JPG, PNG hoặc WebP.');
+      if (imageInputRef.current) imageInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setFormError('Dung lượng ảnh vượt quá giới hạn tối đa 20MB.');
+      if (imageInputRef.current) imageInputRef.current.value = '';
+      return;
+    }
     try {
+      setFormError(null);
       setUploadingImage(true);
       const { productId } = await ensureProductDraft();
-      const isFirstImage = images.length === 0;
+      const shouldBeCover = images.length === 0 || !coverImageUrl;
 
       // Upload binary lên S3 qua presigned URL và hoàn tất với Backend (§3.2 #15, #16)
       const mediaResult = await sellerProductApi.uploadProductMedia(productId, file, {
-        is_cover: isFirstImage,
+        is_cover: shouldBeCover,
         scope: 'SPU'
       });
 
@@ -561,8 +584,18 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       if (mediaResult.media_id && displayUrl) {
         mediaIdMapRef.current[displayUrl] = String(mediaResult.media_id);
       }
-      setImages(prev => [...prev, displayUrl]);
-      setNotification('Tải ảnh sản phẩm thành công!');
+      setImages(prev => (shouldBeCover ? [displayUrl, ...prev] : [...prev, displayUrl]));
+      if (shouldBeCover) {
+        setCoverImageUrl(displayUrl);
+      }
+      const mediaStatus = String(mediaResult?.status || 'READY').toUpperCase();
+      if (mediaStatus === 'SCANNING' || mediaStatus === 'UPLOADING') {
+        setNotification('Ảnh đã tải lên và đang chờ hệ thống quét an toàn (SCANNING).');
+      } else if (mediaStatus === 'REJECTED') {
+        setFormError('Ảnh bị hệ thống từ chối kiểm duyệt an toàn. Vui lòng chọn ảnh khác.');
+      } else {
+        setNotification('Tải ảnh sản phẩm thành công!');
+      }
       scheduleTimer(() => setNotification(null), 2500);
     } catch (err) {
       if (isCancellation(err)) return;
@@ -600,6 +633,10 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     if (removedUrl && objectUrlsRef.current.has(removedUrl)) {
       URL.revokeObjectURL(removedUrl);
       objectUrlsRef.current.delete(removedUrl);
+    }
+    if (removedUrl && removedUrl === coverImageUrl) {
+      setCoverImageUrl('');
+      setFormError('Bạn vừa xóa ảnh bìa. Vui lòng tải lên một ảnh mới làm ảnh bìa trước khi đăng bán.');
     }
     setImages(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
@@ -642,12 +679,12 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       };
 
       if (targetId && UUID_REGEX.test(targetId)) {
-        // Cập nhật SPU cơ bản theo DTO (§3.2 PATCH /seller/products/{id})
+        // Cập nhật SPU cơ bản theo DTO (§3.2 PATCH /seller/products/{id}) — giữ nguyên slug hiện có khi edit
         let ver = currentVersion;
         const updateRes = await sellerProductApi.updateProduct(targetId, {
           version: ver,
           title: spuName.trim(),
-          slug: generateSafeSlug(spuName),
+          slug: activeProd?.slug || generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -656,11 +693,16 @@ export function useProductEditorForm({ product, onClose, onSave }) {
         ver = Number(updateData?.version) || (ver + 1);
         setCurrentVersion(ver);
 
-        // Gán danh mục (§3.2 PUT /seller/products/{id}/categories)
+        // Gán danh mục (§3.2 PUT /seller/products/{id}/categories) — bảo toàn danh mục phụ đã có
         if (category) {
+          const existingSecondary = Array.isArray(activeProd?.categories?.secondary_category_ids)
+            ? activeProd.categories.secondary_category_ids
+            : Array.isArray(activeProd?.secondary_category_ids)
+              ? activeProd.secondary_category_ids
+              : [];
           const assignRes = await sellerProductApi.assignCategories(targetId, {
             primary_category_id: category,
-            secondary_category_ids: [],
+            secondary_category_ids: existingSecondary.filter((id) => id !== category).slice(0, 2),
             version: ver
           });
           const assignData = assignRes?.data || assignRes;
@@ -717,7 +759,24 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       }, 1000);
     } catch (err) {
       if (isCancellation(err)) return;
-      if (err?.response?.status === 401) {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (errCode === 'PRODUCT_VERSION_CONFLICT') {
+        const activeProd = currentProduct || product;
+        const targetId = activeProd?.product_id || activeProd?.id || activeProd?.productId;
+        if (targetId && UUID_REGEX.test(targetId)) {
+          sellerProductApi
+            .getProductEditorDetail(targetId)
+            .then((res) => {
+              const fresh = res?.data || res;
+              if (fresh) {
+                setCurrentProduct(fresh);
+                if (fresh.version) setCurrentVersion(Number(fresh.version));
+              }
+            })
+            .catch(() => {});
+        }
+        setFormError('Phiên bản sản phẩm vừa được cập nhật ở nơi khác. Hệ thống đã đồng bộ lại phiên bản mới nhất, vui lòng bấm lưu lại.');
+      } else if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
         setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {
@@ -756,8 +815,12 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       return;
     }
 
-    if (images.length === 0) {
-      setFormError('Vui lòng tải lên ít nhất một ảnh bìa sản phẩm ở Bước 1 trước khi đăng bán.');
+    if (images.length === 0 || !coverImageUrl) {
+      setFormError(
+        images.length === 0
+          ? 'Vui lòng tải lên ít nhất một ảnh bìa sản phẩm ở Bước 1 trước khi đăng bán.'
+          : 'Sản phẩm chưa có ảnh bìa hợp lệ (do ảnh bìa cũ đã bị xóa). Vui lòng tải lên một ảnh mới làm ảnh bìa ở Bước 1.'
+      );
       setStep(1);
       return;
     }
@@ -796,12 +859,12 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       };
 
       if (targetId && UUID_REGEX.test(targetId)) {
-        // Cập nhật SPU cơ bản theo DTO (PATCH /seller/products/{id})
+        // Cập nhật SPU cơ bản theo DTO (PATCH /seller/products/{id}) — giữ nguyên slug hiện có khi edit
         let ver = currentVersion;
         const updateRes = await sellerProductApi.updateProduct(targetId, {
           version: ver,
           title: spuName.trim(),
-          slug: generateSafeSlug(spuName),
+          slug: activeProd?.slug || generateSafeSlug(spuName),
           brand: brand.trim(),
           description: description.trim(),
           price_summary: priceSummary
@@ -888,7 +951,24 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       }, 1200);
     } catch (err) {
       if (isCancellation(err)) return;
-      if (err?.response?.status === 401) {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (errCode === 'PRODUCT_VERSION_CONFLICT') {
+        const activeProd = currentProduct || product;
+        const targetId = activeProd?.product_id || activeProd?.id || activeProd?.productId;
+        if (targetId && UUID_REGEX.test(targetId)) {
+          sellerProductApi
+            .getProductEditorDetail(targetId)
+            .then((res) => {
+              const fresh = res?.data || res;
+              if (fresh) {
+                setCurrentProduct(fresh);
+                if (fresh.version) setCurrentVersion(Number(fresh.version));
+              }
+            })
+            .catch(() => {});
+        }
+        setFormError('Phiên bản sản phẩm vừa thay đổi trên hệ thống. Đã đồng bộ lại phiên bản mới nhất, vui lòng kiểm tra và bấm lưu lại.');
+      } else if (err?.response?.status === 401) {
         window.dispatchEvent(new Event('auth:required'));
         setFormError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại tài khoản Người bán.');
       } else {

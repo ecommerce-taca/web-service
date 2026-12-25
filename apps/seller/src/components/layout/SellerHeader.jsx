@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import { ExternalLink, ChevronDown, ArrowLeft, Store } from 'lucide-react';
 import { BrandLogo, NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
+import { resolveNotificationTarget } from '../../../../../shared/utils/notification-helpers';
 import { getSellerUser, signoutSeller } from '../../services/seller-auth.api';
 import SellerLoginModal from '../common/SellerLoginModal';
 
 export default function SellerHeader({ shop = null, shopName, userName: initialUserName }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const isShell = location.pathname.startsWith('/seller');
   const basePath = isShell ? '/seller' : '';
 
@@ -112,7 +114,15 @@ export default function SellerHeader({ shop = null, shopName, userName: initialU
           </a>
 
           {/* User Auth Info or Login Button */}
-          {isLoggedIn && <NotificationBell {...notificationProps} />}
+          {isLoggedIn && (
+            <NotificationBell
+              {...notificationProps}
+              onSelectNotification={(item) => {
+                const target = resolveNotificationTarget(item, { portal: 'seller', basePath });
+                if (typeof target === 'string') navigate(target);
+              }}
+            />
+          )}
           {isLoggedIn ? (
             <div ref={userMenuRef} className="relative">
               <button

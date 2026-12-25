@@ -27,29 +27,38 @@ const ReviewsPage = () => {
   const [deleteTargetReview, setDeleteTargetReview] = useState(null);
   const [deletingReview, setDeletingReview] = useState(false);
   const deletingRef = useRef(false);
+  const fetchAbortRef = useRef(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      fetchAbortRef.current?.abort();
     };
   }, []);
 
   const fetchReviews = useCallback(async (tab) => {
+    fetchAbortRef.current?.abort();
     if (!isAuthenticated) {
       setReviews([]);
       setError('');
       return;
     }
 
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
     setLoading(true);
     setError('');
     try {
       const submittedReviews = reviewApi.getClientSubmittedReviews();
 
       if (tab === 'pending') {
-        const ordersRes = await orderApi.getOrders({ size: 100 });
+        const ordersRes = await orderApi.getOrders(
+          { status: 'DELIVERED', size: 100 },
+          { signal: controller.signal }
+        );
+        if (!isMountedRef.current || controller.signal.aborted) return;
         const allOrders = ordersRes?.data?.data || [];
         const deliveredOrders = allOrders.filter(
           (o) => o.status === 'DELIVERED' || o.status === 'COMPLETED'

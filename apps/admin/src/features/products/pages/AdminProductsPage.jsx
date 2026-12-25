@@ -99,18 +99,22 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
     adminCatalogApi
-      .getAdminProducts({
-        page,
-        size,
-        status: statusFilter,
-        q: debouncedSearch || undefined,
-        category_id: categoryIdFilter || undefined,
-        updated_from: updatedFrom ? new Date(updatedFrom).toISOString() : undefined,
-        updated_to: updatedTo ? new Date(`${updatedTo}T23:59:59Z`).toISOString() : undefined,
-      })
+      .getAdminProducts(
+        {
+          page,
+          size,
+          status: statusFilter,
+          q: debouncedSearch || undefined,
+          category_id: categoryIdFilter || undefined,
+          updated_from: updatedFrom ? new Date(updatedFrom).toISOString() : undefined,
+          updated_to: updatedTo ? new Date(`${updatedTo}T23:59:59Z`).toISOString() : undefined,
+        },
+        { signal: controller.signal }
+      )
       .then((res) => {
-        if (!isMounted) return;
+        if (!isMounted || controller.signal.aborted) return;
         const rows = Array.isArray(res?.data) ? res.data : [];
         setProducts(rows);
         if (res?.meta) {
@@ -122,13 +126,14 @@ export default function AdminProductsPage() {
         setLoading(false);
       })
       .catch((err) => {
-        if (!isMounted || isCancellation(err)) return;
+        if (!isMounted || controller.signal.aborted || isCancellation(err)) return;
         setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm kiểm duyệt.'));
         setLoading(false);
       });
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [page, size, statusFilter, debouncedSearch, categoryIdFilter, updatedFrom, updatedTo, reloadTrigger]);
 
@@ -645,7 +650,7 @@ export default function AdminProductsPage() {
                               <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Mở</span>
                             </button>
-                          ) : (
+                          ) : item.status !== 'ARCHIVED' ? (
                             <button
                               type="button"
                               onClick={() => handleOpenBlockModal(item)}
@@ -654,7 +659,7 @@ export default function AdminProductsPage() {
                               <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Khóa</span>
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </td>
                     </tr>

@@ -5,6 +5,7 @@ import { AlertBanner, Button } from '@taca/ui-components';
 import OrderCard from '../components/OrderCard';
 import { orderApi } from '../services/order.api';
 import { normalizeOrder } from '../utils/orderAdapter';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const TABS = [
@@ -31,6 +32,13 @@ const OrdersPage = () => {
 
   const fetchOrders = useCallback(async (status, targetPage = 1) => {
     abortRef.current?.abort();
+    if (!isMockMode() && typeof window !== 'undefined' && !localStorage.getItem('taca_access_token')) {
+      setOrders([]);
+      setPagination({ page: 1, totalPages: 1, total: 0 });
+      setError('');
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -69,9 +77,25 @@ const OrdersPage = () => {
   useEffect(() => {
     isMountedRef.current = true;
     fetchOrders(activeTab, page);
+
+    const handleLogout = () => {
+      abortRef.current?.abort();
+      setOrders([]);
+      setPagination({ page: 1, totalPages: 1, total: 0 });
+      setError('');
+      setLoading(false);
+    };
+    const handleLogin = () => {
+      fetchOrders(activeTab, 1);
+    };
+
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('auth:login', handleLogin);
     return () => {
       isMountedRef.current = false;
       abortRef.current?.abort();
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('auth:login', handleLogin);
     };
   }, [activeTab, page, fetchOrders]);
 

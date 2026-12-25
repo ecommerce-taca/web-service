@@ -95,8 +95,9 @@ export function useMobileOrderDetail({ orderId } = {}) {
     },
     onError: (err) => {
       setInvoiceData(null);
-      const code = err?.response?.data?.error?.code;
-      if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+      const status = err?.response?.status;
+      const code = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (code === 'ORDER_INVOICE_NOT_READY' || status === 409) {
         setInvoiceErrorRetryable(false);
         setInvoiceNotice(
           'Hóa đơn điện tử chưa phát hành. Hệ thống sẽ phát hành sau khi đơn được xác nhận và thanh toán.'
@@ -133,14 +134,19 @@ export function useMobileOrderDetail({ orderId } = {}) {
         return;
       }
       setInvoiceNotice(
-        'Đã xác nhận tệp hóa đơn PDF hợp lệ. Vui lòng mở trên trình duyệt web để lưu tệp về máy.'
+        'Hóa đơn PDF đã sẵn sàng. Trên ứng dụng di động, vui lòng mở tài khoản trên trình duyệt web để lưu tệp PDF về thiết bị.'
       );
     },
     onError: (err) => {
-      const code = err?.response?.data?.error?.code;
-      if (err?.response?.status === 409 || code === 'ORDER_INVOICE_NOT_READY') {
+      const status = err?.response?.status;
+      const code = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (
+        code === 'ORDER_INVOICE_NOT_READY' ||
+        status === 409 ||
+        status === 404
+      ) {
         setInvoiceNotice(
-          'Hóa đơn PDF chưa sẵn sàng. Vui lòng thử lại sau khi đơn hàng được xác nhận.'
+          'Hóa đơn PDF chưa sẵn sàng. Vui lòng thử lại sau khi đơn hàng được xác nhận và phát hành hóa đơn.'
         );
       } else {
         setInvoiceNotice(
@@ -166,7 +172,9 @@ export function useMobileOrderDetail({ orderId } = {}) {
     },
     onError: (err) => {
       setCancelModalVisible(false);
-      if (err?.response?.status === 409) {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (errCode === 'ORDER_VERSION_CONFLICT') {
+        cancelKeyRef.current = createCheckoutIdempotencyKey();
         refetch();
         queryClient.invalidateQueries({ queryKey: ['orders'] });
       }

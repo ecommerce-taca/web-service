@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCart } from '../../cart/hooks/useCart';
 import { catalogApi } from '../../home/services/catalog.api';
@@ -40,16 +40,65 @@ export function useMobileProductDetail() {
     enabled: Boolean(productId),
   });
 
-  const { data: reviewData } = useQuery({
+  const REVIEWS_PAGE_SIZE = 10;
+  const parsedRatingFilter = ['1', '2', '3', '4', '5'].includes(reviewFilter)
+    ? Number(reviewFilter)
+    : undefined;
+
+  const {
+    data: reviewsInfinite,
+    isLoading: isReviewsLoading,
+    isError: isReviewsError,
+    error: reviewsError,
+    refetch: refetchReviews,
+    hasNextPage: hasMoreReviews,
+    fetchNextPage: fetchMoreReviews,
+    isFetchingNextPage: isLoadingMoreReviews,
+  } = useInfiniteQuery({
     queryKey: ['product', 'reviews', productId, reviewFilter],
-    queryFn: () =>
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
       catalogApi.getProductReviews(productId, {
         withMedia: reviewFilter === 'media',
-        rating:
-          reviewFilter === '5' ? 5 : reviewFilter === '4' ? 4 : undefined,
+        rating: parsedRatingFilter,
+        page: pageParam,
+        size: REVIEWS_PAGE_SIZE,
       }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + (p?.reviews?.length || 0), 0);
+      const total = Number(lastPage?.total ?? lastPage?.aggregate?.count ?? loaded);
+      const lastLen = lastPage?.reviews?.length || 0;
+      if (lastLen < REVIEWS_PAGE_SIZE || loaded >= total) return undefined;
+      return allPages.length + 1;
+    },
     enabled: Boolean(productId),
   });
+
+  const reviewData = useMemo(() => {
+    const pages = reviewsInfinite?.pages || [];
+    if (pages.length === 0) return undefined;
+    const seen = new Set();
+    const reviews = [];
+    for (const p of pages) {
+      for (const rv of p?.reviews || []) {
+        const key = String(rv?.id || '');
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        reviews.push(rv);
+      }
+    }
+    return {
+      aggregate: pages[0]?.aggregate || { avg: 0, count: reviews.length },
+      reviews,
+      total: Number(pages[pages.length - 1]?.total ?? pages[0]?.aggregate?.count ?? reviews.length),
+    };
+  }, [reviewsInfinite]);
+
+  const loadMoreReviews = () => {
+    if (hasMoreReviews && !isLoadingMoreReviews) {
+      fetchMoreReviews();
+    }
+  };
 
   const skusList = product?.skus;
   const defaultSku =
@@ -204,6 +253,13 @@ export function useMobileProductDetail() {
     actionToast,
     setActionToast,
     reviewData,
+    isReviewsLoading,
+    isReviewsError,
+    reviewsError,
+    refetchReviews,
+    hasMoreReviews: Boolean(hasMoreReviews),
+    loadMoreReviews,
+    isLoadingMoreReviews,
     selectedAttrs,
     quantity,
     handleChangeAttrs,
