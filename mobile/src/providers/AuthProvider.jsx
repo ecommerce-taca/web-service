@@ -55,7 +55,11 @@ export function AuthProvider({ children }) {
           setLastAccount(result.lastAccount);
         }
         if (result.user) {
+          userRef.current = result.user;
+          setMobileMessageCurrentUserId(result.user?.id || result.user?.user_id || null);
           setUser(result.user);
+        } else {
+          setMobileMessageCurrentUserId(null);
         }
       } finally {
         if (mounted) {
@@ -68,6 +72,8 @@ export function AuthProvider({ children }) {
 
     const unsubscribe = registerAuthLogoutListener(() => {
       pendingActionRef.current = null;
+      userRef.current = null;
+      setMobileMessageCurrentUserId(null);
       setUser(null);
       queryClient.clear();
     });
@@ -97,6 +103,7 @@ export function AuthProvider({ children }) {
 
     if (resolvedUser) {
       userRef.current = resolvedUser;
+      setMobileMessageCurrentUserId(resolvedUser?.id || resolvedUser?.user_id || null);
       setUser(resolvedUser);
     }
     if (summary) {
@@ -145,6 +152,8 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     pendingActionRef.current = null;
+    userRef.current = null;
+    setMobileMessageCurrentUserId(null);
     try {
       await performAuthLogout({ authApi, tokenStorage, queryClient });
     } finally {
@@ -159,14 +168,11 @@ export function AuthProvider({ children }) {
 
   const updateUser = useCallback(async (patch) => {
     if (!patch || typeof patch !== 'object') return null;
-    let mergedUser = null;
-    setUser((prev) => {
-      mergedUser = prev ? { ...prev, ...patch } : patch;
-      return mergedUser;
-    });
-    if (mergedUser) {
-      await tokenStorage.setUser(mergedUser);
-    }
+    const mergedUser = userRef.current ? { ...userRef.current, ...patch } : { ...patch };
+    userRef.current = mergedUser;
+    setMobileMessageCurrentUserId(mergedUser?.id || mergedUser?.user_id || null);
+    setUser(mergedUser);
+    await tokenStorage.setUser(mergedUser);
     return mergedUser;
   }, []);
 
