@@ -16,7 +16,7 @@ export async function run(ctx = {}) {
   await runner.test('Public: GET /products/{productId}/reviews — xem danh sách đánh giá sản phẩm', async () => {
     if (!productId && !CONFIG.dryRun) skip('Chưa có productId để kiểm tra đánh giá');
     const res = await client.get(`/products/${productId || 'prd-demo'}/reviews`, {
-      params: { page: 1, limit: 10 },
+      params: { page: 1, size: 10 },
     });
     assertOk(res, 'GET /products/{productId}/reviews');
   });

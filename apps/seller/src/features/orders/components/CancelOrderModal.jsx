@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
-import { cancelSellerOrder } from '../services/seller-order.api';
+import { cancelSellerOrder, getSellerOrderById } from '../services/seller-order.api';
 import { formatSellerCancelReason } from '../utils/sellerOrderAdapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -19,15 +19,57 @@ const createAttemptKey = () =>
     : `cancel-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
+  const needsVersionFetch = Boolean(
+    order?.id && (order?.isSummaryOnly || order?.version === undefined || order?.version === null)
+  );
   const [reason, setReason] = useState('OUT_OF_STOCK');
   const [customNote, setCustomNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [loadingVersion, setLoadingVersion] = useState(needsVersionFetch);
+  const [resolvedVersion, setResolvedVersion] = useState(
+    needsVersionFetch ? null : (order?.version ?? null)
+  );
   const [error, setError] = useState(null);
   const idempotencyKeyRef = useRef(createAttemptKey());
 
+  const effectiveVersion =
+    resolvedVersion !== null && resolvedVersion !== undefined
+      ? resolvedVersion
+      : needsVersionFetch
+        ? null
+        : (order?.version ?? null);
+
+  useEffect(() => {
+    if (!needsVersionFetch || !order?.id) return undefined;
+    const controller = new AbortController();
+    getSellerOrderById(order.id, { signal: controller.signal })
+      .then((detail) => {
+        if (controller.signal.aborted) return;
+        if (detail && detail.version !== undefined && detail.version !== null) {
+          setResolvedVersion(detail.version);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isCancellation(err)) {
+          setError(
+            getSafeErrorMessage(
+              err,
+              'Không thể đồng bộ phiên bản mới nhất của đơn hàng. Vui lòng thử lại.'
+            )
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingVersion(false);
+        }
+      });
+    return () => controller.abort();
+  }, [needsVersionFetch, order?.id]);
+
   useEffect(() => {
     idempotencyKeyRef.current = createAttemptKey();
-  }, [order?.id, order?.version, reason, customNote]);
+  }, [order?.id, order?.version, effectiveVersion, reason, customNote]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -52,7 +94,12 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
     setError(null);
 
     try {
-      const orderVersion = order.version ?? 1;
+      let orderVersion = effectiveVersion;
+      if (orderVersion === undefined || orderVersion === null) {
+        const freshDetail = await getSellerOrderById(order.id);
+        orderVersion = freshDetail?.version ?? order.version ?? 1;
+        setResolvedVersion(orderVersion);
+      }
       const result = await cancelSellerOrder(order.id, {
         reason: formattedReason,
         version: orderVersion,
@@ -66,8 +113,25 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
     } catch (err) {
       if (isCancellation(err)) return;
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-      if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+      const errReason =
+        err?.response?.data?.error?.details?.reason || err?.response?.data?.details?.reason;
+      if (
+        errCode === 'ORDER_VERSION_CONFLICT' ||
+        (err?.response?.status === 409 &&
+          errReason !== 'SHOP_WAREHOUSE_MISSING' &&
+          errCode !== 'ORDER_STATE_INVALID' &&
+          errCode !== 'ORDER_CANCEL_NOT_ALLOWED' &&
+          errCode !== 'ORDER_IDEMPOTENCY_CONFLICT')
+      ) {
         idempotencyKeyRef.current = createAttemptKey();
+        try {
+          const freshDetail = await getSellerOrderById(order.id);
+          if (freshDetail && freshDetail.version !== undefined && freshDetail.version !== null) {
+            setResolvedVersion(freshDetail.version);
+          }
+        } catch {
+          // Best-effort refresh inside modal; table refresh still runs below
+        }
         setError(
           'Phiên bản đơn hàng vừa thay đổi trên hệ thống. Đã đồng bộ lại dữ liệu mới, vui lòng kiểm tra và xác nhận hủy lại nếu cần.'
         );
@@ -185,13 +249,13 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || loadingVersion}
               className="px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              {submitting ? (
+              {submitting || loadingVersion ? (
                 <>
                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Đang xử lý...</span>
+                  <span>{loadingVersion ? 'Đang đồng bộ...' : 'Đang xử lý...'}</span>
                 </>
               ) : (
                 <span>Xác nhận hủy đơn</span>

@@ -5,6 +5,7 @@ import {
   normalizeNotificationItem,
   normalizeNotificationPreference,
 } from '../../account/services/account-mapper';
+import { hydrateNotificationPreferences } from '../../../../../shared/utils/notification-helpers';
 
 const DEFAULT_MOCK_NOTIFICATIONS = [
   {
@@ -157,7 +158,7 @@ export const notificationApi = {
     if (isMockMode()) {
       await mockDelay(140);
       const list = await readMockPrefs();
-      return list.map(normalizeNotificationPreference);
+      return hydrateNotificationPreferences(list).map(normalizeNotificationPreference);
     }
     const response = await apiClient.get('/notifications/preferences');
     const payload = unwrapApiResponse(response);
@@ -166,7 +167,7 @@ export const notificationApi = {
       : Array.isArray(payload?.preferences)
         ? payload.preferences
         : [];
-    return list.map(normalizeNotificationPreference);
+    return hydrateNotificationPreferences(list).map(normalizeNotificationPreference);
   },
 
   updatePreference: async ({ channel, category, status }) => {

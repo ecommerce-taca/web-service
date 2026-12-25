@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, Lock, RefreshCw } from 'lucide-react';
 import { Button, useToast } from '@taca/ui-components';
-import { notificationApi } from '../../../../../../shared/utils/notification.api';
+import {
+  hydrateNotificationPreferences,
+  notificationApi,
+} from '../../../../../../shared/utils/notification.api';
 import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
 
 const CATEGORY_LABELS = {
   ORDER: 'Đơn hàng',
   PAYMENT: 'Thanh toán',
   SHIPMENT: 'Vận chuyển',
+  REVIEW: 'Đánh giá sản phẩm',
+  CONVERSATION: 'Tin nhắn & Trò chuyện',
+  SHOP: 'Gian hàng',
   SECURITY: 'Bảo mật tài khoản',
   MARKETING: 'Khuyến mãi & Ưu đãi',
-  SYSTEM: 'Hệ thống',
 };
 
 const CHANNEL_LABELS = {
   EMAIL: 'Email',
   IN_APP: 'Thông báo trong ứng dụng',
-  SMS: 'Tin nhắn SMS',
-  PUSH: 'Thông báo đẩy',
 };
 
 const NotificationPreferencesSection = () => {
@@ -33,7 +36,7 @@ const NotificationPreferencesSection = () => {
     try {
       const response = await notificationApi.getPreferences();
       const raw = response?.data?.preferences || response?.preferences || response?.data || [];
-      setPreferences(Array.isArray(raw) ? raw : []);
+      setPreferences(hydrateNotificationPreferences(Array.isArray(raw) ? raw : []));
     } catch (err) {
       setError(getSafeErrorMessage(err, 'Không thể tải cài đặt thông báo lúc này.'));
     } finally {

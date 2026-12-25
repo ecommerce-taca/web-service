@@ -598,7 +598,14 @@ export default function AdminDashboardPage() {
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[11px] text-slate-500">Consumer Lag</div>
                   <div className="text-[15px] font-bold text-slate-900 tabular-nums mt-0.5">
-                    {formatCount(searchStatus.data?.consumer_lag)}
+                    {formatCount(
+                      searchStatus.data?.consumer_lag && typeof searchStatus.data.consumer_lag === 'object'
+                        ? Object.values(searchStatus.data.consumer_lag).reduce(
+                            (sum, val) => sum + (Number.isFinite(Number(val)) ? Number(val) : 0),
+                            0
+                          )
+                        : searchStatus.data?.consumer_lag
+                    )}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">

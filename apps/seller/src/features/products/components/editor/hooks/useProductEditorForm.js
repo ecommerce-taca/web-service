@@ -68,7 +68,10 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const defaultCategory = useMemo(() => {
     // 1. Khi sửa sản phẩm:
     if (product) {
-      const initialCatId = product.primary_category_id || product.category_id;
+      const initialCatId =
+        product.categories?.primary_category_id ||
+        product.primary_category_id ||
+        product.category_id;
       // Nếu đã có primary_category_id là UUID hợp lệ, giữ nguyên
       if (initialCatId && UUID_REGEX.test(initialCatId)) {
         return initialCatId;
@@ -774,6 +777,16 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       setLoading(true);
       const activeProd = currentProduct || product;
       const targetId = activeProd?.product_id || activeProd?.id || activeProd?.productId;
+      const activeStatus = String(activeProd?.status || '').toUpperCase();
+
+      if (activeStatus === 'BLOCKED' || activeStatus === 'ARCHIVED') {
+        setFormError(
+          activeStatus === 'BLOCKED'
+            ? 'Sản phẩm đang bị khóa bởi quản trị viên nên không thể chỉnh sửa hoặc đăng bán.'
+            : 'Sản phẩm đã lưu trữ nên không thể chỉnh sửa hoặc khôi phục đăng bán.'
+        );
+        return;
+      }
 
       const minPrice = Math.min(...activePrices);
       const priceSummary = {
@@ -799,9 +812,14 @@ export function useProductEditorForm({ product, onClose, onSave }) {
 
         // Gán danh mục (PUT /seller/products/{id}/categories)
         if (category) {
+          const existingSecondary = Array.isArray(activeProd?.categories?.secondary_category_ids)
+            ? activeProd.categories.secondary_category_ids
+            : Array.isArray(activeProd?.secondary_category_ids)
+            ? activeProd.secondary_category_ids
+            : [];
           const assignRes = await sellerProductApi.assignCategories(targetId, {
             primary_category_id: category,
-            secondary_category_ids: [],
+            secondary_category_ids: existingSecondary.filter((id) => id !== category),
             version: ver
           });
           const assignData = assignRes?.data || assignRes;
@@ -818,8 +836,10 @@ export function useProductEditorForm({ product, onClose, onSave }) {
         ver = Number(skuRes?.data?.version ?? skuRes?.version) || (ver + 1);
         setCurrentVersion(ver);
 
-        // Xuất bản sản phẩm (POST /seller/products/{id}/publish)
-        await sellerProductApi.publishProduct(targetId, ver);
+        // Chỉ gọi POST /publish khi SP chưa ACTIVE (BE từ chối 409 PRODUCT_STATE_INVALID nếu đã ACTIVE)
+        if (activeStatus !== 'ACTIVE') {
+          await sellerProductApi.publishProduct(targetId, ver);
+        }
       } else {
         // Tạo mới SPU Draft theo DTO thuần túy BE (POST /seller/products)
         const createRes = await sellerProductApi.createProductDraft({
@@ -857,7 +877,11 @@ export function useProductEditorForm({ product, onClose, onSave }) {
         }
       }
 
-      setNotification('Đăng bán sản phẩm thành công! Sản phẩm đã hiển thị công khai.');
+      setNotification(
+        activeStatus === 'ACTIVE'
+          ? 'Cập nhật sản phẩm đang bán thành công!'
+          : 'Đăng bán sản phẩm thành công! Sản phẩm đã hiển thị công khai.'
+      );
       scheduleTimer(() => {
         if (onSave) onSave();
         onClose();

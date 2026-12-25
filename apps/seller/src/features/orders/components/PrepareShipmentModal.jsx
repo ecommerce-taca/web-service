@@ -236,7 +236,21 @@ export default function PrepareShipmentModal({
     } catch (err) {
       if (!isCancellation(err)) {
         const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-        if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+        const errReason =
+          err?.response?.data?.error?.details?.reason || err?.response?.data?.details?.reason;
+        if (errReason === 'SHOP_WAREHOUSE_MISSING') {
+          setSubmitError(
+            getSafeErrorMessage(
+              err,
+              'Gian hàng chưa hoàn tất địa chỉ kho lấy hàng. Vui lòng thiết lập địa chỉ kho trong phần Cài đặt gian hàng trước khi bàn giao vận chuyển.'
+            )
+          );
+        } else if (
+          errCode === 'ORDER_VERSION_CONFLICT' ||
+          (err?.response?.status === 409 &&
+            errCode !== 'ORDER_IDEMPOTENCY_CONFLICT' &&
+            errCode !== 'ORDER_STATE_INVALID')
+        ) {
           idempotencyKeyRef.current = createShipAttemptKey();
           setSubmitError(
             'Trạng thái hoặc phiên bản đơn hàng vừa thay đổi. Hệ thống đã tự đồng bộ phiên bản mới, vui lòng kiểm tra lại và xác nhận.'

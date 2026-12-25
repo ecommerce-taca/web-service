@@ -67,7 +67,8 @@ export const sanitizeCatalogQueryParams = (params = {}) => {
  * Chuẩn hóa query cho GET /products/search (SearchProductsQueryDto)
  */
 export const buildSearchQueryParams = (params = {}) => {
-  const q = String(params.q || '').trim();
+  const MAX_SEARCH_PRICE = 1_000_000_000_000;
+  const q = String(params.q || '').trim().slice(0, 200);
   const brand = Array.isArray(params.brand) ? params.brand[0] : params.brand;
   const query = {};
   if (q) query.q = q;
@@ -77,23 +78,37 @@ export const buildSearchQueryParams = (params = {}) => {
     (params.category && params.category !== 'all' ? params.category : undefined);
   if (categoryId) query.category_id = String(categoryId);
 
-  if (brand && String(brand).trim()) query.brand = String(brand).trim();
+  if (brand && String(brand).trim()) query.brand = String(brand).trim().slice(0, 120);
 
-  const minPrice = params.min_price !== undefined ? params.min_price : params.minPrice;
-  if (minPrice !== undefined && minPrice !== null && minPrice !== '') {
-    query.min_price = Math.max(0, Math.trunc(Number(minPrice) || 0));
+  const parseBoundedPrice = (val) => {
+    if (val === undefined || val === null || val === '') return undefined;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return undefined;
+    return Math.max(0, Math.min(MAX_SEARCH_PRICE, Math.trunc(n)));
+  };
+  let safeMinPrice = parseBoundedPrice(
+    params.min_price !== undefined ? params.min_price : params.minPrice
+  );
+  let safeMaxPrice = parseBoundedPrice(
+    params.max_price !== undefined ? params.max_price : params.maxPrice
+  );
+  if (safeMinPrice !== undefined && safeMaxPrice !== undefined && safeMinPrice > safeMaxPrice) {
+    [safeMinPrice, safeMaxPrice] = [safeMaxPrice, safeMinPrice];
   }
-  const maxPrice = params.max_price !== undefined ? params.max_price : params.maxPrice;
-  if (maxPrice !== undefined && maxPrice !== null && maxPrice !== '') {
-    query.max_price = Math.max(0, Math.trunc(Number(maxPrice) || 0));
-  }
+  if (safeMinPrice !== undefined) query.min_price = safeMinPrice;
+  if (safeMaxPrice !== undefined) query.max_price = safeMaxPrice;
 
   query.sort = SEARCH_SORT_MAP[params.sort] || (q ? 'relevance' : 'newest');
-  if (params.page !== undefined) {
-    query.page = Math.max(1, Math.trunc(Number(params.page) || 1));
-  }
+  const safeSize =
+    params.size !== undefined
+      ? Math.max(1, Math.min(100, Math.trunc(Number(params.size) || 20)))
+      : 20;
   if (params.size !== undefined) {
-    query.size = Math.max(1, Math.min(100, Math.trunc(Number(params.size) || 20)));
+    query.size = safeSize;
+  }
+  if (params.page !== undefined) {
+    const maxAllowedPage = Math.max(1, Math.floor(10000 / safeSize));
+    query.page = Math.max(1, Math.min(maxAllowedPage, Math.trunc(Number(params.page) || 1)));
   }
   return query;
 };

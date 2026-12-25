@@ -27,7 +27,7 @@ import { useMobileSearch } from '../src/features/search/hooks/useMobileSearch';
 import { ProductCard } from '../src/components/ProductCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '../src/components/ui';
 import { FilterBottomSheet } from '../src/features/search/components/FilterBottomSheet';
-import { getSafeErrorMessage } from '../src/lib/api';
+import { getSafeErrorMessage, isMockMode } from '../src/lib/api';
 import { formatPriceVnd } from '../src/lib/format';
 import { MOCK_TRENDING_SEARCHES } from '../src/lib/mock-data';
 import { recentSearchStorage } from '../src/lib/storage';
@@ -348,28 +348,30 @@ export default function SearchScreen() {
                 </View>
               ) : null}
 
-              {/* Trending Keywords */}
-              <View>
-                <View className="mb-2.5 flex-row items-center gap-1.5">
-                  <TrendingUp size={15} color="#E11D48" />
-                  <Text className="text-sm font-bold text-taca-text-main">
-                    Từ khóa phổ biến
-                  </Text>
+              {/* Trending Keywords (chỉ hiển thị trong Mock mode để tránh rò mock ở Live mode) */}
+              {isMockMode() ? (
+                <View>
+                  <View className="mb-2.5 flex-row items-center gap-1.5">
+                    <TrendingUp size={15} color="#E11D48" />
+                    <Text className="text-sm font-bold text-taca-text-main">
+                      Từ khóa phổ biến
+                    </Text>
+                  </View>
+                  <View className="flex-row flex-wrap gap-2">
+                    {MOCK_TRENDING_SEARCHES.map((term) => (
+                      <Pressable
+                        key={term}
+                        onPress={() => executeSearch(term)}
+                        className="rounded-pill border border-taca-border bg-white px-3.5 py-2"
+                      >
+                        <Text className="text-xs font-semibold text-taca-text-main">
+                          {term}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
-                <View className="flex-row flex-wrap gap-2">
-                  {MOCK_TRENDING_SEARCHES.map((term) => (
-                    <Pressable
-                      key={term}
-                      onPress={() => executeSearch(term)}
-                      className="rounded-pill border border-taca-border bg-white px-3.5 py-2"
-                    >
-                      <Text className="text-xs font-semibold text-taca-text-main">
-                        {term}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
+              ) : null}
 
               {/* Browse by Category */}
               <View>
@@ -580,6 +582,11 @@ export default function SearchScreen() {
         visible={filterSheetOpen}
         filters={filters}
         categories={categories}
+        availableBrands={
+          Array.isArray(searchResult?.facets?.brand)
+            ? searchResult.facets.brand.map((b) => String(b?.value || '')).filter(Boolean)
+            : []
+        }
         onClose={() => setFilterSheetOpen(false)}
         onApply={(nextFilters) => {
           setFilters(nextFilters);

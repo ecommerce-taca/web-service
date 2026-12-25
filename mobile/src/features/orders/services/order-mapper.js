@@ -710,7 +710,10 @@ export const normalizeOrder = (raw = {}) => {
     id,
     orderNumber,
     status,
-    version: Math.max(1, Math.trunc(toFiniteNumber(raw.version, 1))),
+    version:
+      raw.version === undefined || raw.version === null
+        ? 1
+        : Math.max(0, Math.trunc(toFiniteNumber(raw.version, 0))),
     hasShopName,
     isSummaryOnly,
     shopId: String(raw.shop?.shop_id || raw.shop_id || ''),

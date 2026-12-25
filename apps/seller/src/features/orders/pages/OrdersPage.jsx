@@ -25,6 +25,7 @@ import {
   fulfillSellerOrder,
   bulkAcceptSellerOrders,
   exportSellerOrders,
+  getSellerOrderById,
 } from '../services/seller-order.api';
 const ORDER_SORT_OPTIONS = [
   { value: 'newest', label: 'Mới nhất (trang hiện tại)' },
@@ -184,16 +185,31 @@ export default function OrdersPage() {
     setInFlightAcceptIds((prev) => ({ ...prev, [ord.id]: true }));
     setFeedback(null);
     try {
+      let targetVersion = ord.version ?? 1;
+      if (ord.isSummaryOnly) {
+        const freshOrder = await getSellerOrderById(ord.id);
+        if (freshOrder && freshOrder.version !== undefined && freshOrder.version !== null) {
+          targetVersion = freshOrder.version;
+        }
+      }
       await fulfillSellerOrder(ord.id, {
         action: 'ACCEPT',
-        version: ord.version ?? 1,
+        version: targetVersion,
       });
       toast.success(`Đã xác nhận đơn #${ord.orderNumber || ord.id}. Bây giờ bạn có thể chuẩn bị bàn giao vận chuyển.`);
       fetchOrders({ refreshCounts: true });
     } catch (err) {
       if (!isCancellation(err)) {
         const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-        if (err?.response?.status === 409 || errCode === 'ORDER_VERSION_CONFLICT') {
+        const errReason =
+          err?.response?.data?.error?.details?.reason || err?.response?.data?.details?.reason;
+        if (
+          errCode === 'ORDER_VERSION_CONFLICT' ||
+          (err?.response?.status === 409 &&
+            errReason !== 'SHOP_WAREHOUSE_MISSING' &&
+            errCode !== 'ORDER_STATE_INVALID' &&
+            errCode !== 'ORDER_IDEMPOTENCY_CONFLICT')
+        ) {
           toast.warning('Trạng thái đơn hàng vừa thay đổi trên máy chủ. Đã làm mới danh sách để đồng bộ.');
           fetchOrders({ refreshCounts: true });
         } else {

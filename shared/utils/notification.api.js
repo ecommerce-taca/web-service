@@ -1,4 +1,15 @@
 import apiClient, { isMockMode, createResponseEnvelope } from './api-client';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  hydrateNotificationPreferences,
+  normalizeDateBoundaryIso,
+} from './notification-helpers';
+
+export {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  hydrateNotificationPreferences,
+  normalizeDateBoundaryIso,
+};
 
 /**
  * Shared Notification Service Client (notification-service)
@@ -211,6 +222,8 @@ export const notificationApi = {
       return createResponseEnvelope(filtered, { page, size, total: filtered.length });
     }
 
+    const fromIso = normalizeDateBoundaryIso(from, 'start');
+    const toIso = normalizeDateBoundaryIso(to, 'end');
     const params = {
       page,
       size,
@@ -218,8 +231,8 @@ export const notificationApi = {
       ...(channel && channel !== 'ALL' ? { channel } : {}),
       ...(template ? { template: template.trim() } : {}),
       ...(recipient_hash ? { recipient_hash: recipient_hash.trim() } : {}),
-      ...(from ? { from: new Date(`${from}T00:00:00.000Z`).toISOString() } : {}),
-      ...(to ? { to: new Date(`${to}T23:59:59.999Z`).toISOString() } : {}),
+      ...(fromIso ? { from: fromIso } : {}),
+      ...(toIso ? { to: toIso } : {}),
     };
     return apiClient.get('/admin/notifications/deliveries', {
       params,

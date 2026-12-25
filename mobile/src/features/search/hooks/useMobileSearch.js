@@ -37,7 +37,7 @@ export function useMobileSearch() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedKeyword(keyword.trim());
+      setDebouncedKeyword(keyword.trim().slice(0, 100));
     }, 180);
     return () => clearTimeout(timer);
   }, [keyword]);
@@ -85,8 +85,11 @@ export function useMobileSearch() {
       const loadedCount = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
       const total = lastPage?.total ?? 0;
       const lastCount = lastPage?.items?.length || 0;
-      if (lastCount < PAGE_SIZE || loadedCount >= total) return undefined;
-      return allPages.length + 1;
+      const nextPage = allPages.length + 1;
+      if (lastCount < PAGE_SIZE || loadedCount >= total || nextPage * PAGE_SIZE > 10000) {
+        return undefined;
+      }
+      return nextPage;
     },
     enabled: isShowingResults,
   });

@@ -145,7 +145,7 @@ export default function CartPage() {
             </div>
             <button
               type="button"
-              onClick={refreshCart}
+              onClick={() => refreshCart()}
               className="px-3 py-1 bg-white border border-rose-200 rounded-lg text-[12px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0 inline-flex items-center gap-1"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -185,7 +185,7 @@ export default function CartPage() {
           </h1>
           <button
             type="button"
-            onClick={refreshCart}
+            onClick={() => refreshCart()}
             disabled={loading}
             className="text-[12px] font-semibold text-taca-text-muted hover:text-taca-primary bg-transparent border-0 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
           >
@@ -203,7 +203,7 @@ export default function CartPage() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={refreshCart}
+                onClick={() => refreshCart()}
                 className="px-3 py-1 bg-white border border-rose-200 rounded-lg text-[12px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-1"
               >
                 <RefreshCw className="w-3.5 h-3.5" />

@@ -155,8 +155,16 @@ export const CartProvider = ({ children }) => {
       return;
     }
     const coord = coordinatorRef.current;
-    const guardEpoch = expectedEpoch ?? coord?.getEpoch();
-    const guardOwner = expectedOwner ?? coord?.getActiveOwnerKey();
+    const validExpectedEpoch =
+      typeof expectedEpoch === 'number' && Number.isFinite(expectedEpoch)
+        ? expectedEpoch
+        : undefined;
+    const validExpectedOwner =
+      typeof expectedOwner === 'string' && expectedOwner.trim()
+        ? expectedOwner
+        : undefined;
+    const guardEpoch = validExpectedEpoch ?? coord?.getEpoch();
+    const guardOwner = validExpectedOwner ?? coord?.getActiveOwnerKey();
     const isStillValid = () =>
       isMountedRef.current &&
       (!coord || coord.isSessionActive(guardEpoch, guardOwner));

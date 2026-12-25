@@ -163,7 +163,13 @@ export default function AdminSearchIndexPage() {
     }
   };
 
-  const lag = Number(status?.consumer_lag || 0);
+  const lag =
+    status?.consumer_lag && typeof status.consumer_lag === 'object'
+      ? Object.values(status.consumer_lag).reduce(
+          (sum, val) => sum + (Number.isFinite(Number(val)) ? Number(val) : 0),
+          0
+        )
+      : Number(status?.consumer_lag || 0);
   const dlq = Number(status?.dlq_count || 0);
   const healthLevel = dlq > 0 ? 'error' : lag > 50 ? 'warning' : 'healthy';
   const currentStateInfo = REINDEX_STATE_VI[status?.reindex_state || 'IDLE'] || REINDEX_STATE_VI.IDLE;
@@ -522,6 +528,7 @@ export default function AdminSearchIndexPage() {
 
       <StepUpMfaModal
         isOpen={isMfaOpen}
+        skipAlreadyVerified
         onClose={() => {
           setIsMfaOpen(false);
           setPendingAction(null);

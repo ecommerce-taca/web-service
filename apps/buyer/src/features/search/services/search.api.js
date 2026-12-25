@@ -13,7 +13,7 @@ export const searchApi = {
    * @returns {Promise<{ data: { keywords: string[], categories: Array<{ id: string, name: string }>, topProducts: Array<{ id: string|number, title: string, price: number, thumbnail: string }> } }>}
    */
   getSuggestions: async (query, options = {}) => {
-    const trimmed = (query || '').trim();
+    const trimmed = String(query || '').trim().slice(0, 100);
     if (!trimmed || trimmed.length < 2) {
       return createResponseEnvelope({
         keywords: [],

@@ -85,12 +85,32 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
     }) || null;
   }, [product.skus, selectedAttributes, attributeDefinitions]);
 
-  // 4. Tính toán giá và tồn kho hiển thị (hỗ trợ cả price số và price object { base_price, sale_price })
-  const rawPrice = activeSku?.price?.sale_price || activeSku?.price?.base_price || (typeof product.price === 'object' ? product.price?.sale_price || product.price?.base_price : product.price);
-  const currentPrice = typeof rawPrice === 'object' ? (rawPrice?.sale_price || rawPrice?.base_price || 0) : (rawPrice || 0);
+  // 4. Tính toán giá và tồn kho hiển thị (hỗ trợ cả price số đã chuẩn hóa từ product.adapter và price object { base_price, sale_price })
+  const resolvedSkuPrice =
+    typeof activeSku?.price === 'number' && Number.isFinite(activeSku.price) && activeSku.price > 0
+      ? activeSku.price
+      : activeSku?.price?.sale_price ?? activeSku?.price?.base_price ?? activeSku?.price_override;
+  const rawPrice =
+    resolvedSkuPrice ??
+    (typeof product.price === 'object'
+      ? product.price?.sale_price ?? product.price?.base_price
+      : product.price);
+  const currentPrice =
+    typeof rawPrice === 'object'
+      ? rawPrice?.sale_price ?? rawPrice?.base_price ?? 0
+      : Number(rawPrice) || 0;
 
-  const rawOriginal = activeSku?.price?.base_price || (typeof product.price === 'object' ? product.price?.base_price : product.originalPrice);
-  const currentOriginalPrice = typeof rawOriginal === 'object' ? (rawOriginal?.base_price || currentPrice) : rawOriginal;
+  const resolvedSkuOriginal =
+    typeof activeSku?.originalPrice === 'number' &&
+    Number.isFinite(activeSku.originalPrice) &&
+    activeSku.originalPrice > 0
+      ? activeSku.originalPrice
+      : activeSku?.price?.base_price;
+  const rawOriginal =
+    resolvedSkuOriginal ??
+    (typeof product.price === 'object' ? product.price?.base_price : product.originalPrice);
+  const currentOriginalPrice =
+    typeof rawOriginal === 'object' ? rawOriginal?.base_price ?? currentPrice : rawOriginal;
 
   // stock_display: API thật trả { status, available_qty_snapshot?, as_of } (docs product-catalog §ProductDetail)
   const stockInfo = toStockInfo(activeSku?.stock_display ?? product.stock_display);

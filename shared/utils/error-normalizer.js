@@ -222,6 +222,12 @@ export const normalizeError = (error, options = {}) => {
     (typeof error?.code === 'string' ? error.code : null);
   const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : null;
 
+  const rawReason =
+    errorEnvelope?.details?.reason ??
+    data?.details?.reason ??
+    null;
+  const reason = typeof rawReason === 'string' && rawReason.trim() ? rawReason.trim() : null;
+
   const traceId =
     errorEnvelope?.trace_id ??
     errorEnvelope?.traceId ??
@@ -236,7 +242,8 @@ export const normalizeError = (error, options = {}) => {
   const hasFieldErrors = Object.keys(fieldErrors).length > 0;
   const technicalMessage = extractTechnicalMessage(error, data);
 
-  const registryEntry = lookupBusinessError(code, options);
+  const reasonRegistryEntry = reason ? lookupBusinessError(reason, options) : null;
+  const registryEntry = reasonRegistryEntry || lookupBusinessError(code, options);
   const upperCode = code ? code.toUpperCase() : '';
 
   const requiresMfa = Boolean(
@@ -295,6 +302,7 @@ export const normalizeError = (error, options = {}) => {
     category,
     status,
     code,
+    reason,
     userMessage,
     fieldErrors,
     traceId: traceId ? String(traceId) : null,
@@ -323,7 +331,9 @@ export const getSafeErrorMessage = (error, fallbackMessage = '', options = {}) =
   if (normalized.category === ERROR_CATEGORIES.CANCELLATION) {
     return '';
   }
-  const verifiedBusiness = lookupBusinessError(normalized.code, options);
+  const verifiedBusiness =
+    (normalized.reason ? lookupBusinessError(normalized.reason, options) : null) ||
+    lookupBusinessError(normalized.code, options);
   if (verifiedBusiness?.message) {
     return verifiedBusiness.message;
   }

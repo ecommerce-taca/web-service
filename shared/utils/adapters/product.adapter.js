@@ -182,10 +182,29 @@ export const normalizeProduct = (raw = {}) => {
       ? mediaList.map(m => m.url) 
       : (Array.isArray(raw.images) && raw.images.length > 0 ? raw.images : [coverMedia || 'https://placehold.co/400']),
     media: mediaList,
-    primary_category_id: raw.primary_category_id || raw.category_id || raw.categoryId || raw.category || '',
-    category_id: raw.category_id || raw.categoryId || raw.primary_category_id || raw.category || '',
-    category: raw.category || raw.primary_category_id || '',
-    secondary_category_ids: raw.secondary_category_ids || [],
+    primary_category_id:
+      raw.categories?.primary_category_id ||
+      raw.primary_category_id ||
+      raw.category_id ||
+      raw.categoryId ||
+      raw.category ||
+      '',
+    category_id:
+      raw.category_id ||
+      raw.categoryId ||
+      raw.categories?.primary_category_id ||
+      raw.primary_category_id ||
+      raw.category ||
+      '',
+    category:
+      raw.category ||
+      raw.categories?.primary_category_id ||
+      raw.primary_category_id ||
+      '',
+    secondary_category_ids:
+      raw.categories?.secondary_category_ids ||
+      raw.secondary_category_ids ||
+      [],
     rating: Number(raw.rating_summary?.avg ?? raw.rating_summary?.average_rating ?? raw.rating ?? 0),
     ratingCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.reviewCount ?? 0),
     reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.reviewCount ?? 0),

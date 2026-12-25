@@ -250,13 +250,15 @@ export default function SellerProductsTable({
                                 )}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => onOpenEdit(spu)}
-                              className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-[#4F46E5] bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
-                            >
-                              Chỉnh sửa
-                            </button>
+                            {spu.status !== 'BLOCKED' && spu.status !== 'ARCHIVED' && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenEdit(spu)}
+                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-[#4F46E5] bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
+                              >
+                                Chỉnh sửa
+                              </button>
+                            )}
                             {spu.status === 'BLOCKED' ? (
                               <span
                                 title={spu.block_reason || 'Bị khóa bởi quản trị viên'}
@@ -290,13 +292,12 @@ export default function SellerProductsTable({
                                 </button>
                               </>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => onTogglePublish(spu)}
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
+                              <span
+                                title="Sản phẩm đã lưu trữ vĩnh viễn và không thể khôi phục"
+                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed inline-flex items-center justify-center"
                               >
-                                Khôi phục
-                              </button>
+                                Đã lưu trữ
+                              </span>
                             )}
                           </div>
                         </td>

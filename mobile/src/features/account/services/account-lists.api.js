@@ -8,6 +8,7 @@ import {
   appStorage,
   followingShopStorage,
   STORAGE_KEYS,
+  tokenStorage,
 } from '../../../lib/storage';
 import {
   normalizeCatalogCard,
@@ -35,19 +36,38 @@ const DEFAULT_MOCK_MY_REVIEWS = [
   },
 ];
 
+const getCurrentScopeUserId = async () => {
+  const user = await tokenStorage.getUser();
+  return String(user?.user_id || user?.id || '').trim();
+};
+
 const readStoredReviews = async () => {
   const stored = await appStorage.getJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, null);
-  if (Array.isArray(stored)) return stored;
   if (isMockMode()) {
+    if (Array.isArray(stored)) return stored;
     await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, DEFAULT_MOCK_MY_REVIEWS);
     return DEFAULT_MOCK_MY_REVIEWS;
   }
-  return [];
+  const currentUserId = await getCurrentScopeUserId();
+  if (!currentUserId || !Array.isArray(stored)) {
+    return [];
+  }
+  return stored.filter((item) => String(item?.user_id || '') === currentUserId);
 };
 
 const writeStoredReviews = async (list) => {
-  await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, list);
-  return list;
+  if (isMockMode()) {
+    await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, list);
+    return list;
+  }
+  const currentUserId = await getCurrentScopeUserId();
+  if (!currentUserId) {
+    await appStorage.remove(STORAGE_KEYS.SUBMITTED_REVIEWS);
+    return [];
+  }
+  const scoped = list.map((item) => ({ ...item, user_id: currentUserId }));
+  await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, scoped);
+  return scoped;
 };
 
 export const accountListsApi = {
