@@ -51,7 +51,10 @@ export async function persistAuthSession({
   previousScopeKey,
 }) {
   const { user: nextUser, accessToken, refreshToken } = session || {};
-  await tokenStorage.setTokens({ accessToken, refreshToken });
+  await tokenStorage.setTokens({
+    accessToken,
+    refreshToken: refreshToken || null,
+  });
 
   let resolvedUser = nextUser || null;
   if (!resolvedUser && accessToken) {
@@ -65,8 +68,15 @@ export async function persistAuthSession({
   let lastAccount = null;
   if (resolvedUser) {
     const nextScopeKey = getUserScopeKey(resolvedUser);
-    if (!previousScopeKey || previousScopeKey === 'anon' || previousScopeKey !== nextScopeKey) {
+    const isAccountSwitch =
+      Boolean(previousScopeKey) &&
+      previousScopeKey !== 'anon' &&
+      previousScopeKey !== nextScopeKey;
+    if (!previousScopeKey || previousScopeKey === 'anon' || isAccountSwitch) {
       queryClient?.clear?.();
+      if (isAccountSwitch) {
+        await tokenStorage.clearAccountCaches?.();
+      }
     }
     await tokenStorage.setUser(resolvedUser);
     lastAccount = {

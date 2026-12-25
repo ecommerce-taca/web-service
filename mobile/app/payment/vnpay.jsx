@@ -10,7 +10,6 @@ import {
   Clock,
   CreditCard,
   ExternalLink,
-  QrCode,
   RefreshCw,
   ShieldCheck,
   X,
@@ -39,6 +38,7 @@ export default function VnpayPaymentScreen() {
 
   const paymentId = typeof params.paymentId === 'string' ? params.paymentId : '';
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
+  const orderNumber = typeof params.orderNumber === 'string' ? params.orderNumber : '';
   const fallbackAmount = Number(params.amount || 0);
   const initialPaymentUrl = typeof params.paymentUrl === 'string' ? params.paymentUrl : '';
   const initialExpiresAt = typeof params.expiresAt === 'string' ? params.expiresAt : '';
@@ -92,12 +92,13 @@ export default function VnpayPaymentScreen() {
         status: payment.status,
         method: 'VNPAY',
         orderId: payment.orderId || orderId,
+        orderNumber: payment.orderNumber || orderNumber,
         paymentId: payment.paymentId || paymentId,
         amount: String(payment.amount || fallbackAmount),
         ref: payment.providerRefMasked || '',
       },
     });
-  }, [payment, orderId, paymentId, fallbackAmount, router, queryClient]);
+  }, [payment, orderId, orderNumber, paymentId, fallbackAmount, router, queryClient]);
 
   const mockConfirmMutation = useMutation({
     mutationFn: () => orderApi.confirmMockPaymentSuccess(paymentId),
@@ -134,10 +135,20 @@ export default function VnpayPaymentScreen() {
         status: 'PENDING',
         method: 'VNPAY',
         orderId: payment?.orderId || orderId,
+        orderNumber: payment?.orderNumber || orderNumber,
         paymentId,
         amount: String(displayAmount),
       },
     });
+  };
+
+  const handleBackToOrder = () => {
+    const resolvedOrderId = payment?.orderId || orderId;
+    if (resolvedOrderId) {
+      router.replace(`/account/order/${resolvedOrderId}`);
+      return;
+    }
+    router.replace('/(tabs)/orders');
   };
 
   return (
@@ -160,7 +171,14 @@ export default function VnpayPaymentScreen() {
         </Pressable>
       </View>
 
-      {isLoading ? (
+      {!paymentId ? (
+        <ErrorState
+          title="Không tìm thấy phiên thanh toán"
+          message="Thiếu mã giao dịch VNPAY hợp lệ. Vui lòng kiểm tra lại trong mục Đơn hàng của tôi."
+          retryLabel="Xem đơn hàng"
+          onRetry={handleBackToOrder}
+        />
+      ) : isLoading ? (
         <LoadingState message="Đang khởi tạo phiên thanh toán VNPAY..." />
       ) : isError ? (
         <ErrorState
@@ -174,7 +192,7 @@ export default function VnpayPaymentScreen() {
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
           <View className="items-center rounded-card border border-taca-border bg-white p-5">
-            <Badge label="VNPAY QR / Gateway" variant="info" />
+            <Badge label="Cổng thanh toán VNPAY" variant="info" />
             <Text className="mt-3 text-xs text-taca-text-muted">Số tiền cần thanh toán</Text>
             <Text className="mt-1 text-2xl font-bold text-taca-sale">
               {formatCurrencyVnd(displayAmount)}
@@ -190,13 +208,6 @@ export default function VnpayPaymentScreen() {
                 </Text>
               </View>
             ) : null}
-
-            <View className="mt-5 h-44 w-44 items-center justify-center rounded-2xl border-2 border-dashed border-taca-buyer/40 bg-taca-surface">
-              <QrCode size={88} color="#0068A0" />
-              <Text className="mt-2 text-[11px] font-semibold text-taca-text-muted">
-                Mã GD: {paymentId}
-              </Text>
-            </View>
 
             <View className="mt-4 flex-row items-center gap-1.5">
               <ShieldCheck size={15} color="#10A048" />
@@ -225,13 +236,16 @@ export default function VnpayPaymentScreen() {
             ) : isLocallyExpired ? (
               <View className="rounded-card border border-rose-200 bg-rose-50 p-3">
                 <Text className="text-xs leading-5 text-rose-700">
-                  Phiên QR VNPAY đã hết hạn hiệu lực. Vui lòng quay lại chi tiết đơn hàng để khởi tạo giao dịch mới nếu cần.
+                  Phiên thanh toán VNPAY đã hết hạn hiệu lực. Vui lòng quay lại chi tiết đơn hàng để hủy đơn và đặt lại nếu cần.
                 </Text>
               </View>
             ) : (
-              <View className="rounded-card border border-amber-200 bg-amber-50 p-3">
-                <Text className="text-xs leading-5 text-amber-800">
-                  Phiên thanh toán đã được ghi nhận (mã {paymentId}). Hệ thống đang tự động đồng bộ kết quả từ cổng VNPAY.
+              <View className="rounded-card border border-amber-200 bg-amber-50 p-3.5">
+                <Text className="text-xs font-semibold leading-5 text-amber-900">
+                  Liên kết cổng VNPAY của phiên cũ không thể mở lại sau khi đóng.
+                </Text>
+                <Text className="mt-1 text-xs leading-5 text-amber-800">
+                  Nếu bạn đã chuyển khoản xong, hãy bấm &quot;Kiểm tra trạng thái thanh toán&quot;. Nếu chưa thanh toán, vui lòng quay lại chi tiết đơn hàng để hủy và đặt lại.
                 </Text>
               </View>
             )}
@@ -244,6 +258,14 @@ export default function VnpayPaymentScreen() {
               textClassName="text-taca-buyer"
               onPress={() => refetch()}
             />
+
+            {!effectivePaymentUrl || isLocallyExpired ? (
+              <Button
+                title="Quay lại chi tiết đơn hàng"
+                variant="secondary"
+                onPress={handleBackToOrder}
+              />
+            ) : null}
 
             {isMockMode() && !isLocallyExpired ? (
               <Button

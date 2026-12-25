@@ -107,14 +107,13 @@ export default function WishlistScreen() {
         >
           <View className="flex-row flex-wrap justify-between gap-y-3">
             {products.map((product) => (
-              <View key={product.id} style={{ width: '48.5%' }}>
-                <ProductCard
-                  product={product}
-                  isLiked={isLiked(product.id)}
-                  onToggleLike={() => handleToggle(product)}
-                  onPress={() => router.push(`/product/${product.id}`)}
-                />
-              </View>
+              <ProductCard
+                key={product.id}
+                product={product}
+                isLiked={isLiked(product.id)}
+                onToggleWishlist={() => handleToggle(product)}
+                onPress={() => router.push(`/product/${product.id}`)}
+              />
             ))}
           </View>
         </ScrollView>

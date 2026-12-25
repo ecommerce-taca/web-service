@@ -64,9 +64,13 @@ export const tokenStorage = {
     const tasks = [];
     if (accessToken) {
       tasks.push(secureSet(STORAGE_KEYS.ACCESS_TOKEN, accessToken));
+    } else if (accessToken === null) {
+      tasks.push(secureDelete(STORAGE_KEYS.ACCESS_TOKEN));
     }
     if (refreshToken) {
       tasks.push(secureSet(STORAGE_KEYS.REFRESH_TOKEN, refreshToken));
+    } else if (refreshToken === null) {
+      tasks.push(secureDelete(STORAGE_KEYS.REFRESH_TOKEN));
     }
     await Promise.all(tasks);
   },
@@ -80,14 +84,20 @@ export const tokenStorage = {
     }
   },
   setUser: (user) => secureSet(STORAGE_KEYS.USER, user),
+  clearAccountCaches: async () => {
+    await Promise.all([
+      AsyncStorage.removeItem(STORAGE_KEYS.SUBMITTED_REVIEWS).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.CART_ID).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.CART_ITEM_META).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY).catch(() => {}),
+    ]);
+  },
   clearSession: async () => {
     await Promise.all([
       secureDelete(STORAGE_KEYS.ACCESS_TOKEN),
       secureDelete(STORAGE_KEYS.REFRESH_TOKEN),
       secureDelete(STORAGE_KEYS.USER),
-      AsyncStorage.removeItem(STORAGE_KEYS.SUBMITTED_REVIEWS).catch(() => {}),
-      AsyncStorage.removeItem(STORAGE_KEYS.CART_ID).catch(() => {}),
-      AsyncStorage.removeItem(STORAGE_KEYS.CART_ITEM_META).catch(() => {}),
+      tokenStorage.clearAccountCaches(),
     ]);
   },
 };

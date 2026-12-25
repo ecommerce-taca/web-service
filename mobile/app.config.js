@@ -3,14 +3,19 @@ module.exports = ({ config }) => {
     process.env.EAS_BUILD_PROFILE === 'production' ||
     process.env.APP_ENV === 'production';
 
+  let hasBuildProperties = false;
   const plugins = (config.plugins || []).map((plugin) => {
-    if (Array.isArray(plugin) && plugin[0] === 'expo-build-properties') {
+    const isBuildPropsTuple = Array.isArray(plugin) && plugin[0] === 'expo-build-properties';
+    const isBuildPropsString = plugin === 'expo-build-properties';
+    if (isBuildPropsTuple || isBuildPropsString) {
+      hasBuildProperties = true;
+      const existingOpts = isBuildPropsTuple ? plugin[1] || {} : {};
       return [
         'expo-build-properties',
         {
-          ...plugin[1],
+          ...existingOpts,
           android: {
-            ...(plugin[1]?.android || {}),
+            ...(existingOpts.android || {}),
             // Chỉ cho phép HTTP cleartext ở dev/preview; production bắt buộc HTTPS
             usesCleartextTraffic: !isProductionBuild,
           },
@@ -19,6 +24,17 @@ module.exports = ({ config }) => {
     }
     return plugin;
   });
+
+  if (!hasBuildProperties) {
+    plugins.push([
+      'expo-build-properties',
+      {
+        android: {
+          usesCleartextTraffic: !isProductionBuild,
+        },
+      },
+    ]);
+  }
 
   return {
     ...config,
