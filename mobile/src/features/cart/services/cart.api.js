@@ -47,7 +47,7 @@ const writeMockCart = async (items) => {
  * Batch hydrate ảnh & tên shop qua 1 request GET /products?product_ids=...
  * để các món hàng thêm từ Web FE hoặc thiết bị khác vẫn hiển thị đủ hình ảnh trên Mobile.
  */
-const hydrateMissingProductMeta = async (rawItems, metaCache) => {
+const hydrateMissingProductMeta = async (rawItems, metaCache, options = {}) => {
   const map = new Map();
   const missingIds = Array.from(
     new Set(
@@ -71,6 +71,7 @@ const hydrateMissingProductMeta = async (rawItems, metaCache) => {
         product_ids: missingIds,
         size: missingIds.length,
       }),
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
     const list = unwrapApiResponse(res);
     if (Array.isArray(list)) {
@@ -92,7 +93,7 @@ const hydrateMissingProductMeta = async (rawItems, metaCache) => {
 };
 
 export const cartApi = {
-  getCart: async () => {
+  getCart: async (options = {}) => {
     if (isMockMode()) {
       await mockDelay(180);
       const rawItems = await readMockCart();
@@ -107,12 +108,15 @@ export const cartApi = {
     }
 
     try {
-      const response = await apiClient.get('/cart');
+      const response = await apiClient.get(
+        '/cart',
+        options?.signal ? { signal: options.signal } : undefined
+      );
       const payload = unwrapApiResponse(response) || {};
       const cartId = payload.cart_id || null;
       const rawItems = Array.isArray(payload.items) ? payload.items : [];
       const metaCache = await readMetaCache();
-      const hydrated = await hydrateMissingProductMeta(rawItems, metaCache);
+      const hydrated = await hydrateMissingProductMeta(rawItems, metaCache, options);
       const items = rawItems.map((item) =>
         mapCartItemFromApi(item, metaCache, hydrated)
       );

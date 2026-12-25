@@ -57,7 +57,8 @@ function Checkbox({ checked, disabled, onPress, label }) {
 
 export default function CartScreen() {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userScopeKey = String(user?.id || user?.user_id || user?.email || 'anon');
   const {
     items,
     groups,
@@ -71,9 +72,28 @@ export default function CartScreen() {
     removeItem,
   } = useCart();
 
-  const [deselectedIds, setDeselectedIds] = useState(() => new Set());
+  const [deselectedState, setDeselectedState] = useState({ scope: '', ids: new Set() });
   const [busyItemIds, setBusyItemIds] = useState(() => new Set());
-  const [banner, setBanner] = useState({ type: '', text: '' });
+  const [bannerState, setBannerState] = useState({ scope: '', type: '', text: '' });
+
+  const deselectedIds = useMemo(
+    () => (deselectedState.scope === userScopeKey ? deselectedState.ids : new Set()),
+    [deselectedState, userScopeKey]
+  );
+  const setDeselectedIds = (updater) => {
+    setDeselectedState((prev) => {
+      const base = prev.scope === userScopeKey ? prev.ids : new Set();
+      const nextIds = typeof updater === 'function' ? updater(base) : updater;
+      return { scope: userScopeKey, ids: nextIds };
+    });
+  };
+  const banner =
+    bannerState.scope === userScopeKey
+      ? { type: bannerState.type, text: bannerState.text }
+      : { type: '', text: '' };
+  const setBanner = (next) => {
+    setBannerState({ scope: userScopeKey, type: next?.type || '', text: next?.text || '' });
+  };
 
   const markItemBusy = (itemKey, busy) => {
     setBusyItemIds((prev) => {

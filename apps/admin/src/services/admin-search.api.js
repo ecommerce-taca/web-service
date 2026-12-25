@@ -21,11 +21,15 @@ const MOCK_STATUS = {
 };
 
 export const adminSearchApi = {
-  getSearchStatus: async (params = {}) => {
+  getSearchStatus: async (params = {}, options = {}) => {
     if (isMockMode()) {
       return createResponseEnvelope(MOCK_STATUS);
     }
-    return apiClient.get('/admin/search/status', { params });
+    const signal = options?.signal || params?.signal;
+    return apiClient.get('/admin/search/status', {
+      params,
+      ...(signal ? { signal } : {}),
+    });
   },
 
   triggerReindex: async ({ source = 'INDEX_COPY', mapping_version, reason }, stepUpToken = '') => {
@@ -48,12 +52,12 @@ export const adminSearchApi = {
     );
   },
 
-  getReindexJob: async (jobId) => {
+  getReindexJob: async (jobId, options = {}) => {
     if (!jobId) throw new Error('jobId is required');
     if (isMockMode()) {
       return createResponseEnvelope({
         job_id: jobId,
-        state: 'COMPLETED',
+        state: 'SWAPPED',
         target_index: 'taca_products_v3_reindexed',
         mapping_version: 3,
         processed_count: 14820,
@@ -63,7 +67,9 @@ export const adminSearchApi = {
         finished_at: new Date().toISOString(),
       });
     }
-    return apiClient.get(`/admin/search/reindex/${jobId}`);
+    return apiClient.get(`/admin/search/reindex/${jobId}`, {
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
   },
 
   cancelReindexJob: async (jobId, stepUpToken = '') => {

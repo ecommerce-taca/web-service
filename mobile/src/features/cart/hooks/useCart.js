@@ -14,7 +14,7 @@ export function useCart() {
 
   const cartQuery = useQuery({
     queryKey: scopedCartQueryKey,
-    queryFn: () => cartApi.getCart(),
+    queryFn: ({ signal }) => cartApi.getCart({ signal }),
     enabled: isAuthenticated,
     staleTime: 30 * 1000,
   });
@@ -38,6 +38,11 @@ export function useCart() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+    },
+    onError: (err) => {
+      if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      }
     },
   });
 

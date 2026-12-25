@@ -81,6 +81,12 @@ export default function MyReviewsScreen() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
     },
+    onError: (err) => {
+      Alert.alert(
+        'Không thể xóa đánh giá',
+        getSafeErrorMessage(err, 'Không thể xóa đánh giá lúc này. Vui lòng thử lại.')
+      );
+    },
   });
 
   const openEditModal = (review) => {

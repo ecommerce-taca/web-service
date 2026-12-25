@@ -1,7 +1,9 @@
 import PropTypes from 'prop-types';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Menu, ShieldCheck } from 'lucide-react';
 import { NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
+import { resolveNotificationTarget } from '../../../../../shared/utils/notification-helpers';
 import { getAdminRoleLabel } from '../../services/admin-auth.api';
 
 export default function AdminHeader({
@@ -10,6 +12,9 @@ export default function AdminHeader({
   user = null,
   onToggleSidebar,
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
   const notificationProps = useNotifications(Boolean(user), user?.id ?? user?.email ?? null);
   const displayName = user?.full_name || user?.email || 'Quản trị viên';
   const primaryRoleCode =
@@ -41,7 +46,13 @@ export default function AdminHeader({
 
       {user && (
         <div className="flex items-center gap-2 shrink-0">
-          <NotificationBell {...notificationProps} />
+          <NotificationBell
+            {...notificationProps}
+            onSelectNotification={(item) => {
+              const target = resolveNotificationTarget(item, { portal: 'admin', basePath });
+              if (typeof target === 'string') navigate(target);
+            }}
+          />
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[12px] font-semibold text-slate-700 shrink-0">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[160px]">{displayName}</span>

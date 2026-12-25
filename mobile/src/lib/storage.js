@@ -86,6 +86,8 @@ export const tokenStorage = {
       secureDelete(STORAGE_KEYS.REFRESH_TOKEN),
       secureDelete(STORAGE_KEYS.USER),
       AsyncStorage.removeItem(STORAGE_KEYS.SUBMITTED_REVIEWS).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.CART_ID).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.CART_ITEM_META).catch(() => {}),
     ]);
   },
 };

@@ -353,7 +353,7 @@ export default function ProductDetailModal({
                 <Unlock className="w-4 h-4" />
                 Mở khóa sản phẩm
               </button>
-            ) : (
+            ) : product?.status !== 'ARCHIVED' ? (
               <button
                 type="button"
                 onClick={() => {
@@ -365,7 +365,7 @@ export default function ProductDetailModal({
                 <Ban className="w-4 h-4" />
                 Khóa vi phạm
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

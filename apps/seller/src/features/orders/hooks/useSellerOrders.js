@@ -2,6 +2,33 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { getSellerOrders, getSellerOrderStatusCounts } from '../services/seller-order.api';
 
+const RECONCILING_STORAGE_KEY = 'taca_seller_reconciling_orders';
+
+const readStoredReconcilingIds = () => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.sessionStorage.getItem(RECONCILING_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const saveStoredReconcilingIds = (map) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!map || Object.keys(map).length === 0) {
+      window.sessionStorage.removeItem(RECONCILING_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(RECONCILING_STORAGE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
 export function useSellerOrders({ initialTab }) {
   const [ordersData, setOrdersData] = useState({
     metrics: [],
@@ -14,7 +41,7 @@ export function useSellerOrders({ initialTab }) {
   const [statusCounts, setStatusCounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [reconcilingIds, setReconcilingIds] = useState({});
+  const [reconcilingIds, setReconcilingIds] = useState(readStoredReconcilingIds);
   const [selectedIds, setSelectedIds] = useState([]);
   const [activeTab, setActiveTab] = useState(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
@@ -72,6 +99,19 @@ export function useSellerOrders({ initialTab }) {
       }
     }
   }, [activeTab, page, size]);
+
+  useEffect(() => {
+    saveStoredReconcilingIds(reconcilingIds);
+  }, [reconcilingIds]);
+
+  useEffect(() => {
+    const handleLogout = () => {
+      setReconcilingIds({});
+      saveStoredReconcilingIds({});
+    };
+    window.addEventListener('auth:logout', handleLogout);
+    return () => window.removeEventListener('auth:logout', handleLogout);
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;

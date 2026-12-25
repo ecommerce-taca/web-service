@@ -144,7 +144,7 @@ export const notificationApi = {
       return createResponseEnvelope({ notification_id: notificationId, read: true });
     }
     return apiClient.patch(
-      `/notifications/${notificationId}/read`,
+      `/notifications/${encodeURIComponent(notificationId)}/read`,
       {},
       signal ? { signal } : undefined
     );

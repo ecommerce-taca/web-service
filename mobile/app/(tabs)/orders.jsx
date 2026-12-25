@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
@@ -37,29 +37,61 @@ import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
+const ORDERS_PAGE_SIZE = 20;
+
 export default function OrdersScreen() {
   const router = useRouter();
   const { isAuthenticated, user } = useAuth();
   const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
   const [activeStatus, setActiveStatus] = useState('ALL');
-  const [pageSize, setPageSize] = useState(30);
 
   const {
     data,
     isLoading,
     isRefetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
     isError,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['orders', 'list', userScopeKey, activeStatus, pageSize],
-    queryFn: () => orderApi.getOrders({ status: activeStatus, size: pageSize }),
+  } = useInfiniteQuery({
+    queryKey: ['orders', 'list', userScopeKey, activeStatus],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      orderApi.getOrders({
+        status: activeStatus,
+        page: pageParam,
+        size: ORDERS_PAGE_SIZE,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
+      const total = Number(lastPage?.total ?? loaded);
+      const lastLen = lastPage?.items?.length || 0;
+      if (lastLen < ORDERS_PAGE_SIZE || loaded >= total) return undefined;
+      return allPages.length + 1;
+    },
     enabled: isAuthenticated,
   });
 
-  const orders = data?.items || [];
-  const totalOrders = Number(data?.total ?? orders.length);
-  const hasMoreOrders = orders.length < totalOrders;
+  const orders = useMemo(() => {
+    const pages = data?.pages || [];
+    const seen = new Set();
+    const merged = [];
+    for (const p of pages) {
+      for (const item of p?.items || []) {
+        const key = String(item?.id || item?.orderNumber || '');
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [data]);
+  const totalOrders = Number(
+    data?.pages?.[data.pages.length - 1]?.total ?? orders.length
+  );
+  const hasMoreOrders = Boolean(hasNextPage);
 
   if (!isAuthenticated) {
     return (
@@ -102,7 +134,6 @@ export default function OrdersScreen() {
                 key={tab.id}
                 onPress={() => {
                   setActiveStatus(tab.id);
-                  setPageSize(30);
                 }}
                 className={`rounded-pill border px-3.5 py-1.5 ${
                   active
@@ -323,10 +354,15 @@ export default function OrdersScreen() {
           })}
           {hasMoreOrders ? (
             <Button
-              title={`Xem thêm đơn hàng (${orders.length}/${totalOrders})`}
+              title={
+                isFetchingNextPage
+                  ? 'Đang tải thêm...'
+                  : `Xem thêm đơn hàng (${orders.length}/${totalOrders})`
+              }
               variant="outline"
-              loading={isRefetching}
-              onPress={() => setPageSize((s) => s + 30)}
+              loading={isFetchingNextPage}
+              disabled={isFetchingNextPage}
+              onPress={() => fetchNextPage()}
             />
           ) : null}
         </ScrollView>

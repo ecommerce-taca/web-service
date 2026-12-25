@@ -17,7 +17,16 @@ import {
 } from '../utils/auditLog.adapter';
 
 export function useAdminAuditLogs() {
-  const [scope, setScope] = useState('CATALOG'); // 'CATALOG' | 'SYSTEM'
+  const adminUser = useMemo(() => getAdminUser(), []);
+  const canViewCatalogAudit = useMemo(
+    () => isMockMode() || canAccessAdminPath(adminUser, '/products'),
+    [adminUser]
+  );
+  const canViewSystemAudit = useMemo(
+    () => isMockMode() || canReadSystemAuditLogs(adminUser),
+    [adminUser]
+  );
+  const [scope, setScope] = useState(() => (canViewCatalogAudit ? 'CATALOG' : 'SYSTEM')); // 'CATALOG' | 'SYSTEM'
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -36,11 +45,6 @@ export function useAdminAuditLogs() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const adminUser = useMemo(() => getAdminUser(), []);
-  const canViewSystemAudit = useMemo(
-    () => isMockMode() || canReadSystemAuditLogs(adminUser),
-    [adminUser]
-  );
   const [targetDirectory, setTargetDirectory] = useState(() =>
     isMockMode() ? INITIAL_MOCK_TARGET_DIRECTORY : {}
   );
@@ -126,6 +130,8 @@ export function useAdminAuditLogs() {
         page,
         size: 15,
         target_type: actionFilter !== 'ALL' ? actionFilter : undefined,
+        ...(isUuidString(debouncedActorId) ? { actor_user_id: debouncedActorId } : {}),
+        ...(isUuidString(debouncedTargetId) ? { target_id: debouncedTargetId } : {}),
       };
 
       adminCatalogApi

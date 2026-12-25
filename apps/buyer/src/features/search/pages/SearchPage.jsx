@@ -12,7 +12,7 @@ import { useFavorites } from '../../products/hooks/useFavorites';
 const PRICE_MAP = {
   'under-5m': { minPrice: 0, maxPrice: 5000000 },
   '5m-15m': { minPrice: 5000000, maxPrice: 15000000 },
-  'over-15m': { minPrice: 15000000, maxPrice: 999999999 },
+  'over-15m': { minPrice: 15000000, maxPrice: undefined },
 };
 
 const SUGGESTED_KEYWORDS = [
@@ -50,11 +50,13 @@ const SearchPage = () => {
   const [products, setProducts] = useState([]);
   const [facets, setFacets] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [fetchedKey, setFetchedKey] = useState('');
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const isMock = isMockMode();
+  const requestKey = `${query}|${category}|${brand}|${priceRange}|${sort}|${isOfficial}|${minRating}|${page}|${attributesKey}|${retryCount}`;
+  const loading = fetchedKey !== requestKey;
 
   // Favorites hook integration
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -89,28 +91,29 @@ const SearchPage = () => {
 
     productApi.searchProducts(params, { signal: controller.signal })
       .then(res => {
+        if (controller.signal.aborted) return;
         const items = res.data?.items || [];
         setProducts(items);
         setFacets(res?.meta?.facets || null);
         setTotalCount(res.data?.total || items.length);
         setError(null);
-        setLoading(false);
+        setFetchedKey(requestKey);
       })
       .catch(err => {
-        if (isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
+        if (controller.signal.aborted || isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
           return; // Request was aborted on purpose, do not clear products or show error
         }
         console.error('Failed to search products', err);
         setProducts([]);
         setTotalCount(0);
         setError(getSafeErrorMessage(err, 'Không thể tìm kiếm sản phẩm. Vui lòng thử lại.'));
-        setLoading(false);
+        setFetchedKey(requestKey);
       });
 
     return () => {
       controller.abort();
     };
-  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, attributesKey, retryCount]);
+  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, attributesKey, retryCount, requestKey]);
 
   // Helper to update specific param while keeping other params intact
   const updateParam = (key, value) => {
@@ -302,7 +305,7 @@ const SearchPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setLoading(true);
+                  setFetchedKey('');
                   setError(null);
                   setRetryCount((v) => v + 1);
                 }}

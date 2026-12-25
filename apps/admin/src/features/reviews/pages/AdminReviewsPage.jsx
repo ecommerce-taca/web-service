@@ -17,7 +17,9 @@ export default function AdminReviewsPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const abortRef = useRef(null);
+  const detailAbortRef = useRef(null);
 
   useEffect(() => {
     const trimmed = queryInput.trim();
@@ -78,17 +80,39 @@ export default function AdminReviewsPage() {
   };
   const hasFilters = Boolean(queryInput.trim()) || status !== 'ALL' || rating !== 'ALL';
 
+  useEffect(() => {
+    return () => {
+      detailAbortRef.current?.abort();
+    };
+  }, []);
+
+  const closeDetail = () => {
+    detailAbortRef.current?.abort();
+    setDetail(null);
+    setDetailError('');
+    setDetailLoading(false);
+  };
+
   const openDetail = async (reviewId) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setDetailLoading(true);
+    setDetailError('');
     setDetail({ review_id: reviewId });
     try {
-      const res = await adminOperationsApi.getAdminReviewDetail(reviewId);
+      const res = await adminOperationsApi.getAdminReviewDetail(reviewId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setDetail(res?.data ?? res);
     } catch (err) {
-      setError(getSafeErrorMessage(err, 'Không thể tải chi tiết đánh giá.'));
-      setDetail(null);
+      if (isCancellation(err) || controller.signal.aborted) return;
+      setDetailError(getSafeErrorMessage(err, 'Không thể tải chi tiết đánh giá.'));
     } finally {
-      setDetailLoading(false);
+      if (!controller.signal.aborted) {
+        setDetailLoading(false);
+      }
     }
   };
 
@@ -212,14 +236,29 @@ export default function AdminReviewsPage() {
       </div>
 
       {detail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-2xl max-w-xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-black text-slate-900">Chi tiết đánh giá</h2>
-              <button type="button" onClick={() => setDetail(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
+              <button type="button" onClick={closeDetail} aria-label="Đóng" className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
             </div>
             {detailLoading ? (
               <div className="py-8 text-center text-slate-400">Đang tải chi tiết...</div>
+            ) : detailError ? (
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-[13px] text-rose-700 flex items-center justify-between gap-3">
+                <span>{detailError}</span>
+                <button
+                  type="button"
+                  onClick={() => openDetail(detail.review_id)}
+                  className="font-bold underline cursor-pointer shrink-0"
+                >
+                  Thử lại
+                </button>
+              </div>
             ) : (
               <div className="space-y-3 text-[13px]">
                 <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">

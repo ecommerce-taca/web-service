@@ -27,7 +27,9 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const abortRef = useRef(null);
+  const detailAbortRef = useRef(null);
 
   useEffect(() => {
     const trimmed = queryInput.trim();
@@ -87,17 +89,39 @@ export default function AdminOrdersPage() {
   };
   const hasFilters = Boolean(queryInput.trim()) || status !== 'ALL';
 
+  useEffect(() => {
+    return () => {
+      detailAbortRef.current?.abort();
+    };
+  }, []);
+
+  const closeDetail = () => {
+    detailAbortRef.current?.abort();
+    setDetail(null);
+    setDetailError('');
+    setDetailLoading(false);
+  };
+
   const openDetail = async (orderId) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setDetailLoading(true);
+    setDetailError('');
     setDetail({ order_id: orderId });
     try {
-      const res = await adminOperationsApi.getAdminOrderDetail(orderId);
+      const res = await adminOperationsApi.getAdminOrderDetail(orderId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setDetail(res?.data ?? res);
     } catch (err) {
-      setError(getSafeErrorMessage(err, 'Không thể tải chi tiết đơn hàng.'));
-      setDetail(null);
+      if (isCancellation(err) || controller.signal.aborted) return;
+      setDetailError(getSafeErrorMessage(err, 'Không thể tải chi tiết đơn hàng.'));
     } finally {
-      setDetailLoading(false);
+      if (!controller.signal.aborted) {
+        setDetailLoading(false);
+      }
     }
   };
 
@@ -217,22 +241,84 @@ export default function AdminOrdersPage() {
       </div>
 
       {detail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-black text-slate-900">Chi tiết đơn hàng {detail.order_number || detail.order_id}</h2>
-              <button type="button" onClick={() => setDetail(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
+              <button type="button" onClick={closeDetail} aria-label="Đóng" className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" aria-hidden="true" /></button>
             </div>
             {detailLoading ? (
               <div className="py-8 text-center text-slate-400">Đang tải chi tiết...</div>
+            ) : detailError ? (
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-[13px] text-rose-700 flex items-center justify-between gap-3">
+                <span>{detailError}</span>
+                <button
+                  type="button"
+                  onClick={() => openDetail(detail.order_id)}
+                  className="font-bold underline cursor-pointer shrink-0"
+                >
+                  Thử lại
+                </button>
+              </div>
             ) : (
-              <div className="space-y-3 text-[13px]">
-                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">
+              <div className="space-y-4 text-[13px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl">
                   <div><span className="text-slate-500">Trạng thái:</span> <strong>{detail.status}</strong></div>
                   <div><span className="text-slate-500">Tổng tiền:</span> <strong>{formatVnd(detail.amounts?.grand_total ?? detail.grand_total)}</strong></div>
-                  <div><span className="text-slate-500">Thanh toán:</span> <strong>{detail.payment?.method} / {detail.payment?.status}</strong></div>
-                  <div><span className="text-slate-500">Vận chuyển:</span> <strong>{detail.shipment?.status} {detail.shipment?.tracking_code || ''}</strong></div>
+                  <div><span className="text-slate-500">Thanh toán:</span> <strong>{detail.payment?.method || '—'} / {detail.payment?.status || '—'}</strong></div>
+                  <div><span className="text-slate-500">Vận chuyển:</span> <strong>{detail.shipment?.status || 'NOT_CREATED'} {detail.shipment?.tracking_code || ''}</strong></div>
                 </div>
+
+                {detail.address_snapshot && (
+                  <div className="p-3 rounded-xl border border-slate-100 space-y-1">
+                    <div className="font-bold text-slate-700">Địa chỉ giao hàng</div>
+                    <div className="text-slate-700">
+                      {detail.address_snapshot.recipient_masked || detail.address_snapshot.recipient || '—'}
+                      {detail.address_snapshot.phone_masked ? ` · ${detail.address_snapshot.phone_masked}` : ''}
+                    </div>
+                    <div className="text-slate-500 text-[12px]">
+                      {[
+                        detail.address_snapshot.line1,
+                        detail.address_snapshot.ward_name || detail.address_snapshot.ward_code,
+                        detail.address_snapshot.province_name || detail.address_snapshot.province_code,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || '—'}
+                    </div>
+                  </div>
+                )}
+
+                {detail.amounts && (
+                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                    <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
+                    <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
+                    <div className="flex justify-between text-slate-600"><span>Phí vận chuyển</span><span className="tabular-nums">{formatVnd(detail.amounts.shipping_fee)}</span></div>
+                    {typeof detail.amounts.discount === 'number' && detail.amounts.discount > 0 && (
+                      <div className="flex justify-between text-emerald-700"><span>Giảm giá</span><span className="tabular-nums">-{formatVnd(detail.amounts.discount)}</span></div>
+                    )}
+                    {typeof detail.amounts.tax === 'number' && (
+                      <div className="flex justify-between text-slate-500 text-[12px]"><span>Thuế GTGT (đã bao gồm)</span><span className="tabular-nums">{formatVnd(detail.amounts.tax)}</span></div>
+                    )}
+                    <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-1.5"><span>Tổng cộng</span><span className="tabular-nums">{formatVnd(detail.amounts.grand_total)}</span></div>
+                  </div>
+                )}
+
+                {Array.isArray(detail.applied_vouchers) && detail.applied_vouchers.length > 0 && (
+                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                    <div className="font-bold text-slate-700">Mã giảm giá đã áp dụng</div>
+                    {detail.applied_vouchers.map((v, idx) => (
+                      <div key={`${v.code || idx}-${idx}`} className="flex justify-between text-[12px] text-slate-700">
+                        <span>{v.code || '—'} {v.scope ? `(${v.scope})` : ''}</span>
+                        <span className="font-semibold text-emerald-700 tabular-nums">-{formatVnd(v.discount_amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {Array.isArray(detail.items) && detail.items.length > 0 && (
                   <div className="space-y-2">
                     <div className="font-bold text-slate-700">Sản phẩm ({detail.items.length})</div>
@@ -240,6 +326,18 @@ export default function AdminOrdersPage() {
                       <div key={it.order_item_id} className="flex justify-between p-2 rounded-lg border border-slate-100">
                         <span>{it.title_snapshot} × {it.quantity}</span>
                         <span className="font-semibold tabular-nums">{formatVnd(it.line_total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
+                  <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                    <div className="font-bold text-slate-700">Lịch sử trạng thái</div>
+                    {detail.timeline.map((ev, idx) => (
+                      <div key={`${ev.status || idx}-${ev.occurred_at || idx}`} className="flex justify-between text-[12px] text-slate-600">
+                        <span className="font-semibold text-slate-800">{ev.status}</span>
+                        <span className="tabular-nums">{ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : '—'}</span>
                       </div>
                     ))}
                   </div>

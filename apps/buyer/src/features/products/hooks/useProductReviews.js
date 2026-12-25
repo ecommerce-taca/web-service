@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { reviewApi, extractReviewErrorMessage } from '../../account/services/review.api';
 
 /**
@@ -18,9 +18,17 @@ export const useProductReviews = ({ productId, initialRating = 0, initialCount =
   const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const activeAbortRef = useRef(null);
 
-  const fetchReviews = useCallback(async (signal) => {
+  const fetchReviews = useCallback(async (externalSignal) => {
     if (!productId) return;
+    let signal = externalSignal;
+    if (!signal) {
+      activeAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+      signal = controller.signal;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -35,6 +43,7 @@ export const useProductReviews = ({ productId, initialRating = 0, initialCount =
         },
         { signal }
       );
+      if (signal?.aborted) return;
 
       const resData = res?.data || {};
       const reviewList = resData.reviews || [];
@@ -48,7 +57,9 @@ export const useProductReviews = ({ productId, initialRating = 0, initialCount =
       setAggregate(agg);
       setTotalCount(res?.meta?.total ?? reviewList.length);
     } catch (err) {
-      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+      if (signal?.aborted || err?.name === 'AbortError' || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+        return;
+      }
       console.error('Failed to load reviews for product', productId, err);
       setReviews([]);
       setError(extractReviewErrorMessage(err));
@@ -60,9 +71,13 @@ export const useProductReviews = ({ productId, initialRating = 0, initialCount =
   }, [productId, selectedRating, withMediaOnly, sort, page, pageSize, initialRating]);
 
   useEffect(() => {
+    activeAbortRef.current?.abort();
     const controller = new AbortController();
+    activeAbortRef.current = controller;
     fetchReviews(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [fetchReviews]);
 
   const resetFilters = useCallback(() => {

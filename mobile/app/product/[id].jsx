@@ -53,6 +53,9 @@ const REVIEW_FILTERS = [
   { id: 'media', label: 'Có hình ảnh' },
   { id: '5', label: '5 sao' },
   { id: '4', label: '4 sao' },
+  { id: '3', label: '3 sao' },
+  { id: '2', label: '2 sao' },
+  { id: '1', label: '1 sao' },
 ];
 
 export default function ProductDetailScreen() {
@@ -75,6 +78,13 @@ export default function ProductDetailScreen() {
     actionToast,
     setActionToast,
     reviewData,
+    isReviewsLoading,
+    isReviewsError,
+    reviewsError,
+    refetchReviews,
+    hasMoreReviews,
+    loadMoreReviews,
+    isLoadingMoreReviews,
     selectedAttrs,
     quantity,
     handleChangeAttrs,
@@ -549,7 +559,19 @@ export default function ProductDetailScreen() {
               </View>
 
               {/* Review Cards */}
-              {!reviewData?.reviews || reviewData.reviews.length === 0 ? (
+              {isReviewsLoading ? (
+                <View className="mt-3 py-6">
+                  <LoadingState message="Đang tải đánh giá sản phẩm..." />
+                </View>
+              ) : isReviewsError ? (
+                <View className="mt-3">
+                  <ErrorState
+                    title="Không thể tải đánh giá"
+                    message={getSafeErrorMessage(reviewsError, 'Không thể tải danh sách đánh giá lúc này.')}
+                    onRetry={refetchReviews}
+                  />
+                </View>
+              ) : !reviewData?.reviews || reviewData.reviews.length === 0 ? (
                 <View className="mt-3">
                   <EmptyState
                     icon={<Star size={22} color="#94A3B8" />}
@@ -630,6 +652,18 @@ export default function ProductDetailScreen() {
                       ) : null}
                     </View>
                   ))}
+                  {hasMoreReviews ? (
+                    <Button
+                      title={
+                        isLoadingMoreReviews
+                          ? 'Đang tải thêm...'
+                          : `Xem thêm đánh giá (${reviewData.reviews.length}/${reviewData.total ?? reviewData.reviews.length})`
+                      }
+                      variant="outline"
+                      disabled={isLoadingMoreReviews}
+                      onPress={loadMoreReviews}
+                    />
+                  ) : null}
                 </View>
               )}
             </View>
@@ -688,13 +722,17 @@ export default function ProductDetailScreen() {
                               });
                               return;
                             }
-                            setActionToast?.(
-                              'Không thể mở cuộc trò chuyện lúc này. Vui lòng thử lại.'
-                            );
+                            setActionToast?.({
+                              type: 'error',
+                              text: 'Không thể mở cuộc trò chuyện lúc này. Vui lòng thử lại.',
+                              showCartLink: false,
+                            });
                           } catch (err) {
-                            setActionToast?.(
-                              getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện với cửa hàng.')
-                            );
+                            setActionToast?.({
+                              type: 'error',
+                              text: getSafeErrorMessage(err, 'Không thể mở cuộc trò chuyện với cửa hàng.'),
+                              showCartLink: false,
+                            });
                           } finally {
                             setOpeningChat(false);
                           }

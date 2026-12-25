@@ -26,29 +26,47 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   // 1. Chuẩn hóa Attribute Definitions từ API backend (attributes) hoặc mock variants
+  // Lọc bỏ các thuộc tính mô tả (non-variant) không xuất hiện trong product.skus[].attributes để tránh khóa nhầm nút Mua
   const attributeDefinitions = useMemo(() => {
+    let rawDefs = [];
     if (product.attributes && product.attributes.length > 0) {
-      return product.attributes.map(a => ({
+      rawDefs = product.attributes.map(a => ({
         name: a.label || a.name || a.key,
         key: a.key || a.name,
         display_as: (a.type === 'color' || a.key === 'color') ? 'COLOR_SWATCH' : 'PLAIN',
         values: Array.isArray(a.values) ? a.values : [],
         value_meta: a.value_meta || {}
       }));
-    }
-    if (product.attribute_definitions && product.attribute_definitions.length > 0) {
-      return product.attribute_definitions;
-    }
-    // Fallback nếu dữ liệu dạng cũ variants
-    if (product.variants && product.variants.length > 0) {
-      return product.variants.map(v => ({
+    } else if (product.attribute_definitions && product.attribute_definitions.length > 0) {
+      rawDefs = product.attribute_definitions;
+    } else if (product.variants && product.variants.length > 0) {
+      rawDefs = product.variants.map(v => ({
         name: v.type === 'storage' ? 'Dung lượng' : v.type === 'ram' ? 'RAM' : 'Màu sắc',
         display_as: v.type === 'color' ? 'COLOR_SWATCH' : 'PLAIN',
         values: v.options,
         value_meta: {}
       }));
     }
-    return [];
+
+    if (rawDefs.length === 0 || !Array.isArray(product.skus) || product.skus.length === 0) {
+      return rawDefs;
+    }
+
+    const skuAttrKeySet = new Set();
+    product.skus.forEach((sku) => {
+      if (sku?.attributes && typeof sku.attributes === 'object') {
+        Object.keys(sku.attributes).forEach((k) => skuAttrKeySet.add(String(k).toLowerCase()));
+      }
+    });
+    if (skuAttrKeySet.size === 0) {
+      return [];
+    }
+
+    return rawDefs.filter((def) => {
+      const nameLower = String(def?.name || '').toLowerCase();
+      const keyLower = String(def?.key || '').toLowerCase();
+      return (nameLower && skuAttrKeySet.has(nameLower)) || (keyLower && skuAttrKeySet.has(keyLower));
+    });
   }, [product]);
 
   // 2. Khởi tạo thuộc tính đã chọn mặc định (lấy option đầu tiên của mỗi nhóm)

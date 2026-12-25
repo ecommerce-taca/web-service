@@ -70,12 +70,14 @@ export default function CartPage() {
     items,
     loading,
     error,
+    cartSyncError,
     selectedIds,
     selectedItems,
     selectedSubtotal,
     updateQuantity,
     removeFromCart,
     refreshCart,
+    retryCartSync,
     clearError,
     toggleSelectItem,
     selectAll,
@@ -137,6 +139,25 @@ export default function CartPage() {
   if (items.length === 0) {
     return (
       <div className="bg-taca-surface min-h-[60vh] py-16 flex flex-col items-center justify-center text-center px-4">
+        {cartSyncError && (
+          <div
+            role="alert"
+            className="mb-4 max-w-md w-full p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[13px] flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 text-left">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{cartSyncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => retryCartSync?.()}
+              className="px-3 py-1 bg-white border border-amber-300 rounded-lg text-[12px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer shrink-0 inline-flex items-center gap-1"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Thử đồng bộ lại</span>
+            </button>
+          </div>
+        )}
         {error && (
           <div className="mb-6 max-w-md w-full p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-left">
@@ -193,6 +214,26 @@ export default function CartPage() {
             <span>Làm mới</span>
           </button>
         </div>
+
+        {cartSyncError && (
+          <div
+            role="alert"
+            className="mb-4 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[13px] flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{cartSyncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => retryCartSync?.()}
+              className="px-3 py-1 bg-white border border-amber-300 rounded-lg text-[12px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer shrink-0 inline-flex items-center gap-1"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Thử đồng bộ lại</span>
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3">

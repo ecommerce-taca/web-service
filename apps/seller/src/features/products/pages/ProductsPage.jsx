@@ -174,14 +174,17 @@ export default function ProductsPage() {
       const downloadUrl = res?.data?.download_url || res?.data?.export_url;
       if (downloadUrl) {
         if (downloadUrl.startsWith('http') || downloadUrl.startsWith('blob:')) {
+          const ext = String(res?.data?.format || 'csv').toLowerCase();
           const link = document.createElement('a');
           link.href = downloadUrl;
-          link.setAttribute('download', `taca_products_export_${Date.now()}.xlsx`);
+          link.setAttribute('download', `taca_products_export_${Date.now()}.${ext}`);
+          link.setAttribute('target', '_blank');
+          link.setAttribute('rel', 'noopener noreferrer');
           document.body.appendChild(link);
           link.click();
           link.remove();
           setFeedback(null);
-          toast.success('Đang tải xuống tệp danh sách sản phẩm.');
+          toast.success('Đang tải xuống tệp danh sách sản phẩm (CSV).');
         } else {
           // Tạo tệp CSV/Excel xuất dữ liệu thực tế cho Seller
           const csvRows = [

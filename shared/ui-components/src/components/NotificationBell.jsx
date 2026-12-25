@@ -6,12 +6,15 @@ const NotificationBell = ({
   notifications = [],
   unreadCount = 0,
   loading = false,
+  loadingMore = false,
+  hasMore = false,
   error = '',
   onOpen,
   onMarkRead,
   onMarkAllRead,
   onSelectNotification,
   onRetry,
+  onLoadMore,
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -151,6 +154,18 @@ const NotificationBell = ({
                 </button>
               ))
             )}
+            {hasMore && onLoadMore && notifications.length > 0 && (
+              <div className="p-2.5 text-center bg-slate-50/50">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                  className="text-[11px] font-bold text-[#0A68FF] hover:underline disabled:opacity-50 cursor-pointer bg-transparent border-0"
+                >
+                  {loadingMore ? 'Đang tải thêm...' : 'Xem thêm thông báo'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -170,12 +185,15 @@ NotificationBell.propTypes = {
   ),
   unreadCount: PropTypes.number,
   loading: PropTypes.bool,
+  loadingMore: PropTypes.bool,
+  hasMore: PropTypes.bool,
   error: PropTypes.string,
   onOpen: PropTypes.func,
   onMarkRead: PropTypes.func,
   onMarkAllRead: PropTypes.func,
   onSelectNotification: PropTypes.func,
   onRetry: PropTypes.func,
+  onLoadMore: PropTypes.func,
   className: PropTypes.string,
 };
 

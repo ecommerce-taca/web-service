@@ -19,6 +19,7 @@ import SettingsSidebarNav from '../components/SettingsSidebarNav';
 import ShopInfoTab from '../components/tabs/ShopInfoTab';
 import WarehouseTab from '../components/tabs/WarehouseTab';
 import PaymentTab from '../components/tabs/PaymentTab';
+import NotificationSettingsTab from '../components/tabs/NotificationSettingsTab';
 
 const KYC_LABELS = {
   APPROVED: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -32,6 +33,7 @@ const SUB_TABS = [
   { id: 'info', label: 'Hồ sơ gian hàng' },
   { id: 'warehouse', label: 'Kho lấy hàng & Vận chuyển' },
   { id: 'payment', label: 'Tài khoản ngân hàng' },
+  { id: 'notifications', label: 'Cài đặt thông báo' },
 ];
 
 export default function SettingsPage() {
@@ -492,6 +494,8 @@ export default function SettingsPage() {
               onSaveBank={handleSaveBank}
             />
           )}
+
+          {activeSubTab === 'notifications' && <NotificationSettingsTab />}
         </div>
       </div>
 

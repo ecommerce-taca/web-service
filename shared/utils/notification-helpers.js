@@ -77,3 +77,94 @@ export const normalizeDateBoundaryIso = (value, boundary = 'start') => {
   const parsed = new Date(trimmed);
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
 };
+
+/**
+ * Chuẩn hóa deep-link từ notification.reference ({ type, id }) cho đủ 6 ReferenceType của notification-service:
+ * ORDER | PAYMENT | SHIPMENT | REVIEW | CONVERSATION | SHOP (kèm fallback theo category).
+ */
+export const resolveNotificationTarget = (item, { portal = 'buyer', basePath = '' } = {}) => {
+  const refType = String(item?.reference?.type || item?.category || '').trim().toUpperCase();
+  const refId = item?.reference?.id ? String(item.reference.id).trim() : '';
+  const encodedId = refId ? encodeURIComponent(refId) : '';
+
+  if (portal === 'mobile') {
+    switch (refType) {
+      case 'ORDER':
+      case 'SHIPMENT':
+        return encodedId ? `/account/order/${encodedId}` : '/(tabs)/orders';
+      case 'PAYMENT':
+        return '/(tabs)/orders';
+      case 'REVIEW':
+        return '/account/reviews';
+      case 'CONVERSATION':
+        return encodedId ? `/messages/${encodedId}` : '/messages';
+      case 'SHOP':
+        return encodedId ? `/shop/${encodedId}` : '/(tabs)';
+      case 'SECURITY':
+        return '/account/profile';
+      default:
+        return '/(tabs)/orders';
+    }
+  }
+
+  if (portal === 'seller') {
+    const prefix = basePath || '';
+    switch (refType) {
+      case 'ORDER':
+      case 'SHIPMENT':
+        return `${prefix}/orders`;
+      case 'PAYMENT':
+        return `${prefix}/finance`;
+      case 'CONVERSATION':
+        return `${prefix}/messages`;
+      case 'SHOP':
+      case 'SECURITY':
+        return `${prefix}/settings`;
+      case 'REVIEW':
+        return `${prefix}/products`;
+      default:
+        return `${prefix}/orders`;
+    }
+  }
+
+  if (portal === 'admin') {
+    const prefix = basePath || '';
+    switch (refType) {
+      case 'ORDER':
+        return `${prefix}/orders`;
+      case 'SHIPMENT':
+        return `${prefix}/shipments`;
+      case 'PAYMENT':
+        return `${prefix}/finance`;
+      case 'REVIEW':
+        return `${prefix}/reviews`;
+      case 'SHOP':
+        return `${prefix}/shops/kyc`;
+      case 'CONVERSATION':
+      case 'SECURITY':
+      default:
+        return `${prefix}/notifications`;
+    }
+  }
+
+  // Buyer Web
+  switch (refType) {
+    case 'ORDER':
+    case 'SHIPMENT':
+      return encodedId ? `/account/orders/${encodedId}` : '/account/orders';
+    case 'PAYMENT':
+      return '/account/orders';
+    case 'REVIEW':
+      return '/account/reviews';
+    case 'SHOP':
+      return encodedId ? `/shop/${encodedId}` : '/';
+    case 'CONVERSATION':
+      return { action: 'open_chat', conversationId: refId || null };
+    case 'VOUCHER':
+      return '/account/vouchers';
+    case 'SECURITY':
+      return '/account';
+    default:
+      return '/account/orders';
+  }
+};

@@ -86,7 +86,7 @@ export default function SellerProductsToolbar({
             className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-[12px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
-            <span>Xuất Excel</span>
+            <span>Xuất CSV</span>
           </button>
         </div>
       </div>

@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
+  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -26,10 +27,12 @@ import {
 } from 'lucide-react-native';
 import {
   Badge,
+  Button,
   EmptyState,
   ErrorState,
   LoadingState,
 } from '../src/components/ui';
+import { resolveNotificationTarget } from '../../shared/utils/notification-helpers';
 import {
   NOTIFICATION_CATEGORY_LABELS,
   NOTIFICATION_CHANNEL_LABELS,
@@ -47,10 +50,13 @@ const CATEGORY_TABS = [
   'PAYMENT',
   'SHIPMENT',
   'REVIEW',
+  'CONVERSATION',
   'SHOP',
   'SECURITY',
   'MARKETING',
 ];
+
+const NOTIFICATIONS_PAGE_SIZE = 20;
 
 const getCategoryIcon = (category) => {
   switch (category) {
@@ -72,7 +78,7 @@ const getCategoryIcon = (category) => {
 export default function NotificationsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
   const [category, setCategory] = useState('ALL');
@@ -83,32 +89,68 @@ export default function NotificationsScreen() {
     data,
     isLoading,
     isRefetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
     isError,
     error,
     refetch,
-  } = useQuery({
+  } = useInfiniteQuery({
     queryKey: ['notifications', 'list', userScopeKey, category, onlyUnread],
-    queryFn: () =>
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
       notificationApi.getNotifications({
+        page: pageParam,
+        size: NOTIFICATIONS_PAGE_SIZE,
         category,
         readStatus: onlyUnread ? 'UNREAD' : 'ALL',
       }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
+      const total = Number(lastPage?.total ?? loaded);
+      const lastLen = lastPage?.items?.length || 0;
+      if (lastLen < NOTIFICATIONS_PAGE_SIZE || loaded >= total) return undefined;
+      return allPages.length + 1;
+    },
+    enabled: isAuthenticated,
   });
 
   const { data: preferences = [], isLoading: isLoadingPrefs } = useQuery({
     queryKey: ['notifications', 'preferences', userScopeKey],
     queryFn: () => notificationApi.getPreferences(),
-    enabled: prefsVisible,
+    enabled: isAuthenticated && prefsVisible,
   });
 
-  const items = data?.items || [];
-  const unreadCount = Number(data?.unreadCount || 0);
+  const items = useMemo(() => {
+    const pages = data?.pages || [];
+    const seen = new Set();
+    const merged = [];
+    for (const p of pages) {
+      for (const entry of p?.items || []) {
+        const key = String(entry?.id || '');
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        merged.push(entry);
+      }
+    }
+    return merged;
+  }, [data]);
+  const totalNotifications = Number(
+    data?.pages?.[data.pages.length - 1]?.total ?? items.length
+  );
+  const unreadCount = Number(data?.pages?.[0]?.unreadCount || 0);
 
   const markReadMutation = useMutation({
     mutationFn: (id) => notificationApi.markRead(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
+    },
+    onError: (err) => {
+      Alert.alert(
+        'Thông báo',
+        getSafeErrorMessage(err, 'Không thể đánh dấu đã đọc lúc này.')
+      );
     },
   });
 
@@ -118,6 +160,12 @@ export default function NotificationsScreen() {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
     },
+    onError: (err) => {
+      Alert.alert(
+        'Thông báo',
+        getSafeErrorMessage(err, 'Không thể đánh dấu đọc tất cả lúc này.')
+      );
+    },
   });
 
   const updatePrefMutation = useMutation({
@@ -125,14 +173,21 @@ export default function NotificationsScreen() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
     },
+    onError: (err) => {
+      Alert.alert(
+        'Cài đặt thông báo',
+        getSafeErrorMessage(err, 'Không thể cập nhật cài đặt thông báo lúc này.')
+      );
+    },
   });
 
   const handlePressItem = (item) => {
     if (!item.read) {
       markReadMutation.mutate(item.id);
     }
-    if (item.reference?.type === 'ORDER') {
-      router.push('/(tabs)/orders');
+    const target = resolveNotificationTarget(item, { portal: 'mobile' });
+    if (typeof target === 'string') {
+      router.push(target);
     }
   };
 
@@ -303,6 +358,18 @@ export default function NotificationsScreen() {
               </Pressable>
             );
           })}
+          {hasNextPage ? (
+            <Button
+              title={
+                isFetchingNextPage
+                  ? 'Đang tải thêm...'
+                  : `Xem thêm thông báo (${items.length}/${totalNotifications})`
+              }
+              variant="outline"
+              disabled={isFetchingNextPage}
+              onPress={() => fetchNextPage()}
+            />
+          ) : null}
         </ScrollView>
       )}
 
