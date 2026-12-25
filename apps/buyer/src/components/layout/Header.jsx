@@ -239,6 +239,10 @@ const Header = () => {
                 id="header-search-input"
                 name="q"
                 type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={isSuggestOpen}
+                aria-controls="search-suggest-dropdown"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => {
@@ -251,7 +255,11 @@ const Header = () => {
                 autoComplete="off"
                 className="flex-1 min-w-0 h-full px-2 sm:px-2.5 border-none outline-none text-[12px] sm:text-[13px] font-normal text-taca-text-main bg-transparent placeholder:text-gray-400"
               />
-              <button type="submit" className="h-[30px] sm:h-[36px] px-3 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center">
+              <button
+                type="submit"
+                aria-label="Tìm kiếm"
+                className="h-[30px] sm:h-[36px] px-3 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center"
+              >
                 <span className="hidden sm:inline">Tìm kiếm</span>
                 <Search className="w-3.5 h-3.5 sm:hidden" />
               </button>

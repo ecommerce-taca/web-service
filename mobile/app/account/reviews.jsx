@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -244,7 +246,10 @@ export default function MyReviewsScreen() {
         transparent
         onRequestClose={() => setEditingReview(null)}
       >
-        <View className="flex-1 justify-end bg-black/40">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          className="flex-1 justify-end bg-black/40"
+        >
           <View className="rounded-t-2xl bg-white px-4 pb-8 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
@@ -279,6 +284,8 @@ export default function MyReviewsScreen() {
                   key={star}
                   onPress={() => setEditRating(star)}
                   hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chọn ${star} sao`}
                   className="p-1"
                 >
                   <Star
@@ -290,13 +297,19 @@ export default function MyReviewsScreen() {
               ))}
             </View>
 
-            <Text className="mt-4 text-xs font-semibold text-taca-text-main">
-              Nhận xét của bạn
-            </Text>
+            <View className="mt-4 flex-row items-center justify-between">
+              <Text className="text-xs font-semibold text-taca-text-main">
+                Nhận xét của bạn
+              </Text>
+              <Text className="text-[11px] text-taca-text-muted">
+                {editComment.length}/5000
+              </Text>
+            </View>
             <TextInput
               value={editComment}
               onChangeText={setEditComment}
               multiline
+              maxLength={5000}
               numberOfLines={4}
               textAlignVertical="top"
               placeholder="Chia sẻ trải nghiệm thực tế về sản phẩm..."
@@ -320,7 +333,7 @@ export default function MyReviewsScreen() {
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

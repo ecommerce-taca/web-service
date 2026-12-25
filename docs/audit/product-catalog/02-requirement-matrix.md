@@ -1,6 +1,8 @@
 # BÁO CÁO AUDIT TOÀN DIỆN PRODUCT CATALOG: UI/UX, FRONTEND API & BACKEND
 ## PHẦN 2: MA TRẬN TRUY VẾT YÊU CẦU (REQUIREMENT TRACEABILITY MATRIX)
 
+> **Lưu ý cập nhật hợp đồng (2026-12-25):** Bảng bên dưới là ảnh chụp kiểm toán lịch sử. Hợp đồng hiện hành của `ecommerce-taca/Product-Catalog-Service@develop` **không còn** trạng thái `PENDING_APPROVAL`/`REJECTED` hay các endpoint `/submit`, `/approve`, `/reject`, `/suspend`. Chuẩn trạng thái thực tế hiện tại là `DRAFT | ACTIVE | INACTIVE | BLOCKED | ARCHIVED` cùng các endpoint `POST /seller/products/{id}/publish|unpublish`, `DELETE /seller/products/{id}`, và `POST /admin/catalog/products/{id}/block|unblock` (quyền `CATALOG_ADMIN | SUPER_ADMIN`). Vui lòng đối chiếu [product-catalog.md](file:///d:/di_hoc/taca_ecommerce/docs/api/services/product-catalog.md) làm nguồn chân lý API.
+
 ---
 
 ### 1. NGUYÊN TẮC THIẾT LẬP MA TRẬN

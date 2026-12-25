@@ -19,6 +19,7 @@ import { adminSearchApi } from '../../../services/admin-search.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const REINDEX_MODES = [
   {
@@ -162,9 +163,16 @@ export default function AdminSearchIndexPage() {
       toast.error('Vui lòng chọn hoặc nhập ngắn gọn lý do đồng bộ (tối thiểu 3 ký tự).');
       return;
     }
-    const resolvedVersion = Number(mappingVersion || status?.mapping_version || 1);
+    const mockActive = isMockMode();
+    const resolvedVersion = mockActive
+      ? Number(mappingVersion || status?.mapping_version || 1)
+      : Number(mappingVersion || 1);
     if (!Number.isFinite(resolvedVersion) || resolvedVersion < 1) {
       toast.error('Phiên bản cấu trúc kỹ thuật không hợp lệ.');
+      return;
+    }
+    if (!mockActive && resolvedVersion !== 1) {
+      toast.error('Dịch vụ tìm kiếm hiện chỉ hỗ trợ phiên bản cấu trúc (mapping_version) = 1.');
       return;
     }
     setPendingAction('REINDEX');
@@ -476,13 +484,16 @@ export default function AdminSearchIndexPage() {
                   id="mapping-version"
                   type="number"
                   min={1}
+                  max={isMockMode() ? undefined : 1}
                   required
                   value={mappingVersion}
                   onChange={(e) => setMappingVersion(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none focus:border-[#0A68FF]"
                 />
                 <p className="text-[11px] text-slate-500 mt-1 mb-0">
-                  Giữ nguyên nếu không nâng cấp schema.
+                  {isMockMode()
+                    ? 'Giữ nguyên nếu không nâng cấp schema.'
+                    : 'Dịch vụ tìm kiếm hiện hỗ trợ cố định phiên bản cấu trúc 1.'}
                 </p>
               </div>
               <div>

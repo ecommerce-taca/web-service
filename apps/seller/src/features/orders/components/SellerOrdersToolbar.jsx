@@ -53,8 +53,8 @@ export default function SellerOrdersToolbar({
                 </button>
               )}
             </div>
-            <span className="text-[11px] text-slate-400 hidden md:inline">
-              (Lọc trên {ordersData.items?.length || 0} đơn trang hiện tại)
+            <span className="text-[11px] text-slate-500">
+              (Lọc nhanh trên {ordersData.items?.length || 0} đơn trang hiện tại)
             </span>
           </div>
 

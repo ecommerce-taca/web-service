@@ -8,6 +8,7 @@ import {
   Package,
   Minus,
   Plus,
+  Store,
 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
 import { useAuth } from '../../auth/hooks/useAuth';
@@ -159,7 +160,10 @@ export default function CartPage() {
           </div>
         )}
         {error && (
-          <div className="mb-6 max-w-md w-full p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3">
+          <div
+            role="alert"
+            className="mb-6 max-w-md w-full p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3"
+          >
             <div className="flex items-center gap-2 text-left">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{error}</span>
@@ -181,11 +185,14 @@ export default function CartPage() {
         <p className="text-sm text-taca-text-muted mb-6 max-w-sm">
           Hãy khám phá hàng ngàn sản phẩm chính hãng với ưu đãi hấp dẫn trên Taca!
         </p>
-        <Link to="/">
-          <Button variant="primary" className="px-8 h-11 rounded-[8px]">
-            Tiếp tục mua sắm
-          </Button>
-        </Link>
+        <Button
+          type="button"
+          variant="primary"
+          onClick={() => navigate('/')}
+          className="px-8 h-11 rounded-[8px]"
+        >
+          Tiếp tục mua sắm
+        </Button>
       </div>
     );
   }
@@ -236,7 +243,10 @@ export default function CartPage() {
         )}
 
         {error && (
-          <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3">
+          <div
+            role="alert"
+            className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[13px] flex items-center justify-between gap-3"
+          >
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{error}</span>
@@ -266,7 +276,7 @@ export default function CartPage() {
           <div className="flex-1 bg-white rounded-lg p-4 sm:p-6 shadow-sm border border-taca-border w-full">
             {/* Header row */}
             <div className="flex items-center mb-4 pb-4 border-b border-taca-border">
-              <div className="flex items-center w-full md:w-1/2">
+              <label className="flex items-center w-full md:w-1/2 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   aria-label="Chọn tất cả sản phẩm khả dụng"
@@ -278,7 +288,7 @@ export default function CartPage() {
                 <span className="ml-3 text-[12px] font-bold text-taca-text-muted uppercase tracking-wider">
                   Chọn tất cả ({selectableItems.length})
                 </span>
-              </div>
+              </label>
               <div className="hidden md:block w-1/6 text-center text-[11px] font-bold text-taca-text-muted uppercase tracking-wider">Đơn giá</div>
               <div className="hidden md:block w-1/6 text-center text-[11px] font-bold text-taca-text-muted uppercase tracking-wider">Số lượng</div>
               <div className="hidden md:block w-1/6 text-right text-[11px] font-bold text-taca-text-muted uppercase tracking-wider">Thành tiền</div>
@@ -321,6 +331,12 @@ export default function CartPage() {
                       </Link>
                       <div className="ml-3 sm:ml-4 flex flex-col justify-between min-h-[80px] sm:min-h-[96px] min-w-0 flex-1">
                         <div>
+                          {item.shopName && (
+                            <p className="text-[11px] font-semibold text-taca-primary flex items-center gap-1 mb-0.5 truncate">
+                              <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{item.shopName}</span>
+                            </p>
+                          )}
                           <Link
                             to={`/product/${item.productId}`}
                             className="text-[13px] font-extrabold text-taca-text-main line-clamp-2 leading-tight hover:text-taca-primary no-underline"

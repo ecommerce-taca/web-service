@@ -298,6 +298,12 @@ export default function ProductsPage() {
         onExportExcel={handleExportExcel}
       />
 
+      {activeTab === 'OUT_OF_STOCK' && meta.total_pages > 1 && (
+        <p className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 m-0">
+          Tab <strong>Hết hàng</strong> đang lọc theo dữ liệu tồn kho trên trang hiện tại ({items.length}/{meta.total} sản phẩm). Chuyển trang bên dưới để kiểm tra thêm.
+        </p>
+      )}
+
       <SellerProductsTable
         loading={loading}
         error={error}

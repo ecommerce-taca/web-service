@@ -47,6 +47,18 @@ export const CANCEL_ORDER_REASONS = Object.freeze([
   { code: 'OTHER', label: 'Lý do khác' },
 ]);
 
+export const resolveCancelOrderReason = (selectedCode, customReason = '') => {
+  const code = String(selectedCode || '').trim();
+  if (code === 'OTHER') {
+    const trimmedCustom = String(customReason || '').trim().slice(0, 500);
+    return trimmedCustom || 'Lý do khác';
+  }
+  const matched = CANCEL_ORDER_REASONS.find((r) => r.code === code);
+  if (matched) return matched.label;
+  const fallback = String(selectedCode || '').trim().slice(0, 500);
+  return fallback || 'Người mua yêu cầu hủy đơn';
+};
+
 export const REVIEW_COMMENT_MAX_LENGTH = 5000;
 
 const VOUCHER_INELIGIBLE_LABELS = Object.freeze({

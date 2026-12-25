@@ -18,6 +18,8 @@ export default function SearchSuggestDropdown({
   return (
     <div
       id="search-suggest-dropdown"
+      role="listbox"
+      aria-label="Gợi ý tìm kiếm"
       className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-slate-100 z-50 overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150"
     >
       {loading ? (
@@ -119,9 +121,15 @@ export default function SearchSuggestDropdown({
                         {prd.title}
                       </p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[13px] font-extrabold text-taca-primary">
-                          {Number(prd.price || 0).toLocaleString('vi-VN')} ₫
-                        </span>
+                        {Number(prd.price || 0) > 0 ? (
+                          <span className="text-[13px] font-extrabold text-taca-primary">
+                            {Number(prd.price).toLocaleString('vi-VN')} ₫
+                          </span>
+                        ) : (
+                          <span className="text-[12px] font-medium text-slate-400">
+                            Xem chi tiết giá
+                          </span>
+                        )}
                         {prd.rating && (
                           <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
                             <Star className="w-3 h-3 fill-amber-400 text-amber-500" aria-hidden="true" />

@@ -21,6 +21,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     setSelectedCategoryId('ALL');
@@ -90,7 +91,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
       isMounted = false;
       controller?.abort();
     };
-  }, [shopId, profileLoading, profileError, currentPage, selectedCategoryId]);
+  }, [shopId, profileLoading, profileError, currentPage, selectedCategoryId, retryNonce]);
 
   const { validProducts, categories } = useMemo(
     () => buildShopCategories(products, categoryMap),
@@ -141,8 +142,18 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
           ))}
         </div>
       ) : error ? (
-        <div className="py-12 text-center text-taca-sale text-[14px] bg-taca-surface rounded-card">
-          {error}
+        <div
+          role="alert"
+          className="py-12 px-4 text-center text-taca-sale text-[14px] bg-taca-surface rounded-card border border-rose-200 space-y-3"
+        >
+          <p className="m-0 font-semibold">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="px-4 py-2 rounded-control bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-[13px] font-bold cursor-pointer transition-colors"
+          >
+            Thử lại
+          </button>
         </div>
       ) : filteredProducts.length === 0 ? (
         <div className="py-12 text-center text-taca-text-muted text-[14px] bg-taca-surface rounded-card border border-dashed border-taca-border">

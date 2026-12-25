@@ -46,6 +46,12 @@ const PRICE_MAP = {
   'over-15m': { minPrice: 15000000, maxPrice: undefined },
 };
 
+const PRICE_LABELS = {
+  'under-5m': 'Dưới 5 triệu',
+  '5m-15m': '5 – 15 triệu',
+  'over-15m': 'Trên 15 triệu',
+};
+
 const USE_CASES = [
   'Chụp ảnh đẹp', 'Gaming & Đồ họa', 'Pin trâu', 'Học tập & Văn phòng', '5G Siêu tốc', 'Gập cao cấp'
 ];
@@ -251,6 +257,15 @@ const CategoryLandingPage = () => {
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
 
+  useEffect(() => {
+    if (!isMobileFilterOpen || typeof document === 'undefined') return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMobileFilterOpen]);
+
   const isMock = isMockMode();
   const filteredProducts = isMock
     ? products.filter((product) => {
@@ -436,8 +451,8 @@ const CategoryLandingPage = () => {
                 )}
                 {priceRange !== 'all' && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full shadow-2xs">
-                    <span>Giá: {priceRange}</span>
-                    <button type="button" onClick={() => updateParam('priceRange', 'all')} className="hover:text-rose-600 cursor-pointer flex items-center bg-transparent border-none p-0">
+                    <span>Giá: {PRICE_LABELS[priceRange] || priceRange}</span>
+                    <button type="button" aria-label="Bỏ lọc khoảng giá" onClick={() => updateParam('priceRange', 'all')} className="hover:text-rose-600 cursor-pointer flex items-center bg-transparent border-none p-0">
                       <X className="w-3 h-3" />
                     </button>
                   </span>
@@ -517,8 +532,28 @@ const CategoryLandingPage = () => {
                 ))}
               </div>
             ) : (
-              <div className="text-center py-12 text-taca-text-muted bg-white rounded-card border border-dashed border-taca-border">
-                Chưa có sản phẩm nào trong danh mục này
+              <div className="text-center py-12 px-4 text-taca-text-muted bg-white rounded-card border border-dashed border-taca-border space-y-3">
+                <p className="m-0 text-[14px] font-medium">
+                  Chưa có sản phẩm nào phù hợp trong danh mục này.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  {(brand || priceRange !== 'all' || isOfficial || minRating > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="px-4 py-2 rounded-control border border-taca-border bg-white text-taca-text-main hover:border-taca-primary hover:text-taca-primary text-[13px] font-bold cursor-pointer transition-colors"
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  )}
+                  <Link
+                    to="/search"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control bg-taca-primary text-white hover:bg-taca-primary-hover text-[13px] font-bold no-underline transition-colors"
+                  >
+                    <span>Khám phá tất cả sản phẩm</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             )}
           </div>
@@ -611,6 +646,7 @@ const CategoryLandingPage = () => {
               </h3>
               <button
                 type="button"
+                aria-label="Đóng bộ lọc"
                 onClick={() => setIsMobileFilterOpen(false)}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-taca-text-muted hover:text-taca-primary hover:bg-taca-primary-light transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30"
               >

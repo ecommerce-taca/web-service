@@ -148,8 +148,15 @@ const FeaturedCategories = () => {
           />
         </div>
       ) : categories.length === 0 ? (
-        <div className="mt-5 py-6 text-center text-[13px] text-slate-500">
-          Chưa có danh mục sản phẩm nào khả dụng.
+        <div className="mt-5 py-8 text-center text-[13px] text-slate-500 space-y-3">
+          <p className="m-0">Chưa có danh mục sản phẩm nào khả dụng.</p>
+          <Link
+            to="/search"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control bg-taca-primary-light text-taca-primary font-bold text-[12px] no-underline hover:bg-taca-primary hover:text-white transition-colors"
+          >
+            <span>Khám phá tất cả sản phẩm</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
         </div>
       ) : (
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3.5 lg:grid-cols-8">
