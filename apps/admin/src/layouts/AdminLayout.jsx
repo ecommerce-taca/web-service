@@ -32,31 +32,31 @@ export default function AdminLayout() {
     }
     if (path.includes('/orders')) {
       return {
-        title: 'Quản lý đơn hàng',
+        title: 'Tra cứu đơn hàng',
         subtitle: 'Tra cứu chi tiết đơn hàng, thanh toán, mã giảm giá và lịch sử trạng thái toàn sàn.',
       };
     }
     if (path.includes('/shipments')) {
       return {
-        title: 'Quản lý vận đơn',
+        title: 'Tra cứu vận đơn',
         subtitle: 'Theo dõi trạng thái giao hàng, mã vận đơn và tiến độ bàn giao của các đối tác vận chuyển.',
       };
     }
     if (path.includes('/reviews')) {
       return {
-        title: 'Quản lý đánh giá',
+        title: 'Giám sát đánh giá',
         subtitle: 'Tra cứu và giám sát đánh giá sản phẩm từ người mua trên toàn sàn.',
       };
     }
     if (path.includes('/shops/kyc')) {
       return {
-        title: 'Thẩm định hồ sơ KYC',
+        title: 'Gian hàng & Thẩm định KYC',
         subtitle: 'Xét duyệt hồ sơ pháp lý người bán mới đăng ký để mở hoặc từ chối gian hàng.',
       };
     }
     if (path.includes('/shops')) {
       return {
-        title: 'Quản lý gian hàng',
+        title: 'Gian hàng & Thẩm định KYC',
         subtitle: 'Theo dõi danh sách gian hàng, trạng thái hoạt động và tình trạng thẩm định KYC.',
       };
     }

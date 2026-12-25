@@ -291,10 +291,15 @@ export default function ShopScreen() {
 
               <Pressable
                 onPress={handleChatShop}
+                disabled={openingChat}
+                accessibilityRole="button"
+                accessibilityLabel="Chat với cửa hàng"
                 className="h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-control border border-white/50 bg-white/10"
               >
                 <MessageCircle size={15} color="#FFFFFF" />
-                <Text className="text-xs font-bold text-white">Chat ngay</Text>
+                <Text className="text-xs font-bold text-white">
+                  {openingChat ? 'Đang mở...' : 'Chat ngay'}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -355,6 +360,17 @@ export default function ShopScreen() {
             </Pressable>
           </View>
 
+          {notice ? (
+            <View className="mx-4 mt-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
+              <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
+                {notice}
+              </Text>
+              <Pressable onPress={() => setNotice('')} hitSlop={8}>
+                <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <ScrollView
             className="flex-1"
             contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
@@ -370,16 +386,6 @@ export default function ShopScreen() {
               />
             }
           >
-            {notice ? (
-              <View className="mb-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
-                <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
-                  {notice}
-                </Text>
-                <Pressable onPress={() => setNotice('')} hitSlop={8}>
-                  <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
-                </Pressable>
-              </View>
-            ) : null}
 
             {/* Shop Vouchers */}
             {Array.isArray(shop.vouchers) && shop.vouchers.length > 0 ? (

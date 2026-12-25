@@ -60,6 +60,8 @@ export default function RootLayout() {
               <Stack.Screen name="product/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="shop/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="notifications" options={{ headerShown: false }} />
+              <Stack.Screen name="messages/index" options={{ headerShown: false }} />
+              <Stack.Screen name="messages/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="checkout" options={{ headerShown: false }} />
               <Stack.Screen name="payment/vnpay" options={{ headerShown: false }} />
               <Stack.Screen name="payment/result" options={{ headerShown: false }} />

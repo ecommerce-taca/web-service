@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -40,7 +39,6 @@ export default function HomeScreen() {
   const { requireAuth } = useAuth();
   const { isLiked, toggleWishlist } = useWishlist();
   const { unreadCount } = useUnreadNotificationCount();
-  const [headerNotice, setHeaderNotice] = useState('');
 
   const { data: categories = [] } = useQuery({
     queryKey: ['catalog', 'categories'],
@@ -77,7 +75,7 @@ export default function HomeScreen() {
   const handleOpenChat = () => {
     requireAuth(
       () => {
-        setHeaderNotice('Hộp thư trò chuyện với Shop sẽ được mở ở Phase 6.');
+        router.push('/messages');
       },
       {
         heading: 'Đăng nhập để nhắn tin với Shop',
@@ -180,18 +178,6 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Header Action Notice */}
-        {headerNotice ? (
-          <View className="mb-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
-            <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
-              {headerNotice}
-            </Text>
-            <Pressable onPress={() => setHeaderNotice('')} hitSlop={8}>
-              <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
         {/* Hero Banner */}
         <View className="mb-4 flex-row items-center justify-between rounded-panel bg-taca-buyer p-4">
           <View className="flex-1 pr-3">

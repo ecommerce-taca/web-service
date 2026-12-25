@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Layers,
   Store,
-  Building2,
   Package,
   Boxes,
   ShoppingBag,
@@ -18,7 +17,6 @@ import {
   Database,
   Bell,
   X,
-  ExternalLink,
   KeyRound,
   LogOut,
   ShieldCheck,
@@ -36,6 +34,10 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
   const isShell = location.pathname.startsWith('/admin');
   const basePath = isShell ? '/admin' : '';
 
+  const kycPath = `${basePath}/shops/kyc`;
+  const shopsPath = `${basePath}/shops`;
+  const shopEntryPath = !user || canAccessAdminPath(user, kycPath) ? kycPath : shopsPath;
+
   const navGroups = [
     {
       title: 'Tổng quan',
@@ -44,25 +46,34 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
       ],
     },
     {
-      title: 'Quản trị vận hành',
+      title: 'Gian hàng & Hàng hóa',
       items: [
-        { label: 'Thẩm định KYC', path: `${basePath}/shops/kyc`, icon: Store },
-        { label: 'Cửa hàng', path: `${basePath}/shops`, icon: Building2 },
-        { label: 'Danh mục sàn', path: `${basePath}/categories`, icon: Layers },
-        { label: 'Kiểm duyệt SP', path: `${basePath}/products`, icon: Package },
-        { label: 'Đơn hàng', path: `${basePath}/orders`, icon: ShoppingBag },
-        { label: 'Vận đơn', path: `${basePath}/shipments`, icon: Truck },
-        { label: 'Đánh giá', path: `${basePath}/reviews`, icon: Star },
-        { label: 'Đối soát kho', path: `${basePath}/inventory`, icon: Boxes },
-        { label: 'Phí & Thuế', path: `${basePath}/fees`, icon: Receipt },
-        { label: 'Tài chính', path: `${basePath}/finance`, icon: WalletCards },
-        { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
-        { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
+        {
+          label: 'Gian hàng & KYC',
+          path: shopEntryPath,
+          matchPaths: [kycPath, shopsPath],
+          icon: Store,
+        },
+        { label: 'Danh mục & VAT', path: `${basePath}/categories`, icon: Layers },
+        { label: 'Kiểm duyệt sản phẩm', path: `${basePath}/products`, icon: Package },
+        { label: 'Đối soát tồn kho', path: `${basePath}/inventory`, icon: Boxes },
       ],
     },
     {
-      title: 'Hệ thống & Kỹ thuật',
+      title: 'Giao dịch & Tài chính sàn',
       items: [
+        { label: 'Tra cứu đơn hàng', path: `${basePath}/orders`, icon: ShoppingBag },
+        { label: 'Tra cứu vận đơn', path: `${basePath}/shipments`, icon: Truck },
+        { label: 'Giám sát đánh giá', path: `${basePath}/reviews`, icon: Star },
+        { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
+        { label: 'Phí sàn & Thuế', path: `${basePath}/fees`, icon: Receipt },
+        { label: 'Tài chính & Quyết toán', path: `${basePath}/finance`, icon: WalletCards },
+      ],
+    },
+    {
+      title: 'Hệ thống & Phân quyền',
+      items: [
+        { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
         { label: 'Đồng bộ tìm kiếm', path: `${basePath}/search-index`, icon: Database },
         { label: 'Lịch sử thông báo', path: `${basePath}/notifications`, icon: Bell },
         { label: 'Nhật ký kiểm toán', path: `${basePath}/audit-logs`, icon: ScrollText },
@@ -70,10 +81,11 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
     },
   ];
 
-  const isItemActive = (itemPath) => {
-    if (location.pathname === itemPath) return true;
+  const isItemActive = (item) => {
+    const candidates = Array.isArray(item.matchPaths) ? item.matchPaths : [item.path];
+    if (candidates.some((candidate) => location.pathname === candidate)) return true;
     if (
-      itemPath.endsWith('/dashboard') &&
+      item.path.endsWith('/dashboard') &&
       (location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname === '/')
     ) {
       return true;
@@ -91,7 +103,10 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
     .map((group) => ({
       ...group,
       items: user
-        ? group.items.filter((item) => canAccessAdminPath(user, item.path))
+        ? group.items.filter((item) => {
+            const candidates = Array.isArray(item.matchPaths) ? item.matchPaths : [item.path];
+            return candidates.some((candidate) => canAccessAdminPath(user, candidate));
+          })
         : group.items,
     }))
     .filter((group) => group.items.length > 0);
@@ -131,7 +146,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
               {group.title}
             </div>
             {group.items.map((item) => {
-              const active = isItemActive(item.path);
+              const active = isItemActive(item);
               const IconComponent = item.icon;
 
               return (
@@ -157,20 +172,6 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
           </div>
         ))}
       </nav>
-
-      {/* Portal Switch */}
-      <div className="px-4 py-2.5 border-t border-slate-800/80 bg-slate-900/40">
-        <a
-          href="/seller"
-          className="flex items-center justify-between text-[11px] font-medium text-slate-400 hover:text-white transition-colors py-1.5 px-2 rounded-lg hover:bg-slate-800/60 no-underline"
-        >
-          <span className="flex items-center gap-2">
-            <Store className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-            <span>Kênh Người Bán</span>
-          </span>
-          <ExternalLink className="w-3 h-3 opacity-60" aria-hidden="true" />
-        </a>
-      </div>
 
       {/* Admin User Footer */}
       <div className="p-4 border-t border-slate-800/80 bg-slate-900/60 space-y-2.5">

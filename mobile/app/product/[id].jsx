@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image } from 'expo-image';
 import {
+  ActivityIndicator,
   Dimensions,
   Pressable,
   ScrollView,
@@ -165,61 +166,62 @@ export default function ProductDetailScreen() {
         />
       ) : (
         <>
+          {actionToast.text ? (
+            <View
+              className={`mx-4 mt-2 flex-row items-start justify-between gap-2 rounded-card border px-3.5 py-2.5 ${
+                actionToast.type === 'error'
+                  ? 'border-rose-200 bg-rose-50'
+                  : 'border-emerald-200 bg-emerald-50'
+              }`}
+            >
+              <CheckCircle2
+                size={16}
+                color={actionToast.type === 'error' ? '#E11D48' : '#10A048'}
+              />
+              <View className="flex-1">
+                <Text
+                  className={`text-xs leading-5 ${
+                    actionToast.type === 'error'
+                      ? 'text-taca-sale'
+                      : 'text-emerald-800'
+                  }`}
+                >
+                  {actionToast.text}
+                </Text>
+                {actionToast.showCartLink ? (
+                  <Pressable
+                    onPress={() => router.push('/(tabs)/cart')}
+                    className="mt-1 self-start"
+                  >
+                    <Text className="text-xs font-bold text-taca-buyer underline">
+                      Xem giỏ hàng ngay
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={() =>
+                  setActionToast({ type: 'success', text: '', showCartLink: false })
+                }
+                hitSlop={8}
+              >
+                <Text
+                  className={`text-xs font-bold ${
+                    actionToast.type === 'error'
+                      ? 'text-taca-sale'
+                      : 'text-emerald-700'
+                  }`}
+                >
+                  Đóng
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <ScrollView
             className="flex-1"
             contentContainerStyle={{ paddingBottom: 24 }}
           >
-            {actionToast.text ? (
-              <View
-                className={`mx-4 mt-3 flex-row items-start justify-between gap-2 rounded-card border px-3.5 py-2.5 ${
-                  actionToast.type === 'error'
-                    ? 'border-rose-200 bg-rose-50'
-                    : 'border-emerald-200 bg-emerald-50'
-                }`}
-              >
-                <CheckCircle2
-                  size={16}
-                  color={actionToast.type === 'error' ? '#E11D48' : '#10A048'}
-                />
-                <View className="flex-1">
-                  <Text
-                    className={`text-xs leading-5 ${
-                      actionToast.type === 'error'
-                        ? 'text-taca-sale'
-                        : 'text-emerald-800'
-                    }`}
-                  >
-                    {actionToast.text}
-                  </Text>
-                  {actionToast.showCartLink ? (
-                    <Pressable
-                      onPress={() => router.push('/(tabs)/cart')}
-                      className="mt-1 self-start"
-                    >
-                      <Text className="text-xs font-bold text-taca-buyer underline">
-                        Xem giỏ hàng ngay
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-                <Pressable
-                  onPress={() =>
-                    setActionToast({ type: 'success', text: '', showCartLink: false })
-                  }
-                  hitSlop={8}
-                >
-                  <Text
-                    className={`text-xs font-bold ${
-                      actionToast.type === 'error'
-                        ? 'text-taca-sale'
-                        : 'text-emerald-700'
-                    }`}
-                  >
-                    Đóng
-                  </Text>
-                </Pressable>
-              </View>
-            ) : null}
 
             {/* Swipeable Image Gallery */}
             <View className="relative bg-white">
@@ -781,7 +783,11 @@ export default function ProductDetailScreen() {
                     accessibilityLabel="Chat với gian hàng"
                     className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
                   >
-                    <MessageCircle size={19} color="#0068A0" />
+                    {openingChat ? (
+                      <ActivityIndicator size="small" color="#0068A0" />
+                    ) : (
+                      <MessageCircle size={19} color="#0068A0" />
+                    )}
                   </Pressable>
                 </>
               ) : null}

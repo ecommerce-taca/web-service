@@ -11,6 +11,7 @@ import {
 import { getKycQueue } from '../../../services/admin-kyc.api';
 import KycReviewModal from '../components/KycReviewModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import AdminShopKycTabs from '../../../components/common/AdminShopKycTabs';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
@@ -158,6 +159,7 @@ export default function AdminKycPage() {
 
   return (
     <div className="space-y-5">
+      <AdminShopKycTabs />
       <AdminPageGuide
         title="Quy trình thẩm định hồ sơ người bán (KYC)"
         description="Kiểm tra thông tin pháp lý (CCCD, Giấy phép kinh doanh, Mã số thuế) của chủ shop đăng ký mới trước khi cho phép mở bán."

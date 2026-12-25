@@ -1,11 +1,30 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Search, RefreshCw, AlertCircle, Building2, ChevronLeft, ChevronRight, ArrowRight, RotateCcw } from 'lucide-react';
+import { Search, RefreshCw, AlertCircle, Building2, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import AdminShopKycTabs from '../../../components/common/AdminShopKycTabs';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const SHOP_STATUS_OPTIONS = ['ALL', 'DRAFT', 'ACTIVE', 'SUSPENDED', 'DELETED'];
 const KYC_STATUS_OPTIONS = ['ALL', 'DRAFT', 'PENDING', 'NEEDS_INFO', 'APPROVED', 'REJECTED', 'EXPIRED'];
+
+const SHOP_STATUS_LABELS = {
+  DRAFT: 'Bản nháp',
+  ACTIVE: 'Đang hoạt động',
+  SUSPENDED: 'Tạm đình chỉ',
+  DELETED: 'Đã đóng / Xóa',
+};
+
+const KYC_STATUS_LABELS = {
+  DRAFT: 'Chưa gửi KYC',
+  PENDING: 'Chờ thẩm định',
+  NEEDS_INFO: 'Cần bổ sung',
+  APPROVED: 'Đã duyệt KYC',
+  REJECTED: 'Đã từ chối',
+  EXPIRED: 'Hết hạn KYC',
+};
+
+const formatShopStatus = (s) => SHOP_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
+const formatKycStatus = (s) => KYC_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
 
 const STATUS_BADGE = {
   ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -20,8 +39,6 @@ const STATUS_BADGE = {
 };
 
 export default function AdminShopsPage() {
-  const location = useLocation();
-  const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
 
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 1 });
@@ -107,31 +124,24 @@ export default function AdminShopsPage() {
 
   return (
     <div className="space-y-5">
+      <AdminShopKycTabs />
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-black text-slate-900 tracking-tight">Quản lý Cửa hàng</h1>
+          <h1 className="text-[22px] font-black text-slate-900 tracking-tight">Danh sách gian hàng</h1>
           <p className="text-[13px] text-slate-500 mt-0.5">
-            Danh sách cửa hàng toàn sàn từ <code className="font-mono">GET /api/v1/admin/shops</code>.
+            Tra cứu trạng thái hoạt động và tình trạng thẩm định KYC của toàn bộ gian hàng trên sàn.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link
-            to={`${basePath}/shops/kyc`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 text-[#0A68FF] border border-blue-200 text-[12px] font-bold hover:bg-blue-100 no-underline"
-          >
-            Thẩm định KYC
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Link>
-          <button
-            type="button"
-            onClick={loadShops}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Làm mới
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={loadShops}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          Làm mới
+        </button>
       </div>
 
       {/* Filters */}
@@ -142,26 +152,29 @@ export default function AdminShopsPage() {
             type="text"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="Tìm theo tên shop, slug, tên doanh nghiệp..."
+            placeholder="Tìm theo tên gian hàng, đường dẫn, tên doanh nghiệp..."
+            aria-label="Tìm kiếm gian hàng"
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         </div>
         <select
           value={status}
+          aria-label="Lọc theo trạng thái gian hàng"
           onChange={(e) => { setStatus(e.target.value); setPage(1); }}
           className="px-3 py-2 rounded-xl border border-slate-200 text-[13px] bg-white"
         >
           {SHOP_STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái shop' : s}</option>
+            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái gian hàng' : formatShopStatus(s)}</option>
           ))}
         </select>
         <select
           value={kycStatus}
+          aria-label="Lọc theo trạng thái KYC"
           onChange={(e) => { setKycStatus(e.target.value); setPage(1); }}
           className="px-3 py-2 rounded-xl border border-slate-200 text-[13px] bg-white"
         >
           {KYC_STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái KYC' : `KYC: ${s}`}</option>
+            <option key={s} value={s}>{s === 'ALL' ? 'Mọi trạng thái KYC' : `KYC: ${formatKycStatus(s)}`}</option>
           ))}
         </select>
         <button
@@ -211,9 +224,19 @@ export default function AdminShopsPage() {
                 <tr><td colSpan={5} className="py-10 text-center text-slate-400">Đang tải danh sách cửa hàng...</td></tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
-                    <Building2 className="w-7 h-7 mx-auto mb-2 text-slate-300" aria-hidden="true" />
-                    Không có cửa hàng phù hợp.
+                  <td colSpan={5} className="py-10 text-center text-slate-400 space-y-2">
+                    <Building2 className="w-7 h-7 mx-auto text-slate-300" aria-hidden="true" />
+                    <div>Không có gian hàng phù hợp với bộ lọc hiện tại.</div>
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        onClick={handleReset}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Đặt lại bộ lọc
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -226,12 +249,12 @@ export default function AdminShopsPage() {
                     <td className="py-3 px-4 text-slate-600">{shop.business_name || '—'}</td>
                     <td className="py-3 px-4">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border ${STATUS_BADGE[shop.status] || STATUS_BADGE.DRAFT}`}>
-                        {shop.status}
+                        {formatShopStatus(shop.status)}
                       </span>
                     </td>
                     <td className="py-3 px-4">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border ${STATUS_BADGE[shop.kyc_status] || STATUS_BADGE.DRAFT}`}>
-                        {shop.kyc_status}
+                        {formatKycStatus(shop.kyc_status)}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-[12px] text-slate-500">
