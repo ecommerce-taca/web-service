@@ -1,4 +1,7 @@
 import { useState, useRef } from 'react';
+import { Platform } from 'react-native';
+import { File as ExpoFile, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
@@ -34,6 +37,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const [invoiceNotice, setInvoiceNotice] = useState('');
   const [invoiceErrorRetryable, setInvoiceErrorRetryable] = useState(false);
   const cancelKeyRef = useRef(createCheckoutIdempotencyKey());
+  const cancelFingerprintRef = useRef('');
 
   const {
     data: order,
@@ -115,9 +119,15 @@ export function useMobileOrderDetail({ orderId } = {}) {
 
   const invoicePdfMutation = useMutation({
     mutationFn: () => orderApi.downloadOrderInvoicePdf(orderId),
-    onSuccess: ({ blob, filename }) => {
+    onSuccess: async ({ blob, arrayBuffer, textContent, filename }) => {
       setInvoiceNotice('');
+      const safeFilename = String(filename || `invoice-${orderId}.pdf`).replace(
+        /[^A-Za-z0-9._-]/g,
+        '_'
+      );
+
       if (
+        Platform.OS === 'web' &&
         typeof window !== 'undefined' &&
         typeof document !== 'undefined' &&
         typeof URL !== 'undefined' &&
@@ -127,7 +137,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = filename || `invoice-${orderId}.pdf`;
+        link.download = safeFilename;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -135,9 +145,47 @@ export function useMobileOrderDetail({ orderId } = {}) {
         setInvoiceNotice('Đã tải hóa đơn PDF thành công.');
         return;
       }
-      setInvoiceNotice(
-        'Hóa đơn PDF đã sẵn sàng. Trên ứng dụng di động, vui lòng mở tài khoản trên trình duyệt web để lưu tệp PDF về thiết bị.'
-      );
+
+      try {
+        const targetFile = new ExpoFile(Paths.cache, safeFilename);
+        if (arrayBuffer instanceof ArrayBuffer) {
+          await targetFile.write(new Uint8Array(arrayBuffer));
+        } else if (ArrayBuffer.isView(arrayBuffer)) {
+          await targetFile.write(
+            new Uint8Array(
+              arrayBuffer.buffer,
+              arrayBuffer.byteOffset,
+              arrayBuffer.byteLength
+            )
+          );
+        } else if (typeof textContent === 'string') {
+          await targetFile.write(textContent);
+        } else if (blob && typeof blob.arrayBuffer === 'function') {
+          const buf = await blob.arrayBuffer();
+          await targetFile.write(new Uint8Array(buf));
+        } else {
+          throw new Error('Không đọc được nội dung tệp PDF.');
+        }
+
+        const canShare = await Sharing.isAvailableAsync();
+        if (canShare) {
+          await Sharing.shareAsync(targetFile.uri, {
+            mimeType: 'application/pdf',
+            dialogTitle: 'Lưu hoặc chia sẻ hóa đơn PDF',
+            UTI: 'com.adobe.pdf',
+          });
+          setInvoiceNotice('Đã mở hộp thoại lưu / chia sẻ hóa đơn PDF.');
+        } else {
+          setInvoiceNotice('Đã lưu tạm tệp hóa đơn PDF trên thiết bị.');
+        }
+      } catch (nativeErr) {
+        setInvoiceNotice(
+          getSafeErrorMessage(
+            nativeErr,
+            'Không thể lưu hoặc mở hóa đơn PDF trên thiết bị lúc này.'
+          )
+        );
+      }
     },
     onError: (err) => {
       const status = err?.response?.status;
@@ -159,15 +207,24 @@ export function useMobileOrderDetail({ orderId } = {}) {
   });
 
   const cancelMutation = useMutation({
-    mutationFn: () =>
-      orderApi.cancelOrder(order.id, {
+    mutationFn: () => {
+      const resolvedReason = resolveCancelOrderReason(selectedReason, customCancelReason);
+      const nextFingerprint = `${order.id}|${order.version ?? ''}|${resolvedReason}`;
+      if (cancelFingerprintRef.current !== nextFingerprint) {
+        cancelFingerprintRef.current = nextFingerprint;
+        cancelKeyRef.current = createCheckoutIdempotencyKey();
+      }
+      return orderApi.cancelOrder(order.id, {
         version: order.version,
-        reason: resolveCancelOrderReason(selectedReason, customCancelReason),
+        reason: resolvedReason,
         idempotencyKey: cancelKeyRef.current,
-      }),
+      });
+    },
     onSuccess: () => {
       setCancelModalVisible(false);
       setCustomCancelReason('');
+      cancelFingerprintRef.current = '';
+      cancelKeyRef.current = createCheckoutIdempotencyKey();
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
       refetch();
@@ -175,8 +232,14 @@ export function useMobileOrderDetail({ orderId } = {}) {
     },
     onError: (err) => {
       setCancelModalVisible(false);
+      const status = err?.response?.status;
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-      if (errCode === 'ORDER_VERSION_CONFLICT') {
+      if (
+        status === 409 ||
+        errCode === 'ORDER_VERSION_CONFLICT' ||
+        errCode === 'ORDER_CANCEL_NOT_ALLOWED'
+      ) {
+        cancelFingerprintRef.current = '';
         cancelKeyRef.current = createCheckoutIdempotencyKey();
         refetch();
         queryClient.invalidateQueries({ queryKey: ['orders'] });
@@ -184,7 +247,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
       setActionNotice({
         type: 'error',
         text:
-          err?.response?.status === 409
+          status === 409
             ? 'Trạng thái đơn hàng vừa thay đổi. Hệ thống đã tải lại thông tin mới nhất.'
             : getSafeErrorMessage(err, 'Không thể hủy đơn hàng lúc này.'),
       });
@@ -193,23 +256,43 @@ export function useMobileOrderDetail({ orderId } = {}) {
 
   const reorderMutation = useMutation({
     mutationFn: async () => {
-      for (const item of order.items) {
-        await addItem({
-          productId: item.productId,
-          skuId: item.skuId,
-          quantity: item.quantity,
-          meta: {
-            name: item.name,
-            variant: item.variant,
-            price: item.unitPrice,
-            image: item.image,
-            shopId: order.shopId,
-            shopName: order.shopName,
-          },
+      const items = Array.isArray(order?.items) ? order.items : [];
+      let addedCount = 0;
+      let failedCount = 0;
+      let lastError = null;
+      for (const item of items) {
+        try {
+          await addItem({
+            productId: item.productId,
+            skuId: item.skuId,
+            quantity: item.quantity,
+            meta: {
+              name: item.name,
+              variant: item.variant,
+              price: item.unitPrice,
+              image: item.image,
+              shopId: order.shopId,
+              shopName: order.shopName,
+            },
+          });
+          addedCount += 1;
+        } catch (itemErr) {
+          failedCount += 1;
+          lastError = itemErr;
+        }
+      }
+      if (addedCount === 0) {
+        throw lastError || new Error('Không thể thêm lại sản phẩm vào giỏ hàng.');
+      }
+      return { addedCount, failedCount, totalCount: items.length };
+    },
+    onSuccess: ({ addedCount, failedCount, totalCount }) => {
+      if (failedCount > 0) {
+        setActionNotice({
+          type: 'error',
+          text: `Đã thêm ${addedCount}/${totalCount} sản phẩm vào giỏ hàng (${failedCount} sản phẩm hiện hết hàng hoặc không khả dụng).`,
         });
       }
-    },
-    onSuccess: () => {
       router.push('/(tabs)/cart');
     },
     onError: (err) => {

@@ -1,12 +1,10 @@
-import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Bell,
   ChevronRight,
   Heart,
-  Info,
   LogIn,
   LogOut,
   MapPin,
@@ -44,16 +42,12 @@ const getInitials = (name, email) => {
 export default function AccountScreen() {
   const router = useRouter();
   const { user, isAuthenticated, logout, requireAuth } = useAuth();
-  const [notice, setNotice] = useState('');
 
   const handleMenuPress = (item) => {
-    setNotice('');
     requireAuth(
       () => {
         if (item.route) {
           router.push(item.route);
-        } else {
-          setNotice('Kho Voucher sẽ mở ở Phase 5 cùng luồng Checkout khi Voucher BE sẵn sàng.');
         }
       },
       {
@@ -64,12 +58,42 @@ export default function AccountScreen() {
     );
   };
 
+  const handleLogoutPress = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm('Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại?')) {
+        logout();
+      }
+      return;
+    }
+    Alert.alert(
+      'Đăng xuất tài khoản',
+      'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại?',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng xuất', style: 'destructive', onPress: () => logout() },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       {/* Profile Hero Header matching Penpot 21 - Account & Profile Hub */}
       <View className="bg-taca-buyer px-4 pb-5 pt-4">
         <View className="flex-row items-center justify-between">
-          <View className="flex-1 flex-row items-center gap-3 pr-2">
+          <Pressable
+            onPress={() => {
+              if (isAuthenticated) {
+                router.push('/account/profile');
+              } else {
+                router.push('/(auth)/login');
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isAuthenticated ? 'Mở hồ sơ cá nhân' : 'Đăng nhập tài khoản'
+            }
+            className="flex-1 flex-row items-center gap-3 pr-2"
+          >
             <View className="h-14 w-14 items-center justify-center rounded-full bg-white">
               {isAuthenticated ? (
                 <Text className="text-lg font-bold text-taca-buyer">
@@ -91,16 +115,38 @@ export default function AccountScreen() {
                   : 'Đăng nhập để đồng bộ giỏ hàng & đơn mua'}
               </Text>
               {isAuthenticated ? (
-                <View className="mt-1.5">
-                  <Badge
-                    label={user?.email_verified === false ? 'Chưa xác minh email' : 'Đã xác minh'}
-                    variant={user?.email_verified === false ? 'warning' : 'success'}
-                    className="bg-white"
-                  />
+                <View className="mt-1.5 flex-row items-center">
+                  {user?.email_verified === false ? (
+                    <Pressable
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
+                        router.push({
+                          pathname: '/(auth)/verify-email',
+                          params: { email: user?.email || '' },
+                        });
+                      }}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel="Xác minh địa chỉ email ngay"
+                    >
+                      <Badge
+                        label="Chưa xác minh email · Xác minh ngay"
+                        variant="warning"
+                        className="bg-white"
+                      />
+                    </Pressable>
+                  ) : (
+                    <Badge
+                      label="Đã xác minh"
+                      variant="success"
+                      className="bg-white"
+                    />
+                  )}
                 </View>
               ) : null}
             </View>
-          </View>
+            {isAuthenticated ? <ChevronRight size={18} color="#BAE6FD" /> : null}
+          </Pressable>
         </View>
 
         {!isAuthenticated ? (
@@ -128,16 +174,6 @@ export default function AccountScreen() {
       </View>
 
       <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, gap: 14 }}>
-        {notice ? (
-          <View className="flex-row items-start justify-between gap-2 rounded-card border border-sky-200 bg-sky-50 px-3.5 py-2.5">
-            <Info size={16} color="#0068A0" />
-            <Text className="flex-1 text-xs leading-5 text-taca-buyer">{notice}</Text>
-            <Pressable onPress={() => setNotice('')} hitSlop={8}>
-              <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
         {/* Account Menu Card */}
         <View className="rounded-card border border-taca-border bg-white px-3.5 py-1.5">
           {MENU_ITEMS.map((item, idx) => {
@@ -146,6 +182,8 @@ export default function AccountScreen() {
               <Pressable
                 key={item.title}
                 onPress={() => handleMenuPress(item)}
+                accessibilityRole="button"
+                accessibilityLabel={item.title}
                 className={`flex-row items-center justify-between py-3 ${idx > 0 ? 'border-t border-slate-100' : ''}`}
               >
                 <View className="flex-1 flex-row items-center gap-3 pr-2">
@@ -171,7 +209,7 @@ export default function AccountScreen() {
           <Button
             title="Đăng xuất tài khoản"
             variant="outline"
-            onPress={logout}
+            onPress={handleLogoutPress}
             icon={<LogOut size={17} color="#0F172A" />}
           />
         ) : null}

@@ -414,7 +414,13 @@ export default function NotificationsScreen() {
         onRequestClose={() => setPrefsVisible(false)}
       >
         <View className="flex-1 justify-end bg-black/40">
-          <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-4">
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Đóng cài đặt thông báo"
+            onPress={() => setPrefsVisible(false)}
+          />
+          <SafeAreaView edges={['bottom']} className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Cài đặt nhận thông báo
@@ -485,7 +491,7 @@ export default function NotificationsScreen() {
                 })}
               </ScrollView>
             )}
-          </View>
+          </SafeAreaView>
         </View>
       </Modal>
     </SafeAreaView>

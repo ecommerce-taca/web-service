@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -11,20 +12,27 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { Badge, Button } from '../../src/components/ui';
+import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrders';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatPriceVnd } from '../../src/lib/format';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function PaymentResultScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const queryClient = useQueryClient();
 
   const status = String(params.status || 'PENDING').toUpperCase();
   const method = String(params.method || 'COD').toUpperCase();
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
-  const orderNumber = typeof params.orderNumber === 'string' && params.orderNumber
-    ? params.orderNumber
-    : orderId;
+  const rawOrderNumber =
+    typeof params.orderNumber === 'string' && params.orderNumber.trim()
+      ? params.orderNumber.trim()
+      : '';
+  const orderNumber =
+    rawOrderNumber && !UUID_REGEX.test(rawOrderNumber) ? rawOrderNumber : '';
   const amount = Number(params.amount || 0);
   const providerRef = typeof params.ref === 'string' ? params.ref : '';
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
@@ -59,6 +67,8 @@ export default function PaymentResultScreen() {
         nextAction.payment_id || data?.orders?.[0]?.payment_id || '';
 
       if (checkoutStatus === 'FAILED' || checkoutStatus === 'COMPENSATED') {
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
         setResolvedStatusOverride('FAILED');
         setStatusNotice(
           'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi thanh toán. Vui lòng quay lại giỏ hàng để đặt lại.'
@@ -67,6 +77,8 @@ export default function PaymentResultScreen() {
       }
 
       if (nextPaymentId) {
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
         router.replace({
           pathname: '/payment/vnpay',
           params: {
@@ -83,6 +95,8 @@ export default function PaymentResultScreen() {
       }
 
       if (checkoutStatus === 'ORDERS_CREATED' && nextAction.type === 'NONE') {
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
         setResolvedStatusOverride('SUCCESS');
         setStatusNotice('Đơn hàng đã được khởi tạo thành công.');
         return 'TERMINAL';
@@ -104,6 +118,12 @@ export default function PaymentResultScreen() {
       }
       return 'PENDING';
     } catch (err) {
+      if (err?.response?.status === 404 && !signal?.aborted) {
+        setStatusNotice(
+          'Không tìm thấy phiên thanh toán này trên máy chủ. Vui lòng kiểm tra trong mục Đơn hàng của tôi.'
+        );
+        return 'TERMINAL';
+      }
       if (!silent && !signal?.aborted) {
         setStatusNotice(
           getSafeErrorMessage(err, 'Không thể kiểm tra trạng thái thanh toán lúc này.')
@@ -247,8 +267,18 @@ export default function PaymentResultScreen() {
   const IconComp = config.Icon;
 
   return (
-    <SafeAreaView className="flex-1 bg-white px-5 py-8">
-      <View className="flex-1 items-center justify-center">
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: 'space-between',
+          paddingHorizontal: 20,
+          paddingVertical: 28,
+          gap: 24,
+        }}
+      >
+        <View className="flex-1 items-center justify-center">
         <View className={`h-20 w-20 items-center justify-center rounded-full ${config.bg}`}>
           <IconComp size={42} color={config.iconColor} />
         </View>
@@ -334,6 +364,7 @@ export default function PaymentResultScreen() {
           onPress={() => router.replace('/(tabs)')}
         />
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

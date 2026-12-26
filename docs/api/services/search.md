@@ -13,10 +13,11 @@
 - **Query Params (strict `ValidationPipe` — BE trả `400` khi vượt giới hạn, không tự clamp):**
   - `q`: Từ khóa tìm kiếm (tối đa **200 ký tự**)
   - `category_id`: UUID danh mục
+  - `shop_id`: UUID gian hàng *(tùy chọn — dùng khi lọc/tìm trong shop)*
   - `brand`: Tên thương hiệu
   - `min_price`, `max_price`: Giá VND (`0 .. 10^12`, yêu cầu `min_price <= max_price`)
-  - `in_stock`: `true` | `false`
   - `attribute[<key>]`: Bộ lọc thuộc tính động theo `meta.facets.attributes`
+  - **Lưu ý:** Không gửi `in_stock` lên query param (BE strict `ValidationPipe` trả `400 SEARCH_INVALID_INPUT`).
   - `sort`: `relevance` | `price_asc` | `price_desc` | `newest` | `rating_desc` *(không gửi `popular`, `sales`, `top_sales`)*
   - `page` (số nguyên >= 1), `size` (1..100 — **không gửi `limit`**), ràng buộc `page * size <= 10000`
 - **Response `200 OK`:**
@@ -54,7 +55,7 @@
 - **Quyền:** Public
 - **Query Params:**
   - `prefix`: Chuỗi gợi ý (**bắt buộc**, độ dài `1..100` — **không gửi `q`**)
-  - `size`: Số gợi ý (1..20 — **không gửi `limit`**)
+  - `limit`: Số gợi ý (1..20 — **không gửi `size`**)
 - **Response `200 OK`:** Trả danh sách gợi ý phân theo loại (`PRODUCT`, `BRAND`, `QUERY`).
 
 ---

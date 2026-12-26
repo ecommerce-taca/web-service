@@ -121,12 +121,19 @@ export const uploadMobileAttachment = async (conversationId, asset, { signal } =
   const blob = await fileRes.blob();
   const resolvedSize = Number(blob.size || asset.fileSize || asset.size || 0);
 
-  const uploaded = await mobileMessageApi.uploadAttachmentFlow(conversationId, {
-    file: blob,
-    contentType,
-    sizeBytes: resolvedSize,
-    signal,
-  });
+  let uploaded;
+  try {
+    uploaded = await mobileMessageApi.uploadAttachmentFlow(conversationId, {
+      file: blob,
+      contentType,
+      sizeBytes: resolvedSize,
+      signal,
+    });
+  } finally {
+    if (typeof blob?.close === 'function') {
+      blob.close();
+    }
+  }
 
   return {
     ...uploaded,

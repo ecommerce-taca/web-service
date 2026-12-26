@@ -1,6 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import {
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, Ticket } from 'lucide-react-native';
+import { Check, ChevronLeft, Copy, Ticket } from 'lucide-react-native';
 import {
   Badge,
   Button,
@@ -25,6 +28,36 @@ export default function MyVouchersScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
+  const [copiedCode, setCopiedCode] = useState('');
+  const copyTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    },
+    []
+  );
+
+  const handleCopyCode = async (code) => {
+    const clean = String(code || '').trim();
+    if (!clean) return;
+    try {
+      await Clipboard.setStringAsync(clean);
+      setCopiedCode(clean);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(''), 2000);
+    } catch {
+      Alert.alert('Mã giảm giá', clean);
+    }
+  };
+
+  const handleUseNow = async (code) => {
+    const clean = String(code || '').trim();
+    if (clean) {
+      await Clipboard.setStringAsync(clean).catch(() => {});
+    }
+    router.push('/(tabs)/cart');
+  };
 
   const {
     data: vouchers = [],
@@ -127,13 +160,26 @@ export default function MyVouchersScreen() {
                   </Text>
                 ) : null}
 
-                <View className="mt-3 items-end">
+                <View className="mt-3 flex-row items-center justify-end gap-2">
+                  <Button
+                    title={copiedCode === v.code ? 'Đã chép mã' : 'Sao chép mã'}
+                    size="sm"
+                    variant="outline"
+                    icon={
+                      copiedCode === v.code ? (
+                        <Check size={14} color="#10A048" />
+                      ) : (
+                        <Copy size={14} color="#0068A0" />
+                      )
+                    }
+                    textClassName={copiedCode === v.code ? 'text-taca-success' : 'text-taca-buyer'}
+                    onPress={() => handleCopyCode(v.code)}
+                  />
                   <Button
                     title="Dùng ngay"
                     size="sm"
-                    variant="outline"
-                    textClassName="text-taca-buyer"
-                    onPress={() => router.push('/(tabs)/cart')}
+                    variant="secondary"
+                    onPress={() => handleUseNow(v.code)}
                   />
                 </View>
               </View>

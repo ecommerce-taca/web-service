@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -104,26 +105,64 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileLoadError, setProfileLoadError] = useState('');
+
+  const applyFreshProfile = useCallback(
+    (fresh) => {
+      if (!fresh || typeof fresh !== 'object') return;
+      const dob = fresh.date_of_birth ? String(fresh.date_of_birth).split('T')[0] : '';
+      setFullName(fresh.full_name || fresh.name || '');
+      setPhone(formatPhoneDisplay(fresh.phone || ''));
+      setDateOfBirth(dob);
+      updateUser(fresh);
+    },
+    [updateUser]
+  );
+
+  const handleRetryProfile = useCallback(async () => {
+    setProfileLoading(true);
+    setProfileLoadError('');
+    try {
+      const fresh = await authApi.getCurrentUser();
+      applyFreshProfile(fresh);
+    } catch (err) {
+      setProfileLoadError(
+        getSafeErrorMessage(
+          err,
+          'Chưa thể đồng bộ thông tin hồ sơ mới nhất. Đang hiển thị dữ liệu đã lưu.'
+        )
+      );
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [applyFreshProfile]);
 
   useEffect(() => {
     let active = true;
     authApi
       .getCurrentUser()
       .then((fresh) => {
-        if (!active || !fresh || typeof fresh !== 'object') return;
-        const dob = fresh.date_of_birth ? String(fresh.date_of_birth).split('T')[0] : '';
-        setFullName(fresh.full_name || fresh.name || '');
-        setPhone(formatPhoneDisplay(fresh.phone || ''));
-        setDateOfBirth(dob);
-        updateUser(fresh);
+        if (!active) return;
+        setProfileLoadError('');
+        applyFreshProfile(fresh);
       })
-      .catch(() => {
-        // Giữ dữ liệu hiện có trong AuthProvider nếu GET /users/me tạm lỗi
+      .catch((err) => {
+        if (!active) return;
+        setProfileLoadError(
+          getSafeErrorMessage(
+            err,
+            'Chưa thể đồng bộ thông tin hồ sơ mới nhất. Đang hiển thị dữ liệu đã lưu.'
+          )
+        );
+      })
+      .finally(() => {
+        if (active) setProfileLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [updateUser]);
+  }, [applyFreshProfile]);
 
   const handleSaveProfile = async () => {
     setFeedback({ type: '', text: '' });
@@ -351,6 +390,36 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
         >
+          {profileLoading ? (
+            <View className="flex-row items-center gap-2 rounded-card border border-taca-border bg-white px-3.5 py-2.5">
+              <ActivityIndicator size="small" color="#0068A0" />
+              <Text className="text-xs text-taca-text-muted">
+                Đang đồng bộ thông tin hồ sơ mới nhất...
+              </Text>
+            </View>
+          ) : profileLoadError ? (
+            <View
+              accessibilityRole="alert"
+              className="flex-row items-center justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 px-3.5 py-2.5"
+            >
+              <View className="flex-1 flex-row items-start gap-2">
+                <AlertCircle size={16} color="#D97706" />
+                <Text className="flex-1 text-xs leading-5 text-amber-800">
+                  {profileLoadError}
+                </Text>
+              </View>
+              <Pressable
+                onPress={handleRetryProfile}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Thử tải lại hồ sơ"
+                className="rounded-control border border-amber-300 bg-white px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-bold text-amber-800">Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           {feedback.text ? (
             <View
               className={`flex-row items-start gap-2 rounded-card border p-3 ${

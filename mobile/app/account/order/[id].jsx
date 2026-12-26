@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import {
   ActivityIndicator,
@@ -10,7 +11,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   Text,
   TextInput,
   View,
@@ -125,23 +125,19 @@ function OrderDetailContent({ orderId }) {
   const handleCopyTrackingCode = async (trackingCode) => {
     if (!trackingCode) return;
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(trackingCode);
-        setTrackingCopied(true);
-        if (trackingCopiedTimerRef.current) {
-          clearTimeout(trackingCopiedTimerRef.current);
-        }
-        trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
-        return;
+      await Clipboard.setStringAsync(String(trackingCode));
+      setTrackingCopied(true);
+      if (trackingCopiedTimerRef.current) {
+        clearTimeout(trackingCopiedTimerRef.current);
       }
-      await Share.share({ message: trackingCode });
+      trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
     } catch {
-      Alert.alert('Mã vận đơn', trackingCode);
+      Alert.alert('Mã vận đơn', String(trackingCode));
     }
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
           onPress={() =>
@@ -490,13 +486,20 @@ function OrderDetailContent({ orderId }) {
                       setOpeningChat(false);
                     }
                   }}
-                  hitSlop={6}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Chat với shop"
-                  className="flex-row items-center gap-1 rounded-control border border-taca-buyer/30 bg-taca-buyer-light/60 px-2.5 py-1.5"
+                  accessibilityState={{ busy: openingChat }}
+                  className="min-h-[36px] flex-row items-center gap-1.5 rounded-control border border-taca-buyer/30 bg-taca-buyer-light/60 px-3 py-1.5"
                 >
-                  <MessageCircle size={13} color="#0068A0" />
-                  <Text className="text-xs font-semibold text-taca-buyer">Chat shop</Text>
+                  {openingChat ? (
+                    <ActivityIndicator size="small" color="#0068A0" />
+                  ) : (
+                    <MessageCircle size={13} color="#0068A0" />
+                  )}
+                  <Text className="text-xs font-semibold text-taca-buyer">
+                    {openingChat ? 'Đang mở...' : 'Chat shop'}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -751,10 +754,16 @@ function OrderDetailContent({ orderId }) {
         onRequestClose={() => setCancelModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           className="flex-1 justify-end bg-black/40"
         >
-          <View className="rounded-t-2xl bg-white px-4 pb-8 pt-4">
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Đóng hộp chọn lý do hủy đơn"
+            onPress={() => setCancelModalVisible(false)}
+          />
+          <SafeAreaView edges={['bottom']} className="rounded-t-2xl bg-white px-4 pb-6 pt-4">
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Chọn lý do hủy đơn
@@ -823,7 +832,7 @@ function OrderDetailContent({ orderId }) {
                 onPress={() => cancelMutation.mutate()}
               />
             </View>
-          </View>
+          </SafeAreaView>
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>

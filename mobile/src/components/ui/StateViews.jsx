@@ -4,7 +4,11 @@ import { Button } from './Button';
 
 export function LoadingState({ message = 'Đang tải dữ liệu...' }) {
   return (
-    <View className="flex-1 items-center justify-center px-6 py-12">
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLiveRegion="polite"
+      className="flex-1 items-center justify-center px-6 py-12"
+    >
       <ActivityIndicator size="large" color="#0068A0" />
       <Text className="mt-3 text-sm text-taca-text-muted">{message}</Text>
     </View>
@@ -47,7 +51,11 @@ export function ErrorState({
   retryLabel = 'Thử lại',
 }) {
   return (
-    <View className="flex-1 items-center justify-center px-6 py-12">
+    <View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      className="flex-1 items-center justify-center px-6 py-12"
+    >
       <View className="mb-4 h-14 w-14 items-center justify-center rounded-full bg-rose-50">
         <AlertCircle size={26} color="#E11D48" />
       </View>

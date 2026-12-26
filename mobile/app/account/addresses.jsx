@@ -84,13 +84,23 @@ export default function AddressesScreen() {
     enabled: isAuthenticated,
   });
 
-  const { data: provinces = [] } = useQuery({
+  const {
+    data: provinces = [],
+    isLoading: isProvincesLoading,
+    isError: isProvincesError,
+    refetch: refetchProvinces,
+  } = useQuery({
     queryKey: ['locations', 'provinces'],
     queryFn: () => addressApi.getProvinces(),
     staleTime: 24 * 60 * 60 * 1000,
   });
 
-  const { data: wards = [] } = useQuery({
+  const {
+    data: wards = [],
+    isLoading: isWardsLoading,
+    isError: isWardsError,
+    refetch: refetchWards,
+  } = useQuery({
     queryKey: ['locations', 'wards', form.province_code],
     queryFn: () => addressApi.getWards(form.province_code),
     enabled: Boolean(form.province_code),
@@ -523,14 +533,20 @@ export default function AddressesScreen() {
 
           {/* Picker Overlay cho Tỉnh / Phường (tránh nested Modal gây kẹt trên iOS) */}
           {pickerType ? (
-            <View className="absolute inset-0 z-50 justify-end bg-black/40">
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              className="absolute inset-0 z-50 justify-end bg-black/40"
+            >
               <Pressable
                 className="flex-1"
                 accessibilityRole="button"
                 accessibilityLabel="Đóng danh sách chọn"
                 onPress={() => setPickerType(null)}
               />
-              <View className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-3">
+              <SafeAreaView
+                edges={['bottom']}
+                className="max-h-[75%] rounded-t-2xl bg-white pb-6 pt-3"
+              >
                 <View className="flex-row items-center justify-between border-b border-taca-border px-4 pb-3">
                   <Text className="text-base font-bold text-taca-text-main">
                     {pickerType === 'province'
@@ -556,50 +572,76 @@ export default function AddressesScreen() {
                       onChangeText={setPickerSearch}
                       placeholder="Tìm nhanh..."
                       placeholderTextColor="#94A3B8"
+                      accessibilityLabel="Tìm kiếm địa danh"
                       className="flex-1 text-sm text-taca-text-main"
                     />
                   </View>
                 </View>
 
-                <FlatList
-                  data={pickerOptions}
-                  keyExtractor={(item) => item.code}
-                  keyboardShouldPersistTaps="handled"
-                  ListEmptyComponent={
-                    <View className="items-center px-4 py-8">
-                      <Text className="text-xs text-taca-text-muted">
-                        Không tìm thấy địa danh phù hợp.
-                      </Text>
-                    </View>
-                  }
-                  renderItem={({ item }) => (
-                    <Pressable
-                      onPress={() => {
-                        if (pickerType === 'province') {
-                          setForm((prev) => ({
-                            ...prev,
-                            province_code: item.code,
-                            province_name: item.name,
-                            ward_code: '',
-                            ward_name: '',
-                          }));
-                        } else {
-                          setForm((prev) => ({
-                            ...prev,
-                            ward_code: item.code,
-                            ward_name: item.name,
-                          }));
+                {(pickerType === 'province' ? isProvincesLoading : isWardsLoading) ? (
+                  <View className="items-center px-4 py-10">
+                    <LoadingState message="Đang tải danh sách địa danh..." />
+                  </View>
+                ) : (pickerType === 'province' ? isProvincesError : isWardsError) ? (
+                  <View className="items-center px-4 py-8">
+                    <Text className="text-center text-xs text-taca-sale">
+                      Không thể tải danh sách địa danh. Vui lòng thử lại.
+                    </Text>
+                    <View className="mt-3 w-36">
+                      <Button
+                        title="Thử lại"
+                        variant="outline"
+                        size="sm"
+                        onPress={() =>
+                          pickerType === 'province'
+                            ? refetchProvinces()
+                            : refetchWards()
                         }
-                        setPickerType(null);
-                      }}
-                      className="border-b border-slate-100 px-4 py-3"
-                    >
-                      <Text className="text-sm text-taca-text-main">{item.name}</Text>
-                    </Pressable>
-                  )}
-                />
-              </View>
-            </View>
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <FlatList
+                    data={pickerOptions}
+                    keyExtractor={(item) => item.code}
+                    keyboardShouldPersistTaps="handled"
+                    ListEmptyComponent={
+                      <View className="items-center px-4 py-8">
+                        <Text className="text-xs text-taca-text-muted">
+                          Không tìm thấy địa danh phù hợp.
+                        </Text>
+                      </View>
+                    }
+                    renderItem={({ item }) => (
+                      <Pressable
+                        onPress={() => {
+                          if (pickerType === 'province') {
+                            setForm((prev) => ({
+                              ...prev,
+                              province_code: item.code,
+                              province_name: item.name,
+                              ward_code: '',
+                              ward_name: '',
+                            }));
+                          } else {
+                            setForm((prev) => ({
+                              ...prev,
+                              ward_code: item.code,
+                              ward_name: item.name,
+                            }));
+                          }
+                          setPickerType(null);
+                        }}
+                        accessibilityRole="button"
+                        className="border-b border-slate-100 px-4 py-3"
+                      >
+                        <Text className="text-sm text-taca-text-main">{item.name}</Text>
+                      </Pressable>
+                    )}
+                  />
+                )}
+              </SafeAreaView>
+            </KeyboardAvoidingView>
           ) : null}
         </SafeAreaView>
       </Modal>

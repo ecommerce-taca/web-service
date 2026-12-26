@@ -29,7 +29,7 @@
 ### 2.1 `GET /api/v1/notifications`
 Lấy hộp thư thông báo in-app của người dùng hiện tại.
 - **Query Params:**
-  - `status`: `UNREAD` | `READ` *(tùy chọn; không gửi `ALL`)*
+  - `read_status`: `UNREAD` | `READ` *(tùy chọn; không gửi `ALL` hay `status`)*
   - `category`: thuộc 8 `NotificationCategory` *(tùy chọn)*
   - `page` (>= 1, mặc định `1`), `size` (1..100, mặc định `20`)
 - **Response `200 OK`:**
@@ -41,7 +41,7 @@ Lấy hộp thư thông báo in-app của người dùng hiện tại.
         "category": "ORDER",
         "title": "Đơn hàng đã được xác nhận",
         "body": "Người bán đang chuẩn bị giao đơn hàng của bạn.",
-        "status": "UNREAD",
+        "read": false,
         "reference": { "type": "ORDER", "id": "ord-01912f31" },
         "created_at": "2026-12-25T10:00:00Z",
         "read_at": null
@@ -66,15 +66,15 @@ Lấy hộp thư thông báo in-app của người dùng hiện tại.
 - **Lưu ý quan trọng:** BE chỉ trả các dòng preference đã từng được người dùng ghi đè. Với tài khoản mới BE trả `data: []` — Frontend phải hydrate đủ ma trận mặc định `ENABLED` cho 8 `NotificationCategory × 2 NotificationChannel`, trong đó `SECURITY` bị khóa (`locked: true`).
 
 ### 2.6 `PUT /api/v1/notifications/preferences`
-- **Request Body:**
+- **Request Body (phẳng — mỗi lần cập nhật 1 cặp `channel` + `category`):**
   ```json
   {
-    "preferences": [
-      { "category": "MARKETING", "channel": "EMAIL", "status": "DISABLED" }
-    ]
+    "channel": "EMAIL",
+    "category": "MARKETING",
+    "status": "DISABLED"
   }
   ```
-- **Response `200 OK`:** Trả lại danh sách preference đã cập nhật. Gửi `SECURITY` với `DISABLED` sẽ bị từ chối `403 NOTIFICATION_PREFERENCE_LOCKED`.
+- **Response `200 OK`:** Trả lại bản ghi preference đã cập nhật. Gửi `SECURITY` với `DISABLED` sẽ bị từ chối `403 NOTIFICATION_PREFERENCE_LOCKED`.
 
 ---
 

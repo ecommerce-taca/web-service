@@ -71,6 +71,9 @@ export default function SearchScreen() {
     recentSearches,
     setRecentSearches,
     suggestions,
+    isSuggestionsLoading,
+    isSuggestionsError,
+    refetchSuggestions,
     activeFilterCount,
     executeSearch,
     handleSelectCategory,
@@ -120,6 +123,8 @@ export default function SearchScreen() {
               placeholder="Tìm sản phẩm, thương hiệu..."
               placeholderTextColor="#94A3B8"
               returnKeyType="search"
+              maxLength={200}
+              accessibilityLabel="Ô tìm kiếm sản phẩm"
               autoFocus={!shouldStartWithResults}
               className="ml-2 flex-1 text-sm text-taca-text-main"
             />
@@ -183,8 +188,45 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
         >
-          {debouncedKeyword.length >= 2 && suggestions ? (
+          {debouncedKeyword.length >= 2 && isSuggestionsLoading ? (
+            <LoadingState message="Đang tải gợi ý tìm kiếm..." />
+          ) : debouncedKeyword.length >= 2 && isSuggestionsError ? (
+            <ErrorState
+              title="Chưa thể tải gợi ý"
+              message="Bạn vẫn có thể bấm Tìm để xem kết quả hoặc thử lại gợi ý."
+              onRetry={refetchSuggestions}
+            />
+          ) : debouncedKeyword.length >= 2 && suggestions ? (
             <View className="gap-4">
+              {/* Brand Suggestions */}
+              {Array.isArray(suggestions.brands) && suggestions.brands.length > 0 ? (
+                <View>
+                  <Text className="mb-2 text-xs font-bold uppercase tracking-wide text-taca-text-muted">
+                    Thương hiệu liên quan
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {suggestions.brands.map((brandName) => (
+                      <Pressable
+                        key={brandName}
+                        onPress={() =>
+                          executeSearch('', {
+                            ...filters,
+                            brand: brandName,
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={`Lọc theo thương hiệu ${brandName}`}
+                        className="flex-row items-center gap-1.5 rounded-pill border border-slate-200 bg-taca-surface px-3 py-1.5"
+                      >
+                        <Text className="text-xs font-semibold text-taca-text-main">
+                          {brandName}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
               {/* Keyword Suggestions */}
               {suggestions.keywords.length > 0 ? (
                 <View>

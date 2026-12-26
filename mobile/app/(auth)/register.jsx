@@ -25,18 +25,21 @@ import { useAuth } from '../../src/providers/AuthProvider';
 
 const getPasswordStrength = (pwd) => {
   if (!pwd) return { score: 0, label: '', color: '#E4EAF1' };
-  let score = 0;
-  if (pwd.length >= 8) score += 1;
-  if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score += 1;
-  if (/\d/.test(pwd)) score += 1;
-  if (/[^A-Za-z0-9]/.test(pwd) && pwd.length >= 10) score += 1;
   const levels = [
-    { label: 'Quá yếu', color: '#E11D48' },
-    { label: 'Yếu', color: '#E11D48' },
+    { label: 'Quá yếu (tối thiểu 12 ký tự)', color: '#E11D48' },
+    { label: 'Yếu (tối thiểu 12 ký tự)', color: '#E11D48' },
     { label: 'Trung bình', color: '#D97706' },
     { label: 'Khá mạnh', color: '#0068A0' },
     { label: 'Rất mạnh', color: '#10A048' },
   ];
+  if (pwd.length < 12) {
+    const partialScore = pwd.length >= 8 ? 1 : 0;
+    return { score: partialScore, ...levels[partialScore] };
+  }
+  let score = 1;
+  if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score += 1;
+  if (/\d/.test(pwd)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pwd) && pwd.length >= 14) score += 1;
   return { score, ...levels[score] };
 };
 
