@@ -1,4 +1,4 @@
-import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
+import apiClient, { broadcastAuthLogout, isMockMode } from '../../../../shared/utils/api-client';
 
 const ADMIN_STORAGE_KEY = 'taca_user';
 const ACCESS_TOKEN_KEY = 'taca_access_token';
@@ -122,12 +122,13 @@ const DEMO_ADMIN = {
 const parseJwt = (token) => {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3 || !parts[1]) return null;
   try {
     const base64Url = parts[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
     const jsonPayload = decodeURIComponent(
-      atob(base64)
+      atob(padded)
         .split('')
         .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
         .join('')
@@ -191,14 +192,21 @@ export const getAdminUser = () => {
       ? payload.permissions
       : [];
 
-    // Cross-check with local user metadata if available
+    // Cross-check with local user metadata only if user ID matches JWT subject;
+    // always trust roles & permissions from verified JWT claims over stale localStorage.
+    const jwtSubject = payload.sub || payload.user_id || '';
     const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
     if (raw) {
       const user = JSON.parse(raw);
-      if (user && hasAdminPrivilege(user)) {
-        return jwtPermissions.length > 0 && (!Array.isArray(user.permissions) || user.permissions.length === 0)
-          ? { ...user, permissions: jwtPermissions }
-          : user;
+      const cachedId = user?.id || user?.user_id || '';
+      const subjectMatches = !jwtSubject || !cachedId || String(cachedId) === String(jwtSubject);
+      if (user && subjectMatches) {
+        return {
+          ...user,
+          id: jwtSubject || cachedId,
+          roles: jwtRoles,
+          ...(jwtPermissions.length > 0 ? { permissions: jwtPermissions } : {}),
+        };
       }
     }
 
@@ -323,7 +331,18 @@ export const signoutAdmin = async () => {
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(ADMIN_STORAGE_KEY);
-    window.dispatchEvent(new Event('auth:logout'));
+    localStorage.removeItem('taca_buyer_submitted_reviews');
+    localStorage.removeItem('taca_auth_verified_event');
+    try {
+      Object.keys(localStorage).forEach((key) => {
+        if (key.startsWith('taca_seller_')) {
+          localStorage.removeItem(key);
+        }
+      });
+    } catch {
+      // Ignore storage enumeration errors
+    }
+    broadcastAuthLogout();
   }
 };
 

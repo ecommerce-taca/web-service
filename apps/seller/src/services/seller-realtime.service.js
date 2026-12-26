@@ -90,8 +90,11 @@ class SellerRealtimeService {
           this._notifyListeners({ type: 'CONNECTION_OPEN' });
         }
         const currentKyc = progress?.kyc_status;
+        const transitionedToNewStatus =
+          Boolean(this.lastKnownKycStatus && currentKyc && this.lastKnownKycStatus !== currentKyc);
+        const approvedBeforeFirstPoll = !this.lastKnownKycStatus && currentKyc === 'APPROVED';
 
-        if (this.lastKnownKycStatus && currentKyc && this.lastKnownKycStatus !== currentKyc) {
+        if (transitionedToNewStatus || approvedBeforeFirstPoll) {
           const eventName =
             currentKyc === 'APPROVED'
               ? 'shop.kyc.approved'

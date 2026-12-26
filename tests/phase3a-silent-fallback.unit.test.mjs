@@ -240,7 +240,7 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
   });
 
   describe('deleteKycDocument', () => {
-    it('live mode: removes document from local list only after DELETE API succeeds', async () => {
+    it('live mode: calls DELETE API without mutating localStorage mock caches', async () => {
       storage.setItem('taca_user', JSON.stringify({ id: 'seller-1' }));
       storage.setItem(
         'taca_seller_kyc_documents_seller-1',
@@ -256,10 +256,10 @@ describe('Phase 3A – Silent Fallback & Error-as-Success Fixes', () => {
         return makeAxiosResponse(config, 200, { data: { deleted: true } });
       };
 
-      await deleteKycDocument('doc-1');
+      const res = await deleteKycDocument('doc-1');
+      assert.equal(res.deleted, true);
       const remaining = JSON.parse(storage.getItem('taca_seller_kyc_documents_seller-1'));
-      assert.equal(remaining.length, 1);
-      assert.equal(remaining[0].id, 'doc-2');
+      assert.equal(remaining.length, 2);
     });
 
     it('live mode: rejects on DELETE API failure and keeps document intact in localStorage', async () => {

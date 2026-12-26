@@ -16,6 +16,9 @@ const getCurrentUser = () => {
  * Đọc trạng thái đăng ký Seller của Buyer hiện tại từ localStorage
  */
 export const getSellerRegistrationStatus = (targetUserId) => {
+  if (!isMockMode()) {
+    return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
+  }
   try {
     const user = targetUserId ? { id: targetUserId } : getCurrentUser();
     if (!user?.id) {

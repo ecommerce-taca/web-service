@@ -47,11 +47,17 @@ jobs:
     - name: Run Linter
       run: npm run lint
 
+    - name: Run Unit Tests
+      run: npm test
+
     - name: Run API Contract Dry-Run
       run: npm run test:api:dry
 
     - name: Build Remotes
       run: npm run build:remotes
+
+    - name: Build Landing
+      run: VITE_BASE=/landing/ VITE_STORE_URL=/ npm run build -w @taca/landing
 
     - name: Build Shell
       run: npm run build -w @taca/shell

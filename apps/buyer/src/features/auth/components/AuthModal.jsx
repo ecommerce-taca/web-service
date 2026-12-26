@@ -536,18 +536,15 @@ const AuthModal = () => {
     }
 
     try {
-      // Chỉ khởi tạo Google Identity Services một lần
-      if (!googleInitializedRef.current) {
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: (credentialResponse) => {
-            googleCredentialHandlerRef.current?.(credentialResponse);
-          },
-          auto_select: false,
-        });
-
-        googleInitializedRef.current = true;
-      }
+      // Luôn khởi tạo lại callback đăng nhập để tránh bị ProfilePage.handleLinkGoogle ghi đè singleton GIS
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (credentialResponse) => {
+          googleCredentialHandlerRef.current?.(credentialResponse);
+        },
+        auto_select: false,
+      });
+      googleInitializedRef.current = true;
 
       // Hiển thị Google One Tap
       window.google.accounts.id.prompt((notification) => {

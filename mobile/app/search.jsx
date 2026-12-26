@@ -495,7 +495,12 @@ export default function SearchScreen() {
                   className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1"
                 >
                   <Text className="text-xs font-semibold text-taca-buyer">
-                    {categoryNameById.get(filters.category) || filters.category}
+                    {categoryNameById.get(filters.category) ||
+                      (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                        String(filters.category)
+                      )
+                        ? 'Danh mục đã chọn'
+                        : filters.category)}
                   </Text>
                   <X size={12} color="#0068A0" />
                 </Pressable>
@@ -525,7 +530,13 @@ export default function SearchScreen() {
                   className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1"
                 >
                   <Text className="text-xs font-semibold text-taca-buyer">
-                    Shop: {filters.shopName || filters.shopId}
+                    Shop:{' '}
+                    {filters.shopName ||
+                      (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                        String(filters.shopId)
+                      )
+                        ? 'Cửa hàng đã chọn'
+                        : filters.shopId)}
                   </Text>
                   <X size={12} color="#0068A0" />
                 </Pressable>

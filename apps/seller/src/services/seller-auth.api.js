@@ -1,4 +1,4 @@
-import apiClient, { isMockMode } from '../../../../shared/utils/api-client';
+import apiClient, { broadcastAuthLogout, isMockMode } from '../../../../shared/utils/api-client';
 
 const DEMO_SELLER_USER = {
   id: '01912f31-7a1b-7c12-9c55-8b1c34a6d921',
@@ -90,6 +90,8 @@ export const signoutSeller = async () => {
     localStorage.removeItem('taca_access_token');
     localStorage.removeItem('taca_refresh_token');
     localStorage.removeItem('taca_user');
+    localStorage.removeItem('taca_buyer_submitted_reviews');
+    localStorage.removeItem('taca_auth_verified_event');
     try {
       Object.keys(localStorage).forEach((key) => {
         if (key.startsWith('taca_seller_')) {
@@ -99,6 +101,6 @@ export const signoutSeller = async () => {
     } catch {
       // Ignore storage enumeration errors
     }
-    window.dispatchEvent(new Event('auth:logout'));
+    broadcastAuthLogout();
   }
 };

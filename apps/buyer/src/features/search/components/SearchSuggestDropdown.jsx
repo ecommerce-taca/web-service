@@ -1,5 +1,34 @@
+import { useState } from 'react';
 import PropTypes from 'prop-types';
-import { Search, Folder, Sparkles, ArrowUpRight, Star } from 'lucide-react';
+import { Search, Folder, Sparkles, ArrowUpRight, Star, Tag, Package } from 'lucide-react';
+
+function SuggestThumb({ src, alt }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="w-11 h-11 rounded-lg border border-slate-200 shrink-0 bg-slate-100 flex items-center justify-center">
+        <Package className="w-5 h-5 text-slate-400" aria-hidden="true" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      width={44}
+      height={44}
+      loading="lazy"
+      decoding="async"
+      className="w-11 h-11 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+SuggestThumb.propTypes = {
+  src: PropTypes.string,
+  alt: PropTypes.string,
+};
 
 export default function SearchSuggestDropdown({
   query,
@@ -12,8 +41,9 @@ export default function SearchSuggestDropdown({
 }) {
   if (!isOpen) return null;
 
-  const { keywords = [], categories = [], topProducts = [] } = suggestions || {};
-  const hasResults = keywords.length > 0 || categories.length > 0 || topProducts.length > 0;
+  const { keywords = [], categories = [], brands = [], topProducts = [] } = suggestions || {};
+  const hasResults =
+    keywords.length > 0 || categories.length > 0 || brands.length > 0 || topProducts.length > 0;
 
   return (
     <div
@@ -89,6 +119,32 @@ export default function SearchSuggestDropdown({
             </div>
           )}
 
+          {/* Section 2B: Thương hiệu gợi ý (Brands) */}
+          {brands.length > 0 && (
+            <div className="p-2 sm:p-3 bg-slate-50/30">
+              <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Tag className="w-3 h-3 text-emerald-600" />
+                <span>Thương hiệu nổi bật</span>
+              </div>
+              <div className="mt-1.5 px-3 flex flex-wrap gap-2">
+                {brands.map((brandItem, idx) => {
+                  const brandName = typeof brandItem === 'string' ? brandItem : brandItem?.name || brandItem?.text || '';
+                  if (!brandName) return null;
+                  return (
+                    <button
+                      key={`brand-${brandName}-${idx}`}
+                      type="button"
+                      onClick={() => onSelectKeyword(brandName)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:border-taca-primary hover:text-taca-primary hover:shadow-xs transition-all cursor-pointer"
+                    >
+                      <span>{brandName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Section 3: Sản phẩm nổi bật (Top Products) */}
           {topProducts.length > 0 && (
             <div className="p-2 sm:p-3">
@@ -103,19 +159,7 @@ export default function SearchSuggestDropdown({
                     onClick={() => onSelectProduct(prd)}
                     className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-slate-50 transition-colors group cursor-pointer border-none bg-transparent"
                   >
-                    <img
-                      src={prd.thumbnail}
-                      alt={prd.title}
-                      width={44}
-                      height={44}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-11 h-11 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
-                      onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&auto=format&fit=crop&q=80';
-                      }}
-                    />
+                    <SuggestThumb src={prd.thumbnail} alt={prd.title} />
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-medium text-slate-800 truncate group-hover:text-taca-primary transition-colors">
                         {prd.title}

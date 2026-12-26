@@ -155,10 +155,15 @@ const FilterSidebar = ({
     };
   }, []);
 
+  const hasSelectedAttributes = Boolean(
+    selectedAttributes && Object.values(selectedAttributes).some((val) => Boolean(val))
+  );
+
   const hasActiveFilters = Boolean(
     (selectedCategory && selectedCategory !== 'all') ||
     selectedBrand ||
     (selectedPriceRange && selectedPriceRange !== 'all') ||
+    hasSelectedAttributes ||
     (showUnsupportedSearchFilters && isOfficialOnly) ||
     (showUnsupportedSearchFilters && Number(minRating) > 0)
   );

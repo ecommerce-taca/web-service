@@ -29,6 +29,26 @@ export function BuyerChatProvider({ children }) {
     lastOpenParamsRef.current = null;
   }, [currentUserId]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleExternalOpen = (evt) => {
+      if (!currentUserId) {
+        openAuthModal?.();
+        return;
+      }
+      const conversationId = evt?.detail?.conversationId;
+      setIsOpen(true);
+      if (conversationId) {
+        chat.setActiveConversationId(String(conversationId));
+        chat.refreshConversations?.();
+      }
+    };
+    window.addEventListener('taca:buyer-chat:open', handleExternalOpen);
+    return () => {
+      window.removeEventListener('taca:buyer-chat:open', handleExternalOpen);
+    };
+  }, [currentUserId, openAuthModal, chat]);
+
   const openChatWithShop = useCallback(
     async ({
       shopId,

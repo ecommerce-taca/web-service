@@ -45,11 +45,9 @@ const getStoredSubmittedReviews = () => {
     const raw = localStorage.getItem(STORAGE_KEY);
     const list = raw ? JSON.parse(raw) : [];
     const currentUserId = getCurrentUserId();
-    if (!Array.isArray(list)) return [];
-    if (!currentUserId) return list.filter((r) => !r.user_id);
-    return list.filter((r) => !r.user_id || String(r.user_id) === String(currentUserId));
-  } catch (e) {
-    console.error('Failed to parse buyer reviews from localStorage', e);
+    if (!Array.isArray(list) || !currentUserId) return [];
+    return list.filter((r) => Boolean(r?.user_id) && String(r.user_id) === String(currentUserId));
+  } catch {
     return [];
   }
 };

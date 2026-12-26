@@ -317,8 +317,18 @@ export default function SellerProductsTable({
                                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">{sku.sku_code}</div>
                                     </div>
                                     <div className="text-right">
-                                      <div className="font-bold text-[#4F46E5]">{Number(sku.price?.sale_price || sku.price || 0).toLocaleString('vi-VN')} ₫</div>
-                                      <div className="text-[11px] text-slate-500 mt-0.5">Kho: {sku.stock_display ?? 0}</div>
+                                      <div className="font-bold text-[#4F46E5]">
+                                        {Number(
+                                          sku.price?.sale_price ?? sku.price?.base_price ?? (typeof sku.price === 'number' ? sku.price : 0)
+                                        ).toLocaleString('vi-VN')}{' '}
+                                        ₫
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                        Kho:{' '}
+                                        {typeof sku.stock_display === 'object' && sku.stock_display !== null
+                                          ? (sku.stock_display.available_qty_snapshot ?? sku.stock_display.status ?? 0)
+                                          : (sku.stock_display ?? 0)}
+                                      </div>
                                     </div>
                                   </div>
                                 ))}

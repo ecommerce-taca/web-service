@@ -5,16 +5,20 @@ import FlashSaleSection from '../components/FlashSaleSection';
 import FeaturedCategories from '../components/FeaturedCategories';
 import OfficialShops from '../components/OfficialShops';
 import RecommendedProducts from '../components/RecommendedProducts';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const HomePage = () => {
+  const showPromoBanners = isMockMode();
+
   return (
     <div className="flex flex-col gap-4 pb-6 sm:gap-5 sm:pb-8 lg:gap-6">
-      {/* Top Hero Row: Dynamic Carousel (flex-1) + 2 Campaign Banners stacked (w-[400px]) */}
+      {/* Top Hero Row: Dynamic Carousel (flex-1) + 2 Campaign Banners stacked (Mock only) */}
       <div className="flex flex-col lg:flex-row gap-4 items-stretch">
         {/* Left: Dynamic Hero Banner Carousel */}
         <HeroSection />
 
-        {/* Right: 2 Stacked Premium Campaign Banners */}
+        {/* Right: 2 Stacked Premium Campaign Banners (chỉ hiển thị ở Mock mode) */}
+        {showPromoBanners && (
         <div className="flex flex-col sm:flex-row lg:flex-col gap-4 shrink-0">
           <CampaignBanner
             brand="OFFICIAL BRAND"
@@ -35,6 +39,7 @@ const HomePage = () => {
             image="https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=300&auto=format&fit=crop&q=80"
           />
         </div>
+        )}
       </div>
 
       {/* Consumer Protection & Service Guarantees */}

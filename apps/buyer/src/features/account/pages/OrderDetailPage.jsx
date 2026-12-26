@@ -15,7 +15,8 @@ import {
   Download,
   Tag,
   Copy,
-  Check
+  Check,
+  Star
 } from 'lucide-react';
 import { useOrderDetail } from '../hooks/useOrderDetail';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -38,6 +39,7 @@ import {
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import VnpayQrModal from '../../checkout/components/VnpayQrModal';
+import ReviewFormModal from '../components/ReviewFormModal';
 
 const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'hotro@taca.vn';
 
@@ -74,18 +76,26 @@ const OrderDetailPage = () => {
   const reorderingRef = useRef(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
   const trackingCopiedTimerRef = useRef(null);
+  const [reviewTargetItem, setReviewTargetItem] = useState(null);
 
   useEffect(() => () => {
     if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
   }, []);
 
-  const handleCopyTrackingCode = (code) => {
+  const handleCopyTrackingCode = async (code) => {
     if (!code) return;
-    navigator.clipboard?.writeText(code);
-    setTrackingCopied(true);
-    toast.success('Đã sao chép mã vận đơn.');
-    if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
-    trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard_unavailable');
+      }
+      await navigator.clipboard.writeText(code);
+      setTrackingCopied(true);
+      toast.success('Đã sao chép mã vận đơn.');
+      if (trackingCopiedTimerRef.current) clearTimeout(trackingCopiedTimerRef.current);
+      trackingCopiedTimerRef.current = setTimeout(() => setTrackingCopied(false), 2000);
+    } catch {
+      toast.error('Không thể sao chép tự động. Vui lòng bôi đen mã vận đơn để sao chép.');
+    }
   };
 
   const {
@@ -341,7 +351,7 @@ const OrderDetailPage = () => {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0 whitespace-nowrap">
+                    <div className="text-right shrink-0 whitespace-nowrap flex flex-col items-end gap-1.5">
                       <span className="text-[15px] font-bold text-slate-900">
                         {item.lineTotal.toLocaleString('vi-VN')} ₫
                       </span>
@@ -349,6 +359,27 @@ const OrderDetailPage = () => {
                         <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
                           {item.unitPrice.toLocaleString('vi-VN')} ₫ / món
                         </p>
+                      )}
+                      {isDeliveredStatus(order.status) && item.product_id && item.sku_id && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReviewTargetItem({
+                              order_id: order.id,
+                              order_number: order.orderNumber,
+                              product_id: item.product_id,
+                              sku_id: item.sku_id,
+                              name: item.name,
+                              image: item.image,
+                              variant: item.variant,
+                              shop_name: order.storeName,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-500" aria-hidden="true" />
+                          <span>Đánh giá</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -784,6 +815,18 @@ const OrderDetailPage = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Modal đánh giá sản phẩm trực tiếp từ chi tiết đơn hàng */}
+      <ReviewFormModal
+        isOpen={Boolean(reviewTargetItem)}
+        onClose={() => setReviewTargetItem(null)}
+        reviewItem={reviewTargetItem}
+        mode="create"
+        onSuccess={(msg) => {
+          toast.success(msg || 'Cảm ơn bạn đã gửi đánh giá sản phẩm!');
+          setReviewTargetItem(null);
+        }}
+      />
 
       {/* Modal thanh toán lại VNPAY QR */}
       {hasPayablePaymentId && (

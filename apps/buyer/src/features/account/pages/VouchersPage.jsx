@@ -1,11 +1,26 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Tag, CheckCircle2, AlertCircle, Sparkles, Clock, ShoppingBag } from 'lucide-react';
+import { AlertBanner, Button, Input, useToast } from '@taca/ui-components';
 import VoucherCard from '../components/VoucherCard';
 import { voucherApi } from '../services/voucher.api';
+import { useCart } from '../../cart/hooks/useCart';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import Button from '../../../../../../shared/ui-components/src/components/Button';
-import Input from '../../../../../../shared/ui-components/src/components/Input';
-import AlertBanner from '../../../../../../shared/ui-components/src/components/AlertBanner';
+
+const SCOPE_LABELS = {
+  PLATFORM: 'Toàn sàn',
+  FREESHIP: 'Miễn phí vận chuyển',
+  SHOP: 'Gian hàng',
+};
+
+const VALIDATION_REASON_MESSAGES = {
+  CART_REQUIRED: 'Vui lòng thêm sản phẩm vào giỏ hàng trước khi kiểm tra mã ưu đãi.',
+  MIN_ORDER_NOT_MET: 'Đơn hàng trong giỏ chưa đạt giá trị tối thiểu để áp dụng mã này.',
+  EXPIRED: 'Mã giảm giá đã hết hạn sử dụng.',
+  USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng.',
+  NOT_APPLICABLE: 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng hiện tại.',
+  AMBIGUOUS_CODE: 'Có nhiều gian hàng dùng trùng mã này. Hãy chọn trực tiếp ở bước Thanh toán.',
+};
 
 const TABS = [
   { label: 'Tất cả', value: '' },
@@ -15,6 +30,8 @@ const TABS = [
 ];
 
 const VouchersPage = () => {
+  const { cartId } = useCart();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('');
   const [vouchers, setVouchers] = useState([]);
   const [redemptions, setRedemptions] = useState([]);
@@ -41,7 +58,6 @@ const VouchersPage = () => {
       }
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('Failed to fetch vouchers:', err);
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
@@ -54,11 +70,19 @@ const VouchersPage = () => {
 
   const handleValidateVoucher = async (e) => {
     e?.preventDefault();
-    if (!checkCode.trim()) return;
+    const trimmedCode = checkCode.trim();
+    if (!trimmedCode) return;
+    if (!isMockMode() && !cartId) {
+      setCheckResult({
+        valid: false,
+        message: VALIDATION_REASON_MESSAGES.CART_REQUIRED,
+      });
+      return;
+    }
     setCheckLoading(true);
     setCheckResult(null);
     try {
-      const res = await voucherApi.validateVoucher(checkCode.trim());
+      const res = await voucherApi.validateVoucher(trimmedCode, { cartId: cartId || undefined });
       const data = res?.data || res;
       setCheckResult(data);
     } catch (error) {
@@ -69,6 +93,16 @@ const VouchersPage = () => {
       });
     } finally {
       setCheckLoading(false);
+    }
+  };
+
+  const handleCopyVoucherCode = async (code) => {
+    if (!code) return;
+    try {
+      await navigator.clipboard?.writeText(code);
+      toast.success(`Đã sao chép mã ${code}`);
+    } catch {
+      toast.error('Không thể sao chép mã. Vui lòng sao chép thủ công.');
     }
   };
 
@@ -138,7 +172,9 @@ const VouchersPage = () => {
                   <div>
                     <p className="font-bold m-0 text-rose-800">Mã không hợp lệ</p>
                     <p className="m-0 mt-0.5 text-[12px] text-rose-700">
-                      {checkResult.message || checkResult.reason || 'Mã không tồn tại hoặc đã hết lượt sử dụng.'}
+                      {checkResult.message ||
+                        VALIDATION_REASON_MESSAGES[checkResult.reason] ||
+                        'Mã không tồn tại hoặc chưa đủ điều kiện áp dụng.'}
                     </p>
                   </div>
                 )}
@@ -210,7 +246,7 @@ const VouchersPage = () => {
                           {item.code}
                         </span>
                         <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                          {item.scope}
+                          {SCOPE_LABELS[item.scope] || 'Ưu đãi'}
                         </span>
                         {item.shop_name && (
                           <span className="text-[12px] text-slate-500">· {item.shop_name}</span>
@@ -218,7 +254,10 @@ const VouchersPage = () => {
                       </div>
                       <p className="text-[12px] text-slate-400 m-0 flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" />
-                        <span>Đơn hàng #{item.order_id} · {new Date(item.redeemed_at).toLocaleString('vi-VN')}</span>
+                        <span>
+                          {item.order_number ? `Đơn hàng #${item.order_number} · ` : ''}
+                          {item.redeemed_at ? new Date(item.redeemed_at).toLocaleString('vi-VN') : ''}
+                        </span>
                       </p>
                     </div>
 
@@ -243,7 +282,11 @@ const VouchersPage = () => {
               <div className="col-span-full text-center py-12 text-gray-500">Đang tải voucher...</div>
             ) : vouchers.length > 0 ? (
               vouchers.map((voucher) => (
-                <VoucherCard key={voucher.id || voucher.code} voucher={voucher} onCopy={() => {}} />
+                <VoucherCard
+                  key={voucher.id || voucher.code}
+                  voucher={voucher}
+                  onCopy={() => handleCopyVoucherCode(voucher.code)}
+                />
               ))
             ) : (
               <div className="col-span-full text-center py-12 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">

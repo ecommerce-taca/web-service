@@ -168,7 +168,9 @@ export default function ApplyVoucherModal({
       );
       if (!isMountedRef.current || controller.signal.aborted) return;
       const list = res.data?.data || res.data || [];
-      const degradedFreeship = Boolean(res.data?.meta?.degraded_freeship_fallback);
+      const degradedFreeship = Boolean(
+        res?.meta?.degraded_freeship_fallback || res.data?.meta?.degraded_freeship_fallback
+      );
       const normalized = Array.isArray(list) ? list.map(normalizeVoucher) : [];
       voucherCacheRef.current.set(cacheKey, {
         items: normalized,

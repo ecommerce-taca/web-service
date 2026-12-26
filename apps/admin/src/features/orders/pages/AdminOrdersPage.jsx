@@ -28,6 +28,7 @@ const ORDER_STATUS_LABELS = {
 const PAYMENT_STATUS_LABELS = {
   PENDING: 'Chờ thanh toán',
   PENDING_COD: 'Thanh toán khi nhận hàng',
+  SUCCESS: 'Đã thanh toán',
   CAPTURED: 'Đã thanh toán',
   SUCCEEDED: 'Đã thanh toán',
   PAID: 'Đã thanh toán',
@@ -45,9 +46,11 @@ const SHIPMENT_STATUS_LABELS = {
   IN_TRANSIT: 'Đang trung chuyển',
   OUT_FOR_DELIVERY: 'Đang giao đến khách',
   DELIVERED: 'Giao thành công',
+  FAILED: 'Giao thất bại',
   FAILED_DELIVERY: 'Giao không thành công',
   RETURNED: 'Đã hoàn trả',
   CANCELLED: 'Đã hủy vận đơn',
+  PENDING_RECONCILIATION: 'Chờ đối soát vận đơn',
 };
 
 const formatOrderStatus = (s) => ORDER_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';

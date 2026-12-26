@@ -332,10 +332,12 @@ export const authApi = {
     const loggedUser = payload?.user || payload;
     const tokens = payload?.tokens;
 
-    // Đồng bộ session
-    if (tokens?.access_token) {
-      localStorage.setItem('taca_access_token', tokens.access_token);
+    if (!tokens?.access_token) {
+      throw new Error('Phản hồi đăng nhập Google thiếu mã xác thực. Vui lòng thử lại.');
     }
+
+    // Đồng bộ session chỉ sau khi xác nhận có access_token hợp lệ
+    localStorage.setItem('taca_access_token', tokens.access_token);
 
     if (tokens?.refresh_token) {
       localStorage.setItem('taca_refresh_token', tokens.refresh_token);

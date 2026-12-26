@@ -30,6 +30,7 @@ const FollowingShopsPage = lazy(() => import('../features/account/pages/Followin
 const SellerRegisterPage = lazy(() => import('../features/account/pages/SellerRegisterPage'));
 const CartPage = lazy(() => import('../features/cart/pages/CartPage'));
 const CheckoutPage = lazy(() => import('../features/checkout/pages/CheckoutPage'));
+const VnpayReturnPage = lazy(() => import('../features/payment/pages/VnpayReturnPage'));
 
 function PageLoadingFallback() {
   return (
@@ -116,6 +117,8 @@ function AppContent() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/cart" element={<CartPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/payment/vnpay/return" element={<VnpayReturnPage />} />
+            <Route path="/payment/result" element={<VnpayReturnPage />} />
             <Route path="/wishlist" element={<Navigate to="/account/wishlist" replace />} />
             
             <Route path="/account" element={<AccountLayout />}>

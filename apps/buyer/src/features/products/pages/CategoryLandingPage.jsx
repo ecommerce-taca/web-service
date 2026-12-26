@@ -5,6 +5,9 @@ import {
   Zap,
   Sparkles,
   ArrowUp,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
   Smartphone,
   Laptop,
   Utensils,
@@ -61,10 +64,11 @@ const BRANDS = [
 ];
 
 const CHIPS = [
-  { id: 'popular', label: 'Phổ biến', icon: Flame },
-  { id: 'sales', label: 'Bán chạy', icon: Zap },
   { id: 'newest', label: 'Mới nhất', icon: Sparkles },
   { id: 'price-asc', label: 'Giá thấp đến cao', icon: ArrowUp },
+  { id: 'price-desc', label: 'Giá cao đến thấp', icon: ArrowDown },
+  { id: 'popular', label: 'Phổ biến', icon: Flame, mockOnly: true },
+  { id: 'sales', label: 'Bán chạy', icon: Zap, mockOnly: true },
 ];
 
 const CATEGORY_THEMES = {
@@ -109,13 +113,16 @@ const CategoryLandingPage = () => {
   const priceRange = searchParams.get('priceRange') || 'all';
   const isOfficial = searchParams.get('official') === 'true';
   const minRating = Number(searchParams.get('rating')) || 0;
+  const parsedPage = Number(searchParams.get('page'));
+  const currentPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.trunc(parsedPage) : 1;
 
   const [products, setProducts] = useState([]);
+  const [totalProducts, setTotalProducts] = useState(0);
   const [categoryInfo, setCategoryInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [activeChip, setActiveChip] = useState('popular');
+  const [activeChip, setActiveChip] = useState(() => (isMockMode() ? 'popular' : 'newest'));
   const resolvedCategoryRef = useRef({ target: null, id: null, info: null });
 
   const updateParam = (key, value) => {
@@ -125,6 +132,9 @@ const CategoryLandingPage = () => {
         next.delete(key);
       } else {
         next.set(key, String(value));
+      }
+      if (key !== 'page') {
+        next.delete('page');
       }
       return next;
     });
@@ -205,43 +215,49 @@ const CategoryLandingPage = () => {
 
       const priceBounds = PRICE_MAP[priceRange] || {};
       const mockActive = isMockMode();
+      const validLiveCategoryId =
+        resolvedCatId !== 'all' && UUID_REGEX.test(String(resolvedCatId)) ? String(resolvedCatId) : undefined;
       const useSearchService = !mockActive && (Boolean(brand) || activeChip === 'rating_desc');
       try {
         const res = useSearchService
           ? await productApi.searchProducts(
               {
-                category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+                category: validLiveCategoryId,
                 brand: brand || undefined,
                 minPrice: priceBounds.minPrice,
                 maxPrice: priceBounds.maxPrice,
                 sort: activeChip,
+                page: currentPage,
                 size: 16,
               },
               { signal }
             )
           : await productApi.getProducts(
               {
-                category_id: resolvedCatId !== 'all' && UUID_REGEX.test(resolvedCatId) ? resolvedCatId : undefined,
-                category: resolvedCatId !== 'all' ? resolvedCatId : undefined,
+                category_id: validLiveCategoryId,
+                category: mockActive && resolvedCatId !== 'all' ? resolvedCatId : undefined,
                 brand: brand || undefined,
                 minPrice: priceBounds.minPrice,
                 maxPrice: priceBounds.maxPrice,
                 isOfficial: mockActive ? isOfficial || undefined : undefined,
                 rating: mockActive ? minRating || undefined : undefined,
                 sort: activeChip,
+                page: currentPage,
                 size: 16,
               },
               { signal }
             );
         if (signal.aborted) return;
         const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const total = Number(res?.meta?.total ?? res?.data?.total ?? rawList.length);
+        setTotalProducts(Number.isFinite(total) ? total : rawList.length);
         setProducts(useSearchService ? rawList : normalizeProductList(rawList));
         setError(null);
         setLoading(false);
       } catch (err) {
         if (signal.aborted || isCancellation(err)) return;
-        console.error('Failed to load category products', err);
         setProducts([]);
+        setTotalProducts(0);
         setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
         setLoading(false);
       }
@@ -252,7 +268,7 @@ const CategoryLandingPage = () => {
     return () => {
       controller.abort();
     };
-  }, [categorySlug, subCategorySlug, brand, priceRange, isOfficial, minRating, activeChip, retryCount]);
+  }, [categorySlug, subCategorySlug, brand, priceRange, isOfficial, minRating, activeChip, currentPage, retryCount]);
   
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -359,7 +375,8 @@ const CategoryLandingPage = () => {
             </div>
           </div>
 
-          {/* Nhu cầu sử dụng & Thương hiệu (Quick Filter Chips) */}
+          {/* Nhu cầu sử dụng & Thương hiệu (chỉ hiển thị chip demo ở Mock mode) */}
+          {isMock && (
           <div className="bg-white p-4 sm:p-5 rounded-card border border-taca-border shadow-brand space-y-4">
             {/* Nhu cầu sử dụng */}
             <div>
@@ -397,6 +414,7 @@ const CategoryLandingPage = () => {
               </div>
             </div>
           </div>
+          )}
 
           {/* Section: Danh sách sản phẩm */}
           <div className="space-y-4">
@@ -416,13 +434,16 @@ const CategoryLandingPage = () => {
                 </button>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                {CHIPS.map(chip => {
+                {CHIPS.filter((chip) => isMock || !chip.mockOnly).map(chip => {
                   const ChipIcon = chip.icon;
                   return (
                     <button
                       key={chip.id}
                       type="button"
-                      onClick={() => setActiveChip(chip.id)}
+                      onClick={() => {
+                        setActiveChip(chip.id);
+                        if (currentPage > 1) updateParam('page', 1);
+                      }}
                       className={`px-3 py-1.5 text-[12px] rounded-control font-bold transition-colors cursor-pointer flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 ${
                         activeChip === chip.id 
                           ? 'bg-taca-primary text-white shadow-xs' 
@@ -512,24 +533,51 @@ const CategoryLandingPage = () => {
                 </button>
               </div>
             ) : filteredProducts.length > 0 ? (
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {filteredProducts.map(product => (
-                  <ProductCard 
-                    key={product.id}
-                    id={product.id}
-                    name={product.name}
-                    price={product.price}
-                    originalPrice={product.originalPrice}
-                    discount={product.discount}
-                    isOfficial={product.isOfficial}
-                    image={product.image}
-                    rating={product.rating}
-                    soldCount={product.soldCount}
-                    tags={product.tags}
-                    isFavorite={isFavorite(product.id)}
-                    onToggleFavorite={() => toggleFavorite(product)}
-                  />
-                ))}
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {filteredProducts.map(product => (
+                    <ProductCard 
+                      key={product.id}
+                      id={product.id}
+                      name={product.name}
+                      price={product.price}
+                      originalPrice={product.originalPrice}
+                      discount={product.discount}
+                      isOfficial={product.isOfficial}
+                      image={product.image}
+                      rating={product.rating}
+                      soldCount={product.soldCount}
+                      tags={product.tags}
+                      isFavorite={isFavorite(product.id)}
+                      onToggleFavorite={() => toggleFavorite(product)}
+                    />
+                  ))}
+                </div>
+                {totalProducts > 16 && (
+                  <div className="flex items-center justify-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1}
+                      onClick={() => updateParam('page', Math.max(1, currentPage - 1))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-control border border-taca-border bg-white text-[12px] font-bold text-taca-text-main hover:border-taca-primary disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      <span>Trang trước</span>
+                    </button>
+                    <span className="text-[12px] font-semibold text-taca-text-muted">
+                      Trang {currentPage} / {Math.max(1, Math.ceil(totalProducts / 16))}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={currentPage >= Math.ceil(totalProducts / 16)}
+                      onClick={() => updateParam('page', currentPage + 1)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-control border border-taca-border bg-white text-[12px] font-bold text-taca-text-main hover:border-taca-primary disabled:opacity-40 cursor-pointer"
+                    >
+                      <span>Trang sau</span>
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-center py-12 px-4 text-taca-text-muted bg-white rounded-card border border-dashed border-taca-border space-y-3">
@@ -558,7 +606,8 @@ const CategoryLandingPage = () => {
             )}
           </div>
           
-          {/* Deal theo thương hiệu */}
+          {/* Deal theo thương hiệu — chỉ hiển thị trong chế độ Mock */}
+          {isMockMode() && (
           <div className="space-y-3 pt-2">
             <h2 className="text-[16px] font-black text-taca-text-main m-0 uppercase tracking-tight">
               ƯU ĐÃI THƯƠNG HIỆU HÀNG ĐẦU
@@ -619,6 +668,7 @@ const CategoryLandingPage = () => {
               </Link>
             </div>
           </div>
+          )}
           
         </div>
       </div>

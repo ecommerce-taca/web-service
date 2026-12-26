@@ -155,12 +155,18 @@ export default function VnpayQrModal({
       } else if (currentStatus === 'CANCELLED') {
         setPaymentStatus('CANCELLED');
         setVerifyMessage('Giao dịch thanh toán đã bị hủy.');
-      } else if (currentStatus === 'REFUNDED') {
-        setPaymentStatus('REFUNDED');
-        setVerifyMessage('Giao dịch này đã được hoàn tiền.');
+      } else if (currentStatus === 'REFUNDED' || currentStatus === 'PARTIALLY_REFUNDED') {
+        setPaymentStatus(currentStatus);
+        setVerifyMessage(
+          currentStatus === 'PARTIALLY_REFUNDED'
+            ? 'Giao dịch này đã được hoàn tiền một phần.'
+            : 'Giao dịch này đã được hoàn tiền.'
+        );
+        if (pollingRef.current) clearTimeout(pollingRef.current);
       } else if (currentStatus === 'PENDING_COD') {
         setPaymentStatus('PENDING_COD');
         setVerifyMessage('Đơn hàng sử dụng phương thức thanh toán khi nhận hàng (COD).');
+        if (pollingRef.current) clearTimeout(pollingRef.current);
       } else if (manual) {
         setVerifyMessage('Chưa nhận được giao dịch từ ngân hàng. Vui lòng hoàn tất thanh toán trên ứng dụng ngân hàng.');
       }
@@ -287,29 +293,21 @@ export default function VnpayQrModal({
                   : 'Giao dịch bị từ chối hoặc gián đoạn. Vui lòng thử thanh toán lại từ Chi tiết đơn hàng.'}
               </span>
             </div>
-          ) : paymentStatus === 'REFUNDED' || paymentStatus === 'PENDING_COD' ? (
+          ) : paymentStatus === 'REFUNDED' || paymentStatus === 'PARTIALLY_REFUNDED' || paymentStatus === 'PENDING_COD' ? (
             <div className="w-full h-full bg-slate-50 rounded-xl flex flex-col items-center justify-center p-4">
               <CheckCircle2 className="w-14 h-14 text-slate-500 mb-2" />
               <span className="text-slate-800 font-extrabold text-[13px]">
-                {paymentStatus === 'REFUNDED' ? 'Giao dịch đã hoàn tiền' : 'Thanh toán khi nhận hàng'}
+                {paymentStatus === 'REFUNDED'
+                  ? 'Giao dịch đã hoàn tiền'
+                  : paymentStatus === 'PARTIALLY_REFUNDED'
+                    ? 'Đã hoàn tiền một phần'
+                    : 'Thanh toán khi nhận hàng'}
               </span>
               <span className="text-slate-600 text-[11px] mt-1">
-                {paymentStatus === 'REFUNDED'
-                  ? 'Khoản thanh toán này đã được hoàn lại. Vui lòng kiểm tra trong Chi tiết đơn hàng.'
-                  : 'Đơn hàng thanh toán COD không cần quét mã VNPAY.'}
+                {paymentStatus === 'PENDING_COD'
+                  ? 'Đơn hàng thanh toán COD không cần quét mã VNPAY.'
+                  : 'Khoản thanh toán này đã được hoàn lại. Vui lòng kiểm tra trong Chi tiết đơn hàng.'}
               </span>
-            </div>
-          ) : paymentStatus === 'REFUNDED' ? (
-            <div className="w-full h-full bg-indigo-50 rounded-xl flex flex-col items-center justify-center p-4">
-              <CheckCircle2 className="w-14 h-14 text-indigo-600 mb-2" />
-              <span className="text-indigo-900 font-extrabold text-[13px]">Giao dịch đã hoàn tiền</span>
-              <span className="text-indigo-700 text-[11px] mt-1">Vui lòng kiểm tra trạng thái đơn hàng trong mục Đơn hàng của tôi.</span>
-            </div>
-          ) : paymentStatus === 'PENDING_COD' ? (
-            <div className="w-full h-full bg-sky-50 rounded-xl flex flex-col items-center justify-center p-4">
-              <CheckCircle2 className="w-14 h-14 text-sky-600 mb-2" />
-              <span className="text-sky-900 font-extrabold text-[13px]">Thanh toán khi nhận hàng (COD)</span>
-              <span className="text-sky-700 text-[11px] mt-1">Bạn sẽ thanh toán trực tiếp cho đơn vị vận chuyển khi nhận hàng.</span>
             </div>
           ) : (
             <div className="w-full h-full bg-white rounded-xl flex flex-col items-center justify-center p-3 relative text-center">
@@ -326,17 +324,22 @@ export default function VnpayQrModal({
                   }}
                   className="w-full h-full object-contain"
                 />
+              ) : !isMockMode() && !activeUrl && !liveQrPayload ? (
+                <div className="flex flex-col items-center justify-center gap-2 p-2.5 w-full">
+                  <AlertCircle className="w-12 h-12 text-amber-500" aria-hidden="true" />
+                  <span className="text-[12px] font-bold text-slate-800">
+                    Không thể mở lại liên kết VNPAY cũ
+                  </span>
+                  <span className="text-[11px] text-slate-600 leading-relaxed">
+                    Liên kết thanh toán chỉ hiển thị ngay lúc đặt hàng. Nếu bạn đã chuyển khoản, bấm &quot;Kiểm tra thanh toán&quot;; nếu chưa, vui lòng hủy đơn và đặt lại.
+                  </span>
+                </div>
               ) : (
                 <div className="flex flex-col items-center justify-center gap-2 p-2 w-full">
                   <QrCode className="w-16 h-16 text-[#0A68FF]" aria-hidden="true" />
                   <span className="text-[11px] font-bold text-slate-800">
                     {isMockMode() ? 'VNPAY QR (Chế độ Mock)' : 'Cổng thanh toán VNPAY'}
                   </span>
-                  {paymentId && (
-                    <span className="text-[10px] font-mono text-slate-500 break-all">
-                      Mã GD: {paymentId}
-                    </span>
-                  )}
                   {liveQrPayload && !/^https?:\/\//i.test(liveQrPayload) && (
                     <button
                       type="button"

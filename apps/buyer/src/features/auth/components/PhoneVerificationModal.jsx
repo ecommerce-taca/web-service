@@ -41,8 +41,15 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
       const finalPhone = toBackendPhone(cleanPhone);
       const response = await authApi.requestPhoneOtp(finalPhone);
       if (currentRequest !== requestRef.current) return;
-      
-      setChallengeId(response.data.challenge_id);
+
+      const nextChallengeId =
+        response?.data?.challenge_id || response?.challenge_id || response?.data?.data?.challenge_id;
+      if (!nextChallengeId) {
+        setError('Không nhận được mã phiên xác thực OTP. Vui lòng thử gửi lại.');
+        return;
+      }
+
+      setChallengeId(nextChallengeId);
       setCountdown(60);
     } catch (err) {
       if (currentRequest !== requestRef.current) return;
