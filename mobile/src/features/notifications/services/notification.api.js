@@ -67,7 +67,10 @@ const readMockPrefs = async () => {
  * Notification Service Client (REST-only, khớp 6 Buyer endpoints của notification-service)
  */
 export const notificationApi = {
-  getNotifications: async ({ page = 1, size = 20, readStatus = 'ALL', category = 'ALL' } = {}) => {
+  getNotifications: async (
+    { page = 1, size = 20, readStatus = 'ALL', category = 'ALL' } = {},
+    options = {}
+  ) => {
     if (isMockMode()) {
       await mockDelay(180);
       const all = await readMockNotifications();
@@ -90,7 +93,10 @@ export const notificationApi = {
       ...(readStatus && readStatus !== 'ALL' ? { read_status: readStatus } : {}),
       ...(category && category !== 'ALL' ? { category } : {}),
     };
-    const response = await apiClient.get('/notifications', { params });
+    const response = await apiClient.get('/notifications', {
+      params,
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
     const payload = unwrapApiResponse(response);
     const list = Array.isArray(payload)
       ? payload
@@ -114,12 +120,14 @@ export const notificationApi = {
     };
   },
 
-  getUnreadCount: async () => {
+  getUnreadCount: async (options = {}) => {
     if (isMockMode()) {
       const all = await readMockNotifications();
       return all.filter((item) => !item.read).length;
     }
-    const response = await apiClient.get('/notifications/unread-count');
+    const response = await apiClient.get('/notifications/unread-count', {
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
     const payload = unwrapApiResponse(response);
     return Number(payload?.unread_count ?? payload?.count ?? 0);
   },
@@ -154,13 +162,15 @@ export const notificationApi = {
     return unwrapApiResponse(response);
   },
 
-  getPreferences: async () => {
+  getPreferences: async (options = {}) => {
     if (isMockMode()) {
       await mockDelay(140);
       const list = await readMockPrefs();
       return hydrateNotificationPreferences(list).map(normalizeNotificationPreference);
     }
-    const response = await apiClient.get('/notifications/preferences');
+    const response = await apiClient.get('/notifications/preferences', {
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
     const payload = unwrapApiResponse(response);
     const list = Array.isArray(payload)
       ? payload

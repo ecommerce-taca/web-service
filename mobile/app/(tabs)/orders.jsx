@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -182,8 +183,10 @@ export default function OrdersScreen() {
           }
         />
       ) : (
-        <ScrollView
+        <FlatList
           className="flex-1"
+          data={orders}
+          keyExtractor={(order) => String(order.id)}
           contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl
@@ -193,8 +196,7 @@ export default function OrdersScreen() {
               colors={['#0068A0']}
             />
           }
-        >
-          {orders.map((order) => {
+          renderItem={({ item: order }) => {
             const statusMeta = getOrderStatusMeta(order.status);
             const paymentMeta = getPaymentStatusMeta(order.payment?.status, order.payment?.method);
             const firstItem = order.items[0];
@@ -206,7 +208,6 @@ export default function OrdersScreen() {
 
             return (
               <Pressable
-                key={order.id}
                 onPress={() => router.push(`/account/order/${order.id}`)}
                 className="overflow-hidden rounded-card border border-taca-border bg-white p-4"
               >
@@ -351,21 +352,23 @@ export default function OrdersScreen() {
                 </View>
               </Pressable>
             );
-          })}
-          {hasMoreOrders ? (
-            <Button
-              title={
-                isFetchingNextPage
-                  ? 'Đang tải thêm...'
-                  : `Xem thêm đơn hàng (${orders.length}/${totalOrders})`
-              }
-              variant="outline"
-              loading={isFetchingNextPage}
-              disabled={isFetchingNextPage}
-              onPress={() => fetchNextPage()}
-            />
-          ) : null}
-        </ScrollView>
+          }}
+          ListFooterComponent={
+            hasMoreOrders ? (
+              <Button
+                title={
+                  isFetchingNextPage
+                    ? 'Đang tải thêm...'
+                    : `Xem thêm đơn hàng (${orders.length}/${totalOrders})`
+                }
+                variant="outline"
+                loading={isFetchingNextPage}
+                disabled={isFetchingNextPage}
+                onPress={() => fetchNextPage()}
+              />
+            ) : null
+          }
+        />
       )}
     </SafeAreaView>
   );

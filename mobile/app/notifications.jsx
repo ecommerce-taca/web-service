@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useRouter } from 'expo-router';
 import {
   Alert,
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
@@ -98,13 +99,16 @@ export default function NotificationsScreen() {
   } = useInfiniteQuery({
     queryKey: ['notifications', 'list', userScopeKey, category, onlyUnread],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      notificationApi.getNotifications({
-        page: pageParam,
-        size: NOTIFICATIONS_PAGE_SIZE,
-        category,
-        readStatus: onlyUnread ? 'UNREAD' : 'ALL',
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      notificationApi.getNotifications(
+        {
+          page: pageParam,
+          size: NOTIFICATIONS_PAGE_SIZE,
+          category,
+          readStatus: onlyUnread ? 'UNREAD' : 'ALL',
+        },
+        { signal }
+      ),
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((sum, p) => sum + (p?.items?.length || 0), 0);
       const total = Number(lastPage?.total ?? loaded);
@@ -338,8 +342,10 @@ export default function NotificationsScreen() {
           onAction={() => (onlyUnread ? setOnlyUnread(false) : refetch())}
         />
       ) : (
-        <ScrollView
+        <FlatList
           className="flex-1"
+          data={items}
+          keyExtractor={(item) => String(item.id)}
           contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl
@@ -349,12 +355,10 @@ export default function NotificationsScreen() {
               colors={['#0068A0']}
             />
           }
-        >
-          {items.map((item) => {
+          renderItem={({ item }) => {
             const { Icon, color, bg } = getCategoryIcon(item.category);
             return (
               <Pressable
-                key={item.id}
                 onPress={() => handlePressItem(item)}
                 className={`flex-row items-start gap-3 rounded-card border p-3.5 ${
                   item.read
@@ -390,20 +394,22 @@ export default function NotificationsScreen() {
                 </View>
               </Pressable>
             );
-          })}
-          {hasNextPage ? (
-            <Button
-              title={
-                isFetchingNextPage
-                  ? 'Đang tải thêm...'
-                  : `Xem thêm thông báo (${items.length}/${totalNotifications})`
-              }
-              variant="outline"
-              disabled={isFetchingNextPage}
-              onPress={() => fetchNextPage()}
-            />
-          ) : null}
-        </ScrollView>
+          }}
+          ListFooterComponent={
+            hasNextPage ? (
+              <Button
+                title={
+                  isFetchingNextPage
+                    ? 'Đang tải thêm...'
+                    : `Xem thêm thông báo (${items.length}/${totalNotifications})`
+                }
+                variant="outline"
+                disabled={isFetchingNextPage}
+                onPress={() => fetchNextPage()}
+              />
+            ) : null
+          }
+        />
       )}
 
       {/* Modal Cài đặt nhận thông báo */}

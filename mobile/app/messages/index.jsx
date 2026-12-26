@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
+  AppState,
   FlatList,
   Pressable,
   RefreshControl,
@@ -89,77 +90,98 @@ export default function MessagesListScreen() {
     }, [user, refetch])
   );
 
-  useEffect(() => {
-    if (!user || isMockMode()) return undefined;
-    const client = createMobileMessageWsClient();
-    const unsub = client.subscribe((frame) => {
-      const { event, data } = frame || {};
-      if (!data) return;
-      if (event === 'conversation.updated' || event === 'message.created') {
-        const convId = data.conversation_id;
-        const nextSeq = Number(data.last_message_sequence ?? data.sequence ?? 0);
-        const senderId = data.last_message_sender_id ?? data.sender_user_id ?? null;
-        const preview =
-          data.last_message_preview ??
-          (data.deleted ? 'Tin nhắn đã được thu hồi' : data.body || '[Tệp đính kèm]');
-        const createdAt = data.last_message_at ?? data.created_at ?? null;
+  // Chỉ kết nối WS inbox khi màn hình đang focus (tránh 2 WS song song khi mở chi tiết [id]) và tạm dừng khi vào background
+  useFocusEffect(
+    useCallback(() => {
+      if (!user || isMockMode()) return undefined;
+      const client = createMobileMessageWsClient();
+      const unsub = client.subscribe((frame) => {
+        const { event, data } = frame || {};
+        if (!data) return;
+        if (
+          event === 'conversation.updated' ||
+          event === 'message.created' ||
+          event === 'message.edited' ||
+          event === 'message.deleted'
+        ) {
+          const convId = data.conversation_id;
+          const nextSeq = Number(data.last_message_sequence ?? data.sequence ?? 0);
+          const senderId = data.last_message_sender_id ?? data.sender_user_id ?? null;
+          const preview =
+            event === 'message.deleted' || data.deleted
+              ? 'Tin nhắn đã được thu hồi'
+              : data.last_message_preview ?? (data.body || '[Tệp đính kèm]');
+          const createdAt = data.last_message_at ?? data.created_at ?? null;
+          const isEditOrDelete = event === 'message.edited' || event === 'message.deleted';
 
-        let foundInCache = false;
-        queryClient.setQueryData(
-          ['messages', 'conversations', userScopeKey, debouncedSearchRef.current],
-          (prev) => {
-            if (!Array.isArray(prev)) return prev;
-            const exists = prev.some((c) => c.conversation_id === convId);
-            if (!exists) return prev;
-            foundInCache = true;
-            return prev
-              .map((c) => {
-                if (c.conversation_id !== convId) return c;
-                const prevSeq = Number(c.last_message?.sequence || 0);
-                const isNewer = nextSeq > prevSeq;
-                const isIncoming = String(senderId || '') !== String(currentUserId || '');
-                return {
-                  ...c,
-                  last_message: isNewer
-                    ? {
-                        sequence: nextSeq,
-                        preview,
-                        sender_user_id: senderId,
-                        created_at: createdAt || c.last_message?.created_at || null,
-                      }
-                    : c.last_message,
-                  unread_count:
-                    isIncoming && isNewer
-                      ? Number(c.unread_count || 0) + 1
-                      : c.unread_count,
-                };
-              })
-              .sort((a, b) =>
-                String(b.last_message?.created_at || '').localeCompare(
-                  String(a.last_message?.created_at || '')
-                )
-              );
-          }
-        );
+          let foundInCache = false;
+          queryClient.setQueryData(
+            ['messages', 'conversations', userScopeKey, debouncedSearchRef.current],
+            (prev) => {
+              if (!Array.isArray(prev)) return prev;
+              const exists = prev.some((c) => c.conversation_id === convId);
+              if (!exists) return prev;
+              foundInCache = true;
+              return prev
+                .map((c) => {
+                  if (c.conversation_id !== convId) return c;
+                  const prevSeq = Number(c.last_message?.sequence || 0);
+                  const isNewer = nextSeq > prevSeq;
+                  const isSameLatest = isEditOrDelete && nextSeq > 0 && nextSeq === prevSeq;
+                  const isIncoming = String(senderId || '') !== String(currentUserId || '');
+                  return {
+                    ...c,
+                    last_message:
+                      isNewer || isSameLatest
+                        ? {
+                            sequence: nextSeq,
+                            preview,
+                            sender_user_id: senderId ?? c.last_message?.sender_user_id ?? null,
+                            created_at: createdAt || c.last_message?.created_at || null,
+                          }
+                        : c.last_message,
+                    unread_count:
+                      !isEditOrDelete && isIncoming && isNewer
+                        ? Number(c.unread_count || 0) + 1
+                        : c.unread_count,
+                  };
+                })
+                .sort((a, b) =>
+                  String(b.last_message?.created_at || '').localeCompare(
+                    String(a.last_message?.created_at || '')
+                  )
+                );
+            }
+          );
 
-        if (!foundInCache) {
-          const now = Date.now();
-          if (now - lastWsRefetchRef.current > 1500) {
-            lastWsRefetchRef.current = now;
-            queryClient.invalidateQueries({
-              queryKey: ['messages', 'conversations', userScopeKey],
-            });
+          if (!foundInCache && !isEditOrDelete) {
+            const now = Date.now();
+            if (now - lastWsRefetchRef.current > 1500) {
+              lastWsRefetchRef.current = now;
+              queryClient.invalidateQueries({
+                queryKey: ['messages', 'conversations', userScopeKey],
+              });
+            }
           }
         }
-      }
-    });
+      });
 
-    client.connect();
-    return () => {
-      unsub();
-      client.disconnect();
-    };
-  }, [user, currentUserId, userScopeKey, queryClient]);
+      const appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          client.reconnectNow();
+        } else {
+          client.disconnect();
+        }
+      });
+
+      client.connect();
+      return () => {
+        appStateSub?.remove?.();
+        unsub();
+        client.disconnect();
+      };
+    }, [user, currentUserId, userScopeKey, queryClient])
+  );
 
   const filtered = conversations.filter((c) => {
     const q = searchTerm.trim().toLowerCase();

@@ -232,7 +232,7 @@ function ShellContent() {
         </aside>
       ))}
 
-      <main className="w-full">
+      <div className="w-full">
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route
@@ -261,7 +261,7 @@ function ShellContent() {
             />
           </Routes>
         </Suspense>
-      </main>
+      </div>
     </>
   );
 }

@@ -116,7 +116,9 @@ export const resolveNotificationTarget = (item, { portal = 'buyer', basePath = '
       case 'PAYMENT':
         return `${prefix}/finance`;
       case 'CONVERSATION':
-        return `${prefix}/messages`;
+        return encodedId
+          ? `${prefix}/messages?conversationId=${encodedId}`
+          : `${prefix}/messages`;
       case 'SHOP':
       case 'SECURITY':
         return `${prefix}/settings`;

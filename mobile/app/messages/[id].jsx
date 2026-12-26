@@ -6,6 +6,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   Linking,
@@ -304,9 +305,18 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       }
     });
 
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        client.reconnectNow();
+      } else {
+        client.disconnect();
+      }
+    });
+
     client.connect();
 
     return () => {
+      appStateSub?.remove?.();
       if (typingTimer) clearTimeout(typingTimer);
       stopSelfTyping(conversationId);
       unsubStatus();
@@ -719,7 +729,12 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                                     accessibilityLabel="Mở hình ảnh đính kèm"
                                     onPress={() => {
                                       if (att.url && /^https?:\/\//i.test(String(att.url))) {
-                                        Linking.openURL(att.url);
+                                        Linking.openURL(att.url).catch(() => {
+                                          Alert.alert(
+                                            'Không thể mở hình ảnh',
+                                            'Thiết bị không mở được liên kết hình ảnh này.'
+                                          );
+                                        });
                                       }
                                     }}
                                   >
@@ -736,7 +751,12 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                                     accessibilityLabel="Mở tệp đính kèm"
                                     onPress={() => {
                                       if (att.url && /^https?:\/\//i.test(String(att.url))) {
-                                        Linking.openURL(att.url);
+                                        Linking.openURL(att.url).catch(() => {
+                                          Alert.alert(
+                                            'Không thể mở tệp đính kèm',
+                                            'Thiết bị không có ứng dụng hỗ trợ mở liên kết tệp này.'
+                                          );
+                                        });
                                       }
                                     }}
                                     className="flex-row items-center gap-1.5 rounded-lg bg-black/10 px-2.5 py-1.5"
@@ -915,7 +935,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Chọn hình ảnh đính kèm"
-                      className="h-11 w-10 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                      className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
                     >
                       {uploadingAttachment ? (
                         <ActivityIndicator size="small" color="#0068A0" />
@@ -931,7 +951,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Đính kèm tệp PDF hoặc văn bản"
-                      className="h-11 w-10 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                      className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
                     >
                       <Paperclip size={18} color="#475569" />
                     </Pressable>

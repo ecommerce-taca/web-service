@@ -133,17 +133,29 @@ export default function SellerLayout() {
       }
     };
 
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (
+        !key ||
+        key === 'taca_access_token' ||
+        key === 'taca_user' ||
+        key.startsWith('taca_seller_')
+      ) {
+        handleKycUpdated();
+      }
+    };
+
     window.addEventListener('taca:kyc_updated', handleKycUpdated);
     window.addEventListener('auth:login', handleKycUpdated);
     window.addEventListener('auth:logout', handleAuthLogout);
-    window.addEventListener('storage', handleKycUpdated);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       ignore = true;
       window.removeEventListener('taca:kyc_updated', handleKycUpdated);
       window.removeEventListener('auth:login', handleKycUpdated);
       window.removeEventListener('auth:logout', handleAuthLogout);
-      window.removeEventListener('storage', handleKycUpdated);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [checkSellerSession]);
 

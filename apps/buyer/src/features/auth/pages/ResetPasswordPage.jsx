@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { Button, Input } from '@taca/ui-components';
@@ -7,7 +7,17 @@ import { getAuthErrorMessage } from '../utils/authError';
 
 const ResetPasswordPage = () => {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('t') || searchParams.get('token');
+  const [token] = useState(() => searchParams.get('t') || searchParams.get('token') || '');
+
+  useEffect(() => {
+    if (token && typeof window !== 'undefined' && window.location.search) {
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch {
+        // Ignore history API restrictions
+      }
+    }
+  }, [token]);
   
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');

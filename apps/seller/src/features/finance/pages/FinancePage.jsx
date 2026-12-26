@@ -122,10 +122,23 @@ export default function FinancePage() {
     }
   }, []);
 
+  const ledgerAbortRef = useRef(null);
+  const ledgerPageRef = useRef(ledgerPage);
+  const ledgerTypeRef = useRef(ledgerType);
+  const hasLoadedOverviewRef = useRef(false);
+
+  useEffect(() => {
+    ledgerPageRef.current = ledgerPage;
+    ledgerTypeRef.current = ledgerType;
+  }, [ledgerPage, ledgerType]);
+
   const fetchFinanceData = useCallback(async () => {
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
+
+    const currentLedgerPage = ledgerPageRef.current;
+    const currentLedgerType = ledgerTypeRef.current;
 
     setLoading(true);
     setError(null);
@@ -134,11 +147,11 @@ export default function FinancePage() {
         sellerFinanceApi.getWallet({ signal: controller.signal }),
         sellerFinanceApi.getRevenue({ from: fromDate, to: toDate, granularity }, { signal: controller.signal }),
         sellerFinanceApi.getLedger({
-          page: ledgerPage,
+          page: currentLedgerPage,
           size: 20,
           from: fromDate,
           to: toDate,
-          ...(ledgerType ? { type: ledgerType } : {}),
+          ...(currentLedgerType ? { type: currentLedgerType } : {}),
         }, { signal: controller.signal }),
         sellerFinanceApi.getPayouts({ page: 1, size: 20 }, { signal: controller.signal }),
         getShopProfile({ signal: controller.signal }),
@@ -151,7 +164,7 @@ export default function FinancePage() {
         ledgerRes,
         payoutsRes,
         bankRes,
-        ledgerPage,
+        ledgerPage: currentLedgerPage,
       });
 
       if (evaluated.wallet !== undefined) setWallet(evaluated.wallet);
@@ -161,6 +174,7 @@ export default function FinancePage() {
       if (evaluated.payouts !== undefined) setPayouts(evaluated.payouts);
       if (evaluated.bankAccount !== undefined) setBankAccount(evaluated.bankAccount);
 
+      hasLoadedOverviewRef.current = true;
       setLoadStatus(evaluated.status);
       setError(evaluated.errorMessage || null);
     } catch (err) {
@@ -172,7 +186,41 @@ export default function FinancePage() {
         setLoading(false);
       }
     }
-  }, [fromDate, toDate, granularity, ledgerPage, ledgerType]);
+  }, [fromDate, toDate, granularity]);
+
+  useEffect(() => {
+    if (!hasLoadedOverviewRef.current) return undefined;
+    ledgerAbortRef.current?.abort();
+    const controller = new AbortController();
+    ledgerAbortRef.current = controller;
+
+    sellerFinanceApi
+      .getLedger(
+        {
+          page: ledgerPage,
+          size: 20,
+          from: fromDate,
+          to: toDate,
+          ...(ledgerType ? { type: ledgerType } : {}),
+        },
+        { signal: controller.signal }
+      )
+      .then((res) => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const meta = res?.meta || {};
+        setLedger(rows);
+        setLedgerMeta({
+          page: Number(meta.page ?? ledgerPage) || 1,
+          size: Number(meta.size ?? 20) || 20,
+          total: Number(meta.total ?? rows.length) || 0,
+          total_pages: Number(meta.total_pages ?? 1) || 1,
+        });
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [ledgerPage, ledgerType, fromDate, toDate]);
 
   useEffect(() => {
     isMountedRef.current = true;

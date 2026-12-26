@@ -107,11 +107,22 @@ export default function AdminKycPage() {
 
   useEffect(() => {
     const handleReload = () => setReloadTrigger((v) => v + 1);
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (
+        !key ||
+        key === 'taca_access_token' ||
+        key === 'taca_user' ||
+        key.startsWith('taca_admin_kyc')
+      ) {
+        handleReload();
+      }
+    };
     window.addEventListener('taca:kyc_updated', handleReload);
-    window.addEventListener('storage', handleReload);
+    window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener('taca:kyc_updated', handleReload);
-      window.removeEventListener('storage', handleReload);
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
 

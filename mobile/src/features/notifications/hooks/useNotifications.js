@@ -16,7 +16,7 @@ export function useUnreadNotificationCount() {
 
   const query = useQuery({
     queryKey,
-    queryFn: () => notificationApi.getUnreadCount(),
+    queryFn: ({ signal }) => notificationApi.getUnreadCount({ signal }),
     enabled: isAuthenticated,
     staleTime: 30 * 1000,
     refetchInterval: 60 * 1000,

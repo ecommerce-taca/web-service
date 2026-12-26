@@ -574,6 +574,8 @@ export default function ShopScreen() {
                     icon={<Package size={26} color="#0068A0" />}
                     title="Shop chưa có sản phẩm nào"
                     description="Quay lại sau để khám phá các mặt hàng mới từ gian hàng này."
+                    actionLabel="Khám phá sản phẩm khác"
+                    onAction={() => router.replace('/(tabs)')}
                   />
                 ) : (
                   <View>

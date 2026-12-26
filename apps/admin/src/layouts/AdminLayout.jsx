@@ -135,12 +135,21 @@ export default function AdminLayout() {
       }
     };
 
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (!key || key === 'taca_access_token' || key === 'taca_user') {
+        handleAuthChange();
+      }
+    };
+
     window.addEventListener('auth:login', handleAuthChange);
     window.addEventListener('auth:logout', handleAuthChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('auth:login', handleAuthChange);
       window.removeEventListener('auth:logout', handleAuthChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
 
