@@ -243,42 +243,65 @@ describe('API Client Error Integration', () => {
 
   it('preserves single-flight 401 refresh token flow and retries queued requests', async () => {
     storage.setItem('taca_access_token', 'expired-token');
-    storage.setItem('taca_refresh_token', 'mock-refresh-token-1');
+    storage.setItem('taca_refresh_token', 'live-refresh-token-1');
 
     let protectedCalls = 0;
-    apiClient.defaults.adapter = async (config) => {
-      const authHeader =
-        typeof config.headers?.get === 'function'
-          ? config.headers.get('Authorization')
-          : config.headers?.Authorization;
-
-      if (authHeader === 'Bearer expired-token') {
-        throw makeAxiosError({
-          status: 401,
-          config,
-          data: { error: { code: 'GATEWAY_TOKEN_EXPIRED', message: 'Expired' } },
-        });
-      }
-
-      protectedCalls += 1;
+    let refreshCalls = 0;
+    const originalPost = axios.post;
+    axios.post = async (url, body) => {
+      assert.match(url, /\/auth\/refresh$/);
+      assert.equal(body?.refresh_token, 'live-refresh-token-1');
+      refreshCalls += 1;
       return {
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-        data: { data: { ok: true, url: config.url } },
+        data: {
+          data: {
+            tokens: {
+              access_token: 'fresh-access-token-1',
+              refresh_token: 'fresh-refresh-token-1',
+            },
+          },
+        },
       };
     };
 
-    const [res1, res2] = await Promise.all([
-      apiClient.get('/seller/orders'),
-      apiClient.get('/seller/wallet/balance'),
-    ]);
+    try {
+      apiClient.defaults.adapter = async (config) => {
+        const authHeader =
+          typeof config.headers?.get === 'function'
+            ? config.headers.get('Authorization')
+            : config.headers?.Authorization;
 
-    assert.equal(protectedCalls, 2);
-    assert.equal(res1.data.ok, true);
-    assert.equal(res2.data.ok, true);
-    assert.match(storage.getItem('taca_access_token'), /^mock-access-token-/);
+        if (authHeader === 'Bearer expired-token') {
+          throw makeAxiosError({
+            status: 401,
+            config,
+            data: { error: { code: 'GATEWAY_TOKEN_EXPIRED', message: 'Expired' } },
+          });
+        }
+
+        protectedCalls += 1;
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { data: { ok: true, url: config.url } },
+        };
+      };
+
+      const [res1, res2] = await Promise.all([
+        apiClient.get('/seller/orders'),
+        apiClient.get('/seller/wallet/balance'),
+      ]);
+
+      assert.equal(refreshCalls, 1);
+      assert.equal(protectedCalls, 2);
+      assert.equal(res1.data.ok, true);
+      assert.equal(res2.data.ok, true);
+      assert.equal(storage.getItem('taca_access_token'), 'fresh-access-token-1');
+    } finally {
+      axios.post = originalPost;
+    }
   });
 
   it('attaches normalizedError when 401 has no refresh token and does not swallow error', async () => {

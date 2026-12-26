@@ -12,7 +12,10 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
   const [code, setCode] = useState(() => voucher?.code || '');
   const [title, setTitle] = useState(() => voucher?.title || '');
   const [scope, setScope] = useState(() => voucher?.scope || 'PLATFORM');
-  const [discountType, setDiscountType] = useState(() => voucher?.discount_type || 'FIXED');
+  const [discountType, setDiscountType] = useState(() => {
+    const raw = String(voucher?.discount_type || 'FIXED').toUpperCase();
+    return raw === 'FREESHIP' ? 'FIXED' : raw;
+  });
   const [value, setValue] = useState(() => voucher?.value != null ? String(voucher.value) : '50000');
   const [maxDiscountAmount, setMaxDiscountAmount] = useState(() =>
     voucher?.max_discount_amount != null ? String(voucher.max_discount_amount) : ''
@@ -98,7 +101,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
       if (isEditing) {
         res = await adminVoucherApi.updateAdminVoucher(
           voucher.voucher_id,
-          { ...payload, version: voucher.version || 1 },
+          { ...payload, version: voucher.version ?? 1 },
           stepUpToken
         );
       } else {
@@ -256,7 +259,7 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
             </div>
             <div>
               <label htmlFor="voucher-value-input" className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Giá trị giảm * ({discountType === 'FIXED' ? '₫' : '%'})
+                Giá trị giảm * ({discountType === 'PERCENT' ? '%' : '₫'})
               </label>
               <input
                 id="voucher-value-input"

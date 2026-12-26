@@ -3,18 +3,16 @@ import { Search, RefreshCw, AlertCircle, Truck, ChevronLeft, ChevronRight, Rotat
 import { Modal } from '@taca/ui-components';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { getCarrierDisplayName } from '../../../../../../shared/utils/shipment';
+import { getCarrierDisplayName, sortShipmentTimelineDesc } from '../../../../../../shared/utils/shipment';
 
+// Chỉ gồm 7 trạng thái chính thức BE v1 ShipmentStatus.java
 const SHIPMENT_STATUS_OPTIONS = [
   'ALL',
   'CREATED',
   'PICKED_UP',
   'IN_TRANSIT',
-  'OUT_FOR_DELIVERY',
   'DELIVERED',
   'FAILED',
-  'FAILED_DELIVERY',
-  'RETURNED',
   'CANCELLED',
   'PENDING_RECONCILIATION',
 ];
@@ -332,11 +330,11 @@ export default function AdminShipmentsPage() {
             {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
               <div className="space-y-2">
                 <div className="font-bold text-slate-700">Lịch sử hành trình</div>
-                {detail.timeline.map((ev, idx) => (
+                {sortShipmentTimelineDesc(detail.timeline).map((ev, idx) => (
                   <div key={idx} className="p-2.5 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
                     <span>
                       <strong>{formatShipmentStatus(ev.status)}</strong>
-                      {ev.note || ev.source ? ` — ${ev.note || ev.source}` : ''}
+                      {ev.note ? ` — ${ev.note}` : ''}
                     </span>
                     <span className="text-[11px] text-slate-400 shrink-0">
                       {ev.occurred_at ? new Date(ev.occurred_at).toLocaleString('vi-VN') : ''}

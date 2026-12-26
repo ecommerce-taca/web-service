@@ -39,13 +39,21 @@ const ProductCard = ({
   }, [actualImage]);
   
   // Xử lý đối tượng giá tiền theo cấu trúc { base_price, sale_price, currency: "VND" }
-  const actualPrice = product?.price?.sale_price !== undefined
-    ? product.price.sale_price
-    : (typeof product?.price === 'number' ? product.price : (price?.sale_price ?? (typeof price === 'number' ? price : 0)));
+  const rawSalePrice = product?.price?.sale_price;
+  const rawBasePrice = product?.price?.base_price;
+  const actualPrice =
+    rawSalePrice !== undefined && rawSalePrice !== null
+      ? Number(rawSalePrice)
+      : rawBasePrice !== undefined && rawBasePrice !== null
+        ? Number(rawBasePrice)
+        : typeof product?.price === 'number'
+          ? product.price
+          : Number(price?.sale_price ?? price?.base_price ?? (typeof price === 'number' ? price : 0));
 
-  const actualOriginalPrice = product?.price?.base_price !== undefined
-    ? product.price.base_price
-    : (product?.originalPrice ?? originalPrice ?? null);
+  const actualOriginalPrice =
+    rawBasePrice !== undefined && rawBasePrice !== null
+      ? Number(rawBasePrice)
+      : (product?.originalPrice ?? originalPrice ?? null);
 
   const actualDiscount = (actualOriginalPrice && actualOriginalPrice > actualPrice)
     ? Math.round(((actualOriginalPrice - actualPrice) / actualOriginalPrice) * 100)

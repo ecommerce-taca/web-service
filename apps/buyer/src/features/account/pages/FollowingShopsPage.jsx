@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { Star, Store, Search, X,  Users } from 'lucide-react';
 import { AlertBanner, Badge, Button, useToast } from '@taca/ui-components';
 import { shopApi } from '../../shops/services/shop.api';
+import { useAuth } from '../../auth/hooks/useAuth';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const FollowingShopsPage = () => {
+  const { isAuthenticated, openAuthModal } = useAuth();
   const { toast } = useToast();
   const [shops, setShops] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -14,6 +16,12 @@ const FollowingShopsPage = () => {
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
   const fetchFollowing = useCallback(async () => {
+    if (!isAuthenticated) {
+      setShops([]);
+      setError('');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -22,12 +30,11 @@ const FollowingShopsPage = () => {
       setShops(Array.isArray(list) ? list : []);
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('[FollowingShopsPage] fetchFollowing error:', err);
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách cửa hàng đang theo dõi. Vui lòng thử lại.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     fetchFollowing();
@@ -49,7 +56,6 @@ const FollowingShopsPage = () => {
       setShops((prev) => prev.filter((s) => s.shop_id !== shopId && s.id !== shopId));
     } catch (err) {
       if (isCancellation(err)) return;
-      console.error('[FollowingShopsPage] unfollow error:', err);
       toast.error(getSafeErrorMessage(err, 'Không thể bỏ theo dõi gian hàng lúc này.'));
     } finally {
       setActionLoadingId(null);
@@ -100,7 +106,16 @@ const FollowingShopsPage = () => {
         </div>
 
         {/* Content */}
-        {loading ? (
+        {!isAuthenticated ? (
+          <div className="text-center py-12 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-3">
+            <p className="text-[14px] font-semibold text-slate-700 m-0">
+              Vui lòng đăng nhập để xem danh sách cửa hàng bạn đang theo dõi.
+            </p>
+            <Button type="button" variant="primary" size="sm" onClick={() => openAuthModal?.()}>
+              Đăng nhập ngay
+            </Button>
+          </div>
+        ) : loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[1, 2, 3, 4].map((n) => (
               <div key={n} className="p-5 border border-slate-100 rounded-2xl bg-slate-50 animate-pulse flex flex-col justify-between h-[160px]">
@@ -183,17 +198,28 @@ const FollowingShopsPage = () => {
                         )}
                       </div>
 
-                      <div className="text-[12px] text-slate-500 mt-1.5 flex items-center gap-3 flex-wrap">
-                        <span className="text-amber-500 font-semibold flex items-center gap-1">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          <span>{rating}</span>
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span className="flex items-center gap-1 text-slate-500">
-                          <Users className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{(followers >= 1000 ? `${(followers / 1000).toFixed(1)}k` : followers)} theo dõi</span>
-                        </span>
-                      </div>
+                      {(rating != null || followers != null) && (
+                        <div className="text-[12px] text-slate-500 mt-1.5 flex items-center gap-3 flex-wrap">
+                          {rating != null && (
+                            <span className="text-amber-500 font-semibold flex items-center gap-1">
+                              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                              <span>{rating}</span>
+                            </span>
+                          )}
+                          {rating != null && followers != null && <span className="text-slate-300">•</span>}
+                          {followers != null && (
+                            <span className="flex items-center gap-1 text-slate-500">
+                              <Users className="w-3.5 h-3.5 text-slate-400" />
+                              <span>
+                                {Number(followers) >= 1000
+                                  ? `${(Number(followers) / 1000).toFixed(1)}k`
+                                  : Number(followers)}{' '}
+                                theo dõi
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 

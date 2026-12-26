@@ -160,7 +160,7 @@ export default function VouchersPage() {
     setDeactivating(true);
     try {
       const voucherId = deactivateTarget.voucher_id || deactivateTarget.id || deactivateTarget.code;
-      await deleteSellerVoucher(voucherId, { version: deactivateTarget.version || 1 });
+      await deleteSellerVoucher(voucherId, { version: deactivateTarget.version ?? 1 });
       toast.success(`Đã dừng kích hoạt voucher "${code}" thành công!`);
       setDeactivateTarget(null);
       fetchVouchers();

@@ -85,7 +85,7 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
         starts_at: startsAtIso,
         expires_at: expiresAtIso,
         dateRange: formattedRange,
-        version: voucher.version || 1,
+        version: voucher.version ?? 1,
       };
 
       await updateSellerVoucher(voucherId, payload);

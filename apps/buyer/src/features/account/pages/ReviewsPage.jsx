@@ -64,8 +64,56 @@ const ReviewsPage = () => {
           (o) => o.status === 'DELIVERED' || o.status === 'COMPLETED'
         );
 
+        // Live GET /orders trả summary DTO không kèm items[] → nạp chi tiết đơn (ưu tiên targetOrderId)
+        const prioritizedOrders = [...deliveredOrders].sort((a, b) => {
+          if (!targetOrderId) return 0;
+          const aMatch = String(a.id || a.order_id) === String(targetOrderId) ? 0 : 1;
+          const bMatch = String(b.id || b.order_id) === String(targetOrderId) ? 0 : 1;
+          return aMatch - bMatch;
+        });
+
+        const hydratedOrders = [];
+        const MAX_DETAIL_ORDERS = 12;
+        const CONCURRENCY = 4;
+        const toProcess = prioritizedOrders.slice(0, MAX_DETAIL_ORDERS);
+
+        for (let offset = 0; offset < toProcess.length; offset += CONCURRENCY) {
+          if (!isMountedRef.current || controller.signal.aborted) return;
+          const slice = toProcess.slice(offset, offset + CONCURRENCY);
+          const batchResults = await Promise.all(
+            slice.map(async (order) => {
+              const existingItems = order.order_items || order.items;
+              if (Array.isArray(existingItems) && existingItems.length > 0) {
+                return order;
+              }
+              const orderId = order.id || order.order_id;
+              if (!orderId) return order;
+              try {
+                const detailRes = await orderApi.getOrderDetail(orderId, {
+                  signal: controller.signal,
+                });
+                const detail = detailRes?.data?.data || detailRes?.data || null;
+                if (!detail) return order;
+                return {
+                  ...order,
+                  ...detail,
+                  items: detail.items || detail.order_items || [],
+                  order_items: detail.order_items || detail.items || [],
+                };
+              } catch (detailErr) {
+                if (isCancellation(detailErr) || controller.signal.aborted) {
+                  throw detailErr;
+                }
+                return order;
+              }
+            })
+          );
+          hydratedOrders.push(...batchResults);
+        }
+        if (!isMountedRef.current || controller.signal.aborted) return;
+
         const pendingItems = [];
-        deliveredOrders.forEach((order) => {
+        hydratedOrders.forEach((order) => {
           const items = order.order_items || order.items || [];
           items.forEach((item, index) => {
             const orderId = order.id || order.order_id || '';
@@ -89,11 +137,11 @@ const ReviewsPage = () => {
                 order_number: order.order_number,
                 product_id: productId,
                 sku_id: skuId,
-                name: item.product_name || item.name || item.title || 'Sản phẩm đã mua',
-                image: item.product_image || item.image || '',
-                variant: item.variant_name || item.variant || '',
-                shop_name: order.shop?.name || 'Gian hàng Taca',
-                order_date: order.created_at,
+                name: item.product_name || item.title_snapshot || item.name || item.title || 'Sản phẩm đã mua',
+                image: item.product_image || item.thumbnail_url || item.image || '',
+                variant: item.variant_name || item.variant_snapshot || item.variant || '',
+                shop_name: order.shop?.name || order.shop_name || 'Gian hàng Taca',
+                order_date: order.created_at || order.placed_at,
                 canReview: Boolean(orderId && productId && skuId),
               });
             }
@@ -134,11 +182,13 @@ const ReviewsPage = () => {
         setReviews(completedList);
       }
     } catch (err) {
-      console.error('Failed to fetch reviews', err);
+      if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       setReviews([]);
       setError(extractReviewErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [isAuthenticated, targetOrderId]);
 

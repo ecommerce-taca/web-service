@@ -5,8 +5,7 @@ import { ShieldCheck, X, AlertCircle } from 'lucide-react';
 import { requestStepUpChallenge, verify2FA } from '../../services/admin-auth.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
 
-export default function StepUpMfaModal({
-  isOpen,
+function StepUpMfaDialog({
   onClose,
   onSuccess,
   challengeId: externalChallengeId = '',
@@ -31,7 +30,7 @@ export default function StepUpMfaModal({
   }, [onSuccess, onClose]);
 
   useEffect(() => {
-    if (!isOpen || externalChallengeId) return;
+    if (externalChallengeId) return;
 
     let isMounted = true;
     const timer = setTimeout(() => {
@@ -91,20 +90,13 @@ export default function StepUpMfaModal({
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [isOpen, externalChallengeId, skipAlreadyVerified]);
+  }, [externalChallengeId, skipAlreadyVerified]);
 
   useEffect(() => {
-    if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !loading) {
-        setCode('');
-        setMethod('TOTP');
-        setSupportedMethods(['TOTP', 'RECOVERY_CODE']);
-        setEnrollmentRequired(false);
-        setChallengeId('');
-        setErrorMessage('');
         onCloseRef.current?.();
       }
     };
@@ -113,17 +105,9 @@ export default function StepUpMfaModal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, loading]);
-
-  if (!isOpen) return null;
+  }, [loading]);
 
   const handleClose = () => {
-    setCode('');
-    setMethod('TOTP');
-    setSupportedMethods(['TOTP', 'RECOVERY_CODE']);
-    setEnrollmentRequired(false);
-    setChallengeId('');
-    setErrorMessage('');
     if (onClose) onClose();
   };
 
@@ -313,6 +297,20 @@ export default function StepUpMfaModal({
   );
 
   return createPortal(modalContent, document.body);
+}
+
+StepUpMfaDialog.propTypes = {
+  onClose: PropTypes.func.isRequired,
+  onSuccess: PropTypes.func.isRequired,
+  challengeId: PropTypes.string,
+  skipAlreadyVerified: PropTypes.bool,
+  title: PropTypes.string,
+  description: PropTypes.string,
+};
+
+export default function StepUpMfaModal({ isOpen, ...props }) {
+  if (!isOpen) return null;
+  return <StepUpMfaDialog key={props.challengeId || 'stepup-mfa'} {...props} />;
 }
 
 StepUpMfaModal.propTypes = {

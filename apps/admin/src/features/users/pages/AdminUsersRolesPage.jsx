@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   AlertCircle,
@@ -75,7 +75,7 @@ const normalizeUserRow = (row) => {
 };
 
 export default function AdminUsersRolesPage() {
-  const currentAdmin = useMemo(() => getAdminUser(), []);
+  const currentAdmin = getAdminUser();
   const canMutateRolesAndStatus = Boolean(currentAdmin?.roles?.includes('SUPER_ADMIN'));
 
   const [users, setUsers] = useState([]);
@@ -248,6 +248,7 @@ export default function AdminUsersRolesPage() {
 
     setMfaModalConfig({
       isOpen: true,
+      skipAlreadyVerified: true,
       title: isSuspending
         ? `Xác thực đình chỉ tài khoản ${user.user_id.slice(0, 8)}...`
         : `Xác thực khôi phục tài khoản ${user.user_id.slice(0, 8)}...`,
@@ -313,6 +314,7 @@ export default function AdminUsersRolesPage() {
 
     setMfaModalConfig({
       isOpen: true,
+      skipAlreadyVerified: true,
       title: `Xác thực ${action === 'GRANT' ? 'cấp' : 'thu hồi'} vai trò ${roleLabel}`,
       description: 'Thao tác thay đổi vai trò của người dùng yêu cầu nhập mã xác thực 2FA.',
       onConfirm: async (stepUpToken) => {
@@ -848,9 +850,11 @@ export default function AdminUsersRolesPage() {
 
       <StepUpMfaModal
         isOpen={mfaModalConfig.isOpen}
+        challengeId={mfaModalConfig.challengeId || ''}
+        skipAlreadyVerified={Boolean(mfaModalConfig.skipAlreadyVerified)}
         title={mfaModalConfig.title}
         description={mfaModalConfig.description}
-        onClose={() => setMfaModalConfig((prev) => ({ ...prev, isOpen: false }))}
+        onClose={() => setMfaModalConfig((prev) => ({ ...prev, isOpen: false, challengeId: '' }))}
         onSuccess={async (stepUpToken) => {
           if (mfaModalConfig.onConfirm) {
             await mfaModalConfig.onConfirm(stepUpToken);

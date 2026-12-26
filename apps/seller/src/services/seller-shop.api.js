@@ -374,11 +374,6 @@ export const deleteKycDocument = async (documentId) => {
   }
 
   const res = await apiClient.delete(`/seller/onboarding/kyc/documents/${documentId}`);
-
-  const currentDocs = getStoredKycDocs();
-  const filtered = currentDocs.filter((d) => d.id !== documentId);
-  saveStoredKycDocs(filtered);
-
   return res?.data ?? res ?? { success: true, document_id: documentId };
 };
 
@@ -559,25 +554,7 @@ export const getShopProfile = async () => {
   }
 
   const res = await apiClient.get('/seller/shop');
-  const shopData = res?.data ?? res;
-
-  if (shopData) {
-    const currentUser = getCurrentUser();
-    const currentUserId = currentUser?.id || shopData.owner_user_id;
-    const cachedTax = (currentUserId && localStorage.getItem(`taca_seller_tax_code_${currentUserId}`)) ||
-                      localStorage.getItem('taca_seller_tax_code') || '';
-
-    // Khôi phục tax_code nếu BE chỉ trả tax_code_masked
-    if (!shopData.tax_code && cachedTax) {
-      shopData.tax_code = cachedTax;
-    }
-
-    if (!shopData.tax_code_masked && cachedTax) {
-      shopData.tax_code_masked = `${cachedTax.slice(0, 3)}*****${cachedTax.slice(-2)}`;
-    }
-  }
-
-  return shopData;
+  return res?.data ?? res;
 };
 
 // ==========================================

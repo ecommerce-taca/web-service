@@ -25,9 +25,10 @@ export const adminSearchApi = {
     if (isMockMode()) {
       return createResponseEnvelope(MOCK_STATUS);
     }
-    const signal = options?.signal || params?.signal;
+    const { signal: paramSignal, ...restParams } = params || {};
+    const signal = options?.signal || paramSignal;
     return apiClient.get('/admin/search/status', {
-      params,
+      params: Object.keys(restParams).length > 0 ? restParams : undefined,
       ...(signal ? { signal } : {}),
     });
   },

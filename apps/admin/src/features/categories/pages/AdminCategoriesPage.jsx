@@ -912,8 +912,13 @@ export default function AdminCategoriesPage() {
 
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="px-5 py-2.5 bg-[#0A68FF] hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  disabled={saving || selectedCategory.status === 'ARCHIVED'}
+                  title={
+                    selectedCategory.status === 'ARCHIVED'
+                      ? 'Danh mục đã lưu trữ không thể chỉnh sửa'
+                      : undefined
+                  }
+                  className="px-5 py-2.5 bg-[#0A68FF] hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saving ? (
                     <>

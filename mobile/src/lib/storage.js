@@ -23,29 +23,10 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 const isWebPlatform = Platform.OS === 'web';
+const SECURE_CHUNK_SIZE = 1800;
+const SECURE_CHUNK_PREFIX = '__taca_chunks__:';
 
-const secureGet = async (key) => {
-  try {
-    if (isWebPlatform) {
-      return await AsyncStorage.getItem(key);
-    }
-    return await SecureStore.getItemAsync(key);
-  } catch {
-    return null;
-  }
-};
-
-const secureSet = async (key, value) => {
-  if (value === undefined || value === null) return;
-  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-  if (isWebPlatform) {
-    await AsyncStorage.setItem(key, serialized);
-    return;
-  }
-  await SecureStore.setItemAsync(key, serialized);
-};
-
-const secureDelete = async (key) => {
+const secureDeleteRaw = async (key) => {
   try {
     if (isWebPlatform) {
       await AsyncStorage.removeItem(key);
@@ -55,6 +36,71 @@ const secureDelete = async (key) => {
   } catch {
     // Ignore cleanup errors
   }
+};
+
+const secureGet = async (key) => {
+  try {
+    if (isWebPlatform) {
+      return await AsyncStorage.getItem(key);
+    }
+    const raw = await SecureStore.getItemAsync(key);
+    if (!raw) return null;
+    if (!raw.startsWith(SECURE_CHUNK_PREFIX)) {
+      return raw;
+    }
+    const count = Number(raw.slice(SECURE_CHUNK_PREFIX.length));
+    if (!Number.isInteger(count) || count <= 0) return null;
+    const chunks = await Promise.all(
+      Array.from({ length: count }, (_, idx) => SecureStore.getItemAsync(`${key}__chunk_${idx}`))
+    );
+    if (chunks.some((part) => typeof part !== 'string')) return null;
+    return chunks.join('');
+  } catch {
+    return null;
+  }
+};
+
+const secureDelete = async (key) => {
+  if (isWebPlatform) {
+    await secureDeleteRaw(key);
+    return;
+  }
+  try {
+    const existing = await SecureStore.getItemAsync(key);
+    if (existing && existing.startsWith(SECURE_CHUNK_PREFIX)) {
+      const count = Number(existing.slice(SECURE_CHUNK_PREFIX.length));
+      if (Number.isInteger(count) && count > 0) {
+        await Promise.all(
+          Array.from({ length: count }, (_, idx) => secureDeleteRaw(`${key}__chunk_${idx}`))
+        );
+      }
+    }
+  } catch {
+    // Ignore chunk metadata cleanup errors
+  }
+  await secureDeleteRaw(key);
+};
+
+const secureSet = async (key, value) => {
+  if (value === undefined || value === null) return;
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  if (isWebPlatform) {
+    await AsyncStorage.setItem(key, serialized);
+    return;
+  }
+  await secureDelete(key);
+  if (serialized.length <= SECURE_CHUNK_SIZE) {
+    await SecureStore.setItemAsync(key, serialized);
+    return;
+  }
+  const chunks = [];
+  for (let offset = 0; offset < serialized.length; offset += SECURE_CHUNK_SIZE) {
+    chunks.push(serialized.slice(offset, offset + SECURE_CHUNK_SIZE));
+  }
+  await Promise.all(
+    chunks.map((chunk, idx) => SecureStore.setItemAsync(`${key}__chunk_${idx}`, chunk))
+  );
+  await SecureStore.setItemAsync(key, `${SECURE_CHUNK_PREFIX}${chunks.length}`);
 };
 
 export const tokenStorage = {
@@ -75,21 +121,38 @@ export const tokenStorage = {
     await Promise.all(tasks);
   },
   getUser: async () => {
-    const raw = await secureGet(STORAGE_KEYS.USER);
-    if (!raw) return null;
     try {
-      return JSON.parse(raw);
+      const cached = await AsyncStorage.getItem(STORAGE_KEYS.USER);
+      if (cached) return JSON.parse(cached);
+    } catch {
+      // Fall through to legacy SecureStore lookup
+    }
+    const legacy = await secureGet(STORAGE_KEYS.USER);
+    if (!legacy) return null;
+    try {
+      const parsed = JSON.parse(legacy);
+      await AsyncStorage.setItem(STORAGE_KEYS.USER, legacy).catch(() => {});
+      await secureDelete(STORAGE_KEYS.USER);
+      return parsed;
     } catch {
       return null;
     }
   },
-  setUser: (user) => secureSet(STORAGE_KEYS.USER, user),
+  setUser: async (user) => {
+    if (user === undefined || user === null) return;
+    const serialized = typeof user === 'string' ? user : JSON.stringify(user);
+    await AsyncStorage.setItem(STORAGE_KEYS.USER, serialized);
+    await secureDelete(STORAGE_KEYS.USER);
+  },
   clearAccountCaches: async () => {
     await Promise.all([
       AsyncStorage.removeItem(STORAGE_KEYS.SUBMITTED_REVIEWS).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.CART_ID).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.CART_ITEM_META).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.FOLLOWING_SHOPS).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.FAVORITES).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.SAVED_VOUCHERS).catch(() => {}),
     ]);
   },
   clearSession: async () => {
@@ -97,6 +160,7 @@ export const tokenStorage = {
       secureDelete(STORAGE_KEYS.ACCESS_TOKEN),
       secureDelete(STORAGE_KEYS.REFRESH_TOKEN),
       secureDelete(STORAGE_KEYS.USER),
+      AsyncStorage.removeItem(STORAGE_KEYS.USER).catch(() => {}),
       tokenStorage.clearAccountCaches(),
     ]);
   },

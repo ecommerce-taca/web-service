@@ -60,6 +60,7 @@ export default function AdminProductsPage() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [productToBlock, setProductToBlock] = useState(null);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+  const [unblockingId, setUnblockingId] = useState(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -184,23 +185,37 @@ export default function AdminProductsPage() {
 
   const handleBlockConfirm = async ({ productId, version, reason }) => {
     await adminCatalogApi.blockProduct(productId, { version, reason });
-    showToast(`Đã khóa sản phẩm ${productId}.`);
+    showToast('Đã khóa sản phẩm thành công.');
     handleRefresh();
   };
 
   const handleUnblockConfirm = async ({ productId, version, reason }) => {
-    let resolvedVersion = version;
-    if (!resolvedVersion && productId) {
-      try {
-        const res = await adminCatalogApi.getAdminProductById(productId);
-        resolvedVersion = res?.data?.version || 1;
-      } catch {
-        resolvedVersion = 1;
+    if (!productId || unblockingId === productId) return;
+    setUnblockingId(productId);
+    try {
+      let resolvedVersion = version;
+      if ((resolvedVersion === undefined || resolvedVersion === null) && productId) {
+        try {
+          const res = await adminCatalogApi.getAdminProductById(productId);
+          resolvedVersion = res?.data?.version ?? 1;
+        } catch {
+          resolvedVersion = 1;
+        }
       }
+      await adminCatalogApi.unblockProduct(productId, { version: resolvedVersion, reason });
+      showToast('Đã gỡ khóa sản phẩm thành công (chuyển sang trạng thái Tạm ẩn).');
+      handleRefresh();
+    } catch (err) {
+      if (isCancellation(err)) return;
+      const errStatus = err?.response?.status;
+      const errCode = String(err?.response?.data?.error?.code || '').toUpperCase();
+      if (errStatus === 409 || errCode.includes('VERSION_CONFLICT')) {
+        handleRefresh();
+      }
+      toast.error(getSafeErrorMessage(err, 'Không thể gỡ khóa sản phẩm lúc này. Vui lòng thử lại.'));
+    } finally {
+      setUnblockingId(null);
     }
-    await adminCatalogApi.unblockProduct(productId, { version: resolvedVersion, reason });
-    showToast(`Đã gỡ khóa sản phẩm ${productId} về trạng thái INACTIVE.`);
-    handleRefresh();
   };
 
   const displayedProducts = useMemo(() => {
@@ -643,16 +658,17 @@ export default function AdminProductsPage() {
                           {isBlocked ? (
                             <button
                               type="button"
+                              disabled={unblockingId === item.product_id}
                               onClick={() =>
                                 handleUnblockConfirm({
                                   productId: item.product_id,
                                   version: item.version,
                                 })
                               }
-                              className="px-2.5 py-1 text-blue-700 hover:text-white hover:bg-blue-600 bg-blue-50 border border-blue-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                              className="px-2.5 py-1 text-blue-700 hover:text-white hover:bg-blue-600 bg-blue-50 border border-blue-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
                             >
                               <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Mở</span>
+                              <span>{unblockingId === item.product_id ? 'Đang mở...' : 'Mở'}</span>
                             </button>
                           ) : item.status !== 'ARCHIVED' ? (
                             <button

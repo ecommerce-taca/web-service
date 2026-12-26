@@ -54,8 +54,9 @@ export const shouldAttemptTokenRefreshOn401 = (error) => {
   if (
     url.includes('/auth/signin') ||
     url.includes('/auth/signup') ||
-    url.includes('/auth/email') ||
-    url.includes('/auth/password') ||
+    url.includes('/auth/email/verify') ||
+    url.includes('/auth/password/forgot') ||
+    url.includes('/auth/password/reset') ||
     url.includes('/auth/signout') ||
     url.includes('/auth/refresh')
   ) {
@@ -223,7 +224,7 @@ export function createApiClient({
       throw attachNormalizedError(originalError);
     }
 
-    if (isMockMode() || refreshToken.startsWith('mock-')) {
+    if (isMockMode()) {
       const newAccessToken = 'mock-access-token-' + Date.now();
       await setTokens({ accessToken: newAccessToken, refreshToken });
       return newAccessToken;

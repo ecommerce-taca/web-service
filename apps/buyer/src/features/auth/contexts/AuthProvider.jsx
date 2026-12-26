@@ -17,12 +17,13 @@ const getInitialUser = () => {
   }
 };
 
-const initialUser = getInitialUser();
-
-const initialState = {
-  user: initialUser,
-  isAuthenticated: Boolean(initialUser),
-  isAuthModalOpen: false,
+const createInitialState = () => {
+  const initialUser = getInitialUser();
+  return {
+    user: initialUser,
+    isAuthenticated: Boolean(initialUser),
+    isAuthModalOpen: false,
+  };
 };
 
 const isValidTokenString = (value) => {
@@ -97,7 +98,7 @@ function authReducer(state, action) {
 }
 
 export const AuthProvider = ({ children }) => {
-  const [state, dispatch] = useReducer(authReducer, initialState);
+  const [state, dispatch] = useReducer(authReducer, undefined, createInitialState);
 
   const login = useCallback((userData, tokens) => {
     dispatch({ type: 'LOGIN', payload: { user: userData, tokens } });

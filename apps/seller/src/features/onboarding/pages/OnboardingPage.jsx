@@ -250,9 +250,34 @@ export default function OnboardingPage() {
       if (!ignore) loadAll();
     };
 
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (
+        !key ||
+        key === 'taca_access_token' ||
+        key === 'taca_user' ||
+        key.startsWith('taca_seller_')
+      ) {
+        if (!ignore && localStorage.getItem('taca_access_token')) {
+          loadAll();
+        }
+      }
+    };
+
+    const handleLogout = () => {
+      if (ignore) return;
+      setKycStatus('DRAFT');
+      setShopStatus('DRAFT');
+      setBlockers([]);
+      setRejectReason('');
+      setKycDocs([]);
+      setLoadError('');
+      setLoading(false);
+    };
+
     window.addEventListener('taca:kyc_updated', handleRefresh);
-    window.addEventListener('storage', handleRefresh);
-    window.addEventListener('auth:logout', handleRefresh);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('auth:logout', handleLogout);
     window.addEventListener('auth:login', handleRefresh);
 
     return () => {
@@ -260,8 +285,8 @@ export default function OnboardingPage() {
       clearTimeout(timer);
       if (successTimerRef.current) clearTimeout(successTimerRef.current);
       window.removeEventListener('taca:kyc_updated', handleRefresh);
-      window.removeEventListener('storage', handleRefresh);
-      window.removeEventListener('auth:logout', handleRefresh);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('auth:logout', handleLogout);
       window.removeEventListener('auth:login', handleRefresh);
     };
   }, [applyData, loadAll]);

@@ -38,6 +38,17 @@ export const resolveDefaultWebWsUrl = () => {
   if (configured && String(configured).trim()) {
     return String(configured).trim();
   }
+  const configuredApiUrl =
+    typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_URL : '';
+  if (configuredApiUrl && /^https?:\/\//i.test(String(configuredApiUrl).trim())) {
+    try {
+      const parsed = new URL(String(configuredApiUrl).trim());
+      const protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${protocol}//${parsed.host}/ws/messages`;
+    } catch {
+      // Fall through to window.location
+    }
+  }
   if (typeof window !== 'undefined' && window.location) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws/messages`;

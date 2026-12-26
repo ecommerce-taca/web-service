@@ -31,7 +31,11 @@ export async function hydrateAuthSession({
       }
     } catch {
       // Giữ savedUser nếu chỉ mất mạng tạm thời; nếu refresh token thất bại thì
-      // apiClient tự kích hoạt logoutListener để xóa phiên.
+      // apiClient đã gọi clearSession() xóa trắng SecureStore -> không hồi sinh user.
+      const stillHasToken = await tokenStorage.getAccessToken();
+      if (!stillHasToken) {
+        user = null;
+      }
     }
   }
 

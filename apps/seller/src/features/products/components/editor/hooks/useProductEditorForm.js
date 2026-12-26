@@ -882,7 +882,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
             : [];
           const assignRes = await sellerProductApi.assignCategories(targetId, {
             primary_category_id: category,
-            secondary_category_ids: existingSecondary.filter((id) => id !== category),
+            secondary_category_ids: existingSecondary.filter((id) => id !== category).slice(0, 2),
             version: ver
           });
           const assignData = assignRes?.data || assignRes;

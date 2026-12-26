@@ -144,7 +144,7 @@ export default function AdminVouchersPage() {
     try {
       await adminVoucherApi.deleteAdminVoucher(
         deactivatingVoucher.voucher_id,
-        { version: deactivatingVoucher.version || 1 },
+        { version: deactivatingVoucher.version ?? 1 },
         stepUpToken
       );
       toast.success(`Đã ngừng voucher ${deactivatingVoucher.code}.`);

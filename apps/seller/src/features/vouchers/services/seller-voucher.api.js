@@ -291,7 +291,8 @@ export const normalizeSellerVoucherPayload = (voucherData = {}, includeVersion =
     payload.max_discount_amount = maxDiscount;
   }
   if (includeVersion) {
-    payload.version = Number(voucherData.version) || 1;
+    const parsedVersion = Number(voucherData.version);
+    payload.version = Number.isFinite(parsedVersion) ? parsedVersion : 1;
   }
   return payload;
 };

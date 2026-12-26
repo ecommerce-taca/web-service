@@ -4,6 +4,7 @@ import { Sparkles, Zap, Flame, ShieldCheck, ArrowRight } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import productApi from '../../products/services/product.api';
+import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const TABS = [
@@ -25,7 +26,7 @@ const RecommendedProducts = () => {
     productApi.getProducts({ size: 15 }, { signal: controller.signal })
       .then((res) => {
         const items = res?.data?.items || res?.data || [];
-        setProducts(items);
+        setProducts(normalizeProductList(Array.isArray(items) ? items : []));
         setError('');
       })
       .catch((err) => {

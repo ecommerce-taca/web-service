@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { Plus } from 'lucide-react';
@@ -37,6 +37,7 @@ export default function ProductsPage() {
   const [feedback, setFeedback] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archiving, setArchiving] = useState(false);
+  const togglingIdsRef = useRef(new Set());
 
   const handleAuthRequired = useCallback(() => {
     setIsLoginModalOpen(true);
@@ -103,8 +104,10 @@ export default function ProductsPage() {
       );
       return;
     }
+    const productId = spu.product_id || spu.id || spu.productId;
+    if (!productId || togglingIdsRef.current.has(productId)) return;
+    togglingIdsRef.current.add(productId);
     try {
-      const productId = spu.product_id || spu.id || spu.productId;
       let currentVersion = spu.version;
       if (currentVersion === undefined || currentVersion === null) {
         try {
@@ -126,10 +129,17 @@ export default function ProductsPage() {
       loadProducts();
     } catch (err) {
       if (isCancellation(err)) return;
+      const errStatus = err?.response?.status;
+      const errCode = String(err?.response?.data?.error?.code || '').toUpperCase();
+      if (errStatus === 409 || errCode.includes('VERSION_CONFLICT')) {
+        loadProducts();
+      }
       setFeedback({
         type: 'error',
         message: getSafeErrorMessage(err, 'Thao tác thất bại. Vui lòng thử lại.'),
       });
+    } finally {
+      togglingIdsRef.current.delete(productId);
     }
   };
 
