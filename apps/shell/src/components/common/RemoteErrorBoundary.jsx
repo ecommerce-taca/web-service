@@ -42,7 +42,7 @@ class RemoteErrorBoundary extends Component {
                 Không thể kết nối tới {appName}
               </h3>
               <p className="text-[13px] text-slate-500 leading-relaxed">
-                Máy chủ phục vụ phân hệ này có thể đang tạm ngừng hoặc gặp sự cố kết nối mạng. Bạn có thể kiểm tra cổng dịch vụ hoặc tải lại trang.
+                Phân hệ này đang tạm gián đoạn hoặc gặp sự cố kết nối mạng. Bạn vui lòng tải lại trang hoặc quay về trang chủ để tiếp tục.
               </p>
             </div>
 

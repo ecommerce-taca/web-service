@@ -730,44 +730,89 @@ export function useChatRoom({
     wsRef.current?.reconnectNow();
   }, []);
 
-  return {
-    conversations,
-    activeConversationId,
-    setActiveConversationId,
-    activeConversation,
-    totalUnreadCount,
-    loadingConversations,
-    conversationsError,
-    refetchConversations: fetchConversations,
+  const reloadMessages = useCallback(
+    () => activeConversationId && loadMessagesForConversation(activeConversationId),
+    [activeConversationId, loadMessagesForConversation]
+  );
 
-    messages,
-    loadingMessages,
-    loadingOlder,
-    hasMoreOlder,
-    messagesError,
-    reloadMessages: () =>
-      activeConversationId && loadMessagesForConversation(activeConversationId),
-    loadOlderMessages,
+  const canEditMessage = useCallback(
+    (msg) => isMessageEditable(msg, currentUserId, nowTickMs),
+    [currentUserId, nowTickMs]
+  );
 
-    sending,
-    uploadingAttachment,
-    actionError,
-    setActionError,
-    wsStatus,
-    isLiveRealtime: !isMockMode(),
-    reconnectRealtime,
-    isOtherTyping: Boolean(activeConversationId && typingByConv[activeConversationId]),
+  const isOtherTyping = Boolean(activeConversationId && typingByConv[activeConversationId]);
+  const isLiveRealtime = !isMockMode();
 
-    openOrCreateConversation,
-    sendMessage,
-    uploadAttachment,
-    editMessage,
-    deleteMessage,
-    deletingMessageIds,
-    isDeletingMessage: (messageId) => Boolean(messageId && deletingMessageIds[messageId]),
-    notifyTyping,
-    canEditMessage: (msg) => isMessageEditable(msg, currentUserId, nowTickMs),
-  };
+  return useMemo(
+    () => ({
+      conversations,
+      activeConversationId,
+      setActiveConversationId,
+      activeConversation,
+      totalUnreadCount,
+      loadingConversations,
+      conversationsError,
+      refetchConversations: fetchConversations,
+
+      messages,
+      loadingMessages,
+      loadingOlder,
+      hasMoreOlder,
+      messagesError,
+      reloadMessages,
+      loadOlderMessages,
+
+      sending,
+      uploadingAttachment,
+      actionError,
+      setActionError,
+      wsStatus,
+      isLiveRealtime,
+      reconnectRealtime,
+      isOtherTyping,
+
+      openOrCreateConversation,
+      sendMessage,
+      uploadAttachment,
+      editMessage,
+      deleteMessage,
+      deletingMessageIds,
+      isDeletingMessage: (messageId) => Boolean(messageId && deletingMessageIds[messageId]),
+      notifyTyping,
+      canEditMessage,
+    }),
+    [
+      conversations,
+      activeConversationId,
+      activeConversation,
+      totalUnreadCount,
+      loadingConversations,
+      conversationsError,
+      fetchConversations,
+      messages,
+      loadingMessages,
+      loadingOlder,
+      hasMoreOlder,
+      messagesError,
+      reloadMessages,
+      loadOlderMessages,
+      sending,
+      uploadingAttachment,
+      actionError,
+      wsStatus,
+      isLiveRealtime,
+      reconnectRealtime,
+      isOtherTyping,
+      openOrCreateConversation,
+      sendMessage,
+      uploadAttachment,
+      editMessage,
+      deleteMessage,
+      deletingMessageIds,
+      notifyTyping,
+      canEditMessage,
+    ]
+  );
 }
 
 export default useChatRoom;

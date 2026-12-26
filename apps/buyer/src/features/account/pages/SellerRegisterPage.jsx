@@ -89,18 +89,33 @@ export default function SellerRegisterPage() {
 
   useEffect(() => {
     const handleKycUpdated = () => {
-      setRegistrationStatus(getSellerRegistrationStatus(user?.id));
-      fetchSellerRegistrationStatus(user?.id).then((status) => {
-        if (status) setRegistrationStatus(status);
-      });
+      if (!user?.id) return;
+      setRegistrationStatus(getSellerRegistrationStatus(user.id));
+      fetchSellerRegistrationStatus(user.id)
+        .then((status) => {
+          if (status) setRegistrationStatus(status);
+        })
+        .catch(() => {});
+    };
+
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (
+        !key ||
+        key === 'taca_access_token' ||
+        key === 'taca_user' ||
+        key.startsWith('taca_seller_')
+      ) {
+        handleKycUpdated();
+      }
     };
 
     window.addEventListener('taca:kyc_updated', handleKycUpdated);
-    window.addEventListener('storage', handleKycUpdated);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('taca:kyc_updated', handleKycUpdated);
-      window.removeEventListener('storage', handleKycUpdated);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [user?.id]);
 

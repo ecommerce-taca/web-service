@@ -3,12 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
   Alert,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   Text,
   TextInput,
   View,
@@ -175,8 +175,10 @@ export default function MyReviewsScreen() {
           onAction={() => router.replace('/(tabs)')}
         />
       ) : (
-        <ScrollView
+        <FlatList
           className="flex-1"
+          data={reviews}
+          keyExtractor={(review) => String(review.review_id)}
           contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl
@@ -186,14 +188,10 @@ export default function MyReviewsScreen() {
               colors={['#0068A0']}
             />
           }
-        >
-          {reviews.map((review) => {
+          renderItem={({ item: review }) => {
             const canEdit = isWithinReviewEditWindow(review.created_at);
             return (
-              <View
-                key={review.review_id}
-                className="rounded-card border border-taca-border bg-white p-4"
-              >
+              <View className="rounded-card border border-taca-border bg-white p-4">
                 <View className="flex-row items-start justify-between gap-2">
                   <Pressable
                     disabled={!review.product_id}
@@ -266,8 +264,8 @@ export default function MyReviewsScreen() {
                 ) : null}
               </View>
             );
-          })}
-        </ScrollView>
+          }}
+        />
       )}
 
       {/* Edit Review Modal */}

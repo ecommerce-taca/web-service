@@ -8,8 +8,18 @@ import { getAuthErrorMessage } from '../utils/authError';
 
 const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('t') || searchParams.get('token');
+  const [token] = useState(() => searchParams.get('t') || searchParams.get('token') || '');
   const { user, openAuthModal } = useAuth();
+
+  useEffect(() => {
+    if (token && typeof window !== 'undefined' && window.location.search) {
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch {
+        // Ignore history API restrictions
+      }
+    }
+  }, [token]);
   
   const [status, setStatus] = useState('verifying'); // 'verifying', 'success', 'error'
   const [message, setMessage] = useState('Đang xác thực email của bạn...');

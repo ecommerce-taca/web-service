@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -104,9 +104,13 @@ export default function WishlistScreen() {
           onAction={() => router.replace('/(tabs)')}
         />
       ) : (
-        <ScrollView
+        <FlatList
           className="flex-1"
+          data={products}
+          numColumns={2}
+          keyExtractor={(product) => String(product.id)}
           contentContainerStyle={{ padding: 14, paddingBottom: 32 }}
+          columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -115,19 +119,15 @@ export default function WishlistScreen() {
               colors={['#0068A0']}
             />
           }
-        >
-          <View className="flex-row flex-wrap justify-between gap-y-3">
-            {products.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                isLiked={isLiked(product.id)}
-                onToggleWishlist={() => handleToggle(product)}
-                onPress={() => router.push(`/product/${product.id}`)}
-              />
-            ))}
-          </View>
-        </ScrollView>
+          renderItem={({ item: product }) => (
+            <ProductCard
+              product={product}
+              isLiked={isLiked(product.id)}
+              onToggleWishlist={() => handleToggle(product)}
+              onPress={() => router.push(`/product/${product.id}`)}
+            />
+          )}
+        />
       )}
     </SafeAreaView>
   );

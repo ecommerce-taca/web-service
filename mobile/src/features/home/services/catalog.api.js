@@ -585,43 +585,38 @@ export const catalogApi = {
 
     const response = await apiClient.get(`/shops/${shopId}`);
     const payload = unwrapApiResponse(response) || {};
-    let fallbackFollowers = 0;
-    if (
-      payload.follower_count === undefined &&
-      payload.followers_count === undefined
-    ) {
-      try {
-        const countRes = await apiClient.get(`/shops/${shopId}/followers/count`);
-        const countPayload = unwrapApiResponse(countRes);
-        fallbackFollowers = Number(
-          countPayload?.follower_count ?? countPayload?.followers_count ?? 0
-        );
-      } catch {
-        fallbackFollowers = 0;
-      }
-    }
+    const needsFollowerCount =
+      payload.follower_count === undefined && payload.followers_count === undefined;
+    const needsFollowCheck = payload.is_following === undefined;
 
-    // GetPublicShopResponse không chứa is_following -> kiểm tra /users/me/following khi đã đăng nhập
-    let isFollowing = Boolean(payload.is_following);
-    if (payload.is_following === undefined) {
-      try {
-        const accessToken = await tokenStorage.getAccessToken();
-        if (accessToken) {
-          const followRes = await apiClient.get('/users/me/following', {
-            params: { page: 1, size: 100 },
-          });
-          const followList = unwrapApiResponse(followRes);
-          if (Array.isArray(followList)) {
-            const targetId = String(payload.id || shopId);
-            isFollowing = followList.some(
-              (entry) => String(entry?.shop_id || entry?.id || '') === targetId
-            );
-          }
-        }
-      } catch {
-        // Bỏ qua nếu chưa đăng nhập hoặc lỗi tạm thời
-      }
-    }
+    const [fallbackFollowers, isFollowing] = await Promise.all([
+      needsFollowerCount
+        ? apiClient
+            .get(`/shops/${shopId}/followers/count`)
+            .then((countRes) => {
+              const countPayload = unwrapApiResponse(countRes);
+              return Number(countPayload?.follower_count ?? countPayload?.followers_count ?? 0);
+            })
+            .catch(() => 0)
+        : Promise.resolve(0),
+      needsFollowCheck
+        ? tokenStorage
+            .getAccessToken()
+            .then(async (accessToken) => {
+              if (!accessToken) return false;
+              const followRes = await apiClient.get('/users/me/following', {
+                params: { page: 1, size: 100 },
+              });
+              const followList = unwrapApiResponse(followRes);
+              if (!Array.isArray(followList)) return false;
+              const targetId = String(payload.id || shopId);
+              return followList.some(
+                (entry) => String(entry?.shop_id || entry?.id || '') === targetId
+              );
+            })
+            .catch(() => false)
+        : Promise.resolve(Boolean(payload.is_following)),
+    ]);
 
     return normalizePublicShop(
       { ...payload, id: payload.id || shopId },

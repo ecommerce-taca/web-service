@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Bell, Clock, Flame, ShoppingBag, Zap } from 'lucide-react-native';
 import { EmptyState, ErrorState, LoadingState } from '../../src/components/ui';
@@ -115,21 +115,12 @@ export default function DealsScreen() {
         ) : null}
       </View>
 
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
-            tintColor="#E11D48"
-            colors={['#E11D48']}
-          />
-        }
-      >
-        {isLoading ? (
+      {isLoading ? (
+        <View className="flex-1 p-4">
           <LoadingState message="Đang tải chương trình ưu đãi..." />
-        ) : isError ? (
+        </View>
+      ) : isError ? (
+        <View className="flex-1 p-4">
           <ErrorState
             title="Chưa thể tải danh sách ưu đãi"
             message={getSafeErrorMessage(
@@ -138,7 +129,9 @@ export default function DealsScreen() {
             )}
             onRetry={refetch}
           />
-        ) : visibleDeals.length === 0 ? (
+        </View>
+      ) : visibleDeals.length === 0 ? (
+        <View className="flex-1 p-4">
           <EmptyState
             icon={
               selectedSlot === '09:00' ? (
@@ -172,15 +165,25 @@ export default function DealsScreen() {
               }
             }}
           />
-        ) : (
-          <View className="gap-3">
-            {visibleDeals.map((deal) => {
-              const hasProgress = typeof deal.soldPercent === 'number';
-              return (
-                <View
-                  key={deal.id}
-                  className="flex-row gap-3 rounded-card border border-taca-border bg-white p-3"
-                >
+        </View>
+      ) : (
+        <FlatList
+          className="flex-1"
+          data={visibleDeals}
+          keyExtractor={(deal) => String(deal.id)}
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              tintColor="#E11D48"
+              colors={['#E11D48']}
+            />
+          }
+          renderItem={({ item: deal }) => {
+            const hasProgress = typeof deal.soldPercent === 'number';
+            return (
+              <View className="flex-row gap-3 rounded-card border border-taca-border bg-white p-3">
                   <Pressable
                     onPress={() => handleOpenProduct(deal)}
                     accessibilityRole="button"
@@ -282,14 +285,13 @@ export default function DealsScreen() {
                           {deal.soldOut ? 'Hết suất' : 'Xem & Mua'}
                         </Text>
                       </Pressable>
-                    </View>
                   </View>
                 </View>
-              );
-            })}
-          </View>
-        )}
-      </ScrollView>
+              </View>
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

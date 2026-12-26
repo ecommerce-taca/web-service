@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
   Check,
@@ -102,6 +102,8 @@ const EMPTY_MESSAGES = [];
 
 export default function SellerMessagesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const targetConversationId = searchParams.get('conversationId') || '';
   const { toast } = useToast();
   const [sellerUser, setSellerUser] = useState(() => getSellerUser());
   const currentUserId = sellerUser?.id || sellerUser?.user_id || null;
@@ -144,6 +146,13 @@ export default function SellerMessagesPage() {
     searchQuery: searchTerm,
   });
   const messages = chat.messages ?? EMPTY_MESSAGES;
+
+  // Mở thẳng hội thoại khi điều hướng từ thông báo CONVERSATION (?conversationId=...)
+  useEffect(() => {
+    if (targetConversationId && chat.activeConversationId !== targetConversationId) {
+      chat.setActiveConversationId(targetConversationId);
+    }
+  }, [targetConversationId, chat]);
 
   // Phân tầng phím Escape: Lightbox -> Xác nhận thu hồi -> Đang sửa tin
   useEffect(() => {

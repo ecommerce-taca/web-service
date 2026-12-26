@@ -6,10 +6,14 @@ import { AuthProvider } from '../features/auth/contexts/AuthProvider';
 import { CartProvider } from '../features/cart/contexts/CartProvider';
 import { FavoritesProvider } from '../features/products/contexts/FavoritesProvider';
 import { BuyerChatProvider } from '../features/chat/contexts/BuyerChatProvider';
-import BuyerFloatingChatWidget from '../features/chat/components/BuyerFloatingChatWidget';
-import AuthModal from '../features/auth/components/AuthModal';
 import ScrollToTop from '../components/common/ScrollToTop';
 import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
+
+// Lazy-load global overlays so guest initial entry bundle stays lean (PERF-02)
+const AuthModal = lazy(() => import('../features/auth/components/AuthModal'));
+const BuyerFloatingChatWidget = lazy(() =>
+  import('../features/chat/components/BuyerFloatingChatWidget')
+);
 
 // Route-level Lazy Loading (AUD-03)
 const HomePage = lazy(() => import('../features/home/pages/HomePage'));
@@ -94,8 +98,10 @@ function AppContent() {
   return (
     <>
       <ScrollToTop />
-      <AuthModal />
-      <BuyerFloatingChatWidget />
+      <Suspense fallback={null}>
+        <AuthModal />
+        <BuyerFloatingChatWidget />
+      </Suspense>
       <Suspense fallback={<PageLoadingFallback />}>
         <Routes>
           <Route element={<BuyerLayout />}>

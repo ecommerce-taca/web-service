@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import {
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -588,21 +589,12 @@ export default function SearchScreen() {
             </ScrollView>
           ) : null}
 
-          <ScrollView
-            className="flex-1"
-            contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefetching}
-                onRefresh={refetch}
-                tintColor="#0068A0"
-                colors={['#0068A0']}
-              />
-            }
-          >
-            {isSearching ? (
+          {isSearching ? (
+            <View className="flex-1 p-4">
               <LoadingState message="Đang tìm kiếm sản phẩm..." />
-            ) : isError ? (
+            </View>
+          ) : isError ? (
+            <View className="flex-1 p-4">
               <ErrorState
                 title="Không thể tìm kiếm lúc này"
                 message={getSafeErrorMessage(
@@ -611,7 +603,9 @@ export default function SearchScreen() {
                 )}
                 onRetry={refetch}
               />
-            ) : products.length === 0 ? (
+            </View>
+          ) : products.length === 0 ? (
+            <View className="flex-1 p-4">
               <EmptyState
                 icon={<SearchIcon size={26} color="#0068A0" />}
                 title={
@@ -631,27 +625,40 @@ export default function SearchScreen() {
                   }
                 }}
               />
-            ) : (
-              <View>
+            </View>
+          ) : (
+            <FlatList
+              className="flex-1"
+              data={products}
+              numColumns={2}
+              keyExtractor={(product) => String(product.id)}
+              contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+              columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefetching}
+                  onRefresh={refetch}
+                  tintColor="#0068A0"
+                  colors={['#0068A0']}
+                />
+              }
+              ListHeaderComponent={
                 <Text className="mb-3 text-xs font-semibold text-taca-text-muted">
                   Tìm thấy {searchResult?.total ?? products.length} sản phẩm
                   {submittedQuery ? ` cho "${submittedQuery}"` : ''}
                 </Text>
-
-                <View className="flex-row flex-wrap justify-between gap-y-3">
-                  {products.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      isLiked={isLiked(product.id)}
-                      onPress={(p) => router.push(`/product/${p.id}`)}
-                      onToggleWishlist={toggleWishlist}
-                    />
-                  ))}
-                </View>
-
-                {hasMore ? (
-                  <View className="mt-4">
+              }
+              renderItem={({ item: product }) => (
+                <ProductCard
+                  product={product}
+                  isLiked={isLiked(product.id)}
+                  onPress={(p) => router.push(`/product/${p.id}`)}
+                  onToggleWishlist={toggleWishlist}
+                />
+              )}
+              ListFooterComponent={
+                hasMore ? (
+                  <View className="mt-2">
                     <Button
                       title={
                         isFetchingNextPage
@@ -663,10 +670,10 @@ export default function SearchScreen() {
                       onPress={loadMore}
                     />
                   </View>
-                ) : null}
-              </View>
-            )}
-          </ScrollView>
+                ) : null
+              }
+            />
+          )}
         </View>
       )}
 

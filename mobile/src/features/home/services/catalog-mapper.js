@@ -122,6 +122,9 @@ export const buildSearchQueryParams = (params = {}) => {
   if (params.page !== undefined) {
     const maxAllowedPage = Math.max(1, Math.floor(10000 / safeSize));
     query.page = Math.max(1, Math.min(maxAllowedPage, Math.trunc(Number(params.page) || 1)));
+    if (query.page > 1 && params.include_facets === undefined) {
+      query.include_facets = false;
+    }
   }
   return query;
 };

@@ -91,11 +91,20 @@ export function useAdminFinance({ showNotice, setNotice }) {
     [fromDate, toDate, getPresetRange]
   );
 
+  const reconAbortRef = useRef(null);
+  const reconPageRef = useRef(reconPage);
+  const hasInitialLoadedRef = useRef(false);
+
+  useEffect(() => {
+    reconPageRef.current = reconPage;
+  }, [reconPage]);
+
   const loadData = useCallback(
     async (customParams = null) => {
       loadAbortRef.current?.abort();
       const controller = new AbortController();
       loadAbortRef.current = controller;
+      const currentReconPage = reconPageRef.current;
 
       try {
         setLoadingSummary(true);
@@ -104,7 +113,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
         const [sumRes, reconRes, setRes] = await Promise.allSettled([
           adminFinanceApi.getFinanceSummary(summaryParams, { signal: controller.signal }),
           adminFinanceApi.getPaymentReconciliation(
-            { page: reconPage, size: 20 },
+            { page: currentReconPage, size: 20 },
             { signal: controller.signal }
           ),
           adminFinanceApi.getSettlements(undefined, { signal: controller.signal }),
@@ -115,7 +124,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
           sumRes,
           reconRes,
           setRes,
-          reconPage,
+          reconPage: currentReconPage,
         });
         if (evaluated.summary !== undefined) {
           setSummary(evaluated.summary);
@@ -130,6 +139,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
           setSettlements(evaluated.settlements);
         }
 
+        hasInitialLoadedRef.current = true;
         setLoadStatus(evaluated.status);
         setLoadError(evaluated.errorMessage);
       } catch (err) {
@@ -143,8 +153,33 @@ export function useAdminFinance({ showNotice, setNotice }) {
         }
       }
     },
-    [fromDate, toDate, reconPage]
+    [fromDate, toDate]
   );
+
+  useEffect(() => {
+    if (!hasInitialLoadedRef.current) return undefined;
+    reconAbortRef.current?.abort();
+    const controller = new AbortController();
+    reconAbortRef.current = controller;
+
+    adminFinanceApi
+      .getPaymentReconciliation({ page: reconPage, size: 20 }, { signal: controller.signal })
+      .then((res) => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const meta = res?.meta || {};
+        setReconciliation(rows);
+        setReconMeta({
+          page: Number(meta.page ?? reconPage) || 1,
+          size: Number(meta.size ?? 20) || 20,
+          total: Number(meta.total ?? rows.length) || 0,
+          total_pages: Number(meta.total_pages ?? 1) || 1,
+        });
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [reconPage]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

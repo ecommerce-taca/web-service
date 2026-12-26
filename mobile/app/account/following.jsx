@@ -3,9 +3,9 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   Alert,
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -130,8 +130,10 @@ export default function FollowingShopsScreen() {
           onAction={() => router.replace('/(tabs)')}
         />
       ) : (
-        <ScrollView
+        <FlatList
           className="flex-1"
+          data={shops}
+          keyExtractor={(shop) => String(shop.id)}
           contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl
@@ -141,12 +143,8 @@ export default function FollowingShopsScreen() {
               colors={['#0068A0']}
             />
           }
-        >
-          {shops.map((shop) => (
-            <View
-              key={shop.id}
-              className="rounded-card border border-taca-border bg-white p-4"
-            >
+          renderItem={({ item: shop }) => (
+            <View className="rounded-card border border-taca-border bg-white p-4">
               <Pressable
                 onPress={() => router.push(`/shop/${shop.id}`)}
                 className="flex-row items-center gap-3"
@@ -223,8 +221,8 @@ export default function FollowingShopsScreen() {
                 </View>
               </View>
             </View>
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
     </SafeAreaView>
   );

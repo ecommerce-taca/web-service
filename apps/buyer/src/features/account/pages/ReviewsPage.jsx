@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { Star, Pencil, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import {
   reviewApi,
@@ -447,8 +447,18 @@ const ReviewsPage = () => {
               );
             })
           ) : (
-            <div className="text-center py-12 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">
-              {activeTab === 'pending' ? 'Không có đơn hàng nào chờ đánh giá' : 'Bạn chưa có đánh giá nào'}
+            <div className="text-center py-12 px-4 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200 space-y-3">
+              <p className="m-0 text-sm font-medium">
+                {activeTab === 'pending'
+                  ? 'Không có đơn hàng nào chờ đánh giá'
+                  : 'Bạn chưa có đánh giá nào'}
+              </p>
+              <Link
+                to={activeTab === 'pending' ? '/account/orders' : '/'}
+                className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-taca-primary hover:bg-taca-primary-hover text-white text-xs font-bold no-underline transition-colors"
+              >
+                {activeTab === 'pending' ? 'Xem đơn hàng của tôi' : 'Khám phá sản phẩm'}
+              </Link>
             </div>
           )}
         </div>

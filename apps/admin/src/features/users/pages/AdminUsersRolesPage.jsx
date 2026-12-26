@@ -657,9 +657,6 @@ export default function AdminUsersRolesPage() {
         <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-[12px] text-slate-500">
           <span>
             Tổng: <strong>{(meta.total || 0).toLocaleString('vi-VN')}</strong> người dùng
-            <span className="ml-2 text-[11px] text-slate-400">
-              (Lọc theo vai trò toàn hệ thống &amp; sắp xếp chờ Backend bổ sung query params.)
-            </span>
           </span>
           <div className="flex items-center gap-2">
             <button

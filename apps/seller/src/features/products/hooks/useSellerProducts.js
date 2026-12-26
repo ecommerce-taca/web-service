@@ -20,62 +20,70 @@ export function useSellerProducts({ onAuthRequired }) {
   const [activeTab, setActiveTab] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Tách tải tổng hợp tồn kho độc lập với phân trang/tìm kiếm sản phẩm để tránh over-fetch 5 trang/lần (PERF-04)
+  const loadInventorySummary = useCallback(async (signal) => {
+    try {
+      const firstPage = await getSellerInventory({ page: 1, size: 100 }, { signal });
+      if (signal?.aborted) return;
+      const firstPageItems = Array.isArray(firstPage?.data) ? firstPage.data : [];
+      const mergedInventory = [...firstPageItems];
+      const invTotalPages = Math.min(5, Number(firstPage?.meta?.total_pages || 1));
+      if (invTotalPages > 1) {
+        const extraPages = await Promise.allSettled(
+          Array.from({ length: invTotalPages - 1 }, (_, idx) =>
+            getSellerInventory({ page: idx + 2, size: 100 }, { signal })
+          )
+        );
+        if (signal?.aborted) return;
+        extraPages.forEach((pRes) => {
+          if (pRes.status === 'fulfilled' && Array.isArray(pRes.value?.data)) {
+            mergedInventory.push(...pRes.value.data);
+          }
+        });
+      }
+      setInventoryByProduct(aggregateInventoryByProduct(mergedInventory));
+    } catch {
+      // Giữ snapshot tồn kho hiện có nếu inventory tạm thời lỗi
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      loadInventorySummary(controller.signal);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadInventorySummary]);
+
   // Fetch danh sách sản phẩm qua service (hỗ trợ Dual-Mode mock/live kèm AbortController)
   const loadProducts = useCallback(async (signal) => {
     try {
       setLoading(true);
       setError(null);
       setIsAuthError(false);
-      const [productsResult, inventoryResult] = await Promise.allSettled([
-        sellerProductApi.getProducts({
-          status: activeTab,
-          q: searchQuery.trim(),
-          sort,
-          page,
-          size,
-          signal
-        }),
-        getSellerInventory({ page: 1, size: 100 }, { signal }),
-      ]);
+      const res = await sellerProductApi.getProducts({
+        status: activeTab,
+        q: searchQuery.trim(),
+        sort,
+        page,
+        size,
+        signal,
+      });
 
-      if (productsResult.status === 'rejected') {
-        throw productsResult.reason;
-      }
-
-      const res = productsResult.value;
       const dataItems = Array.isArray(res?.data)
         ? res.data
         : (res?.data?.items || res?.data?.data || []);
       const resMeta = res?.meta || res?.data || {};
       const total = Number(resMeta.total ?? dataItems.length) || 0;
       const totalPages = Math.max(1, Number(resMeta.total_pages) || Math.ceil(total / size) || 1);
-      let mergedInventory = [];
-      if (inventoryResult.status === 'fulfilled') {
-        const firstPageItems = Array.isArray(inventoryResult.value?.data)
-          ? inventoryResult.value.data
-          : [];
-        mergedInventory = [...firstPageItems];
-        const invTotalPages = Math.min(5, Number(inventoryResult.value?.meta?.total_pages || 1));
-        if (invTotalPages > 1) {
-          const extraPages = await Promise.allSettled(
-            Array.from({ length: invTotalPages - 1 }, (_, idx) =>
-              getSellerInventory({ page: idx + 2, size: 100 }, { signal })
-            )
-          );
-          extraPages.forEach((pRes) => {
-            if (pRes.status === 'fulfilled' && Array.isArray(pRes.value?.data)) {
-              mergedInventory.push(...pRes.value.data);
-            }
-          });
-        }
-      }
 
       setItems(dataItems);
-      setInventoryByProduct(aggregateInventoryByProduct(mergedInventory));
       setMeta({ page: Number(resMeta.page) || page, size: Number(resMeta.size) || size, total, total_pages: totalPages });
     } catch (err) {
       if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
-      console.error('Lỗi khi tải danh sách sản phẩm người bán:', err);
       if (err?.response?.status === 401) {
         setIsAuthError(true);
         setError('Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập tài khoản Người bán để tiếp tục.');

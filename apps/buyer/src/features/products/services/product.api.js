@@ -99,6 +99,7 @@ export const productApi = {
       sort: SEARCH_SORT_MAP[params.sort] || (q ? 'relevance' : 'newest'),
       page: safePage,
       size: safeSize,
+      ...(safePage > 1 ? { include_facets: false } : {}),
     };
     if (params.attributes && typeof params.attributes === 'object') {
       Object.entries(params.attributes).forEach(([attrKey, attrVal]) => {

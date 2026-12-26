@@ -140,7 +140,7 @@ test('[NTF-P1-02..07] Notification P1 deep-links (all 6 ReferenceTypes), Seller 
   // Seller Web, Admin Web, Mobile
   assert.equal(
     resolveNotificationTarget({ reference: { type: 'CONVERSATION', id: 'cv-1' } }, { portal: 'seller', basePath: '/seller' }),
-    '/seller/messages'
+    '/seller/messages?conversationId=cv-1'
   );
   assert.equal(
     resolveNotificationTarget({ reference: { type: 'REVIEW', id: 'rev-1' } }, { portal: 'admin', basePath: '/admin' }),
