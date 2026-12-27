@@ -320,7 +320,7 @@ export const completeKycDocument = async ({
   return res?.data ?? res;
 };
 
-const isValidHttpStorageUrl = (rawUrl) => {
+const isValidHttpUploadUrl = (rawUrl) => {
   try {
     const { protocol } = new URL(rawUrl);
     return protocol === 'http:' || protocol === 'https:';
@@ -336,31 +336,6 @@ const isMockStorageUrl = (rawUrl) => {
   } catch {
     return false;
   }
-};
-
-const isExpiredTimestamp = (rawExpiresAt) => {
-  if (!rawExpiresAt) return false;
-  const parsed = Date.parse(rawExpiresAt);
-  if (Number.isNaN(parsed)) return false;
-  return parsed <= Date.now();
-};
-
-const buildUploadHeaders = (requiredHeaders, fallbackContentType) => {
-  const headers = {};
-  if (requiredHeaders && typeof requiredHeaders === 'object') {
-    for (const [key, value] of Object.entries(requiredHeaders)) {
-      if (value !== undefined && value !== null && String(value).trim() !== '') {
-        headers[key] = String(value);
-      }
-    }
-  }
-  const hasContentType = Object.keys(headers).some(
-    (key) => key.toLowerCase() === 'content-type'
-  );
-  if (!hasContentType && fallbackContentType) {
-    headers['Content-Type'] = fallbackContentType;
-  }
-  return headers;
 };
 
 /**
@@ -383,31 +358,22 @@ export const uploadKycDocumentFile = async (file, documentType) => {
     sha256,
   });
 
-  const documentId = presign?.document_id;
-  const objectKey = isMockMode()
-    ? (presign?.object_key || presign?.s3_key)
-    : presign?.object_key;
-
-  if (!documentId || !objectKey) {
-    throw new Error('Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.');
-  }
-
   if (!isMockMode()) {
     const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
     if (!uploadUrl) {
       throw new Error('Không nhận được đường dẫn tải tệp hợp lệ từ máy chủ.');
     }
-    if (!isValidHttpStorageUrl(uploadUrl)) {
+    if (!isValidHttpUploadUrl(uploadUrl)) {
       throw new Error('Đường dẫn tải tệp lên kho lưu trữ không hợp lệ.');
     }
     if (isMockStorageUrl(uploadUrl)) {
       throw new Error('Kho lưu trữ tài liệu chưa được cấu hình ở môi trường hiện tại.');
     }
-    if (isExpiredTimestamp(presign?.expires_at)) {
-      throw new Error('Đường dẫn tải tệp đã hết hạn. Vui lòng thử tải lại.');
-    }
 
-    const uploadHeaders = buildUploadHeaders(presign?.required_headers, contentType);
+    const uploadHeaders = {
+      'Content-Type': contentType,
+      ...(presign.required_headers || {}),
+    };
     const s3Res = await fetch(uploadUrl, {
       method: 'PUT',
       body: file,

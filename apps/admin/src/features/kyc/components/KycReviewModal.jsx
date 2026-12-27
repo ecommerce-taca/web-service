@@ -7,35 +7,23 @@ import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
-const getDocumentAccessState = (doc) => {
-  if (String(doc?.status || '').toUpperCase() === 'UPLOADING') {
-    return 'uploading';
-  }
-  const rawUrl = typeof doc?.download_url === 'string' ? doc.download_url.trim() : '';
-  if (!rawUrl) {
-    return 'unavailable';
-  }
+const isUnavailableDownloadUrl = (rawUrl) => {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return true;
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return 'unavailable';
+      return true;
     }
     if (!isMockMode()) {
       const host = parsed.hostname.toLowerCase();
       if (host === 'storage.example' || host.endsWith('.storage.example')) {
-        return 'unavailable';
+        return true;
       }
     }
+    return false;
   } catch {
-    return 'unavailable';
+    return true;
   }
-  if (doc?.download_expires_at) {
-    const expiresMs = Date.parse(doc.download_expires_at);
-    if (!Number.isNaN(expiresMs) && expiresMs <= Date.now()) {
-      return 'expired';
-    }
-  }
-  return 'ready';
 };
 
 const QUICK_REASONS = [
@@ -342,11 +330,12 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             )}
           </div>
 
-          {/* Documents Section matching Penpot */}
+                    {/* Documents Section */}
           <div>
             <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mb-3">
               TÀI LIỆU
             </div>
+
             <div className="space-y-2">
               {effectiveItem.documents && effectiveItem.documents.length > 0 ? (
                 effectiveItem.documents.map((doc) => {
@@ -360,10 +349,17 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                     >
                       <div className="flex items-center gap-2.5 truncate">
                         {isReady ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                          <CheckCircle2
+                            className="w-4 h-4 text-emerald-600 shrink-0"
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                          <AlertTriangle
+                            className="w-4 h-4 text-amber-600 shrink-0"
+                            aria-hidden="true"
+                          />
                         )}
+
                         <span className="font-semibold text-slate-800 truncate">
                           {doc.original_file_name ||
                             doc.title ||
@@ -372,12 +368,13 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                             'Tài liệu pháp lý'}
                         </span>
                       </div>
+
                       {accessState === 'ready' ? (
                         <a
                           href={doc.download_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0"
                         >
                           Xem
                         </a>
@@ -389,13 +386,17 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                           >
                             Liên kết hết hạn
                           </span>
+
                           <button
                             type="button"
                             disabled={loadingDetail}
                             onClick={handleRefreshDetail}
                             className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
-                            <RefreshCw className={`w-3 h-3 ${loadingDetail ? 'animate-spin' : ''}`} aria-hidden="true" />
+                            <RefreshCw
+                              className={`w-3 h-3 ${loadingDetail ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
                             <span>Làm mới</span>
                           </button>
                         </div>
@@ -418,12 +419,12 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                   );
                 })
               ) : (
-                <div className="text-slate-400 italic text-[12px]">Không có tài liệu đính kèm.</div>
+                <div className="text-slate-400 italic text-[12px]">
+                  Không có tài liệu đính kèm.
+                </div>
               )}
             </div>
           </div>
-
-          {/* Risk Signal Banner matching Penpot */}
           {effectiveItem.risk_signal && (
             <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl flex items-start gap-2.5 text-amber-900 text-[12px] leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
