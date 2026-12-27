@@ -3,6 +3,11 @@ import { calculateFileSha256 } from '../../../../shared/utils/file-hash';
 
 export { calculateFileSha256 };
 import { toBackendPhone } from '../../../../shared/utils/phone';
+import {
+  buildOnboardingProfilePayload,
+  isValidTaxCode,
+  maskTaxCode,
+} from '../features/onboarding/utils/taxCode';
 
 import {
   getCurrentUser,
@@ -97,16 +102,24 @@ export const getOnboardingProgress = async () => {
 // 3. PUT /seller/onboarding/profile (§2.21)
 // ==========================================
 export const updateOnboardingProfile = async ({ name, business_name, tax_code, description, logo_object_key }) => {
+  const payload = buildOnboardingProfilePayload({
+    name,
+    business_name,
+    tax_code,
+    description,
+    logo_object_key,
+  });
+
   if (isMockMode()) {
     await new Promise((r) => setTimeout(r, 350));
     const shop = getStoredShop();
-    const cleanTax = String(tax_code || '').replace(/\D/g, '');
+    const validTax = isValidTaxCode(payload.tax_code) ? payload.tax_code : '';
     const updated = {
       ...shop,
       name: name?.trim() || shop.name,
       business_name: business_name?.trim() || shop.business_name,
-      tax_code: cleanTax || shop.tax_code,
-      tax_code_masked: cleanTax.length >= 6 ? `${cleanTax.slice(0, 3)}***${cleanTax.slice(-2)}` : shop.tax_code_masked,
+      tax_code: validTax || shop.tax_code,
+      tax_code_masked: validTax ? maskTaxCode(validTax) : shop.tax_code_masked,
       description: description ?? shop.description,
       updated_at: new Date().toISOString(),
     };
@@ -127,18 +140,11 @@ export const updateOnboardingProfile = async ({ name, business_name, tax_code, d
       step: 'PROFILE',
       completed: true,
       onboarding_status: 'IN_PROGRESS',
+      tax_code_masked: updated.tax_code_masked,
     };
   }
 
-  const cleanTax = String(tax_code || '').replace(/\D/g, '');
-
-  const res = await apiClient.put('/seller/onboarding/profile', {
-    name,
-    business_name,
-    tax_code: cleanTax || tax_code,
-    description,
-    logo_object_key,
-  });
+  const res = await apiClient.put('/seller/onboarding/profile', payload);
   return res?.data ?? res;
 };
 

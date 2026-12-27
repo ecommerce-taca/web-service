@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { productApi } from '../../products/services/product.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import PriceRangeFilter from './PriceRangeFilter';
 
 const CATEGORY_ICON_MAP = {
   all: Layers,
@@ -47,20 +48,16 @@ const DEFAULT_CATEGORIES = [
 
 const BRANDS = ['Apple', 'Samsung', 'Sony', 'Xiaomi', 'Logitech', 'Anker', 'Lock&Lock'];
 
-const PRICE_RANGES = [
-  { id: 'all', label: 'Tất cả mức giá' },
-  { id: 'under-5m', label: 'Dưới 5 triệu' },
-  { id: '5m-15m', label: '5 - 15 triệu' },
-  { id: 'over-15m', label: 'Trên 15 triệu' },
-];
-
 const FilterSidebar = ({
   selectedCategory = 'all',
   onCategoryChange,
   selectedBrand = '',
   onBrandChange,
-  selectedPriceRange = 'all',
-  onPriceRangeChange,
+  minPrice,
+  maxPrice,
+  priceBounds = null,
+  priceBoundsLoading = false,
+  onPriceRangeApply,
   isOfficialOnly = false,
   onOfficialChange,
   minRating = 0,
@@ -162,7 +159,8 @@ const FilterSidebar = ({
   const hasActiveFilters = Boolean(
     (selectedCategory && selectedCategory !== 'all') ||
     selectedBrand ||
-    (selectedPriceRange && selectedPriceRange !== 'all') ||
+    minPrice !== undefined ||
+    maxPrice !== undefined ||
     hasSelectedAttributes ||
     (showUnsupportedSearchFilters && isOfficialOnly) ||
     (showUnsupportedSearchFilters && Number(minRating) > 0)
@@ -260,39 +258,13 @@ const FilterSidebar = ({
       <hr className="border-taca-border m-0" />
 
       {/* KHOẢNG GIÁ */}
-      <div className="flex flex-col gap-2.5">
-        <h4 className="text-[12px] font-extrabold text-taca-text-main m-0 uppercase tracking-wider">
-          KHOẢNG GIÁ
-        </h4>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-1 gap-1.5">
-          {PRICE_RANGES.map(range => {
-            const checked = selectedPriceRange === range.id;
-            return (
-              <label
-                key={range.id}
-                onClick={(e) => {
-                  if (checked && range.id !== 'all') {
-                    e.preventDefault();
-                    onPriceRangeChange && onPriceRangeChange('all');
-                  }
-                }}
-                className={`flex items-center gap-2 p-2 rounded-[8px] cursor-pointer transition-colors select-none border ${
-                  checked ? 'bg-taca-primary/5 border-taca-primary/30 text-taca-primary font-bold' : 'border-transparent hover:bg-taca-surface text-taca-text-main'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`priceRange-${instanceId}`}
-                  checked={checked}
-                  onChange={() => onPriceRangeChange && onPriceRangeChange(range.id)}
-                  className="w-4 h-4 text-taca-primary border-taca-border focus:ring-taca-primary cursor-pointer accent-taca-primary"
-                />
-                <span className="text-[12px]">{range.label}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
+      <PriceRangeFilter
+        minPrice={minPrice}
+        maxPrice={maxPrice}
+        bounds={priceBounds}
+        isLoading={priceBoundsLoading}
+        onApply={onPriceRangeApply}
+      />
 
       {showUnsupportedSearchFilters && (
         <>
@@ -423,8 +395,16 @@ FilterSidebar.propTypes = {
   onCategoryChange: PropTypes.func,
   selectedBrand: PropTypes.string,
   onBrandChange: PropTypes.func,
-  selectedPriceRange: PropTypes.string,
-  onPriceRangeChange: PropTypes.func,
+  minPrice: PropTypes.number,
+  maxPrice: PropTypes.number,
+  priceBounds: PropTypes.shape({
+    min: PropTypes.number.isRequired,
+    max: PropTypes.number.isRequired,
+    step: PropTypes.number.isRequired,
+    source: PropTypes.string,
+  }),
+  priceBoundsLoading: PropTypes.bool,
+  onPriceRangeApply: PropTypes.func,
   isOfficialOnly: PropTypes.bool,
   onOfficialChange: PropTypes.func,
   minRating: PropTypes.number,

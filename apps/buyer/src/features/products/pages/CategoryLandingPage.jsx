@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Flame,
@@ -22,7 +22,13 @@ import {
 } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
 import FilterSidebar from '../../search/components/FilterSidebar';
-import { productApi } from '../services/product.api';
+import {
+  computeDataPriceBounds,
+  formatPriceFilterLabel,
+  normalizePriceRange,
+  resolveEffectivePriceBounds,
+} from '../../search/utils/priceRange';
+import { productApi, PRODUCTS_CATALOG } from '../services/product.api';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
@@ -41,18 +47,6 @@ const findCategoryInTree = (nodes, slugOrId) => {
     }
   }
   return null;
-};
-
-const PRICE_MAP = {
-  'under-5m': { minPrice: 0, maxPrice: 5000000 },
-  '5m-15m': { minPrice: 5000000, maxPrice: 15000000 },
-  'over-15m': { minPrice: 15000000, maxPrice: undefined },
-};
-
-const PRICE_LABELS = {
-  'under-5m': 'Dưới 5 triệu',
-  '5m-15m': '5 – 15 triệu',
-  'over-15m': 'Trên 15 triệu',
 };
 
 const USE_CASES = [
@@ -110,20 +104,28 @@ const CategoryLandingPage = () => {
   const navigate = useNavigate();
 
   const brand = searchParams.get('brand') || '';
-  const priceRange = searchParams.get('priceRange') || 'all';
+  const { minPrice, maxPrice } = normalizePriceRange(
+    searchParams.get('minPrice'),
+    searchParams.get('maxPrice')
+  );
+  const hasPriceFilter = minPrice !== undefined || maxPrice !== undefined;
+  const priceDisplayLabel = formatPriceFilterLabel(minPrice, maxPrice);
   const isOfficial = searchParams.get('official') === 'true';
   const minRating = Number(searchParams.get('rating')) || 0;
   const parsedPage = Number(searchParams.get('page'));
   const currentPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.trunc(parsedPage) : 1;
 
   const [products, setProducts] = useState([]);
+  const [facets, setFacets] = useState(null);
   const [totalProducts, setTotalProducts] = useState(0);
   const [categoryInfo, setCategoryInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [activeChip, setActiveChip] = useState(() => (isMockMode() ? 'popular' : 'newest'));
+  const [baselinePriceState, setBaselinePriceState] = useState({ key: '', bounds: null });
   const resolvedCategoryRef = useRef({ target: null, id: null, info: null });
+  const priceContextKey = `${categorySlug || ''}|${subCategorySlug || ''}|${brand}|${isOfficial}|${minRating}`;
 
   const updateParam = (key, value) => {
     setSearchParams(prev => {
@@ -136,6 +138,27 @@ const CategoryLandingPage = () => {
       if (key !== 'page') {
         next.delete('page');
       }
+      return next;
+    });
+  };
+
+  const updatePriceRange = ({ minPrice: nextMin, maxPrice: nextMax } = {}) => {
+    const normalized = normalizePriceRange(nextMin, nextMax);
+    const dropZeroMin = normalized.minPrice === 0 && normalized.maxPrice === undefined;
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.delete('priceRange');
+      if (normalized.minPrice === undefined || dropZeroMin) {
+        next.delete('minPrice');
+      } else {
+        next.set('minPrice', String(normalized.minPrice));
+      }
+      if (normalized.maxPrice === undefined) {
+        next.delete('maxPrice');
+      } else {
+        next.set('maxPrice', String(normalized.maxPrice));
+      }
+      next.delete('page');
       return next;
     });
   };
@@ -213,7 +236,6 @@ const CategoryLandingPage = () => {
       if (signal.aborted) return;
       setCategoryInfo(resolvedCatObj);
 
-      const priceBounds = PRICE_MAP[priceRange] || {};
       const mockActive = isMockMode();
       const validLiveCategoryId =
         resolvedCatId !== 'all' && UUID_REGEX.test(String(resolvedCatId)) ? String(resolvedCatId) : undefined;
@@ -224,8 +246,8 @@ const CategoryLandingPage = () => {
               {
                 category: validLiveCategoryId,
                 brand: brand || undefined,
-                minPrice: priceBounds.minPrice,
-                maxPrice: priceBounds.maxPrice,
+                minPrice,
+                maxPrice,
                 sort: activeChip,
                 page: currentPage,
                 size: 16,
@@ -237,8 +259,8 @@ const CategoryLandingPage = () => {
                 category_id: validLiveCategoryId,
                 category: mockActive && resolvedCatId !== 'all' ? resolvedCatId : undefined,
                 brand: brand || undefined,
-                minPrice: priceBounds.minPrice,
-                maxPrice: priceBounds.maxPrice,
+                minPrice,
+                maxPrice,
                 isOfficial: mockActive ? isOfficial || undefined : undefined,
                 rating: mockActive ? minRating || undefined : undefined,
                 sort: activeChip,
@@ -249,14 +271,35 @@ const CategoryLandingPage = () => {
             );
         if (signal.aborted) return;
         const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const normalizedList = useSearchService ? rawList : normalizeProductList(rawList);
+        const nextFacets = res?.meta?.facets || null;
         const total = Number(res?.meta?.total ?? res?.data?.total ?? rawList.length);
         setTotalProducts(Number.isFinite(total) ? total : rawList.length);
-        setProducts(useSearchService ? rawList : normalizeProductList(rawList));
+        setProducts(normalizedList);
+        setFacets(nextFacets);
+
+        const nextDataBounds = computeDataPriceBounds({
+          facets: nextFacets,
+          products: normalizedList,
+          fallbackProducts: mockActive && !hasPriceFilter ? PRODUCTS_CATALOG : [],
+        });
+        setBaselinePriceState((prev) => {
+          const sameContext = prev.key === priceContextKey;
+          if (sameContext && prev.bounds && (hasPriceFilter || currentPage > 1)) {
+            return prev;
+          }
+          if (!hasPriceFilter || !sameContext) {
+            return { key: priceContextKey, bounds: nextDataBounds };
+          }
+          return prev;
+        });
+
         setError(null);
         setLoading(false);
       } catch (err) {
         if (signal.aborted || isCancellation(err)) return;
         setProducts([]);
+        setFacets(null);
         setTotalProducts(0);
         setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm trong danh mục.'));
         setLoading(false);
@@ -268,7 +311,7 @@ const CategoryLandingPage = () => {
     return () => {
       controller.abort();
     };
-  }, [categorySlug, subCategorySlug, brand, priceRange, isOfficial, minRating, activeChip, currentPage, retryCount]);
+  }, [categorySlug, subCategorySlug, brand, minPrice, maxPrice, hasPriceFilter, isOfficial, minRating, activeChip, currentPage, retryCount, priceContextKey]);
   
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -283,6 +326,30 @@ const CategoryLandingPage = () => {
   }, [isMobileFilterOpen]);
 
   const isMock = isMockMode();
+  const latestDataBounds = useMemo(
+    () =>
+      computeDataPriceBounds({
+        facets,
+        products,
+        fallbackProducts: isMock && !hasPriceFilter ? PRODUCTS_CATALOG : [],
+      }),
+    [facets, products, isMock, hasPriceFilter]
+  );
+
+  const effectivePriceBounds = useMemo(
+    () =>
+      resolveEffectivePriceBounds({
+        baselineBounds: baselinePriceState.key === priceContextKey ? baselinePriceState.bounds : null,
+        dataBounds: latestDataBounds,
+        selectedMin: minPrice,
+        selectedMax: maxPrice,
+      }),
+    [baselinePriceState, priceContextKey, latestDataBounds, minPrice, maxPrice]
+  );
+
+  const priceBoundsLoading =
+    loading && !(baselinePriceState.key === priceContextKey && baselinePriceState.bounds);
+
   const filteredProducts = isMock
     ? products.filter((product) => {
         if (brand && String(product.brand || '').toLowerCase() !== brand.toLowerCase()) {
@@ -323,8 +390,11 @@ const CategoryLandingPage = () => {
             onCategoryChange={handleCategoryChange}
             selectedBrand={brand}
             onBrandChange={(val) => updateParam('brand', val)}
-            selectedPriceRange={priceRange}
-            onPriceRangeChange={(val) => updateParam('priceRange', val)}
+            minPrice={minPrice}
+            maxPrice={maxPrice}
+            priceBounds={effectivePriceBounds}
+            priceBoundsLoading={priceBoundsLoading}
+            onPriceRangeApply={updatePriceRange}
             isOfficialOnly={isOfficial}
             onOfficialChange={(val) => updateParam('official', val)}
             minRating={minRating}
@@ -459,7 +529,7 @@ const CategoryLandingPage = () => {
             </div>
 
             {/* Active Filters Badges */}
-            {(brand || priceRange !== 'all' || isOfficial || minRating > 0) && (
+            {(brand || hasPriceFilter || isOfficial || minRating > 0) && (
               <div className="flex flex-wrap items-center gap-2 p-3 bg-white rounded-control border border-taca-border shadow-brand">
                 <span className="text-[12px] font-bold text-taca-text-muted">Đang lọc:</span>
                 {brand && (
@@ -470,10 +540,15 @@ const CategoryLandingPage = () => {
                     </button>
                   </span>
                 )}
-                {priceRange !== 'all' && (
+                {hasPriceFilter && priceDisplayLabel && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full shadow-2xs">
-                    <span>Giá: {PRICE_LABELS[priceRange] || priceRange}</span>
-                    <button type="button" aria-label="Bỏ lọc khoảng giá" onClick={() => updateParam('priceRange', 'all')} className="hover:text-rose-600 cursor-pointer flex items-center bg-transparent border-none p-0">
+                    <span>Giá: {priceDisplayLabel}</span>
+                    <button
+                      type="button"
+                      aria-label="Bỏ lọc khoảng giá"
+                      onClick={() => updatePriceRange({ minPrice: undefined, maxPrice: undefined })}
+                      className="hover:text-rose-600 cursor-pointer flex items-center bg-transparent border-none p-0"
+                    >
                       <X className="w-3 h-3" />
                     </button>
                   </span>
@@ -585,7 +660,7 @@ const CategoryLandingPage = () => {
                   Chưa có sản phẩm nào phù hợp trong danh mục này.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
-                  {(brand || priceRange !== 'all' || isOfficial || minRating > 0) && (
+                  {(brand || hasPriceFilter || isOfficial || minRating > 0) && (
                     <button
                       type="button"
                       onClick={handleResetFilters}
@@ -712,8 +787,11 @@ const CategoryLandingPage = () => {
                 }}
                 selectedBrand={brand}
                 onBrandChange={(val) => updateParam('brand', val)}
-                selectedPriceRange={priceRange}
-                onPriceRangeChange={(val) => updateParam('priceRange', val)}
+                minPrice={minPrice}
+                maxPrice={maxPrice}
+                priceBounds={effectivePriceBounds}
+                priceBoundsLoading={priceBoundsLoading}
+                onPriceRangeApply={updatePriceRange}
                 isOfficialOnly={isOfficial}
                 onOfficialChange={(val) => updateParam('official', val)}
                 minRating={minRating}

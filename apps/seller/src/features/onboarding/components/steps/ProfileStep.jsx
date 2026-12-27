@@ -1,11 +1,31 @@
+import { useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Pencil, X } from 'lucide-react';
 import { Button } from '@taca/ui-components';
+import { sanitizeTaxCodeInput } from '../../utils/taxCode';
 
 /**
  * Step 1: Thông tin hồ sơ gian hàng (Tên, Tên công ty, MST, Mô tả)
  */
-export default function ProfileStep({ profileForm, setProfileForm, onSaveProfile, saving }) {
+export default function ProfileStep({
+  profileForm,
+  setProfileForm,
+  onSaveProfile,
+  saving,
+  isEditingTaxCode = false,
+  onStartEditTaxCode,
+  onCancelEditTaxCode,
+}) {
+  const taxInputRef = useRef(null);
+  const hasSavedTaxCode = Boolean(profileForm.tax_code_masked);
+  const showTaxInput = !hasSavedTaxCode || isEditingTaxCode;
+
+  useEffect(() => {
+    if (isEditingTaxCode && taxInputRef.current) {
+      taxInputRef.current.focus();
+    }
+  }, [isEditingTaxCode]);
+
   return (
     <form onSubmit={onSaveProfile} className="space-y-6 text-[13px] max-w-3xl">
       <div>
@@ -49,29 +69,86 @@ export default function ProfileStep({ profileForm, setProfileForm, onSaveProfile
         </div>
 
         <div className="sm:col-span-2">
-          <div className="flex items-center justify-between mb-1.5">
-            <label htmlFor="onb-tax-code" className="block text-[11px] font-bold text-slate-700 uppercase">
-              Mã số thuế doanh nghiệp (10–14 chữ số) <span className="text-rose-600">*</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label
+              htmlFor={showTaxInput ? 'onb-tax-code' : undefined}
+              className="block text-[11px] font-bold text-slate-700 uppercase"
+            >
+              Mã số thuế doanh nghiệp (10–14 chữ số){' '}
+              {showTaxInput && <span className="text-rose-600">*</span>}
             </label>
-            {profileForm.tax_code_masked && (
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                Đã ghi nhận: {profileForm.tax_code_masked}
+            {hasSavedTaxCode && (
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Đã ghi nhận: {profileForm.tax_code_masked}</span>
               </span>
             )}
           </div>
-          <input
-            id="onb-tax-code"
-            type="text"
-            required
-            value={profileForm.tax_code}
-            placeholder={profileForm.tax_code_masked || 'Nhập mã số thuế 10–14 chữ số'}
-            onChange={(e) => setProfileForm({ ...profileForm, tax_code: e.target.value.replace(/\D/g, '') })}
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
-          />
-          {profileForm.tax_code_masked && !profileForm.tax_code && (
-            <p className="text-[11px] text-slate-500 mt-1">
-              Hệ thống đã lưu mã số thuế <strong>{profileForm.tax_code_masked}</strong>. Vì lý do bảo mật, vui lòng nhập lại đầy đủ 10–14 chữ số khi cập nhật bước này.
-            </p>
+
+          {!showTaxInput ? (
+            <div className="space-y-1.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="font-mono font-semibold text-slate-800 tracking-wider truncate"
+                    aria-label={`Mã số thuế đã lưu ${profileForm.tax_code_masked}`}
+                  >
+                    {profileForm.tax_code_masked}
+                  </span>
+                </div>
+                {onStartEditTaxCode && (
+                  <button
+                    type="button"
+                    onClick={onStartEditTaxCode}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#4F46E5] hover:text-[#4338CA] hover:underline bg-transparent border-none p-0 cursor-pointer self-start sm:self-auto shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/30 rounded"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Thay đổi mã số thuế</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 m-0">
+                Mã số thuế đã được lưu trước đó. Bạn không cần nhập lại nếu không có thay đổi.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={taxInputRef}
+                  id="onb-tax-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={14}
+                  required
+                  value={profileForm.tax_code}
+                  placeholder="Nhập mã số thuế 10–14 chữ số"
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      tax_code: sanitizeTaxCodeInput(e.target.value),
+                    })
+                  }
+                  className="flex-1 min-w-0 px-3 py-2.5 border border-slate-300 rounded-lg font-mono focus:outline-none focus:border-[#4F46E5]"
+                />
+                {hasSavedTaxCode && onCancelEditTaxCode && (
+                  <button
+                    type="button"
+                    onClick={onCancelEditTaxCode}
+                    className="inline-flex items-center gap-1 px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-[12px] font-semibold cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/30"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Hủy</span>
+                  </button>
+                )}
+              </div>
+              {hasSavedTaxCode && (
+                <p className="text-[11px] text-slate-500 m-0">
+                  Nhập đầy đủ mã số thuế mới (10–14 chữ số) để thay thế <strong>{profileForm.tax_code_masked}</strong>, hoặc nhấn <strong>Hủy</strong> để giữ nguyên giá trị đã lưu.
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -111,4 +188,7 @@ ProfileStep.propTypes = {
   setProfileForm: PropTypes.func.isRequired,
   onSaveProfile: PropTypes.func.isRequired,
   saving: PropTypes.bool.isRequired,
+  isEditingTaxCode: PropTypes.bool,
+  onStartEditTaxCode: PropTypes.func,
+  onCancelEditTaxCode: PropTypes.func,
 };

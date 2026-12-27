@@ -17,8 +17,14 @@ import {
   getShopProfile,
   getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
-import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import {
+  isBackendTaxCodeRequiredError,
+  isProfileUnchanged,
+  isValidTaxCode,
+  maskTaxCode,
+  validateOnboardingTaxCode,
+} from '../utils/taxCode';
 
 import OnboardingStepper from '../components/OnboardingStepper';
 import OnboardingAlerts from '../components/OnboardingAlerts';
@@ -85,6 +91,8 @@ export default function OnboardingPage() {
     tax_code_masked: '',
     description: '',
   });
+  const [isEditingTaxCode, setIsEditingTaxCode] = useState(false);
+  const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(null);
 
   // Step 2: KYC Documents State (Chỉ hỗ trợ BUSINESS_REGISTRATION theo Backend §2.23-§2.25)
   const [kycDocs, setKycDocs] = useState([]);
@@ -152,18 +160,23 @@ export default function OnboardingPage() {
       if (shop.kyc_decision_reason || shop.reject_reason) {
         setRejectReason(shop.kyc_decision_reason || shop.reject_reason);
       }
-      const resolvedTaxCode = shop.tax_code || '';
+      const rawTaxCode = typeof shop.tax_code === 'string' ? shop.tax_code.trim() : '';
       const resolvedTaxMasked =
         shop.tax_code_masked ||
-        (resolvedTaxCode ? `${resolvedTaxCode.slice(0, 3)}*****${resolvedTaxCode.slice(-2)}` : '');
-
-      setProfileForm({
+        (isValidTaxCode(rawTaxCode) ? maskTaxCode(rawTaxCode) : '');
+      const initialProfile = {
         name: shop.name || '',
         business_name: shop.business_name || '',
-        tax_code: resolvedTaxCode,
-        tax_code_masked: resolvedTaxMasked,
         description: shop.description || '',
+      };
+
+      setProfileForm({
+        ...initialProfile,
+        tax_code: '',
+        tax_code_masked: resolvedTaxMasked,
       });
+      setSavedProfileSnapshot(initialProfile);
+      setIsEditingTaxCode(false);
 
       if (shop.warehouse_summary) {
         const ws = shop.warehouse_summary;
@@ -300,30 +313,67 @@ export default function OnboardingPage() {
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setErrorMessage('');
-    const cleanTax = String(profileForm.tax_code || '').replace(/\D/g, '');
-    if (cleanTax && (cleanTax.length < 10 || cleanTax.length > 14)) {
-      setErrorMessage('Mã số thuế doanh nghiệp phải gồm 10 đến 14 chữ số.');
-      return;
-    }
-    if (!cleanTax && (!isMockMode() || !profileForm.tax_code_masked)) {
-      setErrorMessage('Vui lòng nhập lại đầy đủ Mã số thuế (10–14 chữ số) để cập nhật hồ sơ.');
+    const validation = validateOnboardingTaxCode({
+      taxCode: profileForm.tax_code,
+      taxCodeMasked: profileForm.tax_code_masked,
+      isEditingTaxCode,
+    });
+    if (!validation.ok) {
+      setErrorMessage(validation.error);
       return;
     }
 
+    const hasSavedTaxCode = Boolean(profileForm.tax_code_masked);
+    const shouldSkipSave =
+      !validation.taxCodeToSend &&
+      hasSavedTaxCode &&
+      Boolean(stepStatuses.PROFILE) &&
+      isProfileUnchanged(profileForm, savedProfileSnapshot);
+
+    if (shouldSkipSave) {
+      notifySuccess('Giữ nguyên thông tin hồ sơ gian hàng đã lưu.');
+      setCurrentStep('KYC');
+      return;
+    }
+
+    const nextProfileSnapshot = {
+      name: profileForm.name.trim(),
+      business_name: profileForm.business_name.trim(),
+      description: profileForm.description,
+    };
+
     setSaving(true);
     try {
-      await updateOnboardingProfile({
-        name: profileForm.name.trim(),
-        business_name: profileForm.business_name.trim(),
-        tax_code: cleanTax || profileForm.tax_code,
-        description: profileForm.description,
-      });
+      const payload = {
+        ...nextProfileSnapshot,
+        ...(validation.taxCodeToSend ? { tax_code: validation.taxCodeToSend } : {}),
+      };
+      const res = await updateOnboardingProfile(payload);
+      const nextMasked =
+        res?.tax_code_masked ||
+        (validation.taxCodeToSend ? maskTaxCode(validation.taxCodeToSend) : profileForm.tax_code_masked);
+
+      setProfileForm((prev) => ({
+        ...prev,
+        ...nextProfileSnapshot,
+        tax_code: '',
+        tax_code_masked: nextMasked,
+      }));
+      setSavedProfileSnapshot(nextProfileSnapshot);
+      setIsEditingTaxCode(false);
       setStepStatuses((prev) => ({ ...prev, PROFILE: true }));
       notifySuccess('Đã lưu thông tin hồ sơ gian hàng.');
       setCurrentStep('KYC');
     } catch (err) {
       if (!isCancellation(err)) {
-        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));
+        if (!validation.taxCodeToSend && hasSavedTaxCode && isBackendTaxCodeRequiredError(err)) {
+          setIsEditingTaxCode(true);
+          setErrorMessage(
+            'Hệ thống backend hiện yêu cầu xác nhận lại đầy đủ Mã số thuế (10–14 chữ số) để cập nhật Bước 1. Vui lòng nhập mã số thuế của bạn.'
+          );
+        } else {
+          setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));
+        }
       }
     } finally {
       setSaving(false);
@@ -697,6 +747,17 @@ export default function OnboardingPage() {
               setProfileForm={setProfileForm}
               onSaveProfile={handleSaveProfile}
               saving={saving}
+              isEditingTaxCode={isEditingTaxCode}
+              onStartEditTaxCode={() => {
+                setErrorMessage('');
+                setProfileForm((prev) => ({ ...prev, tax_code: '' }));
+                setIsEditingTaxCode(true);
+              }}
+              onCancelEditTaxCode={() => {
+                setErrorMessage('');
+                setProfileForm((prev) => ({ ...prev, tax_code: '' }));
+                setIsEditingTaxCode(false);
+              }}
             />
           )}
 
