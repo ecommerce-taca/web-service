@@ -1,8 +1,9 @@
 import PropTypes from 'prop-types';
 import { useState, useEffect } from 'react';
-import { Star, AlertCircle } from 'lucide-react';
+import { Star, AlertCircle, Package } from 'lucide-react';
 import Modal from '../../../../../../shared/ui-components/src/components/Modal';
 import Button from '../../../../../../shared/ui-components/src/components/Button';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import {
   reviewApi,
   extractReviewErrorMessage,
@@ -15,12 +16,14 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, mode = 'create', onSucce
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [failedImgUrl, setFailedImgUrl] = useState(null);
 
   useEffect(() => {
     if (isOpen && reviewItem) {
       setRating(Number(reviewItem.rating) || 5);
       setContent(reviewItem.content || reviewItem.comment || '');
       setErrorMsg('');
+      setFailedImgUrl(null);
     }
   }, [isOpen, reviewItem]);
 
@@ -87,19 +90,28 @@ const ReviewFormModal = ({ isOpen, onClose, reviewItem, mode = 'create', onSucce
       size="md"
     >
       <div className="flex gap-4 p-4 bg-gray-50 rounded-lg mb-6">
-        <img
-          src={reviewItem.image || 'https://placehold.co/60'}
-          alt={reviewItem.name}
-          width={60}
-          height={60}
-          loading="lazy"
-          decoding="async"
-          onError={(e) => {
-            e.currentTarget.onerror = null;
-            e.currentTarget.style.display = 'none';
-          }}
-          className="w-[60px] h-[60px] rounded object-cover border border-gray-200"
-        />
+        {(() => {
+          const safeImg = sanitizeMediaUrl(reviewItem.image);
+          if (safeImg && failedImgUrl !== safeImg) {
+            return (
+              <img
+                src={safeImg}
+                alt={reviewItem.name}
+                width={60}
+                height={60}
+                loading="lazy"
+                decoding="async"
+                onError={() => setFailedImgUrl(safeImg)}
+                className="w-[60px] h-[60px] rounded object-cover border border-gray-200 shrink-0"
+              />
+            );
+          }
+          return (
+            <div className="w-[60px] h-[60px] rounded bg-slate-100 border border-gray-200 flex items-center justify-center text-slate-400 shrink-0">
+              <Package className="w-6 h-6" aria-hidden="true" />
+            </div>
+          );
+        })()}
         <div>
           <h4 className="text-[14px] font-semibold text-taca-text-main m-0 mb-1">{reviewItem.name}</h4>
           {reviewItem.variant && (

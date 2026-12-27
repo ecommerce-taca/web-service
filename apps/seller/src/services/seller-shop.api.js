@@ -320,48 +320,112 @@ export const completeKycDocument = async ({
   return res?.data ?? res;
 };
 
+const isValidHttpStorageUrl = (rawUrl) => {
+  try {
+    const { protocol } = new URL(rawUrl);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const isMockStorageUrl = (rawUrl) => {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase();
+    return hostname === 'storage.example' || hostname.endsWith('.storage.example');
+  } catch {
+    return false;
+  }
+};
+
+const isExpiredTimestamp = (rawExpiresAt) => {
+  if (!rawExpiresAt) return false;
+  const parsed = Date.parse(rawExpiresAt);
+  if (Number.isNaN(parsed)) return false;
+  return parsed <= Date.now();
+};
+
+const buildUploadHeaders = (requiredHeaders, fallbackContentType) => {
+  const headers = {};
+  if (requiredHeaders && typeof requiredHeaders === 'object') {
+    for (const [key, value] of Object.entries(requiredHeaders)) {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        headers[key] = String(value);
+      }
+    }
+  }
+  const hasContentType = Object.keys(headers).some(
+    (key) => key.toLowerCase() === 'content-type'
+  );
+  if (!hasContentType && fallbackContentType) {
+    headers['Content-Type'] = fallbackContentType;
+  }
+  return headers;
+};
+
 /**
- * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT S3/MinIO -> complete -> refresh danh sách.
+ * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT MinIO/S3 -> complete -> refresh danh sách.
  * Giữ UI page không gọi trực tiếp fetch().
  */
 export const uploadKycDocumentFile = async (file, documentType) => {
+  if (!file || typeof file.size !== 'number' || file.size < 1) {
+    throw new Error('Tệp tài liệu không hợp lệ hoặc đang rỗng. Vui lòng chọn tệp khác.');
+  }
+
   const contentType = normalizeKycContentType(file?.type, file?.name);
   const sha256 = await calculateFileSha256(file);
 
   const presign = await presignKycDocument({
     document_type: documentType,
     file_name: file.name,
-    filename: file.name,
     content_type: contentType,
     size_bytes: file.size,
     sha256,
   });
 
-  if (presign?.upload_url && !presign.upload_url.includes('storage.example')) {
-    const uploadHeaders = {
-      'Content-Type': contentType,
-      ...(presign.required_headers || {}),
-    };
-    const s3Res = await fetch(presign.upload_url, {
+  const documentId = presign?.document_id;
+  const objectKey = isMockMode()
+    ? (presign?.object_key || presign?.s3_key)
+    : presign?.object_key;
+
+  if (!documentId || !objectKey) {
+    throw new Error('Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.');
+  }
+
+  if (!isMockMode()) {
+    const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
+    if (!uploadUrl) {
+      throw new Error('Không nhận được đường dẫn tải tệp hợp lệ từ máy chủ.');
+    }
+    if (!isValidHttpStorageUrl(uploadUrl)) {
+      throw new Error('Đường dẫn tải tệp lên kho lưu trữ không hợp lệ.');
+    }
+    if (isMockStorageUrl(uploadUrl)) {
+      throw new Error('Kho lưu trữ tài liệu chưa được cấu hình ở môi trường hiện tại.');
+    }
+    if (isExpiredTimestamp(presign?.expires_at)) {
+      throw new Error('Đường dẫn tải tệp đã hết hạn. Vui lòng thử tải lại.');
+    }
+
+    const uploadHeaders = buildUploadHeaders(presign?.required_headers, contentType);
+    const s3Res = await fetch(uploadUrl, {
       method: 'PUT',
       body: file,
       headers: uploadHeaders,
     });
-    if (!s3Res.ok && s3Res.status !== 0) {
+    if (!s3Res || !s3Res.ok) {
       throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
     }
   }
 
   await completeKycDocument({
-    document_id: presign.document_id,
-    object_key: presign.object_key || presign.s3_key,
-    s3_key: presign.object_key || presign.s3_key,
+    document_id: documentId,
+    object_key: objectKey,
     size_bytes: file.size,
     content_type: contentType,
     sha256,
     document_type: documentType,
     file_name: file.name,
-    filename: file.name,
   });
 
   return getKycDocuments();

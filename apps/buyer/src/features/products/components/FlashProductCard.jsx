@@ -1,6 +1,8 @@
+import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import { Package, Flame } from 'lucide-react';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const FlashProductCard = ({
   id = 1,
@@ -11,6 +13,12 @@ const FlashProductCard = ({
   soldPercentage = 0,
 }) => {
   const originalPrice = Math.round(price / (1 - discount / 100));
+  const safeImage = sanitizeMediaUrl(image);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [safeImage]);
 
   return (
     <Link
@@ -19,18 +27,15 @@ const FlashProductCard = ({
     >
       {/* Left: Product Image */}
       <div className="relative flex aspect-square w-full flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-100 bg-slate-50 sm:h-[120px] sm:w-[110px] sm:aspect-auto">
-        {image ? (
+        {safeImage && !imgError ? (
           <img
-            src={image}
+            src={safeImage}
             alt={name}
             width={120}
             height={120}
             loading="lazy"
             decoding="async"
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.style.display = 'none';
-            }}
+            onError={() => setImgError(true)}
             className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
           />
         ) : (

@@ -1,3 +1,5 @@
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter.js';
+
 /**
  * Pure mapping and formatting helpers for Seller Products list.
  * Keeps raw API fields intact while normalizing price, status, media, stock, and sold count.
@@ -137,16 +139,16 @@ export const resolveSellerProductStatus = (status, isOutOfStock = false) => {
  */
 export const resolveSellerProductMediaUrl = (spu = {}) => {
   if (spu.cover_media && typeof spu.cover_media === 'object') {
-    return spu.cover_media.url || spu.cover_media.public_url || null;
+    return sanitizeMediaUrl(spu.cover_media.url || spu.cover_media.public_url) || null;
   }
   if (typeof spu.cover_media === 'string' && spu.cover_media.trim()) {
-    return spu.cover_media.trim();
+    return sanitizeMediaUrl(spu.cover_media) || null;
   }
   if (typeof spu.coverImage === 'string' && spu.coverImage.trim()) {
-    return spu.coverImage.trim();
+    return sanitizeMediaUrl(spu.coverImage) || null;
   }
   if (typeof spu.image === 'string' && spu.image.trim()) {
-    return spu.image.trim();
+    return sanitizeMediaUrl(spu.image) || null;
   }
   return null;
 };

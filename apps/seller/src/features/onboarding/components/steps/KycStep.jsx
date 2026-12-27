@@ -132,7 +132,12 @@ export default function KycStep({
             {kycDocs.map((doc) => {
               const typeLabel =
                 KYC_DOC_TYPE_LABELS[doc.document_type] || 'Tài liệu pháp lý';
-              const docStatusLabel = doc.status === 'PENDING' ? 'Đã tiếp nhận' : 'Hợp lệ';
+              const isUploading = doc.status === 'UPLOADING';
+              const docStatusLabel = isUploading
+                ? 'Chưa hoàn tất'
+                : doc.status === 'PENDING'
+                  ? 'Đã tiếp nhận'
+                  : 'Hợp lệ';
 
               return (
                 <div key={doc.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors">
@@ -151,7 +156,13 @@ export default function KycStep({
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
+                        isUploading
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
                       {docStatusLabel}
                     </span>
                     {!isKycLocked && (

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import adminCatalogApi from '../../../services/admin-catalog.api';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import ProductDetailModal from '../components/ProductDetailModal';
 import BlockProductModal from '../components/BlockProductModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
@@ -40,6 +41,7 @@ export default function AdminProductsPage() {
   const [categoryReloadTrigger, setCategoryReloadTrigger] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [brokenImageIds, setBrokenImageIds] = useState(() => new Set());
 
   // Full BE Filters & Pagination
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -522,23 +524,28 @@ export default function AdminProductsPage() {
               <tbody className="divide-y divide-slate-100">
                 {displayedProducts.map((item) => {
                   const isBlocked = item.status === 'BLOCKED';
+                  const safeCoverUrl = sanitizeMediaUrl(item.cover_media?.url);
+                  const showCover = Boolean(safeCoverUrl) && !brokenImageIds.has(item.product_id);
                   return (
                     <tr key={item.product_id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          {item.cover_media?.url ? (
+                          {showCover ? (
                             <img
-                              src={item.cover_media.url}
-                              alt=""
+                              src={safeCoverUrl}
+                              alt={item.title || 'Ảnh sản phẩm'}
                               width={40}
                               height={40}
                               loading="lazy"
                               decoding="async"
-                              onError={(e) => {
-                                e.currentTarget.onerror = null;
-                                e.currentTarget.style.display = 'none';
+                              onError={() => {
+                                setBrokenImageIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(item.product_id);
+                                  return next;
+                                });
                               }}
-                              className="w-10 h-10 object-cover rounded-lg border border-slate-200 shrink-0"
+                              className="w-10 h-10 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-50"
                             />
                           ) : (
                             <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">

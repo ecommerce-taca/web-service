@@ -1,4 +1,5 @@
 import apiClient, { isMockMode, createResponseEnvelope, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import { PRODUCTS_CATALOG, CATEGORIES_TREE } from '../../products/services/product.api';
 
 /**
@@ -42,17 +43,16 @@ export const searchApi = {
             if (!item) continue;
             const type = String(item.type || 'QUERY').toUpperCase();
             if (type === 'PRODUCT' && item.product_id) {
-              const rawThumb = item.cover_url || item.thumbnail || '';
-              const isHttpUrl = /^(https?:)?\/\//.test(rawThumb);
+              const safeThumb = sanitizeMediaUrl(item.cover_url || item.thumbnail || '');
               const rawPrice = Number(item.price || 0);
-              if (!isHttpUrl || rawPrice <= 0) {
+              if (!safeThumb || rawPrice <= 0) {
                 idsToResolve.push(item.product_id);
               }
               topProducts.push({
                 id: item.product_id,
                 title: item.text || '',
                 price: rawPrice,
-                thumbnail: isHttpUrl ? rawThumb : '',
+                thumbnail: safeThumb,
               });
             } else if (type === 'BRAND' && item.text) {
               brands.push(item.text);
@@ -86,7 +86,7 @@ export const searchApi = {
                     ? Number(priceObj.sale_price ?? priceObj.base_price ?? priceObj.min_price ?? 0)
                     : Number(priceObj ?? prod?.min_price ?? 0);
                 metaById.set(String(pid), {
-                  thumbnail: prod?.cover_media?.url || prod?.cover_url || '',
+                  thumbnail: sanitizeMediaUrl(prod?.cover_media?.url || prod?.cover_url || ''),
                   price: Number.isFinite(resolvedPrice) ? resolvedPrice : 0,
                 });
               }

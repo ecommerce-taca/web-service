@@ -11,6 +11,8 @@ import {
   Layers,
 } from 'lucide-react';
 
+import { sanitizeMediaUrl } from '../../../../../../../../shared/utils/adapters/product.adapter';
+
 const BRAND_PRESETS_BY_CATEGORY = {
   fashion: ['Taca Wear', 'Lumina Studio', 'Uniqlo', 'Coolmate', 'No Brand / OEM'],
   beauty: ['DermaPure', 'La Roche-Posay', 'L’Oréal', 'Cocoon', 'No Brand / OEM'],
@@ -104,6 +106,7 @@ export default function BasicInfoStep({
   setSingleSkuPrice,
 }) {
   const [categorySearch, setCategorySearch] = useState('');
+  const [brokenImageUrls, setBrokenImageUrls] = useState(() => new Set());
 
   const selectedCategoryObj = useMemo(
     () => categories.find((c) => c.category_id === category) || null,
@@ -474,21 +477,34 @@ export default function BasicInfoStep({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-          {images.map((imgUrl, idx) => (
-            <div key={idx} className="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
-              <img
-                src={imgUrl}
-                alt={`Ảnh ${idx + 1}`}
-                width={140}
-                height={140}
-                loading="lazy"
-                decoding="async"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.style.opacity = '0.25';
-                }}
-                className="w-full h-full object-cover"
-              />
+          {images.map((imgUrl, idx) => {
+            const safeUrl = sanitizeMediaUrl(imgUrl, { allowBlob: true });
+            const showImage = Boolean(safeUrl) && !brokenImageUrls.has(safeUrl);
+            return (
+            <div key={`${safeUrl || 'invalid'}-${idx}`} className="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center">
+              {showImage ? (
+                <img
+                  src={safeUrl}
+                  alt={`Ảnh ${idx + 1}`}
+                  width={140}
+                  height={140}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => {
+                    setBrokenImageUrls((prev) => {
+                      const next = new Set(prev);
+                      next.add(safeUrl);
+                      return next;
+                    });
+                  }}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-slate-400 gap-1 p-2 text-center">
+                  <Package className="w-6 h-6 text-slate-300" aria-hidden="true" />
+                  <span className="text-[10px] font-medium">Không tải được</span>
+                </div>
+              )}
               {idx === 0 && (
                 <span className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-[#4F46E5] text-white text-[10px] font-bold rounded shadow-xs">
                   Ảnh bìa
@@ -503,7 +519,8 @@ export default function BasicInfoStep({
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
-          ))}
+            );
+          })}
 
           {/* Nút Upload qua Presigned S3 */}
           {images.length < 8 && (

@@ -8,6 +8,7 @@ import {
   getShipmentCarriers,
 } from '../services/seller-order.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import {
   getCarrierDisplayName,
   getCarrierUnavailableReasonLabel,
@@ -35,6 +36,7 @@ export default function PrepareShipmentModal({
 }) {
   const [orderDetail, setOrderDetail] = useState(null);
   const [coverMap, setCoverMap] = useState({});
+  const [brokenThumbs, setBrokenThumbs] = useState(() => new Set());
   const [carriers, setCarriers] = useState([]);
   const [selectedCarrier, setSelectedCarrier] = useState('');
   const [quoteExpiresAt, setQuoteExpiresAt] = useState(null);
@@ -325,14 +327,15 @@ export default function PrepareShipmentModal({
             {items.length > 0 ? (
               <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                 {items.map((item, idx) => {
-                  const thumb = item.image || coverMap[item.product_id];
+                  const thumb = sanitizeMediaUrl(item.image || coverMap[item.product_id]);
+                  const showThumb = Boolean(thumb) && !brokenThumbs.has(thumb);
                   return (
                     <div
                       key={item.id || idx}
                       className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl"
                     >
                       <div className="w-11 h-11 bg-white rounded-lg border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                        {thumb ? (
+                        {showThumb ? (
                           <img
                             src={thumb}
                             alt={item.name}
@@ -340,9 +343,12 @@ export default function PrepareShipmentModal({
                             height={44}
                             loading="lazy"
                             decoding="async"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.style.display = 'none';
+                            onError={() => {
+                              setBrokenThumbs((prev) => {
+                                const next = new Set(prev);
+                                next.add(thumb);
+                                return next;
+                              });
                             }}
                             className="w-full h-full object-cover"
                           />

@@ -29,6 +29,7 @@ import {
   formatEstimatedDeliveryRange,
 } from '../../../../../../shared/utils/shipment';
 import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const VOUCHER_SCOPE_LABELS = {
   PLATFORM: 'Toàn sàn',
@@ -63,6 +64,7 @@ export default function OrderDetailModal({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [coverMap, setCoverMap] = useState({});
+  const [brokenThumbs, setBrokenThumbs] = useState(() => new Set());
   const [copied, setCopied] = useState(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
   const [shipment, setShipment] = useState(null);
@@ -326,14 +328,15 @@ export default function OrderDetailModal({
             {orderItems.length > 0 ? (
               <div className="space-y-2.5">
                 {orderItems.map((it, idx) => {
-                  const thumb = it.image || coverMap[it.product_id];
+                  const thumb = sanitizeMediaUrl(it.image || coverMap[it.product_id]);
+                  const showThumb = Boolean(thumb) && !brokenThumbs.has(thumb);
                   return (
                     <div
                       key={it.id || idx}
                       className="flex items-start gap-4 p-4 rounded-xl border border-slate-200 bg-white"
                     >
                       <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                        {thumb ? (
+                        {showThumb ? (
                           <img
                             src={thumb}
                             alt={it.name}
@@ -341,9 +344,12 @@ export default function OrderDetailModal({
                             height={56}
                             loading="lazy"
                             decoding="async"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.style.display = 'none';
+                            onError={() => {
+                              setBrokenThumbs((prev) => {
+                                const next = new Set(prev);
+                                next.add(thumb);
+                                return next;
+                              });
                             }}
                             className="w-full h-full object-cover"
                           />
