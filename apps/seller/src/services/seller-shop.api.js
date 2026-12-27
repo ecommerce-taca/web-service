@@ -358,6 +358,15 @@ export const uploadKycDocumentFile = async (file, documentType) => {
     sha256,
   });
 
+  const documentId = presign?.document_id;
+  const objectKey = isMockMode()
+    ? (presign?.object_key || presign?.s3_key)
+    : presign?.object_key;
+
+  if (!documentId || !objectKey) {
+    throw new Error('Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.');
+  }
+
   if (!isMockMode()) {
     const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
     if (!uploadUrl) {

@@ -26,6 +26,26 @@ const isUnavailableDownloadUrl = (rawUrl) => {
   }
 };
 
+const getDocumentAccessState = (doc) => {
+  const status = String(doc?.status || '').toUpperCase();
+  if (status === 'UPLOADING') {
+    return 'uploading';
+  }
+  if (status === 'DELETED') {
+    return 'unavailable';
+  }
+  if (isUnavailableDownloadUrl(doc?.download_url)) {
+    return 'unavailable';
+  }
+  if (doc?.download_expires_at) {
+    const expiresMs = Date.parse(doc.download_expires_at);
+    if (!Number.isNaN(expiresMs) && expiresMs <= Date.now()) {
+      return 'expired';
+    }
+  }
+  return 'ready';
+};
+
 const QUICK_REASONS = [
   'Ảnh CMND/CCCD hoặc ĐKKD bị mờ, không rõ nét.',
   'Thông tin đại diện pháp luật không trùng khớp với giấy tờ.',
