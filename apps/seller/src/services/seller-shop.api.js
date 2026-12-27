@@ -320,6 +320,24 @@ export const completeKycDocument = async ({
   return res?.data ?? res;
 };
 
+const isValidHttpUploadUrl = (rawUrl) => {
+  try {
+    const { protocol } = new URL(rawUrl);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const isMockStorageUrl = (rawUrl) => {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase();
+    return hostname === 'storage.example' || hostname.endsWith('.storage.example');
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT S3/MinIO -> complete -> refresh danh sách.
  * Giữ UI page không gọi trực tiếp fetch().
@@ -337,17 +355,28 @@ export const uploadKycDocumentFile = async (file, documentType) => {
     sha256,
   });
 
-  if (presign?.upload_url && !presign.upload_url.includes('storage.example')) {
+  if (!isMockMode()) {
+    const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
+    if (!uploadUrl) {
+      throw new Error('Không nhận được đường dẫn tải tệp hợp lệ từ máy chủ.');
+    }
+    if (!isValidHttpUploadUrl(uploadUrl)) {
+      throw new Error('Đường dẫn tải tệp lên kho lưu trữ không hợp lệ.');
+    }
+    if (isMockStorageUrl(uploadUrl)) {
+      throw new Error('Kho lưu trữ tài liệu chưa được cấu hình ở môi trường hiện tại.');
+    }
+
     const uploadHeaders = {
       'Content-Type': contentType,
       ...(presign.required_headers || {}),
     };
-    const s3Res = await fetch(presign.upload_url, {
+    const s3Res = await fetch(uploadUrl, {
       method: 'PUT',
       body: file,
       headers: uploadHeaders,
     });
-    if (!s3Res.ok && s3Res.status !== 0) {
+    if (!s3Res || !s3Res.ok) {
       throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
     }
   }
