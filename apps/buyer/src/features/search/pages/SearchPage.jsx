@@ -1,25 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ShieldCheck, Star, Search, X, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 import FilterSidebar from '../components/FilterSidebar';
 import SortBar from '../components/SortBar';
 import ProductCard from '../../products/components/ProductCard';
-import { productApi } from '../../products/services/product.api';
+import { productApi, PRODUCTS_CATALOG } from '../../products/services/product.api';
+import {
+  computeDataPriceBounds,
+  formatPriceFilterLabel,
+  normalizePriceRange,
+  resolveEffectivePriceBounds,
+} from '../utils/priceRange';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { useFavorites } from '../../products/hooks/useFavorites';
-
-const PRICE_MAP = {
-  'under-5m': { minPrice: 0, maxPrice: 5000000 },
-  '5m-15m': { minPrice: 5000000, maxPrice: 15000000 },
-  'over-15m': { minPrice: 15000000, maxPrice: undefined },
-};
-
-const PRICE_LABELS = {
-  'under-5m': 'Dưới 5 triệu',
-  '5m-15m': '5 – 15 triệu',
-  'over-15m': 'Trên 15 triệu',
-};
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,7 +28,12 @@ const SearchPage = () => {
   const query = (searchParams.get('q') || '').slice(0, 200);
   const category = searchParams.get('category') || 'all';
   const brand = searchParams.get('brand') || '';
-  const priceRange = searchParams.get('priceRange') || 'all';
+  const { minPrice, maxPrice } = normalizePriceRange(
+    searchParams.get('minPrice'),
+    searchParams.get('maxPrice')
+  );
+  const hasPriceFilter = minPrice !== undefined || maxPrice !== undefined;
+  const priceDisplayLabel = formatPriceFilterLabel(minPrice, maxPrice);
   const sort = searchParams.get('sort') || 'popular';
   const isOfficial = searchParams.get('official') === 'true';
   const minRating = Number(searchParams.get('rating')) || 0;
@@ -62,8 +61,10 @@ const SearchPage = () => {
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const [baselinePriceState, setBaselinePriceState] = useState({ key: '', bounds: null });
   const isMock = isMockMode();
-  const requestKey = `${query}|${category}|${brand}|${priceRange}|${sort}|${isOfficial}|${minRating}|${page}|${attributesKey}|${retryCount}`;
+  const priceContextKey = `${query}|${category}|${brand}|${attributesKey}`;
+  const requestKey = `${query}|${category}|${brand}|${minPrice ?? ''}:${maxPrice ?? ''}|${sort}|${isOfficial}|${minRating}|${page}|${attributesKey}|${retryCount}`;
   const loading = fetchedKey !== requestKey;
 
   // Favorites hook integration
@@ -73,7 +74,6 @@ const SearchPage = () => {
   useEffect(() => {
     const controller = new AbortController();
 
-    const priceBounds = PRICE_MAP[priceRange] || {};
     const attrsObj = {};
     if (attributesKey) {
       attributesKey.split('&').forEach((pair) => {
@@ -87,8 +87,8 @@ const SearchPage = () => {
       q: query,
       category: category !== 'all' ? category : undefined,
       brand: brand || undefined,
-      minPrice: priceBounds.minPrice,
-      maxPrice: priceBounds.maxPrice,
+      minPrice,
+      maxPrice,
       sort,
       page,
       size: pageSize,
@@ -101,10 +101,29 @@ const SearchPage = () => {
       .then(res => {
         if (controller.signal.aborted) return;
         const items = res.data?.items || [];
+        const nextFacets = res?.meta?.facets || null;
         setProducts(items);
-        setFacets(res?.meta?.facets || null);
+        setFacets(nextFacets);
         setTotalCount(res.data?.total || items.length);
         setError(null);
+
+        const nextDataBounds = computeDataPriceBounds({
+          facets: nextFacets,
+          products: items,
+          fallbackProducts: isMock && !hasPriceFilter ? PRODUCTS_CATALOG : [],
+        });
+        setBaselinePriceState((prev) => {
+          const sameContext = prev.key === priceContextKey;
+          // Keep unfiltered baseline stable while dragging/filtering price or paginating without facets
+          if (sameContext && prev.bounds && (hasPriceFilter || (page > 1 && !nextFacets?.price))) {
+            return prev;
+          }
+          if (!hasPriceFilter || !sameContext) {
+            return { key: priceContextKey, bounds: nextDataBounds };
+          }
+          return prev;
+        });
+
         setFetchedKey(requestKey);
       })
       .catch(err => {
@@ -121,7 +140,31 @@ const SearchPage = () => {
     return () => {
       controller.abort();
     };
-  }, [query, category, brand, priceRange, sort, page, isOfficial, minRating, attributesKey, retryCount, requestKey]);
+  }, [query, category, brand, minPrice, maxPrice, hasPriceFilter, sort, page, isOfficial, minRating, attributesKey, retryCount, requestKey, priceContextKey, isMock]);
+
+  const latestDataBounds = useMemo(
+    () =>
+      computeDataPriceBounds({
+        facets,
+        products,
+        fallbackProducts: isMock && !hasPriceFilter ? PRODUCTS_CATALOG : [],
+      }),
+    [facets, products, isMock, hasPriceFilter]
+  );
+
+  const effectivePriceBounds = useMemo(
+    () =>
+      resolveEffectivePriceBounds({
+        baselineBounds: baselinePriceState.key === priceContextKey ? baselinePriceState.bounds : null,
+        dataBounds: latestDataBounds,
+        selectedMin: minPrice,
+        selectedMax: maxPrice,
+      }),
+    [baselinePriceState, priceContextKey, latestDataBounds, minPrice, maxPrice]
+  );
+
+  const priceBoundsLoading =
+    loading && !(baselinePriceState.key === priceContextKey && baselinePriceState.bounds);
 
   // Helper to update specific param while keeping other params intact
   const updateParam = (key, value) => {
@@ -135,6 +178,27 @@ const SearchPage = () => {
       if (key !== 'page') {
         next.delete('page');
       }
+      return next;
+    });
+  };
+
+  const updatePriceRange = ({ minPrice: nextMin, maxPrice: nextMax } = {}) => {
+    const normalized = normalizePriceRange(nextMin, nextMax);
+    const dropZeroMin = normalized.minPrice === 0 && normalized.maxPrice === undefined;
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.delete('priceRange');
+      if (normalized.minPrice === undefined || dropZeroMin) {
+        next.delete('minPrice');
+      } else {
+        next.set('minPrice', String(normalized.minPrice));
+      }
+      if (normalized.maxPrice === undefined) {
+        next.delete('maxPrice');
+      } else {
+        next.set('maxPrice', String(normalized.maxPrice));
+      }
+      next.delete('page');
       return next;
     });
   };
@@ -196,7 +260,7 @@ const SearchPage = () => {
         </div>
 
         {/* Active Filters Pills */}
-        {(brand || category !== 'all' || priceRange !== 'all' || isOfficial || minRating > 0 || attributeParamsEntries.length > 0) && (() => {
+        {(brand || category !== 'all' || hasPriceFilter || isOfficial || minRating > 0 || attributeParamsEntries.length > 0) && (() => {
           const matchedFacetCat = Array.isArray(facets?.categories)
             ? facets.categories.find(
                 (c) => String(c.id || c.category_id || c.slug || '') === String(category)
@@ -206,7 +270,6 @@ const SearchPage = () => {
             matchedFacetCat?.name ||
             matchedFacetCat?.label ||
             (UUID_PATTERN.test(category) ? 'Danh mục đã chọn' : category);
-          const priceDisplayLabel = PRICE_LABELS[priceRange] || priceRange;
           return (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-bold text-taca-text-muted">Đang lọc:</span>
@@ -226,10 +289,15 @@ const SearchPage = () => {
                 </button>
               </span>
             )}
-            {priceRange !== 'all' && (
+            {hasPriceFilter && priceDisplayLabel && (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full">
                 <span>Giá: {priceDisplayLabel}</span>
-                <button type="button" aria-label={`Bỏ filter giá ${priceDisplayLabel}`} onClick={() => updateParam('priceRange', 'all')} className="hover:text-taca-sale cursor-pointer flex items-center">
+                <button
+                  type="button"
+                  aria-label={`Bỏ filter giá ${priceDisplayLabel}`}
+                  onClick={() => updatePriceRange({ minPrice: undefined, maxPrice: undefined })}
+                  className="hover:text-taca-sale cursor-pointer flex items-center"
+                >
                   <X className="w-3 h-3" />
                 </button>
               </span>
@@ -294,8 +362,11 @@ const SearchPage = () => {
             onCategoryChange={(val) => updateParam('category', val)}
             selectedBrand={brand}
             onBrandChange={(val) => updateParam('brand', val)}
-            selectedPriceRange={priceRange}
-            onPriceRangeChange={(val) => updateParam('priceRange', val)}
+            minPrice={minPrice}
+            maxPrice={maxPrice}
+            priceBounds={effectivePriceBounds}
+            priceBoundsLoading={priceBoundsLoading}
+            onPriceRangeApply={updatePriceRange}
             isOfficialOnly={isOfficial}
             onOfficialChange={(val) => updateParam('official', val)}
             minRating={minRating}
@@ -458,8 +529,8 @@ const SearchPage = () => {
             if (e.target === e.currentTarget) setIsMobileFilterOpen(false);
           }}
         >
-          <div className="w-[300px] max-w-[85vw] bg-white h-full overflow-y-auto p-4 shadow-2xl flex flex-col gap-3">
-            <div className="flex items-center justify-between pb-3 border-b border-taca-border">
+          <div className="w-[300px] max-w-[85vw] bg-white h-full overflow-hidden p-4 shadow-2xl flex flex-col gap-3">
+            <div className="flex items-center justify-between pb-3 border-b border-taca-border shrink-0">
               <span className="text-[15px] font-extrabold text-taca-text-main">Bộ lọc tìm kiếm</span>
               <button
                 type="button"
@@ -470,7 +541,8 @@ const SearchPage = () => {
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
-            <FilterSidebar
+            <div className="flex-1 overflow-y-auto min-h-0 pr-0.5">
+              <FilterSidebar
               selectedCategory={category}
               onCategoryChange={(val) => {
                 updateParam('category', val);
@@ -481,11 +553,11 @@ const SearchPage = () => {
                 updateParam('brand', val);
                 setIsMobileFilterOpen(false);
               }}
-              selectedPriceRange={priceRange}
-              onPriceRangeChange={(val) => {
-                updateParam('priceRange', val);
-                setIsMobileFilterOpen(false);
-              }}
+              minPrice={minPrice}
+              maxPrice={maxPrice}
+              priceBounds={effectivePriceBounds}
+              priceBoundsLoading={priceBoundsLoading}
+              onPriceRangeApply={updatePriceRange}
               isOfficialOnly={isOfficial}
               onOfficialChange={(val) => updateParam('official', val)}
               minRating={minRating}
@@ -501,7 +573,17 @@ const SearchPage = () => {
                 setIsMobileFilterOpen(false);
               }}
               showUnsupportedSearchFilters={isMock}
-            />
+              />
+            </div>
+            <div className="pt-3 border-t border-taca-border shrink-0 bg-white">
+              <button
+                type="button"
+                onClick={() => setIsMobileFilterOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-taca-primary text-white font-bold text-[13px] shadow-xs hover:bg-taca-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors cursor-pointer"
+              >
+                Xem kết quả ({totalCount})
+              </button>
+            </div>
           </div>
         </div>
       )}

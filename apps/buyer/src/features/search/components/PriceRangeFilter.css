@@ -1,0 +1,99 @@
+.taca-dual-range-input {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+  touch-action: none;
+  margin: 0;
+  padding: 0;
+}
+
+.taca-dual-range-input:focus {
+  outline: none;
+}
+
+.taca-dual-range-input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+}
+
+.taca-dual-range-input::-moz-range-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+}
+
+.taca-dual-range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid #0a68ff;
+  box-shadow: 0 1px 4px rgba(10, 104, 255, 0.25), 0 1px 2px rgba(15, 23, 42, 0.12);
+  cursor: grab;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.taca-dual-range-input::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  border-color: #0855d2;
+  box-shadow: 0 0 0 5px rgba(10, 104, 255, 0.14), 0 2px 6px rgba(10, 104, 255, 0.28);
+}
+
+.taca-dual-range-input::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.16);
+  border-color: #0855d2;
+  box-shadow: 0 0 0 6px rgba(10, 104, 255, 0.2), 0 2px 6px rgba(10, 104, 255, 0.3);
+}
+
+.taca-dual-range-input:focus-visible::-webkit-slider-thumb {
+  border-color: #0855d2;
+  box-shadow: 0 0 0 5px rgba(10, 104, 255, 0.28), 0 1px 4px rgba(10, 104, 255, 0.25);
+}
+
+.taca-dual-range-input::-moz-range-thumb {
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid #0a68ff;
+  box-shadow: 0 1px 4px rgba(10, 104, 255, 0.25), 0 1px 2px rgba(15, 23, 42, 0.12);
+  cursor: grab;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.taca-dual-range-input::-moz-range-thumb:hover {
+  transform: scale(1.12);
+  border-color: #0855d2;
+  box-shadow: 0 0 0 5px rgba(10, 104, 255, 0.14), 0 2px 6px rgba(10, 104, 255, 0.28);
+}
+
+.taca-dual-range-input::-moz-range-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.16);
+  border-color: #0855d2;
+  box-shadow: 0 0 0 6px rgba(10, 104, 255, 0.2), 0 2px 6px rgba(10, 104, 255, 0.3);
+}
+
+.taca-dual-range-input:focus-visible::-moz-range-thumb {
+  border-color: #0855d2;
+  box-shadow: 0 0 0 5px rgba(10, 104, 255, 0.28), 0 1px 4px rgba(10, 104, 255, 0.25);
+}
+
+.taca-dual-range-input-max::-webkit-slider-thumb {
+  background: #0a68ff;
+  border: 3px solid #ffffff;
+}
+
+.taca-dual-range-input-max::-moz-range-thumb {
+  background: #0a68ff;
+  border: 3px solid #ffffff;
+}

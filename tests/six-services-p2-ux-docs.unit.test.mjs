@@ -99,7 +99,7 @@ test('[P2-Web] ShopProductList, FeaturedCategories, CategoryLandingPage and Prod
   assert.match(featuredSrc, /Khám phá tất cả sản phẩm/);
 
   const catSrc = readRepoFile('apps/buyer/src/features/products/pages/CategoryLandingPage.jsx');
-  assert.match(catSrc, /Dưới 5 triệu/);
+  assert.match(catSrc, /onPriceRangeApply=\{updatePriceRange\}/);
   assert.match(catSrc, /document\.body\.style\.overflow = 'hidden'/);
   assert.match(catSrc, /aria-label="Đóng bộ lọc"/);
   assert.match(catSrc, /Xóa bộ lọc/);
