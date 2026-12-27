@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { X, PartyPopper, AlertTriangle, ClipboardList, FileText, RefreshCw } from 'lucide-react';
-import { Button, useToast } from '@taca/ui-components';
-import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { AlertBanner, Button, useToast } from '@taca/ui-components';
+import { getFieldErrors, getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import SellerPolicyModal from '../../../components/common/SellerPolicyModal';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import {
@@ -19,7 +19,6 @@ import {
 } from '../../../services/seller-shop.api';
 import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
 import {
-  isBackendTaxCodeRequiredError,
   isProfileUnchanged,
   isValidTaxCode,
   maskTaxCode,
@@ -93,6 +92,7 @@ export default function OnboardingPage() {
   });
   const [isEditingTaxCode, setIsEditingTaxCode] = useState(false);
   const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(null);
+  const [profileFieldErrors, setProfileFieldErrors] = useState({});
 
   // Step 2: KYC Documents State (Chỉ hỗ trợ BUSINESS_REGISTRATION theo Backend §2.23-§2.25)
   const [kycDocs, setKycDocs] = useState([]);
@@ -177,6 +177,7 @@ export default function OnboardingPage() {
       });
       setSavedProfileSnapshot(initialProfile);
       setIsEditingTaxCode(false);
+      setProfileFieldErrors({});
 
       if (shop.warehouse_summary) {
         const ws = shop.warehouse_summary;
@@ -313,12 +314,14 @@ export default function OnboardingPage() {
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setProfileFieldErrors({});
     const validation = validateOnboardingTaxCode({
       taxCode: profileForm.tax_code,
       taxCodeMasked: profileForm.tax_code_masked,
       isEditingTaxCode,
     });
     if (!validation.ok) {
+      setProfileFieldErrors({ tax_code: validation.error });
       setErrorMessage(validation.error);
       return;
     }
@@ -366,14 +369,14 @@ export default function OnboardingPage() {
       setCurrentStep('KYC');
     } catch (err) {
       if (!isCancellation(err)) {
-        if (!validation.taxCodeToSend && hasSavedTaxCode && isBackendTaxCodeRequiredError(err)) {
-          setIsEditingTaxCode(true);
-          setErrorMessage(
-            'Máy chủ trả lỗi PROFILE_INVALID khi thiếu mã số thuế. Backend hiện yêu cầu xác nhận lại đầy đủ Mã số thuế (10–14 chữ số) khi cập nhật Bước 1 (vui lòng kiểm tra thêm tên gian hàng, tên công ty và mô tả).'
-          );
-        } else {
-          setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));
+        const fieldErrs = getFieldErrors(err);
+        if (Object.keys(fieldErrs).length > 0) {
+          setProfileFieldErrors(fieldErrs);
+          if (fieldErrs.tax_code && hasSavedTaxCode) {
+            setIsEditingTaxCode(true);
+          }
         }
+        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));
       }
     } finally {
       setSaving(false);
@@ -715,12 +718,11 @@ export default function OnboardingPage() {
       </div>
 
       {errorMessage && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-[13px] text-rose-700 flex items-center justify-between">
-          <span>{errorMessage}</span>
-          <button type="button" onClick={() => setErrorMessage('')} aria-label="Đóng lỗi" className="text-rose-500 hover:text-rose-700 p-1">
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+        <AlertBanner
+          variant="error"
+          message={errorMessage}
+          onDismiss={() => setErrorMessage('')}
+        />
       )}
 
       {/* Stepper Header (4 Steps) */}
@@ -747,14 +749,17 @@ export default function OnboardingPage() {
               setProfileForm={setProfileForm}
               onSaveProfile={handleSaveProfile}
               saving={saving}
+              fieldErrors={profileFieldErrors}
               isEditingTaxCode={isEditingTaxCode}
               onStartEditTaxCode={() => {
                 setErrorMessage('');
+                setProfileFieldErrors((prev) => ({ ...prev, tax_code: undefined }));
                 setProfileForm((prev) => ({ ...prev, tax_code: '' }));
                 setIsEditingTaxCode(true);
               }}
               onCancelEditTaxCode={() => {
                 setErrorMessage('');
+                setProfileFieldErrors((prev) => ({ ...prev, tax_code: undefined }));
                 setProfileForm((prev) => ({ ...prev, tax_code: '' }));
                 setIsEditingTaxCode(false);
               }}

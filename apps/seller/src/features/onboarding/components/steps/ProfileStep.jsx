@@ -12,6 +12,7 @@ export default function ProfileStep({
   setProfileForm,
   onSaveProfile,
   saving,
+  fieldErrors = {},
   isEditingTaxCode = false,
   onStartEditTaxCode,
   onCancelEditTaxCode,
@@ -47,10 +48,18 @@ export default function ProfileStep({
             type="text"
             required
             value={profileForm.name}
+            aria-invalid={Boolean(fieldErrors.name)}
             onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
             placeholder="Nhập tên hiển thị với người mua"
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
+            className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none ${
+              fieldErrors.name ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-[#4F46E5]'
+            }`}
           />
+          {fieldErrors.name && (
+            <p role="alert" className="text-[11px] font-medium text-rose-600 mt-1 m-0">
+              {fieldErrors.name}
+            </p>
+          )}
         </div>
 
         <div>
@@ -62,10 +71,18 @@ export default function ProfileStep({
             type="text"
             required
             value={profileForm.business_name}
+            aria-invalid={Boolean(fieldErrors.business_name)}
             onChange={(e) => setProfileForm({ ...profileForm, business_name: e.target.value })}
             placeholder="Theo giấy phép kinh doanh"
-            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
+            className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none ${
+              fieldErrors.business_name ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-[#4F46E5]'
+            }`}
           />
+          {fieldErrors.business_name && (
+            <p role="alert" className="text-[11px] font-medium text-rose-600 mt-1 m-0">
+              {fieldErrors.business_name}
+            </p>
+          )}
         </div>
 
         <div className="sm:col-span-2">
@@ -123,6 +140,7 @@ export default function ProfileStep({
                   maxLength={14}
                   required
                   value={profileForm.tax_code}
+                  aria-invalid={Boolean(fieldErrors.tax_code)}
                   placeholder="Nhập mã số thuế 10–14 chữ số"
                   onChange={(e) =>
                     setProfileForm({
@@ -130,7 +148,9 @@ export default function ProfileStep({
                       tax_code: sanitizeTaxCodeInput(e.target.value),
                     })
                   }
-                  className="flex-1 min-w-0 px-3 py-2.5 border border-slate-300 rounded-lg font-mono focus:outline-none focus:border-[#4F46E5]"
+                  className={`flex-1 min-w-0 px-3 py-2.5 border rounded-lg font-mono focus:outline-none ${
+                    fieldErrors.tax_code ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-[#4F46E5]'
+                  }`}
                 />
                 {hasSavedTaxCode && onCancelEditTaxCode && (
                   <button
@@ -148,6 +168,11 @@ export default function ProfileStep({
                   Nhập đầy đủ mã số thuế mới (10–14 chữ số) để thay thế <strong>{profileForm.tax_code_masked}</strong>, hoặc nhấn <strong>Hủy</strong> để giữ nguyên giá trị đã lưu.
                 </p>
               )}
+              {fieldErrors.tax_code && (
+                <p role="alert" className="text-[11px] font-medium text-rose-600 m-0">
+                  {fieldErrors.tax_code}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -161,10 +186,18 @@ export default function ProfileStep({
           id="onb-shop-desc"
           rows={4}
           value={profileForm.description}
+          aria-invalid={Boolean(fieldErrors.description)}
           onChange={(e) => setProfileForm({ ...profileForm, description: e.target.value })}
           placeholder="Giới thiệu ngắn gọn về ngành hàng, cam kết chất lượng và chính sách bảo hành..."
-          className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#4F46E5]"
+          className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none ${
+            fieldErrors.description ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-[#4F46E5]'
+          }`}
         />
+        {fieldErrors.description && (
+          <p role="alert" className="text-[11px] font-medium text-rose-600 mt-1 m-0">
+            {fieldErrors.description}
+          </p>
+        )}
       </div>
 
       <div className="pt-4 border-t border-slate-200 flex justify-end">
@@ -188,6 +221,7 @@ ProfileStep.propTypes = {
   setProfileForm: PropTypes.func.isRequired,
   onSaveProfile: PropTypes.func.isRequired,
   saving: PropTypes.bool.isRequired,
+  fieldErrors: PropTypes.object,
   isEditingTaxCode: PropTypes.bool,
   onStartEditTaxCode: PropTypes.func,
   onCancelEditTaxCode: PropTypes.func,

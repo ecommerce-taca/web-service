@@ -125,23 +125,3 @@ export const isProfileUnchanged = (profileForm, savedSnapshot) => {
     String(profileForm.description || '') === String(savedSnapshot.description || '')
   );
 };
-
-/**
- * Detect whether a backend error from PUT /seller/onboarding/profile indicates that
- * the server strictly requires `tax_code` even when a masked value already exists.
- */
-export const isBackendTaxCodeRequiredError = (err) => {
-  const status = err?.response?.status ?? err?.status;
-  if (status !== 400 && status !== 422) return false;
-  const errObj = err?.response?.data?.error || err?.response?.data || {};
-  const errCode = String(errObj?.code || err?.code || err?.normalizedError?.code || '').toUpperCase();
-  if (errCode === 'PROFILE_INVALID') {
-    return true;
-  }
-  const details = errObj?.details || err?.details;
-  if (details && typeof details === 'object' && ('tax_code' in details || 'taxCode' in details)) {
-    return true;
-  }
-  const msg = String(errObj?.message || err?.message || '').toLowerCase();
-  return msg.includes('tax_code') || msg.includes('tax code') || msg.includes('mã số thuế');
-};

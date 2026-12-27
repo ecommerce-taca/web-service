@@ -12,8 +12,8 @@ import {
   validateOnboardingTaxCode,
   buildOnboardingProfilePayload,
   isProfileUnchanged,
-  isBackendTaxCodeRequiredError,
 } from '../apps/seller/src/features/onboarding/utils/taxCode.js';
+import { getFieldErrors, getSafeErrorMessage } from '../shared/utils/error-normalizer.js';
 import { setupBrowserMocks } from './test-env.mjs';
 
 setupBrowserMocks();
@@ -137,7 +137,7 @@ test('updateOnboardingProfile live call never sends masked placeholder or trunca
   }
 });
 
-test('isProfileUnchanged and isBackendTaxCodeRequiredError work accurately', () => {
+test('PROFILE_INVALID, validation field errors, and unknown/server errors follow shared error-normalizer + error-registry standard', () => {
   assert.equal(
     isProfileUnchanged(
       { name: 'Shop A ', business_name: 'Corp A', description: 'hi' },
@@ -152,27 +152,59 @@ test('isProfileUnchanged and isBackendTaxCodeRequiredError work accurately', () 
     ),
     false
   );
-  assert.equal(
-    isBackendTaxCodeRequiredError({
-      response: { status: 400, data: { error: { details: { tax_code: 'required' } } } },
-    }),
-    true
-  );
-  assert.equal(
-    isBackendTaxCodeRequiredError({
-      response: { status: 400, data: { error: { code: 'PROFILE_INVALID', message: 'Thông tin hồ sơ chưa đúng.' } } },
-    }),
-    true
-  );
-  assert.equal(
-    isBackendTaxCodeRequiredError({
-      response: { status: 500, data: { error: { message: 'tax_code error' } } },
-    }),
-    false
-  );
+
+  // PROFILE_INVALID uses registry message, never raw backend text or error code
+  const profileInvalidErr = {
+    response: {
+      status: 400,
+      data: {
+        error: {
+          code: 'PROFILE_INVALID',
+          message: 'Thông tin hồ sơ chưa đúng.',
+          trace_id: 'trace-123',
+        },
+      },
+    },
+  };
+  const safeMsg = getSafeErrorMessage(profileInvalidErr, 'Lỗi khi lưu hồ sơ gian hàng.');
+  assert.equal(safeMsg, 'Thông tin hồ sơ không hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.');
+  assert.doesNotMatch(safeMsg, /PROFILE_INVALID|Backend|trace-123|Thông tin hồ sơ chưa đúng/);
+  assert.deepEqual(getFieldErrors(profileInvalidErr), {});
+
+  // Explicit field-level validation details are extracted and sanitized
+  const fieldValidationErr = {
+    response: {
+      status: 400,
+      data: {
+        error: {
+          code: 'PROFILE_INVALID',
+          message: 'Thông tin hồ sơ chưa đúng.',
+          details: [
+            { field: 'name', message: 'Tên gian hàng phải tối thiểu 3 ký tự.' },
+            { field: 'tax_code', message: 'JDBC SQLSTATE 42P01 leak' },
+          ],
+        },
+      },
+    },
+  };
+  assert.deepEqual(getFieldErrors(fieldValidationErr), {
+    name: 'Tên gian hàng phải tối thiểu 3 ký tự.',
+    tax_code: 'Giá trị không hợp lệ.',
+  });
+
+  // 500 server error uses safe fallback and never leaks internal exception text
+  const serverErr = {
+    response: {
+      status: 500,
+      data: { error: { code: 'INTERNAL_ERROR', message: 'NullPointerException at Foo.java:42' } },
+    },
+  };
+  const serverMsg = getSafeErrorMessage(serverErr, 'Lỗi khi lưu hồ sơ gian hàng.');
+  assert.equal(serverMsg, 'Lỗi khi lưu hồ sơ gian hàng.');
+  assert.doesNotMatch(serverMsg, /NullPointerException|Foo\.java|500/);
 });
 
-test('ProfileStep and OnboardingPage avoid empty required input when masked tax code is saved', () => {
+test('ProfileStep and OnboardingPage avoid empty required input and custom PROFILE_INVALID handling', () => {
   const profileStep = readRepoFile('apps/seller/src/features/onboarding/components/steps/ProfileStep.jsx');
   assert.match(profileStep, /const showTaxInput = !hasSavedTaxCode \|\| isEditingTaxCode;/);
   assert.match(profileStep, /Mã số thuế đã được lưu trước đó\. Bạn không cần nhập lại nếu không có thay đổi\./);
@@ -181,6 +213,9 @@ test('ProfileStep and OnboardingPage avoid empty required input when masked tax 
 
   const onboardingPage = readRepoFile('apps/seller/src/features/onboarding/pages/OnboardingPage.jsx');
   assert.match(onboardingPage, /validateOnboardingTaxCode/);
-  assert.match(onboardingPage, /isBackendTaxCodeRequiredError/);
+  assert.match(onboardingPage, /getSafeErrorMessage\(err, 'Lỗi khi lưu hồ sơ gian hàng\.'\)/);
+  assert.match(onboardingPage, /getFieldErrors\(err\)/);
+  assert.match(onboardingPage, /<AlertBanner/);
+  assert.doesNotMatch(onboardingPage, /PROFILE_INVALID|isBackendTaxCodeRequiredError|Backend hiện yêu cầu/);
   assert.doesNotMatch(onboardingPage, /tax_code:\s*cleanTax\s*\|\|\s*profileForm\.tax_code/);
 });
