@@ -4,7 +4,27 @@ import { Modal } from '@taca/ui-components';
 import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { reviewKyc, getKycDetail } from '../../../services/admin-kyc.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
+import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+
+const isUnavailableDownloadUrl = (rawUrl) => {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return true;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return true;
+    }
+    if (!isMockMode()) {
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'storage.example' || host.endsWith('.storage.example')) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+};
 
 const QUICK_REASONS = [
   'Ảnh CMND/CCCD hoặc ĐKKD bị mờ, không rõ nét.',
@@ -322,14 +342,23 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
                       </span>
                     </div>
                     {doc.download_url ? (
-                      <a
-                        href={doc.download_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
-                      >
-                        Xem
-                      </a>
+                      isUnavailableDownloadUrl(doc.download_url) ? (
+                        <span
+                          role="status"
+                          className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold rounded-lg shrink-0"
+                        >
+                          Chưa thể xem tài liệu
+                        </span>
+                      ) : (
+                        <a
+                          href={doc.download_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
+                        >
+                          Xem
+                        </a>
+                      )
                     ) : (
                       <span className="px-3 py-1 bg-slate-50 text-slate-400 text-[11px] font-semibold rounded-lg shrink-0">
                         Chưa có liên kết
