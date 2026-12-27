@@ -358,7 +358,7 @@ export const setup2FA = async () => {
         setup_id: `setup-mock-${Date.now()}`,
         issuer: 'Taca Marketplace',
         account: 'admin@taca.vn',
-        otpauth_uri: 'otpauth://totp/Taca%20Marketplace:admin@taca.vn?secret=JBSWY3DPEHPK3PXP&issuer=Taca%20Marketplace',
+        otpauth_uri: 'otpauth://totp/Taca%20Marketplace:admin@taca.vn?secret=JBSWY3DPEHPK3PXP&issuer=Taca%20Marketplace&algorithm=SHA1&digits=6&period=30',
         expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
       },
       meta: { request_id: 'req-' + Date.now() },

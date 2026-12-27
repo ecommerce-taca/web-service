@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Star, Pencil, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Star, Pencil, Trash2, AlertCircle, CheckCircle2, Package } from 'lucide-react';
 import {
   reviewApi,
   extractReviewErrorMessage,
@@ -10,7 +10,52 @@ import { orderApi } from '../services/order.api';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { Button, ConfirmDialog, useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import ReviewFormModal from '../components/ReviewFormModal';
+
+function ReviewProductThumb({ src, alt }) {
+  const safeSrc = sanitizeMediaUrl(src);
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (safeSrc && failedSrc !== safeSrc) {
+    return (
+      <img
+        src={safeSrc}
+        alt={alt}
+        width={80}
+        height={80}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailedSrc(safeSrc)}
+        className="w-full h-full object-cover"
+      />
+    );
+  }
+  return <Package className="w-7 h-7 text-slate-300" aria-hidden="true" />;
+}
+
+function ReviewPhotoThumb({ src }) {
+  const safeSrc = sanitizeMediaUrl(src);
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (safeSrc && failedSrc !== safeSrc) {
+    return (
+      <img
+        src={safeSrc}
+        alt="Ảnh đánh giá"
+        width={60}
+        height={60}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailedSrc(safeSrc)}
+        className="w-[60px] h-[60px] object-cover rounded border border-gray-200"
+      />
+    );
+  }
+  return (
+    <div className="w-[60px] h-[60px] rounded border border-gray-200 bg-slate-100 flex items-center justify-center text-slate-400">
+      <Package className="w-5 h-5" aria-hidden="true" />
+    </div>
+  );
+}
 
 const ReviewsPage = () => {
   const [searchParams] = useSearchParams();
@@ -317,23 +362,7 @@ const ReviewsPage = () => {
               >
                 <div className="flex flex-col sm:flex-row gap-4">
                   <div className="w-[80px] h-[80px] bg-gray-50 border border-gray-100 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center">
-                    {review.image ? (
-                      <img
-                        src={review.image}
-                        alt={review.name}
-                        width={80}
-                        height={80}
-                        loading="lazy"
-                        decoding="async"
-                        onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.style.display = 'none';
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-gray-400 text-xs">Hình SP</span>
-                    )}
+                    <ReviewProductThumb src={review.image} alt={review.name} />
                   </div>
 
                   <div className="flex-1 flex flex-col justify-center">
@@ -364,20 +393,7 @@ const ReviewsPage = () => {
                         {review.images && review.images.length > 0 && (
                           <div className="flex gap-2 mb-3">
                             {review.images.map((img, idx) => (
-                              <img
-                                key={idx}
-                                src={img}
-                                alt="review"
-                                width={60}
-                                height={60}
-                                loading="lazy"
-                                decoding="async"
-                                onError={(e) => {
-                                  e.currentTarget.onerror = null;
-                                  e.currentTarget.style.display = 'none';
-                                }}
-                                className="w-[60px] h-[60px] object-cover rounded border border-gray-200"
-                              />
+                              <ReviewPhotoThumb key={`${img}-${idx}`} src={img} />
                             ))}
                           </div>
                         )}

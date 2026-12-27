@@ -790,6 +790,10 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'conflict',
     retryable: false,
   }),
+  KYC_STORAGE_UNAVAILABLE: createEntry('Không thể truy cập tài liệu KYC lúc này. Vui lòng thử lại.', {
+    category: 'server',
+    retryable: true,
+  }),
 
   // PRODUCT & CATEGORY (ecommerce-taca/Product-Catalog-Service@develop)
   PRODUCT_INVALID_INPUT: createEntry('Thông tin sản phẩm hoặc tham số truy vấn không hợp lệ. Vui lòng kiểm tra lại.', {

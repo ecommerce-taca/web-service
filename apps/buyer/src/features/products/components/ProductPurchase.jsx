@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { Star, Zap, Check, MessageCircle } from 'lucide-react';
+import { Star, Zap, Check, MessageCircle, Package } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import FavoriteButton from './FavoriteButton';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 // Chuẩn hoá stock_display (số từ mock hoặc object từ Product Catalog API) về { status, qty }
 const toStockInfo = (stock) => {
@@ -24,6 +25,7 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
   const buyerChat = useBuyerChat();
   const [addedToast, setAddedToast] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [brokenGalleryUrls, setBrokenGalleryUrls] = useState(() => new Set());
 
   // 1. Chuẩn hóa Attribute Definitions từ API backend (attributes) hoặc mock variants
   // Lọc bỏ các thuộc tính mô tả (non-variant) không xuất hiện trong product.skus[].attributes để tránh khóa nhầm nút Mua
@@ -189,61 +191,90 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
     }
   };
 
-  const galleryImages = (product.images && product.images.length > 0)
-    ? product.images
-    : [product.image || "https://placehold.co/400"];
+  const galleryImages = useMemo(() => {
+    const rawList =
+      Array.isArray(product.images) && product.images.length > 0
+        ? product.images
+        : product.image
+          ? [product.image]
+          : [];
+    return rawList.map((img) => sanitizeMediaUrl(img)).filter(Boolean);
+  }, [product.images, product.image]);
+
+  const activeImageUrl = galleryImages[selectedImageIndex] || galleryImages[0] || '';
+  const showMainImage = Boolean(activeImageUrl) && !brokenGalleryUrls.has(activeImageUrl);
+
+  const markGalleryImageBroken = (url) => {
+    if (!url) return;
+    setBrokenGalleryUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  };
 
   return (
     <div className="bg-white p-4 sm:p-6 rounded-card border border-taca-border shadow-brand flex flex-col lg:flex-row gap-5 lg:gap-brand-8">
       {/* Left: Gallery */}
       <div className="w-full lg:w-[400px] xl:w-[440px] flex-shrink-0 flex flex-col gap-brand-3">
         <div className="w-full aspect-square bg-taca-surface rounded-card flex items-center justify-center text-taca-text-muted overflow-hidden relative border border-taca-border">
-          <img 
-            src={galleryImages[selectedImageIndex] || galleryImages[0]} 
-            alt={product.name || product.title} 
-            width={440}
-            height={440}
-            fetchPriority="high"
-            decoding="async"
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.style.opacity = '0.2';
-            }}
-            className="w-full h-full object-cover transition-all duration-200" 
-          />
+          {showMainImage ? (
+            <img
+              src={activeImageUrl}
+              alt={product.name || product.title}
+              width={440}
+              height={440}
+              fetchPriority="high"
+              decoding="async"
+              onError={() => markGalleryImageBroken(activeImageUrl)}
+              className="w-full h-full object-cover transition-all duration-200"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-2 text-slate-400">
+              <Package className="w-14 h-14 text-slate-300" aria-hidden="true" />
+              <span className="text-xs font-medium">Chưa có hình ảnh sản phẩm</span>
+            </div>
+          )}
           <div className="absolute top-4 right-4 z-10">
-            <FavoriteButton 
-              isFavorite={Boolean(isFavorite)} 
-              onToggle={() => onToggleFavorite && onToggleFavorite()} 
+            <FavoriteButton
+              isFavorite={Boolean(isFavorite)}
+              onToggle={() => onToggleFavorite && onToggleFavorite()}
             />
           </div>
         </div>
-        <div className="flex gap-brand-2 sm:gap-brand-3 overflow-x-auto pb-1">
-          {galleryImages.map((img, i) => (
-            <button
-              type="button"
-              key={i} 
-              onClick={() => setSelectedImageIndex(i)}
-              className={`w-[64px] h-[64px] sm:w-[72px] sm:h-[72px] flex-shrink-0 bg-taca-surface rounded-control border cursor-pointer overflow-hidden transition-all ${
-                selectedImageIndex === i ? 'border-2 border-taca-primary shadow-brand' : 'border-taca-border hover:border-taca-primary/50'
-              }`}
-            >
-              <img
-                src={img}
-                alt={`Thumb ${i + 1}`}
-                width={72}
-                height={72}
-                loading="lazy"
-                decoding="async"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.style.opacity = '0.2';
-                }}
-                className="w-full h-full object-cover"
-              />
-            </button>
-          ))}
-        </div>
+        {galleryImages.length > 0 && (
+          <div className="flex gap-brand-2 sm:gap-brand-3 overflow-x-auto pb-1">
+            {galleryImages.map((img, i) => {
+              const showThumb = !brokenGalleryUrls.has(img);
+              return (
+                <button
+                  type="button"
+                  key={`${img}-${i}`}
+                  onClick={() => setSelectedImageIndex(i)}
+                  className={`w-[64px] h-[64px] sm:w-[72px] sm:h-[72px] flex-shrink-0 bg-taca-surface rounded-control border cursor-pointer overflow-hidden transition-all flex items-center justify-center ${
+                    selectedImageIndex === i ? 'border-2 border-taca-primary shadow-brand' : 'border-taca-border hover:border-taca-primary/50'
+                  }`}
+                >
+                  {showThumb ? (
+                    <img
+                      src={img}
+                      alt={`Ảnh ${i + 1}`}
+                      width={72}
+                      height={72}
+                      loading="lazy"
+                      decoding="async"
+                      onError={() => markGalleryImageBroken(img)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package className="w-5 h-5 text-slate-300" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Right: Info */}

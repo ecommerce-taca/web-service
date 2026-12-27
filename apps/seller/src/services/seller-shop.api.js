@@ -339,21 +339,33 @@ const isMockStorageUrl = (rawUrl) => {
 };
 
 /**
- * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT S3/MinIO -> complete -> refresh danh sách.
+ * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT MinIO/S3 -> complete -> refresh danh sách.
  * Giữ UI page không gọi trực tiếp fetch().
  */
 export const uploadKycDocumentFile = async (file, documentType) => {
+  if (!file || typeof file.size !== 'number' || file.size < 1) {
+    throw new Error('Tệp tài liệu không hợp lệ hoặc đang rỗng. Vui lòng chọn tệp khác.');
+  }
+
   const contentType = normalizeKycContentType(file?.type, file?.name);
   const sha256 = await calculateFileSha256(file);
 
   const presign = await presignKycDocument({
     document_type: documentType,
     file_name: file.name,
-    filename: file.name,
     content_type: contentType,
     size_bytes: file.size,
     sha256,
   });
+
+  const documentId = presign?.document_id;
+  const objectKey = isMockMode()
+    ? (presign?.object_key || presign?.s3_key)
+    : presign?.object_key;
+
+  if (!documentId || !objectKey) {
+    throw new Error('Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.');
+  }
 
   if (!isMockMode()) {
     const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
@@ -382,15 +394,13 @@ export const uploadKycDocumentFile = async (file, documentType) => {
   }
 
   await completeKycDocument({
-    document_id: presign.document_id,
-    object_key: presign.object_key || presign.s3_key,
-    s3_key: presign.object_key || presign.s3_key,
+    document_id: documentId,
+    object_key: objectKey,
     size_bytes: file.size,
     content_type: contentType,
     sha256,
     document_type: documentType,
     file_name: file.name,
-    filename: file.name,
   });
 
   return getKycDocuments();

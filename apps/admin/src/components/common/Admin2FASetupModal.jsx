@@ -1,11 +1,51 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import PropTypes from 'prop-types';
+import { QRCodeSVG } from 'qrcode.react';
 import { Modal } from '@taca/ui-components';
-import { ShieldCheck, X, Check, Copy, KeyRound, Download } from 'lucide-react';
+import {
+  ShieldCheck,
+  X,
+  Check,
+  Copy,
+  Download,
+  RefreshCw,
+  Clock,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+} from 'lucide-react';
 import { setup2FA, verify2FA } from '../../services/admin-auth.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../shared/utils/error-normalizer';
+import {
+  parseOtpAuthUri,
+  getRemainingSeconds,
+  formatRemainingTime,
+} from './mfaSetupHelpers';
 
+const EXPIRING_SOON_THRESHOLD_SECONDS = 60;
+
+/**
+ * Unmounts inner content when closed so `setupData`, `otpauth_uri`, `secret`,
+ * OTP input, and timers are wiped immediately from React memory regardless of how the modal closes.
+ */
 export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess }) {
+  if (!isOpen) return null;
+  return (
+    <Admin2FASetupModalContent
+      onClose={onClose}
+      onEnrollSuccess={onEnrollSuccess}
+    />
+  );
+}
+
+Admin2FASetupModal.propTypes = {
+  isOpen: PropTypes.bool.isRequired,
+  onClose: PropTypes.func,
+  onEnrollSuccess: PropTypes.func,
+};
+
+function Admin2FASetupModalContent({ onClose, onEnrollSuccess }) {
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [setupData, setSetupData] = useState(null);
@@ -17,21 +57,55 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   const [recoveryCodes, setRecoveryCodes] = useState([]);
   const [copied, setCopied] = useState(false);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const [showManualSecret, setShowManualSecret] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(null);
 
-  const handleModalClose = () => {
-    setLoading(true);
+  const timersRef = useRef({
+    copySecret: null,
+    copyRecovery: null,
+    autoClose: null,
+  });
+
+  const clearAllTimers = useCallback(() => {
+    const timers = timersRef.current;
+    if (timers.copySecret) {
+      clearTimeout(timers.copySecret);
+      timers.copySecret = null;
+    }
+    if (timers.copyRecovery) {
+      clearTimeout(timers.copyRecovery);
+      timers.copyRecovery = null;
+    }
+    if (timers.autoClose) {
+      clearTimeout(timers.autoClose);
+      timers.autoClose = null;
+    }
+  }, []);
+
+  const resetSensitiveState = useCallback(() => {
+    clearAllTimers();
     setSetupData(null);
-    setAlreadyEnabled(false);
     setTotpCode('');
-    setErrorMessage('');
-    setSuccess(false);
+    setShowManualSecret(false);
+    setCopied(false);
+    setCopiedRecovery(false);
+    setRemainingSeconds(null);
+  }, [clearAllTimers]);
+
+  const handleModalClose = useCallback(() => {
+    resetSensitiveState();
     setRecoveryCodes([]);
     if (onClose) onClose();
-  };
+  }, [onClose, resetSensitiveState]);
+
+  const handleReloadSetup = useCallback(() => {
+    resetSensitiveState();
+    setLoading(true);
+    setErrorMessage('');
+    setSetupReloadKey((v) => v + 1);
+  }, [resetSensitiveState]);
 
   useEffect(() => {
-    if (!isOpen) return;
-
     let isMounted = true;
 
     // #11 POST /auth/2fa/setup
@@ -40,6 +114,8 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
         if (!isMounted) return;
         const payload = res?.data || res;
         setSetupData(payload);
+        setRemainingSeconds(getRemainingSeconds(payload?.expires_at));
+        setShowManualSecret(false);
         setAlreadyEnabled(false);
         setErrorMessage('');
         setLoading(false);
@@ -63,12 +139,15 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
           } catch {
             // ignore storage error
           }
+          setSetupData(null);
           setAlreadyEnabled(true);
           setErrorMessage('');
           setLoading(false);
           if (onEnrollSuccess) onEnrollSuccess();
           return;
         }
+        setSetupData(null);
+        setRemainingSeconds(null);
         setErrorMessage(
           getSafeErrorMessage(err, 'Không thể khởi tạo phiên thiết lập 2FA.')
         );
@@ -77,31 +156,59 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
 
     return () => {
       isMounted = false;
+      clearAllTimers();
     };
-  }, [isOpen, onEnrollSuccess, setupReloadKey]);
+  }, [onEnrollSuccess, setupReloadKey, clearAllTimers]);
 
-  if (!isOpen) return null;
+  // Countdown strictly from BE `expires_at` (never guesses TTL if missing)
+  const expiresAt = setupData?.expires_at;
+  useEffect(() => {
+    if (success || alreadyEnabled || !expiresAt) {
+      return undefined;
+    }
+    const intervalId = setInterval(() => {
+      setRemainingSeconds(getRemainingSeconds(expiresAt));
+    }, 1000);
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [success, alreadyEnabled, expiresAt]);
 
-  const extractSecret = (uri) => {
-    if (!uri) return '';
-    const match = uri.match(/secret=([A-Z2-7]+)/i);
-    return match ? match[1] : '';
-  };
+  useEffect(() => () => clearAllTimers(), [clearAllTimers]);
 
-  const secretKey = extractSecret(setupData?.otpauth_uri);
+  const parsedOtp = useMemo(
+    () => parseOtpAuthUri(setupData?.otpauth_uri),
+    [setupData?.otpauth_uri]
+  );
+
+  const isExpired = remainingSeconds === 0;
+  const isExpiringSoon =
+    remainingSeconds !== null &&
+    remainingSeconds > 0 &&
+    remainingSeconds <= EXPIRING_SOON_THRESHOLD_SECONDS;
+  const canSubmitEnroll =
+    !verifying && !isExpired && parsedOtp.valid && Boolean(setupData?.setup_id) && totpCode.length === 6;
 
   const handleCopySecret = () => {
-    if (!secretKey) return;
-    navigator.clipboard?.writeText(secretKey).catch(() => {});
+    if (!parsedOtp.secret || isExpired) return;
+    navigator.clipboard?.writeText(parsedOtp.secret).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (timersRef.current.copySecret) clearTimeout(timersRef.current.copySecret);
+    timersRef.current.copySecret = setTimeout(() => {
+      setCopied(false);
+      timersRef.current.copySecret = null;
+    }, 2000);
   };
 
   const handleCopyRecoveryCodes = () => {
     if (!recoveryCodes.length) return;
     navigator.clipboard?.writeText(recoveryCodes.join('\n')).catch(() => {});
     setCopiedRecovery(true);
-    setTimeout(() => setCopiedRecovery(false), 2000);
+    if (timersRef.current.copyRecovery) clearTimeout(timersRef.current.copyRecovery);
+    timersRef.current.copyRecovery = setTimeout(() => {
+      setCopiedRecovery(false);
+      timersRef.current.copyRecovery = null;
+    }, 2000);
   };
 
   const handleDownloadRecoveryCodes = () => {
@@ -119,6 +226,14 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
 
   const handleVerifyEnroll = async (e) => {
     e.preventDefault();
+    if (isExpired) {
+      setErrorMessage('Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo mã QR mới.');
+      return;
+    }
+    if (!parsedOtp.valid || !setupData?.setup_id) {
+      setErrorMessage('Thông tin thiết lập 2FA không hợp lệ. Vui lòng tạo mã QR mới.');
+      return;
+    }
     if (!totpCode || totpCode.length < 6) {
       setErrorMessage('Vui lòng nhập đủ 6 chữ số mã từ ứng dụng Authenticator.');
       return;
@@ -130,7 +245,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
       // #12 POST /auth/2fa/verify với purpose: 'ENROLL'
       const res = await verify2FA({
         purpose: 'ENROLL',
-        setup_id: setupData?.setup_id,
+        setup_id: setupData.setup_id,
         method: 'TOTP',
         code: totpCode.trim(),
       });
@@ -138,12 +253,16 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
       const payload = res?.data || res;
       if (payload?.verified || payload?.status === 'ENABLED') {
         const codes = Array.isArray(payload?.recovery_codes) ? payload.recovery_codes : [];
+        // Wipe secret/URI immediately on enrollment success
+        resetSensitiveState();
         setRecoveryCodes(codes);
         setSuccess(true);
         if (onEnrollSuccess) onEnrollSuccess();
         if (codes.length === 0) {
-          setTimeout(() => {
-            if (onClose) onClose();
+          if (timersRef.current.autoClose) clearTimeout(timersRef.current.autoClose);
+          timersRef.current.autoClose = setTimeout(() => {
+            timersRef.current.autoClose = null;
+            handleModalClose();
           }, 1800);
         }
       } else {
@@ -161,7 +280,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen
       onClose={handleModalClose}
       title="Thiết lập Xác thực 2 yếu tố (2FA TOTP)"
       width="max-w-lg"
@@ -274,74 +393,171 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
               {errorMessage && (
                 <div className="p-3 bg-rose-950/60 border border-rose-800/60 rounded-xl text-[12px] text-rose-300 flex items-center justify-between gap-3">
                   <span>{errorMessage}</span>
-                  {!setupData && (
+                  {(!setupData || isExpired) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setLoading(true);
-                        setErrorMessage('');
-                        setSetupReloadKey((v) => v + 1);
-                      }}
-                      className="px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                      onClick={handleReloadSetup}
+                      className="px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer inline-flex items-center gap-1"
                     >
-                      Thử lại
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                      <span>Tạo mã QR mới</span>
                     </button>
                   )}
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-slate-950/60 border border-slate-800 rounded-2xl">
-                {/* Không gửi otpauth_uri (chứa secret gốc) lên dịch vụ QR bên thứ 3 */}
-                <div className="w-36 h-36 bg-slate-900 border border-slate-700 p-3 rounded-xl shrink-0 flex flex-col items-center justify-center gap-2 text-center shadow-md">
-                  <KeyRound className="w-8 h-8 text-blue-400" aria-hidden="true" />
-                  <div className="text-[11px] font-semibold text-slate-200 leading-tight">
-                    Khóa bảo mật cục bộ
-                  </div>
-                  <div className="text-[10px] text-slate-400 leading-tight">
-                    Không truyền secret qua máy chủ ngoài
-                  </div>
-                </div>
-
-                {/* Instructions */}
-                <div className="space-y-2 text-[12px] text-slate-300">
-                  <p className="font-semibold text-white m-0">
-                    1. Nhập khóa bí mật vào ứng dụng Authenticator
+              {/* Step 1: Scan QR Code */}
+              <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="font-semibold text-[13px] text-white m-0">
+                    Bước 1: Quét mã QR
                   </p>
-                  <p className="text-slate-400 m-0">
-                    Mở Google Authenticator / Authy → Chọn <strong>Nhập khóa thiết lập (Enter a setup key)</strong>, dán khóa bên dưới (chế độ Time-based / TOTP).
-                  </p>
-                  {secretKey && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <code className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-[12px] font-mono text-cyan-300 select-all break-all">
-                        {secretKey}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={handleCopySecret}
-                        className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer"
-                      >
-                        {copied ? 'Đã copy' : 'Copy'}
-                      </button>
-                    </div>
+                  {remainingSeconds !== null && (
+                    <span
+                      aria-live="polite"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                        isExpired
+                          ? 'bg-rose-950/80 border-rose-500/50 text-rose-300'
+                          : isExpiringSoon
+                            ? 'bg-amber-950/80 border-amber-500/50 text-amber-300'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      {isExpired
+                        ? 'Mã QR đã hết hạn'
+                        : `Còn hiệu lực: ${formatRemainingTime(remainingSeconds)}`}
+                    </span>
                   )}
                 </div>
+
+                {isExpired ? (
+                  <div className="py-6 px-4 text-center rounded-xl bg-rose-950/40 border border-rose-800/60 space-y-3">
+                    <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" aria-hidden="true" />
+                    <p className="text-[12px] text-rose-200 m-0">
+                      Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo mã QR mới để tiếp tục.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleReloadSetup}
+                      className="px-4 py-2 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Tạo mã QR mới</span>
+                    </button>
+                  </div>
+                ) : !parsedOtp.valid ? (
+                  <div className="py-6 px-4 text-center rounded-xl bg-amber-950/40 border border-amber-700/50 space-y-3">
+                    <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" aria-hidden="true" />
+                    <p className="text-[12px] text-amber-200 m-0">
+                      Không thể hiển thị mã QR do dữ liệu thiết lập từ máy chủ không hợp lệ.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleReloadSetup}
+                      className="px-4 py-2 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Tạo mã QR mới</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center text-center gap-3">
+                    <div
+                      className="bg-white p-3 rounded-2xl shadow-lg inline-flex items-center justify-center"
+                      aria-label="Mã QR thiết lập xác thực 2 yếu tố"
+                    >
+                      <QRCodeSVG
+                        value={parsedOtp.uri}
+                        size={192}
+                        level="M"
+                        includeMargin
+                        bgColor="#FFFFFF"
+                        fgColor="#0F172A"
+                      />
+                    </div>
+                    <p className="text-[12px] text-slate-300 max-w-sm m-0 leading-relaxed">
+                      Mở Google Authenticator hoặc Microsoft Authenticator, chọn thêm tài khoản và quét mã QR này.
+                    </p>
+                    {(setupData?.issuer || parsedOtp.issuer || setupData?.account) && (
+                      <div className="text-[11px] text-slate-400 space-y-0.5">
+                        {(setupData?.issuer || parsedOtp.issuer) && (
+                          <div>Tổ chức: <span className="text-slate-200 font-medium">{setupData?.issuer || parsedOtp.issuer}</span></div>
+                        )}
+                        {setupData?.account && (
+                          <div>Tài khoản: <span className="text-slate-200 font-medium">{setupData.account}</span></div>
+                        )}
+                      </div>
+                    )}
+                    {isExpiringSoon && (
+                      <p className="text-[11px] text-amber-300 m-0 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Mã QR sắp hết hạn. Vui lòng hoàn tất xác nhận hoặc tạo mã mới.</span>
+                      </p>
+                    )}
+
+                    {/* Fallback: Manual Secret (collapsed by default) */}
+                    <div className="w-full pt-2 border-t border-slate-800/80 text-left">
+                      <button
+                        type="button"
+                        onClick={() => setShowManualSecret((prev) => !prev)}
+                        aria-expanded={showManualSecret}
+                        className="w-full flex items-center justify-between text-[12px] font-semibold text-blue-400 hover:text-blue-300 py-1 cursor-pointer bg-transparent border-0"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Không thể quét mã QR?</span>
+                        </span>
+                        {showManualSecret ? (
+                          <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      {showManualSecret && parsedOtp.secret && (
+                        <div className="mt-2 p-3 rounded-xl bg-slate-900 border border-slate-700/80 space-y-2">
+                          <p className="text-[11px] text-slate-400 m-0">
+                            Nhập thủ công khóa bí mật sau (chế độ Time-based / TOTP, 6 chữ số, 30 giây):
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <code className="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-[12px] font-mono text-cyan-300 select-all break-all">
+                              {parsedOtp.secret}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={handleCopySecret}
+                              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" aria-hidden="true" />
+                              <span>{copied ? 'Đã copy' : 'Sao chép'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Step 2 Form: Verify code */}
               <form onSubmit={handleVerifyEnroll} className="space-y-4">
                 <div>
                   <label htmlFor="admin-2fa-enroll-code" className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5 tracking-wider">
-                    2. Nhập mã 6 số từ ứng dụng để kích hoạt
+                    Bước 2: Nhập mã xác thực (6 chữ số)
                   </label>
                   <input
                     id="admin-2fa-enroll-code"
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     required
+                    disabled={isExpired || !parsedOtp.valid}
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
                     placeholder="Nhập 6 số"
-                    className="w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-center font-mono text-[18px] tracking-widest placeholder:text-slate-500 focus:outline-none focus:border-[#0A68FF]"
+                    className="w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-center font-mono text-[18px] tracking-widest placeholder:text-slate-500 focus:outline-none focus:border-[#0A68FF] disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -355,8 +571,8 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
                   </button>
                   <button
                     type="submit"
-                    disabled={verifying || totpCode.length < 6}
-                    className="flex-1 py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl font-bold text-[13px] shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
+                    disabled={!canSubmitEnroll}
+                    className="flex-1 py-2.5 bg-[#0A68FF] hover:bg-[#0855D2] text-white rounded-xl font-bold text-[13px] shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {verifying ? 'Đang kích hoạt...' : 'Kích hoạt bảo mật 2FA'}
                   </button>
@@ -370,8 +586,7 @@ export default function Admin2FASetupModal({ isOpen, onClose, onEnrollSuccess })
   );
 }
 
-Admin2FASetupModal.propTypes = {
-  isOpen: PropTypes.bool.isRequired,
+Admin2FASetupModalContent.propTypes = {
   onClose: PropTypes.func,
   onEnrollSuccess: PropTypes.func,
 };

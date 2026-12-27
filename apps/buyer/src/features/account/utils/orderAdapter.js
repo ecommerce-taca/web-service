@@ -1,4 +1,5 @@
 import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const toFiniteNumber = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -34,7 +35,7 @@ export const normalizeOrderItem = (raw = {}) => {
     price: unitPrice,
     quantity,
     lineTotal,
-    image: raw.product_image || raw.image_url || raw.image || '',
+    image: sanitizeMediaUrl(raw.product_image || raw.image_url || raw.image),
   };
 };
 

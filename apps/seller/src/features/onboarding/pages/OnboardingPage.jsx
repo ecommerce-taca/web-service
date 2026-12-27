@@ -100,7 +100,9 @@ export default function OnboardingPage() {
   const newDocType = 'BUSINESS_REGISTRATION';
 
   // Kiểm tra tài liệu KYC theo đặc tả docs/api/auth-user.md §2.25 & Backend user-auth-service
-  const hasBusinessReg = kycDocs.some((d) => d.document_type === 'BUSINESS_REGISTRATION');
+  const hasBusinessReg = kycDocs.some(
+    (d) => d.document_type === 'BUSINESS_REGISTRATION' && d.status !== 'UPLOADING'
+  );
   const isKycComplete = hasBusinessReg;
 
   // Step 3: Warehouse State

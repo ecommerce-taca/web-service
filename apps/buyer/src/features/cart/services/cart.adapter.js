@@ -4,6 +4,7 @@ import {
   isCancellation,
   resolveNormalizedError,
 } from '../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const ERROR_MESSAGES = {
   CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
@@ -25,33 +26,25 @@ const ERROR_MESSAGES = {
  */
 export const extractProductImageUrl = (source) => {
   if (!source || typeof source !== 'object') return '';
-  if (typeof source.cover_media?.url === 'string' && source.cover_media.url.trim()) {
-    return source.cover_media.url.trim();
-  }
-  if (typeof source.coverImage === 'string' && source.coverImage.trim()) {
-    return source.coverImage.trim();
-  }
-  if (Array.isArray(source.media)) {
-    const cover =
-      source.media.find((m) => m?.is_cover && typeof m?.url === 'string' && m.url.trim()) ||
-      source.media.find((m) => typeof m?.url === 'string' && m.url.trim());
-    if (cover?.url) {
-      return cover.url.trim();
-    }
-  }
-  if (typeof source.image_url === 'string' && source.image_url.trim()) {
-    return source.image_url.trim();
-  }
-  if (typeof source.thumbnail_url === 'string' && source.thumbnail_url.trim()) {
-    return source.thumbnail_url.trim();
-  }
-  if (typeof source.image === 'string' && source.image.trim()) {
-    return source.image.trim();
-  }
-  if (Array.isArray(source.images) && source.images.length > 0) {
-    const first = source.images[0];
-    if (typeof first === 'string' && first.trim()) return first.trim();
-    if (typeof first?.url === 'string' && first.url.trim()) return first.url.trim();
+  const candidates = [
+    source.cover_media?.url,
+    source.coverImage,
+    ...(Array.isArray(source.media)
+      ? [
+          source.media.find((m) => m?.is_cover && m?.url)?.url,
+          ...source.media.map((m) => m?.url),
+        ]
+      : []),
+    source.image_url,
+    source.thumbnail_url,
+    source.image,
+    ...(Array.isArray(source.images) && source.images.length > 0
+      ? [typeof source.images[0] === 'string' ? source.images[0] : source.images[0]?.url]
+      : []),
+  ];
+  for (const candidate of candidates) {
+    const safe = sanitizeMediaUrl(candidate);
+    if (safe) return safe;
   }
   return '';
 };

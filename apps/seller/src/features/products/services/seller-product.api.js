@@ -1,6 +1,11 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
 import { sanitizeObjectForExport } from '../../../../../../shared/utils/security';
 import { calculateFileSha256 } from '../../../../../../shared/utils/file-hash';
+import {
+  getSellerProductId,
+  partitionBulkPublishSelection,
+} from '../utils/seller-product-mapper';
 
 export { calculateFileSha256 };
 
@@ -372,6 +377,86 @@ export const sellerProductApi = {
     return { data: { success: true, status: 'ACTIVE', version: (item?.version || 1) } };
   },
 
+  /**
+   * 7b. Đăng bán hàng loạt ở phía FE bằng cách gọi endpoint đơn lẻ
+   * POST /seller/products/:productId/publish với giới hạn đồng thời an toàn.
+   * Backend hiện chưa có API bulk publish.
+   */
+  bulkPublishProducts: async (products = [], { concurrency = 3 } = {}) => {
+    const { eligibleItems, ineligibleItems } = partitionBulkPublishSelection(products);
+    const skipped = ineligibleItems.map(({ productId, title, code, reason }) => ({
+      productId,
+      title,
+      code,
+      reason,
+    }));
+
+    if (eligibleItems.length === 0) {
+      return { succeeded: [], failed: [], skipped };
+    }
+
+    const limit = Math.max(1, Math.min(5, Number(concurrency) || 3));
+    const outcomes = new Array(eligibleItems.length);
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < eligibleItems.length) {
+        const index = cursor++;
+        const product = eligibleItems[index];
+        const productId = getSellerProductId(product);
+        const title = String(product?.title || product?.name || productId).trim();
+
+        try {
+          let currentVersion = Number(product?.version);
+          if (!Number.isFinite(currentVersion) || currentVersion < 1) {
+            const detailRes = await sellerProductApi.getProductEditorDetail(productId);
+            const detail = detailRes?.data || detailRes;
+            currentVersion = Number(detail?.version);
+            if (!Number.isFinite(currentVersion) || currentVersion < 1) {
+              throw new Error('Không thể xác định phiên bản sản phẩm hiện tại.');
+            }
+          }
+
+          const res = await sellerProductApi.publishProduct(productId, currentVersion);
+          const data = res?.data || res;
+          outcomes[index] = {
+            ok: true,
+            value: {
+              productId,
+              title,
+              status: data?.status || 'ACTIVE',
+              version: data?.version ?? currentVersion + 1,
+            },
+          };
+        } catch (err) {
+          outcomes[index] = {
+            ok: false,
+            value: {
+              productId,
+              title,
+              code: err?.normalizedError?.code || err?.response?.data?.error?.code || null,
+              reason: getSafeErrorMessage(err, 'Không thể đăng bán sản phẩm. Vui lòng thử lại.'),
+              error: err,
+            },
+          };
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(limit, eligibleItems.length) }, () => worker())
+    );
+
+    const succeeded = [];
+    const failed = [];
+    for (const outcome of outcomes) {
+      if (outcome?.ok) succeeded.push(outcome.value);
+      else if (outcome) failed.push(outcome.value);
+    }
+
+    return { succeeded, failed, skipped };
+  },
+
   unpublishProduct: async (productId, version = 1, reason = '') => {
     const ver = Math.max(1, Number(version) || 1);
     if (!isMockMode()) {
@@ -456,14 +541,17 @@ export const sellerProductApi = {
   },
 
   /**
-   * 8b. Upload trọn vẹn tệp media lên S3 và xác nhận hoàn tất với Backend
+   * 8b. Upload trọn vẹn tệp media lên S3/MinIO và xác nhận hoàn tất với Backend
    */
   uploadProductMedia: async (productId, file, { is_cover = false, scope = 'SPU', sku_id = null } = {}) => {
+    if (!file || !Number.isFinite(file.size) || file.size <= 0) {
+      throw new Error('Tệp ảnh không hợp lệ hoặc đang rỗng.');
+    }
     const fileHash = await calculateFileSha256(file);
     const contentType = file.type || 'image/jpeg';
     const sizeBytes = file.size;
 
-    // 1. Lấy presigned S3 upload URL từ Catalog Backend (§3.2 #15)
+    // 1. Lấy presigned S3/MinIO upload URL từ Catalog Backend (§3.2 #15)
     const presignPayload = {
       scope,
       content_type: contentType,
@@ -476,10 +564,29 @@ export const sellerProductApi = {
     }
     const presignRes = await sellerProductApi.getMediaUploadUrl(productId, presignPayload);
     const mediaData = presignRes?.data || presignRes;
-    const uploadUrl = mediaData?.upload_url;
+    const mediaId = mediaData?.media_id;
+    const objectKey = mediaData?.object_key || mediaData?.file_key;
+    const uploadUrl = typeof mediaData?.upload_url === 'string' ? mediaData.upload_url.trim() : '';
 
-    // 2. Tải binary thực tế lên S3/MinIO
-    if (uploadUrl && !isMockMode()) {
+    if (!isMockMode()) {
+      if (!mediaId || !objectKey || !uploadUrl) {
+        throw new Error('Máy chủ không trả về đầy đủ thông tin tải ảnh lên kho lưu trữ.');
+      }
+      let parsedUploadUrl;
+      try {
+        parsedUploadUrl = new URL(uploadUrl);
+      } catch {
+        throw new Error('Đường dẫn tải ảnh lên kho lưu trữ không hợp lệ.');
+      }
+      if (parsedUploadUrl.protocol !== 'http:' && parsedUploadUrl.protocol !== 'https:') {
+        throw new Error('Đường dẫn tải ảnh lên kho lưu trữ không hợp lệ.');
+      }
+      const hostname = parsedUploadUrl.hostname.toLowerCase();
+      if (hostname === 'storage.example' || hostname.endsWith('.storage.example')) {
+        throw new Error('Kho lưu trữ ảnh sản phẩm chưa được cấu hình đúng.');
+      }
+
+      // 2. Tải binary thực tế lên S3/MinIO (giữ nguyên URL và query signature từ BE)
       const s3Res = await fetch(uploadUrl, {
         method: 'PUT',
         headers: {
@@ -492,18 +599,38 @@ export const sellerProductApi = {
       }
     }
 
-    // 3. Xác nhận hoàn tất tải lên qua Backend (§3.2 #16)
+    // 3. Chỉ xác nhận hoàn tất tải lên sau khi PUT binary thành công (§3.2 #16)
     const completeRes = await sellerProductApi.completeMediaUpload(productId, {
-      media_id: mediaData.media_id,
-      object_key: mediaData.object_key || mediaData.file_key,
+      media_id: mediaId,
+      object_key: objectKey,
       sha256: fileHash
     });
     const completeData = completeRes?.data || completeRes;
+    const rawDisplayUrl =
+      completeData?.url || completeData?.public_url || mediaData?.public_url || '';
+    const safeDisplayUrl = (() => {
+      if (typeof rawDisplayUrl !== 'string') return '';
+      const trimmed = rawDisplayUrl.trim();
+      if (!trimmed) return '';
+      if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+      try {
+        const parsed = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        const host = parsed.hostname.toLowerCase();
+        if (!isMockMode() && (host === 'storage.example' || host.endsWith('.storage.example'))) {
+          return '';
+        }
+        return trimmed;
+      } catch {
+        return '';
+      }
+    })();
 
     return {
-      media_id: mediaData.media_id,
-      public_url: completeData?.url || completeData?.public_url || mediaData.public_url || uploadUrl,
-      object_key: mediaData.object_key,
+      media_id: mediaId,
+      public_url: safeDisplayUrl,
+      object_key: objectKey,
+      status: completeData?.status || mediaData?.status || 'READY',
       is_cover
     };
   },

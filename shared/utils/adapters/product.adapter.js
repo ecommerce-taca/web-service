@@ -9,6 +9,49 @@ import { isCancellation } from '../error-normalizer.js';
  */
 
 /**
+ * Xác thực URL media an toàn cho trình duyệt (không thay đổi hostname, path hay query params đã ký).
+ * Từ chối object_key thô và domain mock `storage.example`.
+ * @param {unknown} rawUrl
+ * @param {{ allowBlob?: boolean, allowMock?: boolean }} [options]
+ * @returns {string}
+ */
+export const sanitizeMediaUrl = (rawUrl, { allowBlob = false, allowMock = false } = {}) => {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
+  if (allowBlob && trimmed.startsWith('blob:')) {
+    return trimmed;
+  }
+  if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+  // Cho phép đường dẫn tương đối bắt đầu bằng '/' (nhưng không nhầm với object_key thô 'products/...')
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+
+  let candidate = trimmed;
+  if (trimmed.startsWith('//')) {
+    candidate = `https:${trimmed}`;
+  } else if (!/^https?:\/\//i.test(trimmed)) {
+    return '';
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const hostname = parsed.hostname.toLowerCase();
+    if (!allowMock && (hostname === 'storage.example' || hostname.endsWith('.storage.example'))) {
+      return '';
+    }
+    return trimmed;
+  } catch {
+    return '';
+  }
+};
+
+/**
  * Trích xuất URL ảnh bìa thật từ response GET /products/{productId} (không fallback placeholder giả).
  * @param {Object} raw
  * @returns {string}
@@ -18,15 +61,19 @@ export const extractProductCoverUrl = (raw) => {
   const target =
     raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data : raw;
   const mediaList = Array.isArray(target.media) ? target.media : [];
-  return (
-    target.cover_media?.url ||
-    mediaList.find((m) => m?.is_cover)?.url ||
-    mediaList[0]?.url ||
-    target.image_url ||
-    target.image ||
-    (Array.isArray(target.images) ? target.images[0] : '') ||
-    ''
-  );
+  const candidates = [
+    target.cover_media?.url,
+    ...mediaList.filter((m) => m?.is_cover).map((m) => m?.url),
+    ...mediaList.map((m) => m?.url),
+    target.image_url,
+    target.image,
+    ...(Array.isArray(target.images) ? target.images : []),
+  ];
+  for (const candidate of candidates) {
+    const safeUrl = sanitizeMediaUrl(candidate);
+    if (safeUrl) return safeUrl;
+  }
+  return '';
 };
 
 const setBoundedCacheEntry = (cache, key, value, maxSize = 500) => {
@@ -141,12 +188,22 @@ export const fetchProductCoverMap = async ({
  */
 export const normalizeProduct = (raw = {}) => {
   if (!raw) return null;
-  const mediaList = raw.media || [];
-  const coverMedia = raw.cover_media?.url
-    || mediaList.find(m => m.is_cover)?.url
-    || mediaList[0]?.url
-    || raw.image
-    || (Array.isArray(raw.images) ? raw.images[0] : null);
+  const mediaList = Array.isArray(raw.media) ? raw.media : [];
+  const safeMediaUrls = mediaList
+    .map((m) => sanitizeMediaUrl(m?.url || m?.public_url))
+    .filter(Boolean);
+  const safeRawImages = Array.isArray(raw.images)
+    ? raw.images
+        .map((img) => sanitizeMediaUrl(typeof img === 'string' ? img : img?.url || img?.public_url))
+        .filter(Boolean)
+    : [];
+  const coverMedia =
+    sanitizeMediaUrl(raw.cover_media?.url) ||
+    sanitizeMediaUrl(mediaList.find((m) => m?.is_cover)?.url) ||
+    safeMediaUrls[0] ||
+    sanitizeMediaUrl(raw.image) ||
+    safeRawImages[0] ||
+    '';
 
   const rawPriceObj = (raw.price && typeof raw.price === 'object') ? raw.price : {};
   const rawPriceSummary = raw.price_summary || rawPriceObj;
@@ -176,11 +233,16 @@ export const normalizeProduct = (raw = {}) => {
       sale_price: salePrice > 0 ? salePrice : basePrice,
       currency: rawPriceSummary.currency || 'VND'
     },
-    coverImage: coverMedia || 'https://placehold.co/400',
-    image: coverMedia || 'https://placehold.co/400',
-    images: mediaList.length > 0 
-      ? mediaList.map(m => m.url) 
-      : (Array.isArray(raw.images) && raw.images.length > 0 ? raw.images : [coverMedia || 'https://placehold.co/400']),
+    coverImage: coverMedia,
+    image: coverMedia,
+    images:
+      safeMediaUrls.length > 0
+        ? safeMediaUrls
+        : safeRawImages.length > 0
+          ? safeRawImages
+          : coverMedia
+            ? [coverMedia]
+            : [],
     media: mediaList,
     primary_category_id:
       raw.categories?.primary_category_id ||

@@ -14,7 +14,9 @@ import {
   Unlock,
   Ban,
   Loader2,
+  Package,
 } from 'lucide-react';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 export default function ProductDetailModal({
   isOpen,
@@ -27,10 +29,13 @@ export default function ProductDetailModal({
   const [unblockReason, setUnblockReason] = useState('');
   const [unblockError, setUnblockError] = useState('');
   const [showUnblockPrompt, setShowUnblockPrompt] = useState(false);
+  const [failedCoverUrl, setFailedCoverUrl] = useState(null);
 
   if (!isOpen || !product) return null;
 
   const isBlocked = product.status === 'BLOCKED';
+  const safeCoverUrl = sanitizeMediaUrl(product.cover_media?.url);
+  const showCover = Boolean(safeCoverUrl) && failedCoverUrl !== safeCoverUrl;
 
   const handleConfirmUnblock = async () => {
     try {
@@ -122,20 +127,21 @@ export default function ProductDetailModal({
 
           {/* Basic Info & Media */}
           <div className="flex flex-col md:flex-row gap-5 items-start">
-            {product.cover_media?.url && (
+            {showCover ? (
               <img
-                src={product.cover_media.url}
+                src={safeCoverUrl}
                 alt={product.title}
                 width={112}
                 height={112}
                 loading="lazy"
                 decoding="async"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.style.display = 'none';
-                }}
-                className="w-28 h-28 object-cover rounded-xl border border-slate-200 shrink-0 shadow-xs"
+                onError={() => setFailedCoverUrl(safeCoverUrl)}
+                className="w-28 h-28 object-cover rounded-xl border border-slate-200 shrink-0 shadow-xs bg-slate-50"
               />
+            ) : (
+              <div className="w-28 h-28 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                <Package className="w-8 h-8" aria-hidden="true" />
+              </div>
             )}
             <div className="space-y-2 flex-1">
               <h2 className="text-base font-bold text-slate-900 leading-snug">{product.title}</h2>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { Modal } from '@taca/ui-components';
-import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { reviewKyc, getKycDetail } from '../../../services/admin-kyc.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
@@ -24,6 +24,26 @@ const isUnavailableDownloadUrl = (rawUrl) => {
   } catch {
     return true;
   }
+};
+
+const getDocumentAccessState = (doc) => {
+  const status = String(doc?.status || '').toUpperCase();
+  if (status === 'UPLOADING') {
+    return 'uploading';
+  }
+  if (status === 'DELETED') {
+    return 'unavailable';
+  }
+  if (isUnavailableDownloadUrl(doc?.download_url)) {
+    return 'unavailable';
+  }
+  if (doc?.download_expires_at) {
+    const expiresMs = Date.parse(doc.download_expires_at);
+    if (!Number.isNaN(expiresMs) && expiresMs <= Date.now()) {
+      return 'expired';
+    }
+  }
+  return 'ready';
 };
 
 const QUICK_REASONS = [
@@ -63,10 +83,18 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
   const [loadingDetail, setLoadingDetail] = useState(() => !hasFullData);
   const [detailError, setDetailError] = useState('');
   const [detailReloadKey, setDetailReloadKey] = useState(0);
+  const [forceRefresh, setForceRefresh] = useState(false);
   const [detail, setDetail] = useState(null);
 
+  const handleRefreshDetail = () => {
+    setLoadingDetail(true);
+    setDetailError('');
+    setForceRefresh(true);
+    setDetailReloadKey((v) => v + 1);
+  };
+
   useEffect(() => {
-    if (!isOpen || !shopId || hasFullData) return;
+    if (!isOpen || !shopId || (hasFullData && !forceRefresh)) return;
 
     let ignore = false;
     const controller = new AbortController();
@@ -98,14 +126,17 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
         );
       })
       .finally(() => {
-        if (!ignore) setLoadingDetail(false);
+        if (!ignore) {
+          setLoadingDetail(false);
+          setForceRefresh(false);
+        }
       });
 
     return () => {
       ignore = true;
       controller.abort();
     };
-  }, [isOpen, shopId, hasFullData, item, detailReloadKey]);
+  }, [isOpen, shopId, hasFullData, forceRefresh, item, detailReloadKey]);
 
   if (!isOpen || !item) return null;
 
@@ -319,60 +350,101 @@ export default function KycReviewModal({ isOpen, onClose, item, onDecisionSucces
             )}
           </div>
 
-          {/* Documents Section matching Penpot */}
+                    {/* Documents Section */}
           <div>
             <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mb-3">
               TÀI LIỆU
             </div>
+
             <div className="space-y-2">
               {effectiveItem.documents && effectiveItem.documents.length > 0 ? (
-                effectiveItem.documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-                      <span className="font-semibold text-slate-800 truncate">
-                        {doc.original_file_name ||
-                          doc.title ||
-                          doc.file_name ||
-                          KYC_DOC_TYPE_LABELS_VI[doc.document_type] ||
-                          'Tài liệu pháp lý'}
-                      </span>
-                    </div>
-                    {doc.download_url ? (
-                      isUnavailableDownloadUrl(doc.download_url) ? (
+                effectiveItem.documents.map((doc) => {
+                  const accessState = getDocumentAccessState(doc);
+                  const isReady = accessState === 'ready';
+
+                  return (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-3 p-3 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        {isReady ? (
+                          <CheckCircle2
+                            className="w-4 h-4 text-emerald-600 shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <AlertTriangle
+                            className="w-4 h-4 text-amber-600 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+
+                        <span className="font-semibold text-slate-800 truncate">
+                          {doc.original_file_name ||
+                            doc.title ||
+                            doc.file_name ||
+                            KYC_DOC_TYPE_LABELS_VI[doc.document_type] ||
+                            'Tài liệu pháp lý'}
+                        </span>
+                      </div>
+
+                      {accessState === 'ready' ? (
+                        <a
+                          href={doc.download_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0"
+                        >
+                          Xem
+                        </a>
+                      ) : accessState === 'expired' ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            role="status"
+                            className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold rounded-lg"
+                          >
+                            Liên kết hết hạn
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={loadingDetail}
+                            onClick={handleRefreshDetail}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${loadingDetail ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span>Làm mới</span>
+                          </button>
+                        </div>
+                      ) : accessState === 'uploading' ? (
+                        <span
+                          role="status"
+                          className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold rounded-lg shrink-0"
+                        >
+                          Chưa hoàn tất tải lên
+                        </span>
+                      ) : (
                         <span
                           role="status"
                           className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold rounded-lg shrink-0"
                         >
                           Chưa thể xem tài liệu
                         </span>
-                      ) : (
-                        <a
-                          href={doc.download_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-bold rounded-lg transition-colors shrink-0 text-decoration-none"
-                        >
-                          Xem
-                        </a>
-                      )
-                    ) : (
-                      <span className="px-3 py-1 bg-slate-50 text-slate-400 text-[11px] font-semibold rounded-lg shrink-0">
-                        Chưa có liên kết
-                      </span>
-                    )}
-                  </div>
-                ))
+                      )}
+                    </div>
+                  );
+                })
               ) : (
-                <div className="text-slate-400 italic text-[12px]">Không có tài liệu đính kèm.</div>
+                <div className="text-slate-400 italic text-[12px]">
+                  Không có tài liệu đính kèm.
+                </div>
               )}
             </div>
           </div>
-
-          {/* Risk Signal Banner matching Penpot */}
           {effectiveItem.risk_signal && (
             <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl flex items-start gap-2.5 text-amber-900 text-[12px] leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />

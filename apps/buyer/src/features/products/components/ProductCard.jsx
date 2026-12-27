@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
-import { Star } from 'lucide-react';
+import { Star, Package } from 'lucide-react';
 import { Badge } from '@taca/ui-components';
 import FavoriteButton from './FavoriteButton';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const ProductCard = ({
   product,
@@ -24,12 +25,15 @@ const ProductCard = ({
   // Chuẩn hóa trường theo đặc tả API Product Catalog Service (§3.1)
   const actualId = product?.product_id || product?.id || id || 1;
   const actualName = product?.title || product?.name || title || name || 'Sản phẩm';
-  const actualImage = product?.coverImage
-    || product?.cover_media?.url
-    || (Array.isArray(product?.media) ? (product.media.find(m => m.is_cover)?.url || product.media[0]?.url) : null)
-    || product?.image
-    || image
-    || (Array.isArray(product?.images) && product.images[0])
+  const actualImage =
+    sanitizeMediaUrl(product?.coverImage)
+    || sanitizeMediaUrl(product?.cover_media?.url)
+    || (Array.isArray(product?.media)
+      ? (sanitizeMediaUrl(product.media.find((m) => m?.is_cover)?.url) || sanitizeMediaUrl(product.media[0]?.url))
+      : '')
+    || sanitizeMediaUrl(product?.image)
+    || sanitizeMediaUrl(image)
+    || (Array.isArray(product?.images) ? sanitizeMediaUrl(product.images[0]) : '')
     || '';
 
   const [imgError, setImgError] = useState(false);
@@ -87,8 +91,8 @@ const ProductCard = ({
             }`} 
           />
         ) : (
-          <div className="absolute top-3 left-3 text-taca-primary text-[12px] font-bold">
-            SKU
+          <div className="w-full h-full flex items-center justify-center text-slate-300">
+            <Package className="w-10 h-10" aria-hidden="true" />
           </div>
         )}
 

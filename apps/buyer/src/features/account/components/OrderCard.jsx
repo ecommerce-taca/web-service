@@ -20,6 +20,30 @@ import {
 } from '../utils/orderStatus';
 import { useCart } from '../../cart/hooks/useCart';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+
+function OrderCardThumb({ src, alt }) {
+  const safeSrc = sanitizeMediaUrl(src);
+  const [failedSrc, setFailedSrc] = useState(null);
+  return (
+    <div className="w-16 h-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+      {safeSrc && failedSrc !== safeSrc ? (
+        <img
+          src={safeSrc}
+          alt={alt}
+          width={64}
+          height={64}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(safeSrc)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Package className="w-7 h-7 text-slate-300" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
 
 const OrderCard = ({ order }) => {
   const navigate = useNavigate();
@@ -147,25 +171,7 @@ const OrderCard = ({ order }) => {
         <div className="space-y-3.5">
           {normalizedOrder.items.map((item, index) => (
             <div key={item.id || index} className="flex items-start sm:items-center gap-3.5">
-              <div className="w-16 h-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-                {item.image ? (
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    width={64}
-                    height={64}
-                    loading="lazy"
-                    decoding="async"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Package className="w-7 h-7 text-slate-300" />
-                )}
-              </div>
+              <OrderCardThumb src={item.image} alt={item.name} />
 
               <div className="flex-1 min-w-0 pr-2">
                 <h4 className="text-[14px] font-semibold text-slate-900 line-clamp-1 mb-1">

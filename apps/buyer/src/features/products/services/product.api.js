@@ -1,4 +1,5 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
+import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 import { CATEGORIES_TREE, PRODUCTS_CATALOG } from './product.mock';
 
@@ -130,8 +131,9 @@ export const productApi = {
         });
         const hydratedList = Array.isArray(catalogRes?.data) ? catalogRes.data : [];
         for (const item of hydratedList) {
-          if (item?.product_id && item?.cover_media?.url) {
-            mediaUrlByProductId.set(item.product_id, item.cover_media.url);
+          const safeUrl = sanitizeMediaUrl(item?.cover_media?.url);
+          if (item?.product_id && safeUrl) {
+            mediaUrlByProductId.set(item.product_id, safeUrl);
           }
         }
       } catch (err) {
@@ -144,7 +146,7 @@ export const productApi = {
 
     const items = rawItems.map((p) => {
       const resolvedUrl = mediaUrlByProductId.get(p.product_id);
-      const fallbackUrl = p.cover_url && /^(https?:)?\/\//.test(p.cover_url) ? p.cover_url : '';
+      const fallbackUrl = sanitizeMediaUrl(p.cover_url);
       return {
         id: p.product_id,
         name: p.title,

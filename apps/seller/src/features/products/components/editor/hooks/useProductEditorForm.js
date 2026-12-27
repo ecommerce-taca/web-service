@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import sellerProductApi from '../../../services/seller-product.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../../../shared/utils/error-normalizer';
+import { sanitizeMediaUrl } from '../../../../../../../../shared/utils/adapters/product.adapter';
 import { generateCartesianCombinations, generateSkusFromCombos, generateSkuCode, hasCombinationsChanged } from '../utils/skuGenerator';
 import { UUID_REGEX, generateSafeSlug, flattenCategoryTree, getAttrKey } from '../utils/productEditorHelpers';
 
@@ -140,7 +141,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     const map = {};
     if (product?.media && Array.isArray(product.media)) {
       product.media.forEach((m) => {
-        const u = m.url || m.public_url;
+        const u = sanitizeMediaUrl(m.url || m.public_url, { allowBlob: true });
         const mid = m.media_id || m._id || m.id;
         if (u && mid) map[u] = String(mid);
       });
@@ -150,24 +151,26 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const [images, setImages] = useState(() => {
     if (product?.media && Array.isArray(product.media) && product.media.length > 0) {
       return product.media
-        .map(m => m.url || m.public_url)
+        .map((m) => sanitizeMediaUrl(m.url || m.public_url, { allowBlob: true }))
         .filter(Boolean);
     }
     if (product?.images && Array.isArray(product.images)) {
       return product.images
-        .map(img => typeof img === 'string' ? img : (img.url || img.public_url))
-        .filter(img => Boolean(img) && !img.includes('unsplash.com'));
+        .map((img) => sanitizeMediaUrl(typeof img === 'string' ? img : (img.url || img.public_url), { allowBlob: true }))
+        .filter((img) => Boolean(img) && !img.includes('unsplash.com'));
     }
     return [];
   });
   const [coverImageUrl, setCoverImageUrl] = useState(() => {
     if (product?.media && Array.isArray(product.media) && product.media.length > 0) {
-      const explicitCover = product.media.find((m) => m.is_cover && (m.url || m.public_url));
-      return explicitCover ? (explicitCover.url || explicitCover.public_url) : '';
+      const explicitCover = product.media.find(
+        (m) => m.is_cover && sanitizeMediaUrl(m.url || m.public_url, { allowBlob: true })
+      );
+      return explicitCover ? sanitizeMediaUrl(explicitCover.url || explicitCover.public_url, { allowBlob: true }) : '';
     }
     if (product?.images && Array.isArray(product.images) && product.images.length > 0) {
       const first = product.images[0];
-      return typeof first === 'string' ? first : (first?.url || first?.public_url || '');
+      return sanitizeMediaUrl(typeof first === 'string' ? first : (first?.url || first?.public_url || ''), { allowBlob: true });
     }
     return '';
   });
