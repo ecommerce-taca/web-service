@@ -160,6 +160,12 @@ test('isProfileUnchanged and isBackendTaxCodeRequiredError work accurately', () 
   );
   assert.equal(
     isBackendTaxCodeRequiredError({
+      response: { status: 400, data: { error: { code: 'PROFILE_INVALID', message: 'Thông tin hồ sơ chưa đúng.' } } },
+    }),
+    true
+  );
+  assert.equal(
+    isBackendTaxCodeRequiredError({
       response: { status: 500, data: { error: { message: 'tax_code error' } } },
     }),
     false

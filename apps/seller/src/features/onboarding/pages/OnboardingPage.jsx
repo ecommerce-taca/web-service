@@ -369,7 +369,7 @@ export default function OnboardingPage() {
         if (!validation.taxCodeToSend && hasSavedTaxCode && isBackendTaxCodeRequiredError(err)) {
           setIsEditingTaxCode(true);
           setErrorMessage(
-            'Hệ thống backend hiện yêu cầu xác nhận lại đầy đủ Mã số thuế (10–14 chữ số) để cập nhật Bước 1. Vui lòng nhập mã số thuế của bạn.'
+            'Máy chủ trả lỗi PROFILE_INVALID khi thiếu mã số thuế. Backend hiện yêu cầu xác nhận lại đầy đủ Mã số thuế (10–14 chữ số) khi cập nhật Bước 1 (vui lòng kiểm tra thêm tên gian hàng, tên công ty và mô tả).'
           );
         } else {
           setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi lưu hồ sơ gian hàng.'));

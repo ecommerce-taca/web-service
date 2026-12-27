@@ -134,6 +134,10 @@ export const isBackendTaxCodeRequiredError = (err) => {
   const status = err?.response?.status ?? err?.status;
   if (status !== 400 && status !== 422) return false;
   const errObj = err?.response?.data?.error || err?.response?.data || {};
+  const errCode = String(errObj?.code || err?.code || err?.normalizedError?.code || '').toUpperCase();
+  if (errCode === 'PROFILE_INVALID') {
+    return true;
+  }
   const details = errObj?.details || err?.details;
   if (details && typeof details === 'object' && ('tax_code' in details || 'taxCode' in details)) {
     return true;
