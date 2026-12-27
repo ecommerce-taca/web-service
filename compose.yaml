@@ -1,0 +1,31 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+        VITE_USE_MOCK: ${VITE_USE_MOCK:-false}
+        VITE_WS_URL: ${VITE_WS_URL:-}
+    image: taca-web-frontend:local
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      GATEWAY_URL: ${GATEWAY_URL:-${VITE_GATEWAY_TARGET:-http://host.docker.internal:8090}}
+      NGINX_ENVSUBST_FILTER: GATEWAY_URL
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/nginx/local-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      web:
+        condition: service_healthy
