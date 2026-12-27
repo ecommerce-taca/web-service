@@ -187,6 +187,121 @@ export const resolveSellerProductStock = (spu = {}, inventoryByProduct = null) =
   return null;
 };
 
+export const getSellerProductId = (spu = {}) => spu?.product_id || spu?.id || spu?.productId || null;
+
+/**
+ * Evaluate client-side publish eligibility for a Seller product row.
+ * Final authoritative validation (including description and READY cover media) remains on Backend
+ * because the list endpoint omits `description` and presigned cover URLs may transiently fail.
+ */
+export const evaluateSellerProductPublishEligibility = (spu = {}) => {
+  const status = String(spu?.status || '').trim().toUpperCase();
+  if (status === 'ACTIVE') {
+    return {
+      eligible: false,
+      code: 'ALREADY_ACTIVE',
+      reason: 'Sản phẩm đang được mở bán, không cần đăng bán lại.',
+    };
+  }
+  if (status === 'BLOCKED') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_BLOCKED',
+      reason: 'Sản phẩm đang bị khóa bởi quản trị viên nên không thể đăng bán.',
+    };
+  }
+  if (status === 'ARCHIVED') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_ARCHIVED',
+      reason: 'Sản phẩm đã lưu trữ vĩnh viễn và không thể đăng bán lại.',
+    };
+  }
+  if (status !== 'DRAFT' && status !== 'INACTIVE') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_STATE_INVALID',
+      reason: 'Trạng thái sản phẩm hiện tại không cho phép đăng bán.',
+    };
+  }
+
+  const title = String(spu?.title || spu?.name || '').trim();
+  if (!title) {
+    return {
+      eligible: false,
+      code: 'PRODUCT_TITLE_REQUIRED',
+      reason: 'Thiếu tên sản phẩm.',
+    };
+  }
+
+  const hasExplicitPrimaryCategory =
+    spu?.primary_category_id !== undefined || spu?.categories !== undefined;
+  const primaryCategoryId = spu?.primary_category_id || spu?.categories?.primary_category_id || null;
+  if (hasExplicitPrimaryCategory && !primaryCategoryId) {
+    return {
+      eligible: false,
+      code: 'PRODUCT_CATEGORY_REQUIRED',
+      reason: 'Chưa gắn danh mục chính.',
+    };
+  }
+
+  const skuCount = Array.isArray(spu?.skus)
+    ? spu.skus.length
+    : spu?.sku_count !== undefined && spu?.sku_count !== null
+      ? Number(spu.sku_count)
+      : null;
+  if (skuCount !== null && (!Number.isFinite(skuCount) || skuCount <= 0)) {
+    return {
+      eligible: false,
+      code: 'PRODUCT_SKU_REQUIRED',
+      reason: 'Chưa có biến thể SKU nào.',
+    };
+  }
+
+  const priceInfo = resolveSellerProductPrice(spu);
+  if (priceInfo.effectivePrice === null && priceInfo.display === '—') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_PRICE_INVALID',
+      reason: 'Chưa có giá bán hợp lệ (phải lớn hơn 0).',
+    };
+  }
+
+  return { eligible: true, code: null, reason: null };
+};
+
+/**
+ * Split selected products into eligible and ineligible lists for bulk publishing.
+ */
+export const partitionBulkPublishSelection = (products = []) => {
+  const eligibleItems = [];
+  const ineligibleItems = [];
+  const seen = new Set();
+
+  for (const product of Array.isArray(products) ? products : []) {
+    const productId = getSellerProductId(product);
+    if (!productId || seen.has(productId)) continue;
+    seen.add(productId);
+
+    const eligibility = evaluateSellerProductPublishEligibility(product);
+    const title = String(product?.title || product?.name || productId).trim();
+
+    if (eligibility.eligible) {
+      eligibleItems.push(product);
+    } else {
+      ineligibleItems.push({
+        product,
+        productId,
+        title,
+        code: eligibility.code,
+        reason: eligibility.reason,
+      });
+    }
+  }
+
+  return { eligibleItems, ineligibleItems };
+};
+
 /**
  * Resolve sold count for a product. Returns null if no real sold count data is available.
  */

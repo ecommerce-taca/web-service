@@ -1,10 +1,11 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Lock, Package, Plus, Zap } from 'lucide-react';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { quickDemoLogin } from '../../../services/seller-auth.api';
 import StatusBadge from '../../../components/common/StatusBadge';
 import {
   formatVndPrice,
+  getSellerProductId,
   resolveSellerProductMediaUrl,
   resolveSellerProductPrice,
   resolveSellerProductSoldCount,
@@ -27,6 +28,10 @@ export default function SellerProductsTable({
   setPage,
   size,
   setSize,
+  selectedIds = [],
+  onToggleSelect,
+  onToggleSelectAll,
+  selectionDisabled = false,
   onOpenLogin,
   onRetry,
   onOpenEdit,
@@ -34,6 +39,19 @@ export default function SellerProductsTable({
   onRequestArchive,
   onOpenCreate,
 }) {
+  const selectAllRef = useRef(null);
+  const visibleIds = displayedItems.map((spu) => getSellerProductId(spu)).filter(Boolean);
+  const selectedIdSet = new Set(selectedIds);
+  const selectedVisibleCount = visibleIds.filter((id) => selectedIdSet.has(id)).length;
+  const allSelected = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
+  const someSelected = selectedVisibleCount > 0 && !allSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
+
   return (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
@@ -114,6 +132,17 @@ export default function SellerProductsTable({
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
+                  <th className="py-3.5 pl-5 pr-2 w-11">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      aria-label="Chọn tất cả sản phẩm trên trang này"
+                      checked={allSelected}
+                      disabled={selectionDisabled || visibleIds.length === 0}
+                      onChange={(e) => onToggleSelectAll?.(e.target.checked, visibleIds)}
+                      className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                  </th>
                   <th className="py-3.5 px-6">SẢN PHẨM / SPU</th>
                   <th className="py-3.5 px-6">BIẾN THỂ SKU</th>
                   <th className="py-3.5 px-6">GIÁ BÁN</th>
@@ -125,7 +154,8 @@ export default function SellerProductsTable({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {displayedItems.map((spu) => {
-                  const spuId = spu.product_id || spu.id || spu.productId;
+                  const spuId = getSellerProductId(spu);
+                  const isSelected = Boolean(spuId && selectedIdSet.has(spuId));
                   const isExpanded = expandedSpuId === spuId;
                   const stockValue = resolveSellerProductStock(spu, inventoryByProduct);
                   const soldValue = resolveSellerProductSoldCount(spu);
@@ -137,7 +167,21 @@ export default function SellerProductsTable({
 
                   return (
                     <Fragment key={spuId}>
-                      <tr className="group hover:bg-slate-50/40 transition-colors">
+                      <tr
+                        className={`group transition-colors ${
+                          isSelected ? 'bg-indigo-50/40 hover:bg-indigo-50/60' : 'hover:bg-slate-50/40'
+                        }`}
+                      >
+                        <td className="py-4 pl-5 pr-2 w-11">
+                          <input
+                            type="checkbox"
+                            aria-label={`Chọn sản phẩm ${spu.title || spu.name || spuId}`}
+                            checked={isSelected}
+                            disabled={selectionDisabled || !spuId}
+                            onChange={(e) => onToggleSelect?.(spuId, e.target.checked)}
+                            className="w-4 h-4 rounded border-slate-300 text-[#4F46E5] focus:ring-[#4F46E5] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                          />
+                        </td>
                         {/* SPU column */}
                         <td className="py-4 px-6">
                           <div className="flex items-center gap-3">
@@ -304,7 +348,7 @@ export default function SellerProductsTable({
                       </tr>
                       {isExpanded && spu.skus && spu.skus.length > 0 && (
                         <tr className="bg-slate-50/60">
-                          <td colSpan={7} className="py-3 px-8">
+                          <td colSpan={8} className="py-3 px-8">
                             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
                               <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                 Danh sách biến thể SKU ({spu.skus.length})

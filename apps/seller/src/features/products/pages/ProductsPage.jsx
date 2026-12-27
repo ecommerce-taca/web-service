@@ -1,7 +1,7 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { Plus } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Plus, Send, X } from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import ProductEditorModal from '../components/ProductEditorModal';
@@ -12,6 +12,8 @@ import SellerLoginModal from '../../../components/common/SellerLoginModal';
 import sellerProductApi from '../services/seller-product.api';
 import { useSellerProducts } from '../hooks/useSellerProducts';
 import {
+  getSellerProductId,
+  partitionBulkPublishSelection,
   resolveSellerProductSoldCount,
   resolveSellerProductStock,
 } from '../utils/seller-product-mapper';
@@ -37,6 +39,10 @@ export default function ProductsPage() {
   const [feedback, setFeedback] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archiving, setArchiving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkResult, setBulkResult] = useState(null);
   const togglingIdsRef = useRef(new Set());
 
   const handleAuthRequired = useCallback(() => {
@@ -74,6 +80,127 @@ export default function ProductsPage() {
     { id: 'BLOCKED', label: 'Bị khóa' },
     { id: 'ARCHIVED', label: 'Đã lưu trữ' },
   ];
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds([]);
+  }, []);
+
+  const handlePageChange = useCallback(
+    (nextPage) => {
+      setPage(nextPage);
+      clearSelection();
+    },
+    [setPage, clearSelection]
+  );
+
+  const handleSizeChange = useCallback(
+    (nextSize) => {
+      setSize(nextSize);
+      clearSelection();
+    },
+    [setSize, clearSelection]
+  );
+
+  const handleSortChange = useCallback(
+    (nextSort) => {
+      setSort(nextSort);
+      clearSelection();
+    },
+    [setSort, clearSelection]
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab) => {
+      setActiveTab(nextTab);
+      clearSelection();
+    },
+    [setActiveTab, clearSelection]
+  );
+
+  const handleSearchChange = useCallback(
+    (nextQuery) => {
+      setSearchQuery(nextQuery);
+      clearSelection();
+    },
+    [setSearchQuery, clearSelection]
+  );
+
+  const selectedProducts = useMemo(() => {
+    if (selectedIds.length === 0) return [];
+    const idSet = new Set(selectedIds);
+    return displayedItems.filter((spu) => idSet.has(getSellerProductId(spu)));
+  }, [selectedIds, displayedItems]);
+
+  const {
+    eligibleItems: eligibleSelectedItems,
+    ineligibleItems: ineligibleSelectedItems,
+  } = useMemo(() => partitionBulkPublishSelection(selectedProducts), [selectedProducts]);
+
+  const handleToggleSelect = useCallback((productId, checked) => {
+    if (!productId) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(productId);
+      else next.delete(productId);
+      return Array.from(next);
+    });
+  }, []);
+
+  const handleToggleSelectAll = useCallback((checked, visibleIds = []) => {
+    setSelectedIds(checked ? Array.from(new Set(visibleIds.filter(Boolean))) : []);
+  }, []);
+
+  const handleOpenBulkPublishConfirm = () => {
+    if (bulkPublishing || selectedProducts.length === 0) return;
+    if (eligibleSelectedItems.length === 0) {
+      toast.warning('Không có sản phẩm nào đủ điều kiện đăng bán trong lựa chọn hiện tại.');
+      return;
+    }
+    setBulkConfirmOpen(true);
+  };
+
+  const handleConfirmBulkPublish = async () => {
+    if (bulkPublishing || selectedProducts.length === 0 || eligibleSelectedItems.length === 0) {
+      return;
+    }
+    setBulkPublishing(true);
+    setBulkResult(null);
+    setFeedback(null);
+    try {
+      const result = await sellerProductApi.bulkPublishProducts(selectedProducts, {
+        concurrency: 3,
+      });
+      const succeeded = Array.isArray(result?.succeeded) ? result.succeeded : [];
+      const failed = Array.isArray(result?.failed) ? result.failed : [];
+      const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
+
+      setBulkResult({ succeeded, failed, skipped });
+      setBulkConfirmOpen(false);
+      setSelectedIds([]);
+
+      if (failed.length === 0 && skipped.length === 0 && succeeded.length > 0) {
+        toast.success(`Đã đăng bán thành công ${succeeded.length} sản phẩm.`);
+      } else if (succeeded.length > 0) {
+        const parts = [`Đã đăng bán ${succeeded.length} sản phẩm`];
+        if (failed.length > 0) parts.push(`${failed.length} thất bại`);
+        if (skipped.length > 0) parts.push(`${skipped.length} bỏ qua`);
+        toast.warning(`${parts.join(', ')}. Vui lòng xem chi tiết kết quả.`);
+      } else {
+        toast.error('Không thể đăng bán các sản phẩm đã chọn. Vui lòng xem chi tiết nguyên nhân.');
+      }
+
+      loadProducts();
+    } catch (err) {
+      if (isCancellation(err)) return;
+      setBulkConfirmOpen(false);
+      setFeedback({
+        type: 'error',
+        message: getSafeErrorMessage(err, 'Không thể thực hiện đăng bán hàng loạt. Vui lòng thử lại.'),
+      });
+    } finally {
+      setBulkPublishing(false);
+    }
+  };
 
   const handleOpenCreateModal = () => {
     setEditingProduct(null);
@@ -296,17 +423,158 @@ export default function ProductsPage() {
 
       <SellerProductsToolbar
         searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
+        setSearchQuery={handleSearchChange}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         tabs={tabs}
         sort={sort}
-        setSort={setSort}
+        setSort={handleSortChange}
         sortOptions={PRODUCT_SORT_OPTIONS}
-        setPage={setPage}
+        setPage={handlePageChange}
         onOpenImport={() => setIsImportModalOpen(true)}
         onExportExcel={handleExportExcel}
       />
+
+      {bulkResult && (
+        <div
+          role="status"
+          className={`p-4 rounded-xl border text-[13px] space-y-2.5 ${
+            bulkResult.failed.length > 0
+              ? 'bg-amber-50 border-amber-200 text-amber-950'
+              : bulkResult.skipped.length > 0
+                ? 'bg-indigo-50/70 border-indigo-200 text-slate-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2 font-bold">
+              {bulkResult.failed.length > 0 ? (
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                Kết quả đăng bán hàng loạt: {bulkResult.succeeded.length} thành công
+                {bulkResult.failed.length > 0 ? ` · ${bulkResult.failed.length} thất bại` : ''}
+                {bulkResult.skipped.length > 0 ? ` · ${bulkResult.skipped.length} bỏ qua` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBulkResult(null)}
+              aria-label="Đóng kết quả đăng bán hàng loạt"
+              className="text-slate-500 hover:text-slate-800 cursor-pointer shrink-0 p-0.5"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {bulkResult.succeeded.length > 0 && (
+            <div className="text-[12px] text-emerald-800">
+              <strong>Thành công ({bulkResult.succeeded.length}):</strong>{' '}
+              {bulkResult.succeeded.slice(0, 5).map((item) => item.title).join(', ')}
+              {bulkResult.succeeded.length > 5
+                ? ` và ${bulkResult.succeeded.length - 5} sản phẩm khác.`
+                : '.'}
+            </div>
+          )}
+
+          {bulkResult.failed.length > 0 && (
+            <div className="space-y-1 text-[12px] text-rose-800">
+              <div className="font-bold">Thất bại ({bulkResult.failed.length}):</div>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {bulkResult.failed.map((item) => (
+                  <li key={item.productId}>
+                    <strong>{item.title}</strong>: {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {bulkResult.skipped.length > 0 && (
+            <div className="space-y-1 text-[12px] text-slate-700">
+              <div className="font-bold">Bỏ qua do không đủ điều kiện ({bulkResult.skipped.length}):</div>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {bulkResult.skipped.map((item) => (
+                  <li key={item.productId}>
+                    <strong>{item.title}</strong>: {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {selectedProducts.length > 0 && (
+        <div
+          role="region"
+          aria-label="Thao tác hàng loạt sản phẩm"
+          className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 shadow-sm space-y-2"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center flex-wrap gap-2 text-[13px]">
+              <span className="font-bold text-indigo-950">
+                Đã chọn {selectedProducts.length} sản phẩm
+              </span>
+              {ineligibleSelectedItems.length > 0 && (
+                <span className="text-[12px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                  {eligibleSelectedItems.length} đủ điều kiện · {ineligibleSelectedItems.length} bỏ qua
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={bulkPublishing || eligibleSelectedItems.length === 0}
+                onClick={handleOpenBulkPublishConfirm}
+                title={
+                  eligibleSelectedItems.length === 0
+                    ? 'Không có sản phẩm nào đủ điều kiện đăng bán'
+                    : 'Đăng bán các sản phẩm đủ điều kiện'
+                }
+                className="px-4 py-1.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg font-bold text-[12px] shadow-sm transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {bulkPublishing
+                    ? 'Đang đăng bán...'
+                    : eligibleSelectedItems.length > 0
+                      ? `Đăng bán (${eligibleSelectedItems.length})`
+                      : 'Đăng bán'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkPublishing}
+                onClick={clearSelection}
+                className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg font-semibold text-[12px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+          </div>
+
+          {eligibleSelectedItems.length === 0 && ineligibleSelectedItems.length > 0 && (
+            <div className="text-[12px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+              <div className="font-semibold">
+                Không thể đăng bán các sản phẩm đã chọn:
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {ineligibleSelectedItems.slice(0, 5).map((item) => (
+                  <li key={item.productId}>
+                    <strong>{item.title}</strong>: {item.reason}
+                  </li>
+                ))}
+                {ineligibleSelectedItems.length > 5 && (
+                  <li>và {ineligibleSelectedItems.length - 5} sản phẩm không đủ điều kiện khác.</li>
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'OUT_OF_STOCK' && meta.total_pages > 1 && (
         <p className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 m-0">
@@ -326,15 +594,69 @@ export default function ProductsPage() {
         setExpandedSpuId={setExpandedSpuId}
         meta={meta}
         page={page}
-        setPage={setPage}
+        setPage={handlePageChange}
         size={size}
-        setSize={setSize}
+        setSize={handleSizeChange}
+        selectedIds={selectedIds}
+        onToggleSelect={handleToggleSelect}
+        onToggleSelectAll={handleToggleSelectAll}
+        selectionDisabled={bulkPublishing}
         onOpenLogin={() => setIsLoginModalOpen(true)}
         onRetry={loadProducts}
         onOpenEdit={handleOpenEditModal}
         onTogglePublish={handleTogglePublish}
         onRequestArchive={setArchiveTarget}
         onOpenCreate={handleOpenCreateModal}
+      />
+
+      <ConfirmDialog
+        isOpen={bulkConfirmOpen}
+        title="Xác nhận đăng bán hàng loạt"
+        tone="info"
+        description={
+          <div className="space-y-2.5">
+            <p className="m-0">
+              Bạn có chắc muốn đăng bán <strong>{eligibleSelectedItems.length} sản phẩm</strong> đủ điều kiện?
+            </p>
+            {eligibleSelectedItems.length > 0 && (
+              <ul className="list-disc pl-5 text-[12px] space-y-0.5 m-0">
+                {eligibleSelectedItems.slice(0, 5).map((item) => (
+                  <li key={getSellerProductId(item)}>
+                    {item.title || item.name || getSellerProductId(item)}
+                  </li>
+                ))}
+                {eligibleSelectedItems.length > 5 && (
+                  <li>và {eligibleSelectedItems.length - 5} sản phẩm khác.</li>
+                )}
+              </ul>
+            )}
+            {ineligibleSelectedItems.length > 0 && (
+              <div className="text-[12px] bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5 space-y-1">
+                <div className="font-semibold">
+                  Sẽ bỏ qua {ineligibleSelectedItems.length} sản phẩm không đủ điều kiện:
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 m-0">
+                  {ineligibleSelectedItems.slice(0, 5).map((item) => (
+                    <li key={item.productId}>
+                      <strong>{item.title}</strong>: {item.reason}
+                    </li>
+                  ))}
+                  {ineligibleSelectedItems.length > 5 && (
+                    <li>và {ineligibleSelectedItems.length - 5} sản phẩm khác.</li>
+                  )}
+                </ul>
+              </div>
+            )}
+            <p className="text-[11px] text-slate-600 m-0">
+              Hệ thống sẽ kiểm tra đầy đủ điều kiện xuất bản (mô tả, ảnh bìa, danh mục, SKU, giá bán và KYC gian hàng) cho từng sản phẩm khi gửi yêu cầu.
+            </p>
+          </div>
+        }
+        confirmText={`Đăng bán ${eligibleSelectedItems.length} sản phẩm`}
+        cancelText="Hủy bỏ"
+        loading={bulkPublishing}
+        onCancel={() => !bulkPublishing && setBulkConfirmOpen(false)}
+        onConfirm={handleConfirmBulkPublish}
       />
 
       <ConfirmDialog
