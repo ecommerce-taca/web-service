@@ -119,10 +119,24 @@ Browser (Host: Shell - Port 5173)             Mobile App (Expo - mobile/)
 ## Build & Deploy Web bằng Docker
 
 `Dockerfile` sử dụng multi-stage build:
-1. **Stage `build` (`node:20-alpine`)**: Build tĩnh `buyer`, `seller`, `admin` (với `VITE_BASE=/remotes/<app>/`) và `shell` dùng đường dẫn tương đối cùng origin (`/api/v1`, `/remotes/<app>/assets/remoteEntry.js`).
+1. **Stage `build` (`node:22-alpine`)**: Build tĩnh `buyer`, `seller`, `admin`, `landing` và `shell` dùng đường dẫn tương đối cùng origin (`/api/v1`, `/remotes/<app>/assets/remoteEntry.js`).
 2. **Stage `runtime` (`nginxinc/nginx-unprivileged:1.27-alpine`)**: Phục vụ file tĩnh qua Nginx không chạy bằng root tại cổng **`8080`**, kèm endpoint healthcheck `/healthz` (cấu hình tại `deploy/nginx/default.conf`).
 
-### Build image
+### Chạy local bằng Docker Compose
+
+Từ thư mục `web-service`, chạy `docker compose up --build -d`. Truy cập `http://localhost:8080`, `/seller`, `/admin` hoặc `/landing/`. Kiểm tra trạng thái bằng `docker compose ps` và `docker compose logs -f`. Dừng bằng `docker compose down`.
+
+Proxy local chuyển `/api/` và `/ws/` tới `http://host.docker.internal:8090` mặc định. API Gateway cần chạy và có thể truy cập từ container. Để đổi địa chỉ, cổng web hoặc Google Client ID, tạo `.env` tại thư mục `web-service` với các biến sau rồi build lại khi đổi Client ID.
+
+```dotenv
+GATEWAY_URL=http://host.docker.internal:8090
+WEB_PORT=8080
+VITE_GOOGLE_CLIENT_ID=
+```
+
+`GATEWAY_URL` chỉ gồm scheme, host và port, không thêm đường dẫn hoặc dấu `/` cuối. Nếu Gateway nằm trong mạng Docker khác, dùng địa chỉ có thể truy cập từ container proxy. Healthcheck của web tại `/healthz` chỉ kiểm tra frontend.
+
+### Build image độc lập
 ```bash
 docker build \
   --build-arg VITE_GOOGLE_CLIENT_ID="<your-google-client-id>" \

@@ -16,13 +16,17 @@ COPY apps/ apps/
 COPY shared/ shared/
 
 ARG VITE_GOOGLE_CLIENT_ID=""
+ARG VITE_API_URL=/api/v1
+ARG VITE_USE_MOCK=false
+ARG VITE_WS_URL=""
 
 # Mọi URL đều tương đối (cùng origin) → image dùng được cho bất kỳ domain nào đứng sau API Gateway.
 #   /                    → shell
 #   /remotes/<app>/      → remote, remoteEntry tại /remotes/<app>/assets/remoteEntry.js
 #   /api/v1, /ws/...     → API Gateway (Kong), cùng origin nên không cần CORS
-ENV VITE_API_URL=/api/v1 \
-    VITE_USE_MOCK=false \
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_USE_MOCK=$VITE_USE_MOCK \
+    VITE_WS_URL=$VITE_WS_URL \
     VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     VITE_REMOTE_BUYER_URL=/remotes/buyer/assets/remoteEntry.js \
     VITE_REMOTE_SELLER_URL=/remotes/seller/assets/remoteEntry.js \
