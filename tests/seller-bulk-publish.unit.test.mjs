@@ -273,3 +273,113 @@ describe('SellerProductsTable and ProductsPage bulk publish integration checks',
     assert.match(pageSrc, /Kết quả đăng bán hàng loạt/);
   });
 });
+
+describe('DRAFT product Archive action (POST /seller/products/:id/archive)', () => {
+  let originalPost;
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('taca_mock_mode', 'false');
+    originalPost = apiClient.post;
+  });
+
+  afterEach(() => {
+    apiClient.post = originalPost;
+    localStorage.clear();
+  });
+
+  it('calls POST /seller/products/:productId/archive with { version } in Live mode and rejects without faking success on error', async () => {
+    const captured = [];
+    apiClient.post = async (url, body) => {
+      captured.push({ url, body });
+      return { data: { product_id: 'draft-1', status: 'ARCHIVED', version: 4 } };
+    };
+
+    const res = await sellerProductApi.archiveProduct('draft-1', 3);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].url, '/seller/products/draft-1/archive');
+    assert.deepEqual(captured[0].body, { version: 3 });
+    assert.equal(res.data.status, 'ARCHIVED');
+
+    apiClient.post = async () => {
+      const err = new Error('Conflict');
+      err.response = { status: 409, data: { error: { code: 'PRODUCT_VERSION_CONFLICT' } } };
+      throw err;
+    };
+
+    const draftList = [{ id: 'draft-1', status: 'DRAFT', version: 3 }];
+    await assert.rejects(() => sellerProductApi.archiveProduct('draft-1', 3), /Conflict/);
+    assert.equal(draftList[0].status, 'DRAFT');
+  });
+
+  it('transitions a mock DRAFT product to ARCHIVED and supports no restore endpoint', async () => {
+    localStorage.setItem('taca_mock_mode', 'true');
+    const listed = await sellerProductApi.getProducts({ page: 1, size: 50 });
+    const mockItems = Array.isArray(listed?.data?.items)
+      ? listed.data.items
+      : Array.isArray(listed?.data)
+        ? listed.data
+        : [];
+    const target = mockItems.find((p) => p.status === 'DRAFT');
+    assert.ok(target, 'Expected at least one mock DRAFT product');
+
+    const prevStatus = target.status;
+    const prevVersion = target.version || 1;
+    try {
+      const archived = await sellerProductApi.archiveProduct(target.id, prevVersion);
+      assert.equal(archived.data.status, 'ARCHIVED');
+      assert.equal(target.status, 'ARCHIVED');
+
+      const draftAfter = await sellerProductApi.getProducts({ status: 'DRAFT', page: 1, size: 50 });
+      const draftItemsAfter = Array.isArray(draftAfter?.data?.items) ? draftAfter.data.items : [];
+      assert.equal(draftItemsAfter.some((p) => p.id === target.id), false);
+
+      const archivedAfter = await sellerProductApi.getProducts({ status: 'ARCHIVED', page: 1, size: 50 });
+      const archivedItemsAfter = Array.isArray(archivedAfter?.data?.items) ? archivedAfter.data.items : [];
+      assert.equal(archivedItemsAfter.some((p) => p.id === target.id), true);
+
+      assert.equal(typeof sellerProductApi.restoreProduct, 'undefined');
+      assert.equal(typeof sellerProductApi.unarchiveProduct, 'undefined');
+    } finally {
+      target.status = prevStatus;
+      target.version = prevVersion;
+    }
+  });
+
+  it('renders Lưu trữ for DRAFT (without Tạm ẩn), preserves ACTIVE/INACTIVE actions, guards duplicate clicks, and uses exact dialog/toast copy', () => {
+    const tableSrc = readRepoFile(
+      'apps/seller/src/features/products/components/SellerProductsTable.jsx'
+    );
+    const pageSrc = readRepoFile(
+      'apps/seller/src/features/products/pages/ProductsPage.jsx'
+    );
+
+    const draftBranchMatch = tableSrc.match(/spu\.status === 'DRAFT' \? \(([\s\S]*?)\) : spu\.status !== 'ARCHIVED'/);
+    assert.ok(draftBranchMatch, 'Expected DRAFT action branch in SellerProductsTable');
+    assert.match(draftBranchMatch[1], /Đăng bán/);
+    assert.match(draftBranchMatch[1], /onRequestArchive\(spu\)/);
+    assert.match(draftBranchMatch[1], /Lưu trữ/);
+    assert.doesNotMatch(draftBranchMatch[1], /Tạm ẩn/);
+
+    const activeBranchMatch = tableSrc.match(/spu\.status !== 'ARCHIVED' \? \(([\s\S]*?)\) : \(/);
+    assert.ok(activeBranchMatch, 'Expected ACTIVE/INACTIVE action branch');
+    assert.match(activeBranchMatch[1], /Tạm ẩn/);
+    assert.match(activeBranchMatch[1], /Mở bán/);
+    assert.match(activeBranchMatch[1], /onRequestArchive\(spu\)/);
+
+    const archivedBranchMatch = tableSrc.match(/title="Sản phẩm đã lưu trữ vĩnh viễn[\s\S]*?<\/span>/);
+    assert.ok(archivedBranchMatch, 'Expected ARCHIVED terminal badge');
+    assert.doesNotMatch(archivedBranchMatch[0], /Khôi phục/);
+
+    assert.match(pageSrc, /const archivingRef = useRef\(false\)/);
+    assert.match(pageSrc, /if \(!archiveTarget \|\| archivingRef\.current\) return;/);
+    assert.match(pageSrc, /Lưu trữ bản nháp\?/);
+    assert.match(pageSrc, /sẽ được chuyển vào danh sách đã lưu trữ\. Theo chức năng hiện tại, sản phẩm đã lưu trữ không thể khôi phục hoặc tiếp tục chỉnh sửa\. Bạn có chắc chắn muốn tiếp tục\?/);
+    assert.match(pageSrc, /confirmText=\{archiveTarget\?\.status === 'DRAFT' \? 'Lưu trữ' : 'Chuyển vào lưu trữ'\}/);
+    assert.match(pageSrc, /cancelText=\{archiveTarget\?\.status === 'DRAFT' \? 'Hủy' : 'Hủy bỏ'\}/);
+    assert.match(pageSrc, /Đã lưu trữ bản nháp thành công/);
+    assert.match(pageSrc, /onCancel=\{\(\) => !archiving && setArchiveTarget\(null\)\}/);
+    assert.match(pageSrc, /setSelectedIds\(\(prev\) => prev\.filter\(\(id\) => id !== productId\)\)/);
+    assert.match(pageSrc, /if \(isDraftArchive && activeTab === 'DRAFT' && items\.length === 1 && page > 1\)/);
+  });
+});
