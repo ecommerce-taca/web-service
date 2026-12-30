@@ -244,24 +244,24 @@ const Header = () => {
     <header className="sticky top-0 z-50">
       {/* Main Header Bar - TACA pastel blue background */}
       <div className="bg-[linear-gradient(180deg,#F4F8FF_0%,#EAF4FF_58%,#FFFFFF_100%)] min-h-[64px] sm:h-[78px] py-2 sm:py-0 border-b border-taca-border/70">
-        <div className="max-w-[1440px] mx-auto h-full flex items-center px-4 sm:px-6 lg:px-[80px] gap-2.5 sm:gap-6 lg:gap-8">
+        <div className="max-w-[1440px] mx-auto h-full flex items-center px-2 sm:px-6 lg:px-[80px] gap-1 sm:gap-6 lg:gap-8">
           {/* Logo */}
           <Link
             to="/"
             aria-label="Taca - Trang chủ"
-            className="no-underline flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            className="no-underline flex-shrink-0 inline-flex items-center min-h-[44px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
             <BrandLogo
               alt=""
               decorative
               width={204}
               height={46}
-              className="w-[88px] sm:w-[112px] lg:w-[128px] max-h-[36px] object-contain"
+              className="w-[72px] sm:w-[112px] lg:w-[128px] max-h-[36px] object-contain"
             />
           </Link>
 
           {/* Search Bar - Responsive, centered & balanced with auto-suggest dropdown */}
-          <div className="relative flex-1 min-w-0 max-w-[640px] h-[38px] sm:h-[44px]" ref={searchContainerRef}>
+          <div className="relative flex-1 min-w-0 max-w-[640px] h-[44px]" ref={searchContainerRef}>
             <form onSubmit={handleSearch} className="flex items-center bg-white h-full w-full rounded-control border border-taca-primary/25 focus-within:border-taca-primary/50 focus-within:ring-2 focus-within:ring-taca-primary/15 overflow-hidden shadow-brand transition-all">
               <div className="pl-3 sm:pl-3.5 pr-1 flex items-center text-slate-400">
                 <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -289,7 +289,7 @@ const Header = () => {
               <button
                 type="submit"
                 aria-label="Tìm kiếm"
-                className="h-[30px] sm:h-[36px] px-3 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center"
+                className="min-w-[40px] sm:min-w-0 h-[36px] px-2.5 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center"
               >
                 <span className="hidden sm:inline">Tìm kiếm</span>
                 <Search className="w-3.5 h-3.5 sm:hidden" />
@@ -318,14 +318,14 @@ const Header = () => {
           </div>
 
           {/* Right Action Group - Căn phải chuẩn đẹp */}
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-4 flex-shrink-0">
             {/* Smart Seller Portal Link — hiển thị cả trên mobile dạng icon gọn */}
             {sellerNav.url.startsWith('/account/') ? (
               <Link
                 to={sellerNav.url}
                 title={sellerNav.subText}
                 aria-label={sellerNav.title}
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
               >
                 <Store className="w-4 h-4 text-taca-primary shrink-0" />
                 <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
@@ -352,7 +352,7 @@ const Header = () => {
                 href={getSellerUrl(sellerNav.url)}
                 title={sellerNav.subText}
                 aria-label={sellerNav.title}
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
               >
                 <Store className="w-4 h-4 text-taca-primary shrink-0" />
                 <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
@@ -389,7 +389,8 @@ const Header = () => {
             {user ? (
               <Link
                 to="/account"
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline cursor-pointer group border border-transparent hover:border-taca-border"
+                aria-label="Tài khoản"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline cursor-pointer group border border-transparent hover:border-taca-border"
               >
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white flex items-center justify-center text-[12px] sm:text-[13px] font-extrabold text-taca-primary border border-taca-primary/20 shadow-xs shrink-0">
                   {user.full_name ? user.full_name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4 text-taca-primary" />}
@@ -405,8 +406,9 @@ const Header = () => {
             ) : (
               <button
                 type="button"
+                aria-label="Đăng nhập"
                 onClick={() => openAuthModal()}
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all cursor-pointer group border border-transparent hover:border-taca-border bg-transparent"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all cursor-pointer group border border-transparent hover:border-taca-border bg-transparent"
               >
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white flex items-center justify-center border border-taca-primary/20 shadow-xs shrink-0">
                   <UserIcon className="w-4 h-4 text-taca-primary" />
@@ -425,7 +427,8 @@ const Header = () => {
             {/* Cart */}
             <Link
               to="/cart"
-              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline flex-shrink-0 group cursor-pointer border border-transparent hover:border-taca-border"
+              aria-label="Giỏ hàng"
+              className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline flex-shrink-0 group cursor-pointer border border-transparent hover:border-taca-border"
             >
               <div className="relative flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-taca-primary/20 group-hover:border-taca-primary/40 transition-colors shrink-0">
                 <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-taca-primary" />
@@ -444,8 +447,8 @@ const Header = () => {
       </div>
 
       {/* Category Navigation Bar - White background */}
-      <div className="bg-white border-b border-taca-border h-[42px] relative z-40">
-        <div className="max-w-[1440px] mx-auto h-full flex items-center px-4 sm:px-6 lg:px-[80px] gap-2">
+      <div className="bg-white border-b border-taca-border min-h-[44px] sm:h-[42px] relative z-40">
+        <div className="max-w-[1440px] mx-auto h-full flex items-center px-3 sm:px-6 lg:px-[80px] gap-1.5 sm:gap-2">
           <div 
             ref={megaMenuRef}
             className="relative h-full flex items-center mr-2 sm:mr-8 shrink-0"

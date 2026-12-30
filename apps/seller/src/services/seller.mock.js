@@ -70,7 +70,7 @@ export const SELLER_MOCK_DATA = {
         sold: '5.2k',
         status: 'Đang bán',
         status_type: 'active',
-        image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=100&auto=format&fit=crop&q=80',
+        image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=100&auto=format&fit=crop&q=80',
         skus: [
           { sku: 'IP16-256-NAT-WF', name: '256GB / Titan tự nhiên', price: 29490000, stock: 38, enabled: true },
           { sku: 'IP16-512-NAT-WF', name: '512GB / Titan tự nhiên', price: 34990000, stock: 24, enabled: true },

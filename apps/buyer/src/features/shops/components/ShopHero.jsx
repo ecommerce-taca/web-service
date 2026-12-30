@@ -156,7 +156,7 @@ const ShopHero = ({ shopId, onShopLoaded, onShopError }) => {
             alt={shopName}
             width={80}
             height={80}
-            fetchPriority="high"
+            fetchpriority="high"
             decoding="async"
             onError={(e) => {
               e.currentTarget.onerror = null;

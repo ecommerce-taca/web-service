@@ -48,7 +48,7 @@ const DEMO_MOCK_ITEMS = [
     quantity: 1,
     available: true,
     availabilityStatus: 'AVAILABLE',
-    image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=300&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=300&auto=format&fit=crop&q=80',
     shopName: 'Taca Apple Flagship Store',
   },
   {

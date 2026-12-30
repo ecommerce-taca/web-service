@@ -800,7 +800,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
               title="Không có sản phẩm nào được chọn để thanh toán"
               message="Phiên chọn sản phẩm thanh toán không tồn tại hoặc đã hết hạn. Vui lòng quay lại giỏ hàng để chọn sản phẩm hoặc chọn Mua ngay từ trang sản phẩm."
               action={(
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-3">
                   <Button
                     type="button"
                     variant="primary"
@@ -809,14 +809,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
                   >
                     Quay lại giỏ hàng
                   </Button>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
                     onClick={() => navigate('/')}
+                    className="text-[13px] font-semibold text-taca-primary hover:underline bg-transparent border-0 p-0 cursor-pointer"
                   >
-                    Chọn sản phẩm lại
-                  </Button>
+                    Tiếp tục mua sắm
+                  </button>
                 </div>
               )}
             />

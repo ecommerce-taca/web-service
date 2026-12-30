@@ -150,6 +150,7 @@ const DateInput = ({ value, onChange }) => {
         {/* Ngày */}
         <div className="relative">
           <select
+            aria-label="Ngày sinh"
             value={day}
             onChange={handleDaySelect}
             className="w-full h-11 px-3 pr-8 border border-taca-border rounded-lg text-[14px] bg-white text-taca-text-main outline-none focus:border-taca-primary focus:ring-1 focus:ring-taca-primary cursor-pointer transition-all appearance-none"

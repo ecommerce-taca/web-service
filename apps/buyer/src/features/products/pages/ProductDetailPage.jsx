@@ -130,17 +130,17 @@ const ProductDetailPage = () => {
   return (
     <div className="py-4 sm:py-6 flex flex-col gap-5 sm:gap-brand-6">
       {/* Breadcrumb */}
-      <nav className="flex min-w-0 items-center gap-1 text-[12px] sm:text-[13px] text-taca-text-muted overflow-x-auto whitespace-nowrap" aria-label="Breadcrumb">
-        <Link to="/" className="text-taca-text-muted hover:text-taca-primary transition-colors">Trang chủ</Link>
-        <span>/</span>
+      <nav className="flex min-w-0 max-w-full items-center gap-1 text-[12px] sm:text-[13px] text-taca-text-muted overflow-hidden" aria-label="Breadcrumb">
+        <Link to="/" className="text-taca-text-muted hover:text-taca-primary transition-colors shrink-0">Trang chủ</Link>
+        <span className="shrink-0">/</span>
         <Link
           to={product.primary_category_id ? `/category/${product.primary_category_id}` : '/search'}
-          className="text-taca-text-muted hover:text-taca-primary transition-colors"
+          className="text-taca-text-muted hover:text-taca-primary transition-colors shrink-0 max-w-[120px] sm:max-w-none truncate"
         >
           {product.category_name || 'Danh mục sản phẩm'}
         </Link>
-        <span>/</span>
-        <span className="text-taca-text-main font-semibold">{product.title || product.name}</span>
+        <span className="shrink-0">/</span>
+        <span className="text-taca-text-main font-semibold min-w-0 truncate">{product.title || product.name}</span>
       </nav>
 
       <div className="flex flex-col gap-5 sm:gap-brand-6">

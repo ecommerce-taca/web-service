@@ -276,7 +276,7 @@ const ProductPurchase = ({
               alt={product.name || product.title}
               width={440}
               height={440}
-              fetchPriority="high"
+              fetchpriority="high"
               decoding="async"
               onError={() => markGalleryImageBroken(activeImageUrl)}
               className="w-full h-full object-cover transition-all duration-200"
@@ -302,6 +302,7 @@ const ProductPurchase = ({
                 <button
                   type="button"
                   key={`${img}-${i}`}
+                  aria-label={`Xem ảnh sản phẩm ${i + 1}`}
                   onClick={() => setSelectedImageIndex(i)}
                   className={`w-[64px] h-[64px] sm:w-[72px] sm:h-[72px] flex-shrink-0 bg-taca-surface rounded-control border cursor-pointer overflow-hidden transition-all flex items-center justify-center ${
                     selectedImageIndex === i ? 'border-2 border-taca-primary shadow-brand' : 'border-taca-border hover:border-taca-primary/50'

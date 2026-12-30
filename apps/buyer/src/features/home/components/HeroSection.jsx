@@ -12,7 +12,7 @@ const SLIDES = [
     url: '/category/dien-thoai',
     bgGradient: 'from-[#0f172a] via-[#1e1b4b] to-[#312e81]',
     badgeBg: 'bg-amber-400 text-slate-950',
-    image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80',
   },
   {
     id: 2,
@@ -107,7 +107,7 @@ const HeroSection = () => {
             alt={slide.title}
             width={220}
             height={220}
-            fetchPriority="high"
+            fetchpriority="high"
             decoding="async"
             onError={(e) => {
               e.currentTarget.onerror = null;

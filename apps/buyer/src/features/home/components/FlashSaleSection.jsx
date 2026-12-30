@@ -11,7 +11,7 @@ const FLASH_PRODUCTS = [
     price: 28990000,
     discount: 12,
     soldPercentage: 82,
-    image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=500&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=500&auto=format&fit=crop&q=80',
   },
   {
     id: 2,

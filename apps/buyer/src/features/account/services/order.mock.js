@@ -46,7 +46,7 @@ export const INITIAL_DEMO_ORDERS = [
         variant_name: 'Titan tự nhiên - SKU IP16PM-256-NAT',
         unit_price: 29490000,
         quantity: 1,
-        product_image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=300&auto=format&fit=crop&q=80'
+        product_image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=300&auto=format&fit=crop&q=80'
       }
     ]
   },

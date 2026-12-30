@@ -36,8 +36,8 @@ const AccountSidebar = () => {
           <div className="font-bold text-taca-text-main text-[15px] lg:text-[16px] truncate">
             {user?.full_name || 'Người dùng'}
           </div>
-          <div className="text-taca-warning text-[12px] lg:text-[13px] font-medium mt-0.5 lg:mt-1">
-            Thành viên Taca Gold
+          <div className="text-taca-text-muted text-[12px] lg:text-[13px] font-medium mt-0.5 lg:mt-1">
+            {user?.membership_tier || user?.tier || 'Tài khoản người mua'}
           </div>
         </div>
       </div>
