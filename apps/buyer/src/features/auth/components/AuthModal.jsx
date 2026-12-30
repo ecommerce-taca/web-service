@@ -54,11 +54,13 @@ const AuthModal = () => {
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleButtonReady, setGoogleButtonReady] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [verifiedBanner, setVerifiedBanner] = useState('');
   const googleInitializedRef = useRef(false);
   const googleCredentialHandlerRef = useRef(null);
+  const googleButtonContainerRef = useRef(null);
   const isMountedRef = useRef(true);
   const isOpenRef = useRef(isAuthModalOpen);
   const requestEpochRef = useRef(0);
@@ -260,11 +262,37 @@ const AuthModal = () => {
   }, [login, handleClose, isRequestActive]);
 
   useEffect(() => {
-    if (!isAuthModalOpen || typeof window === 'undefined' || googleInitializedRef.current) return;
+    const showGoogleAuth = isAuthModalOpen && (mode === 'signin' || mode === 'signup');
+    if (!showGoogleAuth || typeof window === 'undefined') {
+      setGoogleButtonReady(false);
+      return undefined;
+    }
+
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    if (window.google?.accounts?.id && clientId) {
+    if (!clientId) {
+      setGoogleButtonReady(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    let retryCount = 0;
+    let retryTimer = null;
+
+    const initAndRenderGoogleButton = () => {
+      if (cancelled) return;
+      const container = googleButtonContainerRef.current;
+      const gsi = window.google?.accounts?.id;
+
+      if (!gsi || !container) {
+        if (retryCount < 15) {
+          retryCount += 1;
+          retryTimer = setTimeout(initAndRenderGoogleButton, 250);
+        }
+        return;
+      }
+
       try {
-        window.google.accounts.id.initialize({
+        gsi.initialize({
           client_id: clientId,
           callback: (credentialResponse) => {
             googleCredentialHandlerRef.current?.(credentialResponse);
@@ -273,11 +301,34 @@ const AuthModal = () => {
           cancel_on_tap_outside: true,
         });
         googleInitializedRef.current = true;
+
+        container.innerHTML = '';
+        const targetWidth = Math.min(Math.max(Math.floor(container.parentElement?.offsetWidth || 360), 240), 400);
+        gsi.renderButton(container, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          text: mode === 'signin' ? 'signin_with' : 'signup_with',
+          shape: 'rectangular',
+          logo_alignment: 'left',
+          width: targetWidth,
+          locale: 'vi',
+        });
+        setGoogleButtonReady(true);
       } catch {
-        // bỏ qua nếu SDK chưa sẵn sàng
+        setGoogleButtonReady(false);
       }
-    }
-  }, [isAuthModalOpen]);
+    };
+
+    initAndRenderGoogleButton();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+    };
+  }, [isAuthModalOpen, mode]);
 
   const validatePassword = (pwd) => {
     return pwd.length >= 12 && pwd.length <= 72;
@@ -781,25 +832,38 @@ const AuthModal = () => {
                   <div className="flex-grow border-t border-slate-200"></div>
                 </div>
 
-                <button
-                  type="button"
-                  id="google-signin-button"
-                  onClick={handleGoogleSignIn}
-                  disabled={loading || googleLoading}
-                  aria-label={isSignIn ? 'Đăng nhập với Google' : 'Đăng ký với Google'}
-                  className="relative flex items-center justify-center w-full h-11 px-4 bg-white hover:bg-slate-50/90 active:bg-slate-100 border border-slate-300 hover:border-slate-400 rounded-xl font-medium text-[14px] text-slate-700 hover:text-slate-900 transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs hover:shadow-xs active:scale-[0.99] gap-3 select-none focus:outline-hidden focus:ring-2 focus:ring-[#4285F4]/30 focus:border-[#4285F4] group"
-                >
-                  {googleLoading ? (
-                    <Loader2 className="w-5 h-5 animate-spin text-[#4285F4]" />
-                  ) : (
-                    <GoogleIcon />
+                <div className="relative w-full">
+                  <div
+                    ref={googleButtonContainerRef}
+                    id="google-signin-button-container"
+                    className={
+                      googleButtonReady && !googleLoading
+                        ? 'w-full flex justify-center min-h-[44px]'
+                        : 'hidden'
+                    }
+                  />
+                  {(!googleButtonReady || googleLoading) && (
+                    <button
+                      type="button"
+                      id="google-signin-button"
+                      onClick={handleGoogleSignIn}
+                      disabled={loading || googleLoading}
+                      aria-label={isSignIn ? 'Đăng nhập với Google' : 'Đăng ký với Google'}
+                      className="relative flex items-center justify-center w-full h-11 px-4 bg-white hover:bg-slate-50/90 active:bg-slate-100 border border-slate-300 hover:border-slate-400 rounded-xl font-medium text-[14px] text-slate-700 hover:text-slate-900 transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs hover:shadow-xs active:scale-[0.99] gap-3 select-none focus:outline-hidden focus:ring-2 focus:ring-[#4285F4]/30 focus:border-[#4285F4] group"
+                    >
+                      {googleLoading ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-[#4285F4]" />
+                      ) : (
+                        <GoogleIcon />
+                      )}
+                      <span className="font-semibold text-[13px] tracking-tight">
+                        {googleLoading
+                          ? 'Đang kết nối Google...'
+                          : (isSignIn ? 'Đăng nhập với Google' : 'Đăng ký với Google')}
+                      </span>
+                    </button>
                   )}
-                  <span className="font-semibold text-[13px] tracking-tight">
-                    {googleLoading
-                      ? 'Đang kết nối Google...'
-                      : (isSignIn ? 'Đăng nhập với Google' : 'Đăng ký với Google')}
-                  </span>
-                </button>
+                </div>
 
                 {/* <div className="flex items-center justify-center gap-1.5 mt-2.5 mb-5 text-[11px] text-slate-400">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
