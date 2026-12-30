@@ -1,0 +1,21 @@
+services:
+  taca-mobile:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile
+    container_name: taca-mobile
+    working_dir: /workspace/mobile
+    ports:
+      - "8081:8081"
+    volumes:
+      - .:/workspace
+      - mobile_node_modules:/workspace/mobile/node_modules
+    environment:
+      EXPO_PUBLIC_API_URL: "https://taca-api.thanhtanengineer.id.vn/api/v1"
+      EXPO_PUBLIC_API_TIMEOUT: "15000"
+      EXPO_PUBLIC_USE_MOCK: "false"
+      REACT_NATIVE_PACKAGER_HOSTNAME: "${HOST_IP:-127.0.0.1}"
+    restart: unless-stopped
+
+volumes:
+  mobile_node_modules:

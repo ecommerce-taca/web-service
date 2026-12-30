@@ -604,15 +604,32 @@ export const catalogApi = {
             .getAccessToken()
             .then(async (accessToken) => {
               if (!accessToken) return false;
-              const followRes = await apiClient.get('/users/me/following', {
-                params: { page: 1, size: 100 },
-              });
-              const followList = unwrapApiResponse(followRes);
-              if (!Array.isArray(followList)) return false;
               const targetId = String(payload.id || shopId);
-              return followList.some(
-                (entry) => String(entry?.shop_id || entry?.id || '') === targetId
-              );
+              let page = 1;
+              let totalPages = 1;
+              const MAX_FOLLOW_CHECK_PAGES = 10;
+              do {
+                const followRes = await apiClient.get('/users/me/following', {
+                  params: { page, size: 100 },
+                });
+                const followList = unwrapApiResponse(followRes);
+                if (!Array.isArray(followList) || followList.length === 0) return false;
+                if (
+                  followList.some(
+                    (entry) => String(entry?.shop_id || entry?.id || '') === targetId
+                  )
+                ) {
+                  return true;
+                }
+                const reportedPages = Number(followRes?.meta?.total_pages ?? 1);
+                totalPages =
+                  Number.isFinite(reportedPages) && reportedPages > 0
+                    ? Math.min(reportedPages, MAX_FOLLOW_CHECK_PAGES)
+                    : 1;
+                if (followList.length < 100) return false;
+                page += 1;
+              } while (page <= totalPages);
+              return false;
             })
             .catch(() => false)
         : Promise.resolve(Boolean(payload.is_following)),

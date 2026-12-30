@@ -460,6 +460,7 @@ export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
 export const normalizeSuggestResponse = (unwrapped) => {
   if (Array.isArray(unwrapped)) {
     const keywords = [];
+    const brands = [];
     const topProducts = [];
     for (const item of unwrapped) {
       if (!item || typeof item !== 'object') continue;
@@ -472,12 +473,16 @@ export const normalizeSuggestResponse = (unwrapped) => {
           price: 0,
           thumbnail: '',
         });
+      } else if (item.type === 'BRAND') {
+        brands.push(text);
+        keywords.push(text);
       } else {
         keywords.push(text);
       }
     }
     return {
       keywords: Array.from(new Set(keywords)).slice(0, 6),
+      brands: Array.from(new Set(brands)).slice(0, 6),
       categories: [],
       topProducts: topProducts.slice(0, 4),
     };
@@ -485,6 +490,7 @@ export const normalizeSuggestResponse = (unwrapped) => {
 
   return {
     keywords: Array.isArray(unwrapped?.keywords) ? unwrapped.keywords : [],
+    brands: Array.isArray(unwrapped?.brands) ? unwrapped.brands : [],
     categories: Array.isArray(unwrapped?.categories) ? unwrapped.categories : [],
     topProducts: Array.isArray(unwrapped?.topProducts) ? unwrapped.topProducts : [],
   };

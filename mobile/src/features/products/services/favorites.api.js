@@ -21,27 +21,71 @@ const writeMockFavoriteIds = async (ids) => {
  * - POST   /users/me/favorites         { product_id }
  * - DELETE /users/me/favorites/{id}
  */
+const extractPagedItems = (payload) =>
+  Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+
+export const MAX_FAVORITES_PAGES = 10;
+export const MAX_FAVORITES_ITEMS = MAX_FAVORITES_PAGES * 100;
+
 export const favoritesApi = {
-  getFavoriteIds: async () => {
+  getFavoriteIdsWithMeta: async () => {
     if (isMockMode()) {
       await mockDelay(120);
-      return readMockFavoriteIds();
+      const ids = await readMockFavoriteIds();
+      return { ids, truncated: false, total: ids.length };
     }
 
-    const response = await apiClient.get('/users/me/favorites', {
-      params: { page: 1, size: 100 },
-    });
-    const payload = unwrapApiResponse(response);
-    const items = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload?.items)
-          ? payload.items
-          : [];
-    return items
-      .map((item) => String(item?.product_id ?? item?.id ?? ''))
-      .filter(Boolean);
+    const ids = [];
+    const seen = new Set();
+    let page = 1;
+    let totalPages = 1;
+    let total = 0;
+    let truncated = false;
+
+    do {
+      const response = await apiClient.get('/users/me/favorites', {
+        params: { page, size: 100 },
+      });
+      const items = extractPagedItems(unwrapApiResponse(response));
+      for (const item of items) {
+        const id = String(item?.product_id ?? item?.id ?? '');
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+      const reportedTotal = Number(response?.meta?.total ?? 0);
+      if (Number.isFinite(reportedTotal) && reportedTotal > total) {
+        total = reportedTotal;
+      }
+      const reportedPages = Number(response?.meta?.total_pages ?? 0);
+      const hasValidPages = Number.isFinite(reportedPages) && reportedPages > 0;
+      totalPages = hasValidPages
+        ? Math.min(reportedPages, MAX_FAVORITES_PAGES)
+        : 1;
+      if (hasValidPages && reportedPages > MAX_FAVORITES_PAGES) {
+        truncated = true;
+      }
+      if (items.length < 100) break;
+      page += 1;
+    } while (page <= totalPages);
+
+    if (total > ids.length && page > MAX_FAVORITES_PAGES) {
+      truncated = true;
+    }
+
+    return { ids, truncated, total: total || ids.length };
+  },
+
+  getFavoriteIds: async () => {
+    const result = await favoritesApi.getFavoriteIdsWithMeta();
+    return result.ids;
   },
 
   addFavorite: async (productId) => {
