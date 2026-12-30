@@ -39,6 +39,7 @@ import {
 
 const RECONCILIATION_REFETCH_THROTTLE_MS = DEFAULT_INVENTORY_REFETCH_THROTTLE_MS;
 const RECONCILIATION_POLL_INTERVAL_MS = DEFAULT_INVENTORY_POLL_INTERVAL_MS;
+const EMPTY_ITEMS = [];
 
 const shortUuid = (id) => {
   const str = String(id || '').trim();
@@ -75,7 +76,6 @@ export default function AdminInventoryReconciliationPage() {
   const [authEpoch, setAuthEpoch] = useState(0);
   const copyTimerRef = useRef(null);
   const refetchControllerRef = useRef(null);
-  const latestParamsRef = useRef({});
   const hasStepUpAccess = Boolean(stepUpToken) || stepUpVerified;
   const [permissionDenied, setPermissionDenied] = useState(false);
   const canReadReconciliation = useMemo(
@@ -84,12 +84,17 @@ export default function AdminInventoryReconciliationPage() {
     [authEpoch]
   );
   const hasAccess = canReadReconciliation && !permissionDenied;
+  const isAuthorized = hasAccess && hasStepUpAccess;
 
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
+
+  const visibleItems = isAuthorized ? items : EMPTY_ITEMS;
+  const effectiveLoading = isAuthorized ? loading : false;
+  const effectiveRefreshing = isAuthorized ? isRefreshing : false;
 
   // Human-readable directory for Shop Name & SKU lookup
   const [shopDirectory, setShopDirectory] = useState(() => (isMockMode() ? FALLBACK_MOCK_SHOP_NAMES : {}));
@@ -115,33 +120,48 @@ export default function AdminInventoryReconciliationPage() {
   const trimmedKeyword = keyword.trim();
   const serverSkuId = isValidUuid(trimmedKeyword) ? trimmedKeyword : '';
 
-  latestParamsRef.current = {
-    hasAccess,
-    hasStepUpAccess,
-    stepUpToken,
-    stepUpVerified,
-    dateValidationError,
-    serverSkuId,
-    selectedShopId,
-    statusFilter,
-    fromDateTime,
-    toDateTime,
-    page,
-    size,
-  };
+  const requestParams = useMemo(
+    () => ({
+      hasAccess,
+      hasStepUpAccess,
+      stepUpToken,
+      stepUpVerified,
+      dateValidationError,
+      serverSkuId,
+      selectedShopId,
+      statusFilter,
+      fromDateTime,
+      toDateTime,
+      page,
+      size,
+    }),
+    [
+      hasAccess,
+      hasStepUpAccess,
+      stepUpToken,
+      stepUpVerified,
+      dateValidationError,
+      serverSkuId,
+      selectedShopId,
+      statusFilter,
+      fromDateTime,
+      toDateTime,
+      page,
+      size,
+    ]
+  );
 
-  if (!refetchControllerRef.current) {
-    refetchControllerRef.current = createInventoryRefetchController({
+  useEffect(() => {
+    const controller = createInventoryRefetchController({
       throttleMs: RECONCILIATION_REFETCH_THROTTLE_MS,
       pollIntervalMs: RECONCILIATION_POLL_INTERVAL_MS,
       isCancelled: (err) => isCancellation(err) || isAbortLikeError(err),
       onLoadingChange: setLoading,
       onRefreshingChange: setIsRefreshing,
-      fetcher: async ({ signal, silent, isCurrent }) => {
-        const params = latestParamsRef.current;
+      fetcher: async ({ signal, silent, isCurrent, args }) => {
+        const params = args || {};
         if (!params.hasAccess || !params.hasStepUpAccess) {
-          refetchControllerRef.current?.stopAutoRefresh();
-          setItems([]);
+          controller.stopAutoRefresh();
           return;
         }
         if (params.dateValidationError) {
@@ -184,17 +204,18 @@ export default function AdminInventoryReconciliationPage() {
             return;
           }
           if (err?.requiresMfa) {
-            refetchControllerRef.current?.stopAutoRefresh();
+            controller.stopAutoRefresh();
             if (params.stepUpVerified && !params.stepUpToken) {
               setSkipAlreadyVerified(true);
             }
             setStepUpToken('');
             setStepUpVerified(false);
+            setItems([]);
             setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
             return;
           }
           if (isRbacForbiddenError(err)) {
-            refetchControllerRef.current?.stopAutoRefresh();
+            controller.stopAutoRefresh();
             setPermissionDenied(true);
             setItems([]);
             setError(
@@ -211,14 +232,11 @@ export default function AdminInventoryReconciliationPage() {
         }
       },
     });
-  }
+    refetchControllerRef.current = controller;
 
-  useEffect(() => {
-    const controller = refetchControllerRef.current;
-    controller?.mount();
     const handleLogout = () => {
-      controller?.reset();
-      controller?.stopAutoRefresh();
+      controller.reset();
+      controller.stopAutoRefresh();
       setStepUpToken(isMockMode() ? 'mock-stepup-token' : '');
       setStepUpVerified(isMockMode());
       setSkipAlreadyVerified(false);
@@ -239,7 +257,8 @@ export default function AdminInventoryReconciliationPage() {
     window.addEventListener('auth:logout', handleLogout);
     window.addEventListener('auth:login', handleLogin);
     return () => {
-      controller?.destroy();
+      controller.destroy();
+      refetchControllerRef.current = null;
       window.removeEventListener('auth:logout', handleLogout);
       window.removeEventListener('auth:login', handleLogin);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -338,7 +357,7 @@ export default function AdminInventoryReconciliationPage() {
     Object.entries(shopDirectory).forEach(([id, name]) => {
       map.set(id, name);
     });
-    items.forEach((row) => {
+    visibleItems.forEach((row) => {
       if (row.shop_id && !map.has(row.shop_id)) {
         map.set(row.shop_id, `Shop ${row.shop_id.slice(0, 8)}...`);
       }
@@ -346,65 +365,46 @@ export default function AdminInventoryReconciliationPage() {
     return Array.from(map.entries())
       .map(([shop_id, shop_name]) => ({ shop_id, shop_name }))
       .sort((a, b) => a.shop_name.localeCompare(b.shop_name, 'vi'));
-  }, [shopDirectory, items]);
+  }, [shopDirectory, visibleItems]);
 
   useEffect(() => {
     const controller = refetchControllerRef.current;
-    if (!hasAccess || !hasStepUpAccess || dateValidationError) {
-      controller?.setDebouncePending(false);
-      controller?.abort();
-      if (!hasAccess || !hasStepUpAccess) {
-        setItems([]);
-        setLoading(false);
-        setIsRefreshing(false);
-      }
+    if (!controller) return undefined;
+    if (!isAuthorized || dateValidationError) {
+      controller.setDebouncePending(false);
+      controller.abort();
       return undefined;
     }
 
-    controller?.setDebouncePending(true);
+    controller.setDebouncePending(true);
     const timer = setTimeout(() => {
-      controller?.run({ silent: false });
+      controller.run({ silent: false, args: requestParams });
     }, 180);
     return () => {
       clearTimeout(timer);
-      controller?.setDebouncePending(false);
-      controller?.abort();
+      controller.setDebouncePending(false);
+      controller.abort();
     };
-  }, [
-    hasAccess,
-    hasStepUpAccess,
-    stepUpToken,
-    stepUpVerified,
-    dateValidationError,
-    serverSkuId,
-    selectedShopId,
-    statusFilter,
-    fromDateTime,
-    toDateTime,
-    page,
-    size,
-    refreshTick,
-  ]);
+  }, [isAuthorized, dateValidationError, requestParams, refreshTick]);
 
   useEffect(() => {
     const controller = refetchControllerRef.current;
-    if (!hasAccess || !hasStepUpAccess || dateValidationError) {
-      controller?.stopAutoRefresh();
+    if (!controller) return undefined;
+    if (!isAuthorized || dateValidationError) {
+      controller.stopAutoRefresh();
       return undefined;
     }
 
-    return controller?.startAutoRefresh({
-      canRefresh: () => {
-        const p = latestParamsRef.current;
-        return Boolean(p.hasAccess && p.hasStepUpAccess && !p.dateValidationError);
-      },
+    return controller.startAutoRefresh({
+      canRefresh: () => isAuthorized && !dateValidationError,
+      getArgs: () => requestParams,
     });
-  }, [hasAccess, hasStepUpAccess, dateValidationError]);
+  }, [isAuthorized, dateValidationError, requestParams]);
 
   const displayedItems = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((row) => {
+    if (!q) return visibleItems;
+    return visibleItems.filter((row) => {
       const shopName = (shopDirectory[row.shop_id] || '').toLowerCase();
       const skuInfo = skuDirectory[row.sku_id] || {};
       const sellerSku = (skuInfo.seller_sku || '').toLowerCase();
@@ -417,22 +417,22 @@ export default function AdminInventoryReconciliationPage() {
         String(row.sku_id || '').toLowerCase().includes(q)
       );
     });
-  }, [items, keyword, shopDirectory, skuDirectory]);
+  }, [visibleItems, keyword, shopDirectory, skuDirectory]);
 
   const matchedCount = useMemo(
-    () => items.filter((r) => r.reconciliation_status === 'MATCHED').length,
-    [items]
+    () => visibleItems.filter((r) => r.reconciliation_status === 'MATCHED').length,
+    [visibleItems]
   );
   const mismatchCount = useMemo(
-    () => items.filter((r) => r.reconciliation_status === 'MISMATCH').length,
-    [items]
+    () => visibleItems.filter((r) => r.reconciliation_status === 'MISMATCH').length,
+    [visibleItems]
   );
   const activeReservationsTotal = useMemo(
-    () => sumOptionalNumbers(items, (r) => r?.active_reservations),
-    [items]
+    () => sumOptionalNumbers(visibleItems, (r) => r?.active_reservations),
+    [visibleItems]
   );
   const isClientTextFilterOnMultiPage =
-    Boolean(trimmedKeyword) && !serverSkuId && Number(meta.total || 0) > items.length;
+    Boolean(trimmedKeyword) && !serverSkuId && Number(meta.total || 0) > visibleItems.length;
 
   const handleResetFilters = () => {
     setKeyword('');
@@ -466,11 +466,11 @@ export default function AdminInventoryReconciliationPage() {
             <button
               type="button"
               onClick={() => setRefreshTick((t) => t + 1)}
-              disabled={loading}
+              disabled={effectiveLoading}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${loading || isRefreshing ? 'animate-spin text-[#0A68FF]' : ''}`}
+                className={`w-3.5 h-3.5 ${effectiveLoading || effectiveRefreshing ? 'animate-spin text-[#0A68FF]' : ''}`}
                 aria-hidden="true"
               />
               <span>Làm mới</span>
@@ -731,7 +731,7 @@ export default function AdminInventoryReconciliationPage() {
                 <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-start gap-2">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    Từ khóa văn bản chỉ lọc trong <strong>{items.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} dòng). Hãy chọn gian hàng ở danh sách thả xuống, tăng số dòng lên 100 hoặc dán UUID SKU để tìm toàn sàn.
+                    Từ khóa văn bản chỉ lọc trong <strong>{visibleItems.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} dòng). Hãy chọn gian hàng ở danh sách thả xuống, tăng số dòng lên 100 hoặc dán UUID SKU để tìm toàn sàn.
                   </span>
                 </div>
               )}
@@ -739,7 +739,7 @@ export default function AdminInventoryReconciliationPage() {
 
             {/* Table Body */}
             <div className="overflow-x-auto">
-              {loading ? (
+              {effectiveLoading ? (
                 <div className="p-8 space-y-3 animate-pulse">
                   {[1, 2, 3].map((row) => (
                     <div key={row} className="h-12 bg-slate-100 rounded-xl" />
@@ -904,7 +904,7 @@ export default function AdminInventoryReconciliationPage() {
             </div>
 
             {/* Pagination */}
-            {!loading && !error && meta.total > 0 && (
+            {!effectiveLoading && !error && meta.total > 0 && (
               <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
                 <div>
                   Hiển thị <strong>{displayedItems.length}</strong> / tổng{' '}

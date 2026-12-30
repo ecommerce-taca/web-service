@@ -81,7 +81,6 @@ export default function InventoryPage() {
   const copyTimerRef = useRef(null);
   const silentRefreshRef = useRef(false);
   const refetchControllerRef = useRef(null);
-  const latestQueryRef = useRef({});
 
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -89,25 +88,28 @@ export default function InventoryPage() {
   const trimmedSearch = searchKeyword.trim();
   const serverSkuId = isValidUuid(trimmedSearch) ? trimmedSearch : '';
 
-  latestQueryRef.current = {
-    statusTab,
-    page,
-    size,
-    selectedProductId,
-    serverSkuId,
-  };
+  const queryParams = useMemo(
+    () => ({
+      statusTab,
+      page,
+      size,
+      selectedProductId,
+      serverSkuId,
+    }),
+    [statusTab, page, size, selectedProductId, serverSkuId]
+  );
 
-  if (!refetchControllerRef.current) {
-    refetchControllerRef.current = createInventoryRefetchController({
+  useEffect(() => {
+    const controller = createInventoryRefetchController({
       throttleMs: INVENTORY_REFETCH_THROTTLE_MS,
       pollIntervalMs: INVENTORY_POLL_INTERVAL_MS,
       isCancelled: (err) => isCancellation(err) || isAbortLikeError(err),
       onLoadingChange: setLoading,
       onRefreshingChange: setIsRefreshing,
-      fetcher: async ({ signal, silent, isCurrent }) => {
-        const query = latestQueryRef.current;
+      fetcher: async ({ signal, silent, isCurrent, args }) => {
+        const query = args || {};
         const params = { page: query.page, size: query.size };
-        if (query.statusTab !== 'ALL') {
+        if (query.statusTab && query.statusTab !== 'ALL') {
           params.status = query.statusTab;
         }
         if (query.selectedProductId && isValidUuid(query.selectedProductId)) {
@@ -143,13 +145,10 @@ export default function InventoryPage() {
         }
       },
     });
-  }
+    refetchControllerRef.current = controller;
 
-  useEffect(() => {
-    const controller = refetchControllerRef.current;
-    controller?.mount();
     const handleLogout = () => {
-      controller?.reset();
+      controller.reset();
       setItems([]);
       setMeta({ page: 1, size: 20, total: 0, total_pages: 0 });
       setProductDirectory(isMockMode() ? { ...FALLBACK_PRODUCT_TITLES } : {});
@@ -164,7 +163,8 @@ export default function InventoryPage() {
     window.addEventListener('auth:logout', handleLogout);
     window.addEventListener('auth:login', handleLogin);
     return () => {
-      controller?.destroy();
+      controller.destroy();
+      refetchControllerRef.current = null;
       window.removeEventListener('auth:logout', handleLogout);
       window.removeEventListener('auth:login', handleLogin);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -222,23 +222,27 @@ export default function InventoryPage() {
 
   useEffect(() => {
     const controller = refetchControllerRef.current;
+    if (!controller) return undefined;
     const isSilent = silentRefreshRef.current;
     silentRefreshRef.current = false;
-    controller?.setDebouncePending(true);
+    controller.setDebouncePending(true);
     const timer = setTimeout(() => {
-      controller?.run({ silent: isSilent });
+      controller.run({ silent: isSilent, args: queryParams });
     }, 180);
     return () => {
       clearTimeout(timer);
-      controller?.setDebouncePending(false);
-      controller?.abort();
+      controller.setDebouncePending(false);
+      controller.abort();
     };
-  }, [statusTab, page, size, selectedProductId, serverSkuId, refreshTick]);
+  }, [queryParams, refreshTick]);
 
   useEffect(() => {
     const controller = refetchControllerRef.current;
-    return controller?.startAutoRefresh();
-  }, []);
+    if (!controller) return undefined;
+    return controller.startAutoRefresh({
+      getArgs: () => queryParams,
+    });
+  }, [queryParams]);
 
   const productOptions = useMemo(() => {
     const map = new Map();

@@ -159,7 +159,7 @@ export const createInventoryRefetchController = ({
     }
   };
 
-  const maybeSilentRefetch = (canRefresh = () => true) => {
+  const maybeSilentRefetch = (canRefresh = () => true, getArgs = undefined) => {
     if (!mounted) return false;
     if (!canRefresh()) return false;
     if (!isVisible()) return false;
@@ -167,20 +167,25 @@ export const createInventoryRefetchController = ({
     if (debouncePending) return false;
     if (inFlight) return false;
     if (now() - lastFetchAt < throttleMs) return false;
-    void run({ silent: true });
+    const args = typeof getArgs === 'function' ? getArgs() : getArgs;
+    void run({ silent: true, args });
     return true;
   };
 
-  const startAutoRefresh = ({ canRefresh = () => true, onTrigger = null } = {}) => {
+  const startAutoRefresh = ({
+    canRefresh = () => true,
+    getArgs = undefined,
+    onTrigger = null,
+  } = {}) => {
     stopAutoRefresh();
     if (!mounted) return () => {};
 
     const trigger = () => {
       if (!canRefresh()) return false;
       if (onTrigger) {
-        return onTrigger(maybeSilentRefetch);
+        return onTrigger((guard = canRefresh) => maybeSilentRefetch(guard, getArgs));
       }
-      return maybeSilentRefetch(canRefresh);
+      return maybeSilentRefetch(canRefresh, getArgs);
     };
 
     const handleVisibilityChange = () => {

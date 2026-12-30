@@ -369,13 +369,61 @@ describe('createInventoryRefetchController runtime lifecycle (REV-001, REV-002, 
     assert.equal(fakeTimers.activeCount(), 1);
     controller.destroy();
   });
+
+  it('passes latest query/params via args and getArgs without stale closure', async () => {
+    let nowMs = 1000;
+    const seenArgs = [];
+    const fakeWin = createFakeEventTarget();
+    const fakeDoc = createFakeEventTarget({ visibilityState: 'visible' });
+    const fakeTimers = createFakeTimers();
+
+    const controller = createInventoryRefetchController({
+      throttleMs: 3000,
+      now: () => nowMs,
+      windowTarget: fakeWin,
+      documentTarget: fakeDoc,
+      setIntervalFn: fakeTimers.setIntervalFn,
+      clearIntervalFn: fakeTimers.clearIntervalFn,
+      fetcher: async ({ args }) => {
+        seenArgs.push(args);
+      },
+    });
+
+    await controller.run({ silent: false, args: { page: 1, statusTab: 'ALL' } });
+    controller.startAutoRefresh({ getArgs: () => ({ page: 1, statusTab: 'ALL' }) });
+
+    // Re-register with updated query (mirrors filter/page change effect).
+    controller.startAutoRefresh({ getArgs: () => ({ page: 2, statusTab: 'ACTIVE' }) });
+    nowMs += 5000;
+    fakeWin.dispatch('focus');
+    await new Promise((r) => setTimeout(r, 0));
+
+    nowMs += 5000;
+    fakeDoc.dispatch('visibilitychange');
+    await new Promise((r) => setTimeout(r, 0));
+
+    nowMs += 5000;
+    fakeTimers.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.deepEqual(seenArgs, [
+      { page: 1, statusTab: 'ALL' },
+      { page: 2, statusTab: 'ACTIVE' },
+      { page: 2, statusTab: 'ACTIVE' },
+      { page: 2, statusTab: 'ACTIVE' },
+    ]);
+    controller.destroy();
+  });
 });
 
 describe('Integration wiring checks for Inventory pages, StockAdjustModal, and API contract', () => {
   it('Seller InventoryPage wires shared refetch controller, honest KPI subtitle, and optional reserved_qty', () => {
     const src = readRepoFile('apps/seller/src/features/inventory/pages/InventoryPage.jsx');
     assert.match(src, /createInventoryRefetchController/);
-    assert.match(src, /controller\?\.setDebouncePending\(true\)/);
+    assert.match(src, /controller\.setDebouncePending\(true\)/);
+    assert.match(src, /controller\.run\(\{ silent: isSilent, args: queryParams \}\)/);
+    assert.match(src, /getArgs: \(\) => queryParams/);
+    assert.doesNotMatch(src, /latestQueryRef/);
     assert.doesNotMatch(src, /Tự động cập nhật khi phát sinh đơn hàng/);
     assert.match(src, /Tự làm mới mỗi 30 giây & khi quay lại tab/);
     assert.match(src, /sumOptionalNumbers\(items, \(i\) => i\?\.reserved_qty\)/);
@@ -390,7 +438,11 @@ describe('Integration wiring checks for Inventory pages, StockAdjustModal, and A
     assert.match(src, /createInventoryRefetchController/);
     assert.match(src, /isRbacForbiddenError\(err\)/);
     assert.match(src, /setPermissionDenied\(true\)/);
-    assert.match(src, /refetchControllerRef\.current\?\.stopAutoRefresh\(\)/);
+    assert.match(src, /controller\.stopAutoRefresh\(\)/);
+    assert.match(src, /controller\.run\(\{ silent: false, args: requestParams \}\)/);
+    assert.match(src, /getArgs: \(\) => requestParams/);
+    assert.doesNotMatch(src, /latestParamsRef/);
+    assert.match(src, /const visibleItems = isAuthorized \? items : EMPTY_ITEMS;/);
     assert.match(src, /Không có quyền truy cập/);
     assert.match(src, /if \(err\?\.requiresMfa\)[\s\S]*setStepUpToken\(''\);[\s\S]*setStepUpVerified\(false\);/);
     assert.doesNotMatch(src, /Đang giữ đơn \(trang này\)/);
