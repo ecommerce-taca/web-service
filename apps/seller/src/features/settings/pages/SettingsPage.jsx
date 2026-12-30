@@ -131,6 +131,8 @@ export default function SettingsPage() {
           bank_name: data.bank_summary.bank_name || defaultBank.name,
           account_name: data.bank_summary.account_name || '',
         }));
+      } else {
+        setBankSummary(null);
       }
       setIsDirty(false);
     },

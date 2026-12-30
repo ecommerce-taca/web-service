@@ -19,6 +19,8 @@ import { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/ap
 import {
   evaluateSellerFinanceSettledResults,
   formatOrderCountText,
+  formatWalletBalances,
+  normalizeBankSummary,
 } from '../utils/sellerFinanceState';
 
 function formatVnd(value) {
@@ -44,6 +46,7 @@ function formatPayoutBankAccount(payout, fallbackText) {
   if (snapshot && typeof snapshot === 'object') {
     const bankName = snapshot.bank_name || snapshot.bankName || snapshot.bank_code || '';
     const accountNum =
+      snapshot.masked_account ||
       snapshot.account_number_masked ||
       snapshot.masked_account_number ||
       snapshot.account_number ||
@@ -87,7 +90,9 @@ export default function FinancePage() {
   const initialRange = useMemo(() => getDefaultDateRange(30), []);
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [wallet, setWallet] = useState(null);
+  const [walletNotInitialized, setWalletNotInitialized] = useState(false);
   const [bankAccount, setBankAccount] = useState(null);
+  const [shopKycStatus, setShopKycStatus] = useState(null);
   const [revenue, setRevenue] = useState(null);
   const [payouts, setPayouts] = useState([]);
   const [ledger, setLedger] = useState([]);
@@ -168,11 +173,19 @@ export default function FinancePage() {
       });
 
       if (evaluated.wallet !== undefined) setWallet(evaluated.wallet);
+      setWalletNotInitialized(Boolean(evaluated.walletNotInitialized));
       if (evaluated.revenue !== undefined) setRevenue(evaluated.revenue);
       if (evaluated.ledger !== undefined) setLedger(evaluated.ledger);
       if (evaluated.ledgerMeta !== undefined) setLedgerMeta(evaluated.ledgerMeta);
       if (evaluated.payouts !== undefined) setPayouts(evaluated.payouts);
-      if (evaluated.bankAccount !== undefined) setBankAccount(evaluated.bankAccount);
+      if (evaluated.bankAccount !== undefined) {
+        setBankAccount(evaluated.bankAccount);
+      } else if (!evaluated.failedKeys?.includes('bank')) {
+        setBankAccount(null);
+      }
+      if (evaluated.bankShopKycStatus) {
+        setShopKycStatus(evaluated.bankShopKycStatus);
+      }
 
       hasLoadedOverviewRef.current = true;
       setLoadStatus(evaluated.status);
@@ -301,15 +314,21 @@ export default function FinancePage() {
     }
   };
 
-  const availableNumeric = Number(wallet?.available_balance ?? 0);
-  const pendingNumeric = Number(wallet?.pending_balance ?? 0);
-  const displayBalance = wallet?.available_balance != null ? formatVnd(availableNumeric) : '—';
-  const displayPending = wallet?.pending_balance != null ? formatVnd(pendingNumeric) : '—';
+  const availableNumeric =
+    walletNotInitialized || wallet?.available_balance == null
+      ? 0
+      : Number(wallet.available_balance);
+  const { available: displayBalance, pending: displayPending } = formatWalletBalances(
+    wallet,
+    walletNotInitialized
+  );
 
-  const resolvedBank = wallet?.bank_account || bankAccount;
+  const resolvedBank = normalizeBankSummary(wallet?.bank_account) || bankAccount;
   const displayBankInfo = resolvedBank?.bank_name
     ? `${resolvedBank.bank_name}${resolvedBank.account_number ? ` · ${resolvedBank.account_number}` : ''}`
-    : 'Chưa liên kết ngân hàng';
+    : shopKycStatus === 'APPROVED'
+      ? 'Chưa có thông tin ngân hàng'
+      : 'Chưa liên kết ngân hàng';
 
   const summary = revenue?.summary || {};
   const grossVal = summary.gross ?? revenue?.total_gmv ?? revenue?.monthly_revenue;
@@ -439,8 +458,18 @@ export default function FinancePage() {
               <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">
                 SỐ DƯ KHẢ DỤNG
               </span>
-              <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
-                {wallet?.status === 'ACTIVE' ? 'Đang hoạt động' : 'Sẵn sàng'}
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                  walletNotInitialized
+                    ? 'text-amber-700 bg-amber-50'
+                    : 'text-emerald-600 bg-emerald-50'
+                }`}
+              >
+                {walletNotInitialized
+                  ? 'Chưa khởi tạo'
+                  : wallet?.status === 'ACTIVE'
+                    ? 'Đang hoạt động'
+                    : 'Sẵn sàng'}
               </span>
             </div>
             {loading && !wallet ? (
