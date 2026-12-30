@@ -48,7 +48,7 @@ const CampaignBanner = ({
             alt={title}
             width={96}
             height={96}
-            fetchPriority="high"
+            fetchpriority="high"
             decoding="async"
             onError={(e) => {
               e.currentTarget.onerror = null;

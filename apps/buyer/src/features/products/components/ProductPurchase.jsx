@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { Star, Zap, Check, MessageCircle, Package, RefreshCw } from 'lucide-react';
+import { Star, Zap, Check, MessageCircle, Package, RefreshCw, Minus, Plus } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
@@ -32,6 +32,8 @@ const ProductPurchase = ({
   const [addedToast, setAddedToast] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [brokenGalleryUrls, setBrokenGalleryUrls] = useState(() => new Set());
+  const [quantity, setQuantity] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
 
   // 1. Chuẩn hóa Attribute Definitions từ API backend (attributes) hoặc mock variants
   // Lọc bỏ các thuộc tính mô tả (non-variant) không xuất hiện trong product.skus[].attributes để tránh khóa nhầm nút Mua
@@ -147,6 +149,37 @@ const ProductPurchase = ({
     (stockInfo.qty !== null && stockInfo.qty <= 0 && stockInfo.status !== 'UNKNOWN' && stockInfo.status !== 'STALE');
   const currentSkuCode = activeSku?.sku_code || activeSku?.seller_sku || activeSku?.sku_id || product.sku || 'SPU-DEFAULT';
   const targetSkuId = activeSku?.sku_id || activeSku?.id || currentSkuCode;
+  const maxQuantity =
+    stockInfo?.qty != null && Number.isFinite(Number(stockInfo.qty))
+      ? Math.max(1, Math.min(999, Math.trunc(Number(stockInfo.qty))))
+      : 999;
+  const effectiveQuantity = Math.max(1, Math.min(maxQuantity, Math.trunc(Number(quantity) || 1)));
+
+  useEffect(() => {
+    setQuantity((prev) => Math.max(1, Math.min(maxQuantity, Math.trunc(Number(prev) || 1))));
+  }, [maxQuantity, targetSkuId]);
+
+  const handleDecreaseQuantity = () => {
+    setQuantity((prev) => Math.max(1, Math.min(maxQuantity, (Math.trunc(Number(prev) || 1)) - 1)));
+  };
+
+  const handleIncreaseQuantity = () => {
+    setQuantity((prev) => Math.min(maxQuantity, Math.max(1, (Math.trunc(Number(prev) || 1)) + 1)));
+  };
+
+  const handleQuantityInputChange = (e) => {
+    const digits = String(e.target.value || '').replace(/\D/g, '');
+    if (!digits) {
+      setQuantity(1);
+      return;
+    }
+    const parsed = Number.parseInt(digits, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setQuantity(1);
+      return;
+    }
+    setQuantity(Math.min(maxQuantity, parsed));
+  };
 
   // Tính % giảm giá nếu có
   const discountPercent = currentOriginalPrice && currentOriginalPrice > currentPrice
@@ -161,39 +194,51 @@ const ProductPurchase = ({
   };
 
   const handleAddToCart = async () => {
-    const ok = await addToCart(
-      {
-        ...product,
-        product_id: product.product_id || product.id,
-        sku_id: targetSkuId,
-        price: currentPrice,
-        sku: currentSkuCode,
-        shop_id: product.shop?.id || product.shop_id
-      },
-      1,
-      { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes }
-    );
-    if (ok !== false) {
-      setAddedToast(true);
-      setTimeout(() => setAddedToast(false), 2500);
+    if (isOutOfStock || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await addToCart(
+        {
+          ...product,
+          product_id: product.product_id || product.id,
+          sku_id: targetSkuId,
+          price: currentPrice,
+          sku: currentSkuCode,
+          shop_id: product.shop?.id || product.shop_id
+        },
+        effectiveQuantity,
+        { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes }
+      );
+      if (ok !== false) {
+        setAddedToast(true);
+        setTimeout(() => setAddedToast(false), 2500);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleBuyNow = async () => {
-    const ok = await addToCart(
-      {
-        ...product,
-        product_id: product.product_id || product.id,
-        sku_id: targetSkuId,
-        price: currentPrice,
-        sku: currentSkuCode,
-        shop_id: product.shop?.id || product.shop_id
-      },
-      1,
-      { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes, buyNow: true }
-    );
-    if (ok !== false) {
-      navigate('/checkout');
+    if (isOutOfStock || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await addToCart(
+        {
+          ...product,
+          product_id: product.product_id || product.id,
+          sku_id: targetSkuId,
+          price: currentPrice,
+          sku: currentSkuCode,
+          shop_id: product.shop?.id || product.shop_id
+        },
+        effectiveQuantity,
+        { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes, buyNow: true }
+      );
+      if (ok !== false) {
+        navigate('/checkout');
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -231,7 +276,7 @@ const ProductPurchase = ({
               alt={product.name || product.title}
               width={440}
               height={440}
-              fetchPriority="high"
+              fetchpriority="high"
               decoding="async"
               onError={() => markGalleryImageBroken(activeImageUrl)}
               className="w-full h-full object-cover transition-all duration-200"
@@ -257,6 +302,7 @@ const ProductPurchase = ({
                 <button
                   type="button"
                   key={`${img}-${i}`}
+                  aria-label={`Xem ảnh sản phẩm ${i + 1}`}
                   onClick={() => setSelectedImageIndex(i)}
                   className={`w-[64px] h-[64px] sm:w-[72px] sm:h-[72px] flex-shrink-0 bg-taca-surface rounded-control border cursor-pointer overflow-hidden transition-all flex items-center justify-center ${
                     selectedImageIndex === i ? 'border-2 border-taca-primary shadow-brand' : 'border-taca-border hover:border-taca-primary/50'
@@ -442,13 +488,57 @@ const ProductPurchase = ({
           </span>
         </div>
 
+        {/* Quantity Selector */}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[13px] font-semibold text-taca-text-main">
+            Số lượng
+          </span>
+          <div className="inline-flex items-center rounded-control border border-taca-border bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={handleDecreaseQuantity}
+              disabled={isOutOfStock || submitting || effectiveQuantity <= 1}
+              aria-label="Giảm số lượng"
+              className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
+            >
+              <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              aria-label="Số lượng"
+              value={effectiveQuantity}
+              min={1}
+              max={maxQuantity}
+              disabled={isOutOfStock || submitting}
+              onChange={handleQuantityInputChange}
+              className="w-12 h-9 text-center text-[14px] font-bold text-taca-text-main border-x border-taca-border focus:outline-none focus:bg-taca-primary-light/40 disabled:bg-taca-surface disabled:text-taca-text-muted"
+            />
+            <button
+              type="button"
+              onClick={handleIncreaseQuantity}
+              disabled={isOutOfStock || submitting || effectiveQuantity >= maxQuantity}
+              aria-label="Tăng số lượng"
+              className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          {!isOutOfStock && stockInfo.qty != null && stockInfo.qty > 0 && (
+            <span className="text-[12px] text-taca-text-muted">
+              Tối đa {maxQuantity} sản phẩm
+            </span>
+          )}
+        </div>
+
         {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mt-1 relative">
           <Button 
             variant="outline" 
             className="flex-1 h-[48px] text-[15px] font-semibold rounded-control border-2 border-taca-primary text-taca-primary bg-white hover:bg-taca-primary-light"
             onClick={handleAddToCart}
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || submitting}
           >
             {isOutOfStock ? 'Hết hàng' : 'Thêm vào giỏ'}
           </Button>
@@ -456,7 +546,7 @@ const ProductPurchase = ({
             variant="primary" 
             className="flex-[2] h-[48px] text-[15px] font-semibold rounded-[8px]"
             onClick={handleBuyNow}
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || submitting}
           >
             {isOutOfStock ? 'Tạm hết hàng' : 'Mua ngay'}
           </Button>

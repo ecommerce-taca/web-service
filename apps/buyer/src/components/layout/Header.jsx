@@ -1,10 +1,12 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Store, User as UserIcon, ShoppingCart, Menu, ChevronDown } from 'lucide-react';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { useCart } from '../../features/cart/hooks/useCart';
 import { getSellerRegistrationStatus } from '../../features/account/services/seller-register.api';
 import searchApi from '../../features/search/services/search.api';
+import productApi from '../../features/products/services/product.api';
+import { extractCategoryNodes, normalizeCategoryTree } from '../../features/products/utils/categoryHelpers';
 import SearchSuggestDropdown from '../../features/search/components/SearchSuggestDropdown';
 import { BrandLogo, NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
@@ -27,10 +29,39 @@ const Header = () => {
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [isSuggestLoading, setIsSuggestLoading] = useState(false);
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState(null);
   const [sellerStatus, setSellerStatus] = useState(() => getSellerRegistrationStatus(user?.id));
   const navigate = useNavigate();
   const megaMenuRef = useRef(null);
   const searchContainerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  const loadCategories = useCallback(async () => {
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    try {
+      const res = await productApi.getCategories();
+      if (!isMountedRef.current) return;
+      const tree = normalizeCategoryTree(extractCategoryNodes(res));
+      setCategories(tree);
+      setCategoriesLoading(false);
+    } catch {
+      if (!isMountedRef.current) return;
+      setCategories([]);
+      setCategoriesError('Không thể tải danh mục sản phẩm lúc này.');
+      setCategoriesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    loadCategories();
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [loadCategories]);
 
   // Đóng MegaMenu khi click ra ngoài hoặc bấm Escape
   useEffect(() => {
@@ -92,8 +123,8 @@ const Header = () => {
     if (!hasShop || kycStatus === 'NOT_REGISTERED') {
       return {
         title: 'Kênh Người Bán',
-        subText: 'Đăng ký & Onboarding gian hàng',
-        url: '/seller/onboarding',
+        subText: 'Đăng ký mở gian hàng',
+        url: '/account/seller-register',
         badge: 'Đăng ký'
       };
     }
@@ -213,24 +244,24 @@ const Header = () => {
     <header className="sticky top-0 z-50">
       {/* Main Header Bar - TACA pastel blue background */}
       <div className="bg-[linear-gradient(180deg,#F4F8FF_0%,#EAF4FF_58%,#FFFFFF_100%)] min-h-[64px] sm:h-[78px] py-2 sm:py-0 border-b border-taca-border/70">
-        <div className="max-w-[1440px] mx-auto h-full flex items-center px-4 sm:px-6 lg:px-[80px] gap-2.5 sm:gap-6 lg:gap-8">
+        <div className="max-w-[1440px] mx-auto h-full flex items-center px-2 sm:px-6 lg:px-[80px] gap-1 sm:gap-6 lg:gap-8">
           {/* Logo */}
           <Link
             to="/"
             aria-label="Taca - Trang chủ"
-            className="no-underline flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            className="no-underline flex-shrink-0 inline-flex items-center min-h-[44px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
             <BrandLogo
               alt=""
               decorative
               width={204}
               height={46}
-              className="w-[88px] sm:w-[112px] lg:w-[128px] max-h-[36px] object-contain"
+              className="w-[72px] sm:w-[112px] lg:w-[128px] max-h-[36px] object-contain"
             />
           </Link>
 
           {/* Search Bar - Responsive, centered & balanced with auto-suggest dropdown */}
-          <div className="relative flex-1 min-w-0 max-w-[640px] h-[38px] sm:h-[44px]" ref={searchContainerRef}>
+          <div className="relative flex-1 min-w-0 max-w-[640px] h-[44px]" ref={searchContainerRef}>
             <form onSubmit={handleSearch} className="flex items-center bg-white h-full w-full rounded-control border border-taca-primary/25 focus-within:border-taca-primary/50 focus-within:ring-2 focus-within:ring-taca-primary/15 overflow-hidden shadow-brand transition-all">
               <div className="pl-3 sm:pl-3.5 pr-1 flex items-center text-slate-400">
                 <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -258,7 +289,7 @@ const Header = () => {
               <button
                 type="submit"
                 aria-label="Tìm kiếm"
-                className="h-[30px] sm:h-[36px] px-3 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center"
+                className="min-w-[40px] sm:min-w-0 h-[36px] px-2.5 sm:px-5 mr-1 bg-taca-primary text-white border-none text-[11px] sm:text-[12px] font-bold cursor-pointer hover:bg-taca-primary-hover transition-colors rounded-lg shrink-0 flex items-center justify-center"
               >
                 <span className="hidden sm:inline">Tìm kiếm</span>
                 <Search className="w-3.5 h-3.5 sm:hidden" />
@@ -287,34 +318,63 @@ const Header = () => {
           </div>
 
           {/* Right Action Group - Căn phải chuẩn đẹp */}
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-4 flex-shrink-0">
             {/* Smart Seller Portal Link — hiển thị cả trên mobile dạng icon gọn */}
-            <a
-              href={getSellerUrl(sellerNav.url)}
-              title={sellerNav.subText}
-              aria-label={sellerNav.title}
-              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
-            >
-              <Store className="w-4 h-4 text-taca-primary shrink-0" />
-              <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
-                {sellerNav.title}
-              </span>
-              {sellerNav.badge && (
-                <span
-                  className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
-                    sellerNav.badge === 'Đang bán'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : sellerNav.badge === 'Đang duyệt'
-                      ? 'bg-amber-400 text-slate-950'
-                      : sellerNav.badge === 'Cần sửa'
-                      ? 'bg-rose-400 text-white'
-                      : 'bg-taca-primary-light text-taca-primary'
-                  }`}
-                >
-                  {sellerNav.badge}
+            {sellerNav.url.startsWith('/account/') ? (
+              <Link
+                to={sellerNav.url}
+                title={sellerNav.subText}
+                aria-label={sellerNav.title}
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+              >
+                <Store className="w-4 h-4 text-taca-primary shrink-0" />
+                <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
+                  {sellerNav.title}
                 </span>
-              )}
-            </a>
+                {sellerNav.badge && (
+                  <span
+                    className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
+                      sellerNav.badge === 'Đang bán'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : sellerNav.badge === 'Đang duyệt'
+                        ? 'bg-amber-400 text-slate-950'
+                        : sellerNav.badge === 'Cần sửa'
+                        ? 'bg-rose-400 text-white'
+                        : 'bg-taca-primary-light text-taca-primary'
+                    }`}
+                  >
+                    {sellerNav.badge}
+                  </span>
+                )}
+              </Link>
+            ) : (
+              <a
+                href={getSellerUrl(sellerNav.url)}
+                title={sellerNav.subText}
+                aria-label={sellerNav.title}
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+              >
+                <Store className="w-4 h-4 text-taca-primary shrink-0" />
+                <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
+                  {sellerNav.title}
+                </span>
+                {sellerNav.badge && (
+                  <span
+                    className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
+                      sellerNav.badge === 'Đang bán'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : sellerNav.badge === 'Đang duyệt'
+                        ? 'bg-amber-400 text-slate-950'
+                        : sellerNav.badge === 'Cần sửa'
+                        ? 'bg-rose-400 text-white'
+                        : 'bg-taca-primary-light text-taca-primary'
+                    }`}
+                  >
+                    {sellerNav.badge}
+                  </span>
+                )}
+              </a>
+            )}
 
             <span className="hidden sm:block h-5 w-px bg-taca-border" />
 
@@ -329,7 +389,8 @@ const Header = () => {
             {user ? (
               <Link
                 to="/account"
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline cursor-pointer group border border-transparent hover:border-taca-border"
+                aria-label="Tài khoản"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline cursor-pointer group border border-transparent hover:border-taca-border"
               >
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white flex items-center justify-center text-[12px] sm:text-[13px] font-extrabold text-taca-primary border border-taca-primary/20 shadow-xs shrink-0">
                   {user.full_name ? user.full_name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4 text-taca-primary" />}
@@ -345,8 +406,9 @@ const Header = () => {
             ) : (
               <button
                 type="button"
+                aria-label="Đăng nhập"
                 onClick={() => openAuthModal()}
-                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all cursor-pointer group border border-transparent hover:border-taca-border bg-transparent"
+                className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all cursor-pointer group border border-transparent hover:border-taca-border bg-transparent"
               >
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white flex items-center justify-center border border-taca-primary/20 shadow-xs shrink-0">
                   <UserIcon className="w-4 h-4 text-taca-primary" />
@@ -365,7 +427,8 @@ const Header = () => {
             {/* Cart */}
             <Link
               to="/cart"
-              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline flex-shrink-0 group cursor-pointer border border-transparent hover:border-taca-border"
+              aria-label="Giỏ hàng"
+              className="flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-1.5 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline flex-shrink-0 group cursor-pointer border border-transparent hover:border-taca-border"
             >
               <div className="relative flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-taca-primary/20 group-hover:border-taca-primary/40 transition-colors shrink-0">
                 <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-taca-primary" />
@@ -384,8 +447,8 @@ const Header = () => {
       </div>
 
       {/* Category Navigation Bar - White background */}
-      <div className="bg-white border-b border-taca-border h-[42px] relative z-40">
-        <div className="max-w-[1440px] mx-auto h-full flex items-center px-4 sm:px-6 lg:px-[80px] gap-2">
+      <div className="bg-white border-b border-taca-border min-h-[44px] sm:h-[42px] relative z-40">
+        <div className="max-w-[1440px] mx-auto h-full flex items-center px-3 sm:px-6 lg:px-[80px] gap-1.5 sm:gap-2">
           <div 
             ref={megaMenuRef}
             className="relative h-full flex items-center mr-2 sm:mr-8 shrink-0"
@@ -405,27 +468,44 @@ const Header = () => {
               <span className="hidden md:inline">SẢN PHẨM</span>
               <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${isMegaMenuOpen ? 'rotate-180 text-taca-primary' : ''}`} />
             </button>
-            <MegaMenu isOpen={isMegaMenuOpen} onClose={() => setIsMegaMenuOpen(false)} />
+            <MegaMenu
+              isOpen={isMegaMenuOpen}
+              onClose={() => setIsMegaMenuOpen(false)}
+              categories={categories}
+              loading={categoriesLoading}
+              error={categoriesError}
+              onRetry={loadCategories}
+            />
           </div>
           
           <nav className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1">
-            {[
-              { label: 'Điện thoại', to: '/category/dien-thoai-tablet' },
-              { label: 'Laptop', to: '/category/laptop-may-vi-tinh' },
-              { label: 'Nhà sách', to: '/category/nha-sach-taca' },
-              { label: 'Gia dụng', to: '/category/dien-gia-dung' },
-              { label: 'Làm đẹp', to: '/category/lam-dep-suc-khoe' },
-              { label: 'Thời trang', to: '/category/thoi-trang' },
-              { label: 'Voucher', to: '/account/vouchers' },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                to={item.to}
-                className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
-              >
-                {item.label}
-              </Link>
-            ))}
+            {categoriesLoading ? (
+              <>
+                {[1, 2, 3, 4].map((idx) => (
+                  <span
+                    key={idx}
+                    aria-hidden="true"
+                    className="h-5 w-20 rounded-control bg-slate-100 animate-pulse shrink-0 mx-1"
+                  />
+                ))}
+              </>
+            ) : (
+              categories.map((cat) => (
+                <Link
+                  key={cat.id || cat.key}
+                  to={cat.path}
+                  className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
+                >
+                  {cat.name}
+                </Link>
+              ))
+            )}
+            <Link
+              to="/account/vouchers"
+              className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
+            >
+              Voucher
+            </Link>
           </nav>
         </div>
       </div>

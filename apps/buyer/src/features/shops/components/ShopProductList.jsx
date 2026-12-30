@@ -15,6 +15,8 @@ const PAGE_SIZE = 20;
 const ShopProductList = ({ shopId, profileLoading = false, profileError = false }) => {
   const [products, setProducts] = useState([]);
   const [totalItems, setTotalItems] = useState(0);
+  const [shopTotalCount, setShopTotalCount] = useState(null);
+  const [shopCategories, setShopCategories] = useState([]);
   const [serverTotalPages, setServerTotalPages] = useState(1);
   const [categoryMap, setCategoryMap] = useState(() => new Map());
   const [selectedCategoryId, setSelectedCategoryId] = useState('ALL');
@@ -26,6 +28,8 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
   useEffect(() => {
     setSelectedCategoryId('ALL');
     setCurrentPage(1);
+    setShopTotalCount(null);
+    setShopCategories([]);
   }, [shopId]);
 
   useEffect(() => {
@@ -35,6 +39,8 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
     if (profileError) {
       setProducts([]);
       setTotalItems(0);
+      setShopTotalCount(null);
+      setShopCategories([]);
       setServerTotalPages(1);
       setLoading(false);
       setError('Không thể tải danh sách sản phẩm gian hàng.');
@@ -70,15 +76,42 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
       .then(([res, categoriesRes]) => {
         if (!isMounted) return;
         const items = res?.data?.items || (Array.isArray(res?.data) ? res.data : []);
-        const total = Number(res?.meta?.total ?? items.length) || items.length;
+        const safeItems = Array.isArray(items) ? items : [];
+        const rawTotal = res?.meta?.total ?? res?.data?.total;
+        const parsedTotal =
+          rawTotal !== null && rawTotal !== undefined && rawTotal !== ''
+            ? Number(rawTotal)
+            : NaN;
+        const hasServerTotal = Number.isFinite(parsedTotal) && parsedTotal >= 0;
+        const total = hasServerTotal ? parsedTotal : safeItems.length;
         const totalPgs = Math.max(
           1,
           Number(res?.meta?.total_pages) || Math.ceil(total / PAGE_SIZE) || 1
         );
-        setProducts(Array.isArray(items) ? items : []);
+        const nextCategoryMap = flattenCategoryMap(categoriesRes);
+        setProducts(safeItems);
         setTotalItems(total);
+        if (selectedCategoryId === 'ALL') {
+          setShopTotalCount(hasServerTotal ? parsedTotal : null);
+          const { categories: discoveredCategories } = buildShopCategories(
+            safeItems,
+            nextCategoryMap
+          );
+          if (currentPage === 1 || discoveredCategories.length > 0) {
+            setShopCategories((prev) => {
+              if (currentPage === 1 && prev.length === 0) return discoveredCategories;
+              const merged = new Map(prev.map((cat) => [cat.id, cat]));
+              for (const cat of discoveredCategories) {
+                if (!merged.has(cat.id)) {
+                  merged.set(cat.id, cat);
+                }
+              }
+              return Array.from(merged.values());
+            });
+          }
+        }
         setServerTotalPages(totalPgs);
-        setCategoryMap(flattenCategoryMap(categoriesRes));
+        setCategoryMap(nextCategoryMap);
         setLoading(false);
       })
       .catch((err) => {
@@ -98,6 +131,8 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
     [products, categoryMap]
   );
 
+  const filterCategories = shopCategories.length > 0 ? shopCategories : categories;
+
   const filteredProducts = useMemo(
     () => filterShopProductsByCategory(validProducts, selectedCategoryId),
     [validProducts, selectedCategoryId]
@@ -116,8 +151,9 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
     <div className="flex flex-col gap-4">
       {!error && (
         <ShopProductFilter
-          categories={categories}
-          totalCount={validProducts.length}
+          categories={filterCategories}
+          totalCount={shopTotalCount}
+          showCategoryCounts={false}
           selectedCategoryId={selectedCategoryId}
           onSelectCategory={handleSelectCategory}
           loading={loading}
@@ -130,7 +166,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
         </h2>
         {!loading && !error && (
           <span className="text-[13px] text-taca-text-muted font-medium">
-            {totalItems || filteredProducts.length} sản phẩm
+            {totalItems} sản phẩm
           </span>
         )}
       </div>

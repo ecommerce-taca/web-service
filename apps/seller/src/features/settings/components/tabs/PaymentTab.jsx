@@ -26,7 +26,7 @@ export default function PaymentTab({
         </p>
       </div>
 
-      {bankSummary && (
+      {bankSummary ? (
         <div className="p-5 bg-emerald-50/80 rounded-xl border border-emerald-200 space-y-1">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">
@@ -39,14 +39,25 @@ export default function PaymentTab({
           </div>
           <p className="text-[15px] font-extrabold text-slate-900">{bankSummary.bank_name}</p>
           <p className="text-xs text-slate-600 font-mono">
-            Chủ tài khoản: <strong className="text-slate-800">{bankSummary.account_name || '—'}</strong> · Số TK: <strong className="text-slate-800">{bankSummary.masked_account || bankSummary.account_number_masked || '—'}</strong>
+            Chủ tài khoản: <strong className="text-slate-800">{bankSummary.account_name || '—'}</strong> · Số TK: <strong className="text-slate-800">{bankSummary.masked_account || bankSummary.account_number_masked || bankSummary.masked_account_number || bankSummary.account_number || '—'}</strong>
           </p>
         </div>
-      )}
+      ) : readOnly ? (
+        <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+          <p className="text-[14px] font-bold text-slate-900">
+            Chưa có thông tin ngân hàng được cung cấp
+          </p>
+          <p className="text-[12px] text-slate-600 leading-relaxed">
+            Hồ sơ gian hàng hiện chưa ghi nhận tài khoản ngân hàng nhận tiền đối soát.
+          </p>
+        </div>
+      ) : null}
 
       {readOnly ? (
         <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-[12px] text-amber-900 leading-relaxed">
-          Tài khoản ngân hàng thụ hưởng đã được khóa sau khi gian hàng được phê duyệt hoạt động (theo quy chuẩn bảo mật đối soát T+2). Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để xác minh khi cần thay đổi tài khoản nhận tiền.
+          {bankSummary
+            ? 'Tài khoản ngân hàng thụ hưởng đã được khóa sau khi gian hàng được phê duyệt hoạt động (theo quy chuẩn bảo mật đối soát T+2). Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để xác minh khi cần thay đổi tài khoản nhận tiền.'
+            : 'Thông tin ngân hàng hiện không thể chỉnh sửa qua luồng onboarding sau khi hồ sơ đã được duyệt. Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để được xác minh và cập nhật tài khoản nhận tiền.'}
         </div>
       ) : (
         <>
@@ -140,7 +151,10 @@ PaymentTab.propTypes = {
     bank_code: PropTypes.string,
     bank_name: PropTypes.string,
     account_name: PropTypes.string,
+    masked_account: PropTypes.string,
     account_number_masked: PropTypes.string,
+    masked_account_number: PropTypes.string,
+    account_number: PropTypes.string,
     verified: PropTypes.bool,
   }),
   bankForm: PropTypes.shape({

@@ -119,8 +119,8 @@ const OrdersPage = () => {
         {/* Header & Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100">
           <div>
-            <h1 className="text-[20px] font-extrabold text-taca-text-main m-0 uppercase flex items-center gap-2">
-              ĐƠN MUA CỦA TÔI
+            <h1 className="text-[20px] font-extrabold text-taca-text-main m-0 flex items-center gap-2">
+              Đơn mua của tôi
             </h1>
             <p className="text-[13px] text-slate-500 mt-1 mb-0">
               Quản lý tiến độ giao hàng và lịch sử đơn đặt hàng của bạn

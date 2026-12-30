@@ -1,5 +1,9 @@
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
+  isRawUuidSkuLabel,
+  isUuidString,
+} from '../services/cart.adapter';
+import {
   getPendingBuyNow,
   savePendingBuyNow,
   clearPendingBuyNow,
@@ -115,7 +119,16 @@ export const syncPendingBuyNowOnLogin = async ({
       clearStoredGuestCart();
     }
     setCartSyncError?.(null);
-    await refreshCart?.();
+    const refreshResult = await refreshCart?.();
+    if (!isSessionActive() || refreshResult?.stale || refreshResult?.canceled) {
+      return {
+        synced: false,
+        hasPending: false,
+        stale: !isSessionActive() || Boolean(refreshResult?.stale),
+        canceled: Boolean(refreshResult?.canceled),
+        ...(isForeignPending ? { clearedForeignPending: true } : {}),
+      };
+    }
     return {
       synced: false,
       hasPending: false,
@@ -152,10 +165,15 @@ export const syncPendingBuyNowOnLogin = async ({
         const skuKey = `${String(gItem.product_id)}::${String(gItem.sku_id)}`;
         mergedTargetKeys.push({ product_id: String(gItem.product_id), sku_id: String(gItem.sku_id) });
 
+        const safeGuestVariant =
+          gItem.variant && !isRawUuidSkuLabel(gItem.variant) ? gItem.variant : '';
+        const safeGuestSkuCode =
+          gItem.skuCode && !isUuidString(gItem.skuCode) ? gItem.skuCode : '';
         saveItemMeta(gItem.sku_id, {
           image: gItem.image || '',
           shopName: gItem.shopName || '',
-          variant: gItem.variant || '',
+          variant: safeGuestVariant,
+          ...(safeGuestSkuCode ? { skuCode: safeGuestSkuCode } : {}),
         });
 
         if (gItem.status === GUEST_CART_ITEM_STATUS.SYNCED) {
@@ -318,10 +336,19 @@ export const syncPendingBuyNowOnLogin = async ({
   setCartSyncError?.(null);
 
   try {
+    const safePendingVariant =
+      currentPending.variant && !isRawUuidSkuLabel(currentPending.variant)
+        ? currentPending.variant
+        : '';
+    const safePendingSkuCode =
+      currentPending.skuCode && !isUuidString(currentPending.skuCode)
+        ? currentPending.skuCode
+        : '';
     saveItemMeta(currentPending.sku_id, {
       image: currentPending.image || '',
       shopName: currentPending.shopName || '',
-      variant: currentPending.variant || '',
+      variant: safePendingVariant,
+      ...(safePendingSkuCode ? { skuCode: safePendingSkuCode } : {}),
     });
 
     // Pha 1: chỉ gọi POST /cart/items khi chưa xác nhận thêm thành công trên BE
@@ -554,12 +581,32 @@ export const createCartSessionCoordinator = ({
   let activeHasUserId = false;
   let pendingSyncPromise = null;
   let pendingSyncOwner = null;
+  let interruptedEpoch = null;
+  let interruptedOwner = null;
+  let needsRetryEpoch = null;
+  let needsRetryOwner = null;
+  let retryAfterPending = false;
+
+  const clearRetryFlags = () => {
+    interruptedEpoch = null;
+    interruptedOwner = null;
+    needsRetryEpoch = null;
+    needsRetryOwner = null;
+    retryAfterPending = false;
+  };
 
   const isSessionActive = (expectedEpoch, expectedOwner) =>
     Boolean(isMounted()) && epoch === expectedEpoch && activeOwnerKey === expectedOwner;
 
+  const markSyncInterrupted = () => {
+    if (!activeOwnerKey || !pendingSyncPromise) return;
+    interruptedEpoch = epoch;
+    interruptedOwner = activeOwnerKey;
+  };
+
   const resetState = ({ clearStorage = true } = {}) => {
     clearDebounceTimers?.();
+    clearRetryFlags();
     pendingSyncPromise = null;
     pendingSyncOwner = null;
     setItems?.([]);
@@ -594,6 +641,7 @@ export const createCartSessionCoordinator = ({
     const requestEpoch = epoch;
     const requestOwner = targetOwner;
     pendingSyncOwner = requestOwner;
+    let lastResult = null;
 
     const promise = syncPendingBuyNowOnLogin({
       cartApi,
@@ -609,12 +657,37 @@ export const createCartSessionCoordinator = ({
       setItems,
       setSelectedIds,
       setCartSyncError,
-    }).finally(() => {
-      if (pendingSyncPromise === promise) {
-        pendingSyncPromise = null;
-        pendingSyncOwner = null;
-      }
-    });
+    })
+      .then((result) => {
+        lastResult = result;
+        if (epoch === requestEpoch && (activeOwnerKey === requestOwner || pendingSyncOwner === activeOwnerKey)) {
+          if (result?.stale || result?.canceled) {
+            needsRetryEpoch = requestEpoch;
+            needsRetryOwner = activeOwnerKey;
+          } else {
+            needsRetryEpoch = null;
+            needsRetryOwner = null;
+          }
+        }
+        return result;
+      })
+      .finally(() => {
+        if (pendingSyncPromise === promise) {
+          const shouldRetry =
+            retryAfterPending &&
+            Boolean(lastResult?.stale || lastResult?.canceled) &&
+            Boolean(isMounted()) &&
+            epoch === requestEpoch &&
+            activeOwnerKey !== null &&
+            activeOwnerKey !== undefined;
+          pendingSyncPromise = null;
+          pendingSyncOwner = null;
+          if (shouldRetry) {
+            clearRetryFlags();
+            syncCurrentSession(activeOwnerKey);
+          }
+        }
+      });
 
     pendingSyncPromise = promise;
     return promise;
@@ -640,6 +713,25 @@ export const createCartSessionCoordinator = ({
       if (nextHasUserId && !activeHasUserId) {
         activeHasUserId = true;
       }
+      if (!normalizedNext) {
+        return null;
+      }
+      const wasInterrupted =
+        interruptedOwner === normalizedNext && interruptedEpoch === epoch;
+      const needsRetry =
+        needsRetryOwner === normalizedNext && needsRetryEpoch === epoch;
+      if (pendingSyncPromise && pendingSyncOwner === normalizedNext) {
+        if (wasInterrupted) {
+          retryAfterPending = true;
+          interruptedOwner = null;
+          interruptedEpoch = null;
+        }
+        return null;
+      }
+      if (wasInterrupted || needsRetry) {
+        clearRetryFlags();
+        return syncCurrentSession(normalizedNext);
+      }
       return null;
     }
 
@@ -649,6 +741,7 @@ export const createCartSessionCoordinator = ({
       activeOwnerKey = null;
       activeOwnerEmail = null;
       activeHasUserId = false;
+      clearRetryFlags();
       // Chỉ xóa state/storage khi thực sự logout từ phiên đã đăng nhập; giữ nguyên giỏ hàng guest khi mới mở/reload trang.
       if (wasAuthenticated) {
         resetState({ clearStorage: true });
@@ -711,6 +804,7 @@ export const createCartSessionCoordinator = ({
     activeOwnerKey = normalizedNext;
     activeOwnerEmail = nextEmail;
     activeHasUserId = nextHasUserId;
+    clearRetryFlags();
     return syncCurrentSession(normalizedNext);
   };
 
@@ -726,6 +820,7 @@ export const createCartSessionCoordinator = ({
     getEpoch: () => epoch,
     getActiveOwnerKey: () => activeOwnerKey,
     isSessionActive,
+    markSyncInterrupted,
     syncCurrentSession,
     handleAuthTransition,
     handleAuthLogoutEvent,

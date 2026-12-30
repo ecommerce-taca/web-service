@@ -78,7 +78,7 @@ const DEFAULT_PRODUCT_REVIEWS = [
     rating: 5,
     comment: 'Máy đẹp, nguyên seal và giao hàng siêu nhanh. Đóng gói rất cẩn thận, mình rất yên tâm khi mua hàng ở Taca.',
     media: [
-      { media_id: 'rm-1', url: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=300&auto=format&fit=crop&q=80', type: 'IMAGE', status: 'READY' }
+      { media_id: 'rm-1', url: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=300&auto=format&fit=crop&q=80', type: 'IMAGE', status: 'READY' }
     ],
     author: { display_name: 'Nguyễn M. A', avatar_url: null },
     is_verified_purchase: true,

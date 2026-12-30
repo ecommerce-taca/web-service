@@ -134,7 +134,7 @@ export default function OrdersPage() {
 
   const handleOpenBulkAccept = () => {
     if (targetBulkIds.length === 0) {
-      toast.info('Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận (CONFIRMED) trên trang này.');
+      toast.info('Hiện không có đơn hàng nào ở trạng thái Chờ xác nhận trên trang này.');
       return;
     }
     bulkKeyRef.current = createBulkKey();
@@ -238,7 +238,7 @@ export default function OrdersPage() {
     if (result?.isPendingReconciliation) {
       setReconcilingIds((prev) => ({ ...prev, [ord.id]: true }));
       toast.warning(
-        `Đơn #${ord.orderNumber || ord.id} đang chờ đối soát tạo vận đơn (HTTP 202). Vui lòng kiểm tra lại sau giây lát.`
+        `Đơn #${ord.orderNumber || ord.id} đang chờ đối soát tạo vận đơn. Vui lòng kiểm tra lại sau giây lát.`
       );
       fetchOrders({ refreshCounts: true });
       return result;
@@ -311,7 +311,7 @@ export default function OrdersPage() {
             Xử lý đơn hàng
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
-            Theo dõi trạng thái, xác nhận đơn (CONFIRMED), chuẩn bị vận chuyển (PROCESSING) và xuất báo cáo.
+            Theo dõi trạng thái, xác nhận đơn, chuẩn bị vận chuyển và xuất báo cáo.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -519,7 +519,7 @@ export default function OrdersPage() {
       <ConfirmDialog
         isOpen={bulkConfirmOpen}
         title="Xác nhận đơn hàng hàng loạt"
-        message={`Bạn sắp xác nhận ${targetBulkIds.length} đơn hàng ở trạng thái Chờ xác nhận (CONFIRMED) sang Đang chuẩn bị (PROCESSING). Tiếp tục?`}
+        message={`Bạn sắp xác nhận ${targetBulkIds.length} đơn hàng ở trạng thái Chờ xác nhận sang Đang chuẩn bị. Tiếp tục?`}
         confirmText="Xác nhận ngay"
         cancelText="Hủy bỏ"
         loading={bulkSubmitting}

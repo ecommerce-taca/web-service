@@ -311,13 +311,22 @@ export default function SellerProductsTable({
                                 Bị khóa
                               </span>
                             ) : spu.status === 'DRAFT' ? (
-                              <button
-                                type="button"
-                                onClick={() => onTogglePublish(spu)}
-                                className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
-                              >
-                                Đăng bán
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onTogglePublish(spu)}
+                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
+                                >
+                                  Đăng bán
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRequestArchive(spu)}
+                                  className="shrink-0 whitespace-nowrap h-7 px-2.5 text-[11px] font-semibold text-rose-600 bg-rose-50/70 hover:bg-rose-100/80 border border-rose-200 rounded-lg transition-all cursor-pointer inline-flex items-center justify-center"
+                                >
+                                  Lưu trữ
+                                </button>
+                              </>
                             ) : spu.status !== 'ARCHIVED' ? (
                               <>
                                 <button

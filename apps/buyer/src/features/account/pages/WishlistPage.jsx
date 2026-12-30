@@ -21,8 +21,8 @@ const WishlistPage = () => {
     <div className="flex flex-col h-full bg-white">
       <div className="p-4 sm:p-6 md:p-8 flex-1">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
-          <h1 className="text-[18px] sm:text-[20px] font-bold text-taca-text-main m-0 uppercase">
-            SẢN PHẨM YÊU THÍCH <span className="text-taca-text-muted font-normal text-[13px] sm:text-[14px] ml-2">{favorites.length} sản phẩm</span>
+          <h1 className="text-[18px] sm:text-[20px] font-bold text-taca-text-main m-0">
+            Sản phẩm yêu thích <span className="text-taca-text-muted font-normal text-[13px] sm:text-[14px] ml-2">{favorites.length} sản phẩm</span>
           </h1>
           
           <div className="relative">

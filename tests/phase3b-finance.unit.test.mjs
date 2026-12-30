@@ -1,7 +1,13 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AxiosError } from 'axios';
 import { setupBrowserMocks } from './test-env.mjs';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readRepoFile = (relPath) => fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
 
 const storage = setupBrowserMocks();
 
@@ -19,6 +25,10 @@ const { adminFinanceApi } = await import('../apps/admin/src/services/admin-finan
 const {
   evaluateSellerFinanceSettledResults,
   formatOrderCountText,
+  formatWalletBalances,
+  isWalletNotInitializedError,
+  normalizeBankSummary,
+  WALLET_NOT_INITIALIZED_MESSAGE,
 } = await import(
   '../apps/seller/src/features/finance/utils/sellerFinanceState.js'
 );
@@ -514,5 +524,163 @@ describe('Phase 3B – Seller Finance Correctness & Export', () => {
       { id: 'c1', name: 'Điện tử' },
       { id: 'c2', name: 'Điện tử › Điện thoại' },
     ]);
+  });
+});
+
+describe('Batch 5C — Seller Wallet (#19) & Bank Summary (#21)', () => {
+  it('#19: detects only HTTP 404 with exact error.code WALLET_NOT_FOUND', () => {
+    const walletNotFound = makeAxiosRejection({ url: '/seller/wallet' }, 404, {
+      error: { code: 'WALLET_NOT_FOUND', message: 'Wallet not found' },
+    });
+    assert.equal(isWalletNotInitializedError(walletNotFound), true);
+
+    const other404 = makeAxiosRejection({ url: '/seller/wallet' }, 404, {
+      error: { code: 'SHOP_NOT_FOUND', message: 'Shop not found' },
+    });
+    assert.equal(isWalletNotInitializedError(other404), false);
+
+    const bare404 = makeAxiosRejection({ url: '/seller/wallet' }, 404, {
+      error: { message: 'Not Found' },
+    });
+    assert.equal(isWalletNotInitializedError(bare404), false);
+
+    for (const status of [401, 403, 500]) {
+      const err = makeAxiosRejection({ url: '/seller/wallet' }, status, {
+        error: { code: 'WALLET_NOT_FOUND', message: 'Unexpected status' },
+      });
+      assert.equal(isWalletNotInitializedError(err), false, `status ${status} must not match`);
+    }
+
+    const networkErr = makeAxiosRejection({ url: '/seller/wallet' }, 0, null, 'ERR_NETWORK');
+    assert.equal(isWalletNotInitializedError(networkErr), false);
+  });
+
+  it('#19: shows clear uninitialized wallet message and keeps balances as em dash instead of 0', () => {
+    const walletNotFound = makeAxiosRejection({ url: '/seller/wallet' }, 404, {
+      error: { code: 'WALLET_NOT_FOUND', message: 'Wallet not found for shop' },
+    });
+
+    const evaluated = evaluateSellerFinanceSettledResults({
+      walletRes: { status: 'rejected', reason: walletNotFound },
+      revenueRes: { status: 'fulfilled', value: { data: { summary: { gross: 500000 } } } },
+      ledgerRes: { status: 'fulfilled', value: { data: [], meta: { total: 0 } } },
+      payoutsRes: { status: 'fulfilled', value: { data: [] } },
+      bankRes: { status: 'fulfilled', value: { id: 'shop-1', kyc_status: 'APPROVED', bank_summary: null } },
+    });
+
+    assert.equal(evaluated.status, 'partial');
+    assert.equal(evaluated.wallet, null);
+    assert.equal(evaluated.walletNotInitialized, true);
+    assert.ok(evaluated.errorMessage.includes(WALLET_NOT_INITIALIZED_MESSAGE));
+
+    const balances = formatWalletBalances(evaluated.wallet, evaluated.walletNotInitialized);
+    assert.deepEqual(balances, { available: '—', pending: '—' });
+
+    const realZeroBalances = formatWalletBalances({ available_balance: 0, pending_balance: 0 }, false);
+    assert.deepEqual(realZeroBalances, { available: '0 ₫', pending: '0 ₫' });
+  });
+
+  it('#19: treats other 404, 401, 403, 500 and network errors on wallet as generic load failures', () => {
+    for (const reason of [
+      makeAxiosRejection({ url: '/seller/wallet' }, 404, { error: { code: 'OTHER_404' } }),
+      makeAxiosRejection({ url: '/seller/wallet' }, 401, { error: { code: 'PAYMENT_UNAUTHENTICATED' } }),
+      makeAxiosRejection({ url: '/seller/wallet' }, 403, { error: { code: 'PAYMENT_FORBIDDEN' } }),
+      makeAxiosRejection({ url: '/seller/wallet' }, 500, { error: { code: 'INTERNAL_ERROR' } }),
+      makeAxiosRejection({ url: '/seller/wallet' }, 0, null, 'ERR_NETWORK'),
+    ]) {
+      const evaluated = evaluateSellerFinanceSettledResults({
+        walletRes: { status: 'rejected', reason },
+        revenueRes: { status: 'fulfilled', value: { data: { summary: {} } } },
+        ledgerRes: { status: 'fulfilled', value: { data: [], meta: { total: 0 } } },
+        payoutsRes: { status: 'fulfilled', value: { data: [] } },
+        bankRes: { status: 'fulfilled', value: { id: 'shop-1', bank_summary: null } },
+      });
+      assert.equal(evaluated.walletNotInitialized, false);
+      assert.equal(evaluated.status, 'partial');
+      assert.ok(evaluated.failedSections.includes('thông tin ví'));
+      assert.doesNotMatch(evaluated.errorMessage, /Ví gian hàng chưa được khởi tạo/);
+    }
+  });
+
+  it('#21: maps canonical bank_summary.masked_account and preserves legacy field backward compatibility', () => {
+    const canonical = normalizeBankSummary({
+      bank_name: 'Vietcombank',
+      masked_account: '********2198',
+      verified: true,
+    });
+    assert.equal(canonical.bank_name, 'Vietcombank');
+    assert.equal(canonical.masked_account, '********2198');
+    assert.equal(canonical.account_number, '********2198');
+    assert.equal(canonical.verified, true);
+
+    const canonicalWins = normalizeBankSummary({
+      bank_name: 'Vietcombank',
+      masked_account: '********9999',
+      account_number_masked: '********0000',
+    });
+    assert.equal(canonicalWins.account_number, '********9999');
+
+    for (const [legacyField, val] of [
+      ['account_number', '**** 1111'],
+      ['account_number_masked', '********2222'],
+      ['masked_account_number', '********3333'],
+    ]) {
+      const legacy = normalizeBankSummary({ bank_name: 'ACB', [legacyField]: val });
+      assert.equal(legacy.account_number, val);
+    }
+
+    assert.equal(normalizeBankSummary(null), null);
+    assert.equal(normalizeBankSummary({ bank_name: '   ', masked_account: '  ' }), null);
+  });
+
+  it('#21: handles APPROVED shop with bank_summary null (no fake error) and with bank_summary data', () => {
+    const approvedNull = evaluateSellerFinanceSettledResults({
+      walletRes: { status: 'fulfilled', value: { data: { available_balance: 1000, pending_balance: 0 } } },
+      revenueRes: { status: 'fulfilled', value: { data: { summary: {} } } },
+      ledgerRes: { status: 'fulfilled', value: { data: [], meta: { total: 0 } } },
+      payoutsRes: { status: 'fulfilled', value: { data: [] } },
+      bankRes: { status: 'fulfilled', value: { id: 'shop-1', kyc_status: 'APPROVED', bank_summary: null } },
+    });
+    assert.equal(approvedNull.status, 'success');
+    assert.equal(approvedNull.bankAccount, undefined);
+    assert.equal(approvedNull.bankShopKycStatus, 'APPROVED');
+
+    const approvedWithBank = evaluateSellerFinanceSettledResults({
+      walletRes: { status: 'fulfilled', value: { data: { available_balance: 1000, pending_balance: 0 } } },
+      revenueRes: { status: 'fulfilled', value: { data: { summary: {} } } },
+      ledgerRes: { status: 'fulfilled', value: { data: [], meta: { total: 0 } } },
+      payoutsRes: { status: 'fulfilled', value: { data: [] } },
+      bankRes: {
+        status: 'fulfilled',
+        value: {
+          id: 'shop-1',
+          kyc_status: 'APPROVED',
+          bank_summary: { bank_name: 'Vietcombank', masked_account: '********4838', verified: true },
+        },
+      },
+    });
+    assert.equal(approvedWithBank.status, 'success');
+    assert.equal(approvedWithBank.bankAccount.bank_name, 'Vietcombank');
+    assert.equal(approvedWithBank.bankAccount.masked_account, '********4838');
+    assert.equal(approvedWithBank.bankAccount.account_number, '********4838');
+  });
+
+  it('#21: PaymentTab keeps post-approval bank editing locked and explains missing bank_summary clearly', () => {
+    const paymentTabSrc = readRepoFile(
+      'apps/seller/src/features/settings/components/tabs/PaymentTab.jsx'
+    );
+    const financePageSrc = readRepoFile(
+      'apps/seller/src/features/finance/pages/FinancePage.jsx'
+    );
+    const settingsPageSrc = readRepoFile(
+      'apps/seller/src/features/settings/pages/SettingsPage.jsx'
+    );
+
+    assert.match(paymentTabSrc, /Chưa có thông tin ngân hàng được cung cấp/);
+    assert.match(paymentTabSrc, /không thể chỉnh sửa qua luồng onboarding sau khi hồ sơ đã được duyệt/);
+    assert.match(paymentTabSrc, /masked_account:\s*PropTypes\.string/);
+    assert.match(settingsPageSrc, /setBankSummary\(null\)/);
+    assert.match(financePageSrc, /formatWalletBalances\(/);
+    assert.match(financePageSrc, /walletNotInitialized/);
   });
 });

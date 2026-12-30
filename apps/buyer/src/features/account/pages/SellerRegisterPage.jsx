@@ -31,6 +31,11 @@ export default function SellerRegisterPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [registrationStatus, setRegistrationStatus] = useState(() => getSellerRegistrationStatus(user?.id));
 
+  const userRolesKey = Array.isArray(user?.roles) ? user.roles.join(',') : '';
+  const userRole = user?.role || '';
+  const userShopId = user?.shop_id || user?.shopId || '';
+  const userDefaultShopId = user?.default_shop_id || '';
+
   useEffect(() => {
     let ignore = false;
     const initialStatus = getSellerRegistrationStatus(user?.id);
@@ -53,7 +58,15 @@ export default function SellerRegisterPage() {
       return undefined;
     }
 
-    fetchSellerRegistrationStatus(user?.id)
+    fetchSellerRegistrationStatus(user?.id, {
+      user: {
+        id: user.id,
+        role: userRole,
+        roles: userRolesKey ? userRolesKey.split(',') : undefined,
+        shop_id: userShopId || undefined,
+        default_shop_id: userDefaultShopId || undefined,
+      },
+    })
       .then((status) => {
         if (!ignore && status) {
           setRegistrationStatus(status);
@@ -85,13 +98,22 @@ export default function SellerRegisterPage() {
     return () => {
       ignore = true;
     };
-  }, [user?.id, statusReloadKey]);
+  }, [user?.id, userRole, userRolesKey, userShopId, userDefaultShopId, statusReloadKey]);
 
   useEffect(() => {
     const handleKycUpdated = () => {
       if (!user?.id) return;
       setRegistrationStatus(getSellerRegistrationStatus(user.id));
-      fetchSellerRegistrationStatus(user.id)
+      fetchSellerRegistrationStatus(user.id, {
+        user: {
+          id: user.id,
+          role: userRole,
+          roles: userRolesKey ? userRolesKey.split(',') : undefined,
+          shop_id: userShopId || undefined,
+          default_shop_id: userDefaultShopId || undefined,
+        },
+        skipRoleCheck: true,
+      })
         .then((status) => {
           if (status) setRegistrationStatus(status);
         })
@@ -117,7 +139,7 @@ export default function SellerRegisterPage() {
       window.removeEventListener('taca:kyc_updated', handleKycUpdated);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [user?.id]);
+  }, [user?.id, userRole, userRolesKey, userShopId, userDefaultShopId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -175,9 +197,9 @@ export default function SellerRegisterPage() {
         <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0A68FF] border border-blue-200 flex items-center justify-center mx-auto shadow-2xs">
           <Store className="w-8 h-8 text-[#0A68FF]" />
         </div>
-        <h2 className="text-[20px] font-extrabold text-slate-900">
-          Đăng ký Bán hàng cùng Taca
-        </h2>
+        <h1 className="text-[20px] font-extrabold text-slate-900">
+          Đăng ký bán hàng cùng Taca
+        </h1>
         <p className="text-[13px] text-slate-500 max-w-md mx-auto">
           Vui lòng đăng nhập bằng tài khoản Buyer của bạn trước khi đăng ký mở gian hàng.
         </p>
@@ -199,9 +221,9 @@ export default function SellerRegisterPage() {
         <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto shadow-2xs">
           <Mail className="w-8 h-8" />
         </div>
-        <h2 className="text-[20px] font-extrabold text-slate-900">
-          Yêu cầu xác thực Email
-        </h2>
+        <h1 className="text-[20px] font-extrabold text-slate-900">
+          Yêu cầu xác thực email
+        </h1>
         <p className="text-[13px] text-slate-500 max-w-md mx-auto">
           Theo quy định bảo mật hệ thống, tài khoản của bạn cần hoàn tất xác thực email (<strong>{user.email}</strong>) trước khi đăng ký trở thành Người Bán.
         </p>
@@ -225,7 +247,7 @@ export default function SellerRegisterPage() {
     return (
       <div className="p-8 text-center space-y-4">
         <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" aria-hidden="true" />
-        <h2 className="text-[18px] font-bold text-slate-900">Không thể tải trạng thái gian hàng</h2>
+        <h1 className="text-[18px] font-bold text-slate-900">Không thể tải trạng thái gian hàng</h1>
         <p className="text-[13px] text-rose-700 max-w-md mx-auto">{statusError}</p>
         <button
           type="button"
@@ -405,7 +427,7 @@ export default function SellerRegisterPage() {
     return (
       <div className="p-6 sm:p-8 space-y-6">
         <div className="p-6 rounded-2xl bg-amber-50 border border-amber-200 max-w-xl mx-auto space-y-4 text-center">
-          <h2 className="text-[20px] font-black text-slate-900">Hồ sơ đăng ký gian hàng đã hết hạn</h2>
+          <h1 className="text-[20px] font-black text-slate-900">Hồ sơ đăng ký gian hàng đã hết hạn</h1>
           <p className="text-[13px] text-slate-600">
             Hồ sơ KYC của gian hàng <strong>{shop?.name}</strong> đã quá thời hạn hiệu lực. Bạn có thể vào lại trang hoàn thiện hồ sơ để tải mới giấy tờ và nộp lại xét duyệt.
           </p>
@@ -426,7 +448,7 @@ export default function SellerRegisterPage() {
     return (
       <div className="p-6 sm:p-8 space-y-6">
         <div className="p-6 rounded-2xl bg-rose-50 border border-rose-200 max-w-xl mx-auto space-y-3 text-center">
-          <h2 className="text-[20px] font-black text-rose-900">Gian hàng đang tạm đình chỉ</h2>
+          <h1 className="text-[20px] font-black text-rose-900">Gian hàng đang tạm đình chỉ</h1>
           <p className="text-[13px] text-rose-800">
             Gian hàng <strong>{shop?.name}</strong> hiện đang ở trạng thái tạm đình chỉ. Vui lòng liên hệ bộ phận hỗ trợ đối tác Taca để được kiểm tra và mở lại.
           </p>
@@ -448,9 +470,9 @@ export default function SellerRegisterPage() {
             <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-emerald-200 text-emerald-800 tracking-wider">
               ĐÃ PHÊ DUYỆT
             </span>
-            <h2 className="text-[20px] font-black text-slate-900 mt-2">
+            <h1 className="text-[20px] font-black text-slate-900 mt-2">
               Gian hàng {shop?.name} đã sẵn sàng!
-            </h2>
+            </h1>
             <p className="text-[13px] text-slate-600 mt-1">
               Quản trị viên đã phê duyệt tài khoản người bán của bạn. Bạn có thể truy cập Kênh Người Bán ngay bây giờ để quản lý sản phẩm và đơn hàng.
             </p>
@@ -471,9 +493,9 @@ export default function SellerRegisterPage() {
   return (
     <div className="p-4 sm:p-6 md:p-8 space-y-6">
       <div className="border-b border-slate-100 pb-4">
-        <h2 className="text-[20px] font-extrabold text-slate-900 tracking-tight">
-          Đăng ký trở thành Người Bán (Kênh Người Bán)
-        </h2>
+        <h1 className="text-[20px] font-extrabold text-slate-900 tracking-tight">
+          Đăng ký trở thành người bán
+        </h1>
         <p className="text-[12px] text-slate-500 mt-1">
           Cung cấp thông tin gian hàng và mã số thuế để bắt đầu kinh doanh trên nền tảng Taca.
         </p>

@@ -21,6 +21,71 @@ const extractListPayload = (resValue) => {
   return null;
 };
 
+const pickNonEmptyString = (...values) => {
+  for (const value of values) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return '';
+};
+
+export const WALLET_NOT_INITIALIZED_MESSAGE = 'Ví gian hàng chưa được khởi tạo';
+
+/**
+ * Nhận diện chính xác lỗi HTTP 404 kèm error.code === 'WALLET_NOT_FOUND' từ payment-wallet-service.
+ * Không gom các lỗi 404 khác, 401, 403, 500 hoặc lỗi mạng.
+ */
+export const isWalletNotInitializedError = (reason) => {
+  if (!reason || typeof reason !== 'object') return false;
+  const status = reason?.response?.status ?? reason?.status;
+  if (Number(status) !== 404) return false;
+  const code = reason?.response?.data?.error?.code ?? reason?.normalizedError?.code;
+  return typeof code === 'string' && code.trim() === 'WALLET_NOT_FOUND';
+};
+
+/**
+ * Định dạng số dư ví an toàn: khi ví chưa khởi tạo hoặc null thì hiển thị '—', tuyệt đối không hiển thị '0 ₫'.
+ */
+export const formatWalletBalances = (wallet, walletNotInitialized = false) => {
+  if (walletNotInitialized || !isPlainObject(wallet)) {
+    return { available: '—', pending: '—' };
+  }
+  const formatAmount = (val) => {
+    if (val === null || val === undefined || val === '') return '—';
+    const num = Number(val);
+    if (!Number.isFinite(num)) return '—';
+    return `${num.toLocaleString('vi-VN')} ₫`;
+  };
+  return {
+    available: formatAmount(wallet.available_balance),
+    pending: formatAmount(wallet.pending_balance),
+  };
+};
+
+/**
+ * Chuẩn hóa bank_summary theo contract BE (bank_name, masked_account, verified),
+ * đồng thời giữ tương thích ngược với các field cũ (account_number, account_number_masked, masked_account_number).
+ */
+export const normalizeBankSummary = (raw) => {
+  if (!isPlainObject(raw)) return null;
+  const bankName = pickNonEmptyString(raw.bank_name);
+  const maskedAccount = pickNonEmptyString(
+    raw.masked_account,
+    raw.account_number,
+    raw.account_number_masked,
+    raw.masked_account_number
+  );
+  if (!bankName && !maskedAccount) return null;
+  return {
+    ...raw,
+    ...(bankName ? { bank_name: bankName } : {}),
+    account_number: maskedAccount,
+    ...(maskedAccount ? { masked_account: maskedAccount } : {}),
+  };
+};
+
 /**
  * Evaluate Promise.allSettled results for Seller FinancePage.
  * Distinguishes full success, partial failure (even when only 1 source fails), and total failure,
@@ -39,11 +104,13 @@ export const evaluateSellerFinanceSettledResults = ({
   const failedReasons = [];
 
   let wallet = undefined;
+  let walletNotInitialized = false;
   let revenue = undefined;
   let ledger = undefined;
   let ledgerMeta = undefined;
   let payouts = undefined;
   let bankAccount = undefined;
+  let bankShopKycStatus = null;
 
   if (walletRes?.status === 'fulfilled') {
     const walletData = unwrapApiResponse(walletRes.value);
@@ -54,6 +121,11 @@ export const evaluateSellerFinanceSettledResults = ({
       failedSections.push('thông tin ví');
       failedReasons.push(new Error('INVALID_WALLET_PAYLOAD'));
     }
+  } else if (isWalletNotInitializedError(walletRes?.reason)) {
+    wallet = null;
+    walletNotInitialized = true;
+    failedKeys.push('wallet');
+    failedReasons.push(walletRes?.reason);
   } else {
     failedKeys.push('wallet');
     failedSections.push('thông tin ví');
@@ -121,22 +193,11 @@ export const evaluateSellerFinanceSettledResults = ({
       failedSections.push('thông tin ngân hàng');
       failedReasons.push(new Error('INVALID_SHOP_PROFILE_PAYLOAD'));
     } else {
-      const bankSummary = shopData.bank_summary || shopData;
-      if (
-        isPlainObject(bankSummary) &&
-        (bankSummary.bank_name ||
-          bankSummary.account_number ||
-          bankSummary.account_number_masked ||
-          bankSummary.masked_account_number)
-      ) {
-        bankAccount = {
-          ...bankSummary,
-          account_number:
-            bankSummary.account_number ||
-            bankSummary.account_number_masked ||
-            bankSummary.masked_account_number ||
-            '',
-        };
+      bankShopKycStatus = shopData.kyc_status || null;
+      const rawBank = 'bank_summary' in shopData ? shopData.bank_summary : shopData;
+      const normalizedBank = normalizeBankSummary(rawBank);
+      if (normalizedBank) {
+        bankAccount = normalizedBank;
       }
     }
   } else {
@@ -146,15 +207,18 @@ export const evaluateSellerFinanceSettledResults = ({
   }
 
   const totalCount = 5;
-  if (failedSections.length === 0) {
+  const issueCount = failedKeys.length;
+  if (issueCount === 0) {
     return {
       status: 'success',
       wallet,
+      walletNotInitialized,
       revenue,
       ledger,
       ledgerMeta,
       payouts,
       bankAccount,
+      bankShopKycStatus,
       failedKeys,
       failedSections,
       errorMessage: '',
@@ -165,11 +229,13 @@ export const evaluateSellerFinanceSettledResults = ({
     return {
       status: 'error',
       wallet,
+      walletNotInitialized,
       revenue,
       ledger,
       ledgerMeta,
       payouts,
       bankAccount,
+      bankShopKycStatus,
       failedKeys,
       failedSections,
       errorMessage: getSafeErrorMessage(
@@ -179,14 +245,50 @@ export const evaluateSellerFinanceSettledResults = ({
     };
   }
 
+  if (walletNotInitialized && failedSections.length === 0) {
+    return {
+      status: 'partial',
+      wallet,
+      walletNotInitialized,
+      revenue,
+      ledger,
+      ledgerMeta,
+      payouts,
+      bankAccount,
+      bankShopKycStatus,
+      failedKeys,
+      failedSections,
+      errorMessage: `${WALLET_NOT_INITIALIZED_MESSAGE}. Số dư ví sẽ hiển thị sau khi hệ thống hoàn tất khởi tạo ví cho gian hàng.`,
+    };
+  }
+
+  if (walletNotInitialized) {
+    return {
+      status: 'partial',
+      wallet,
+      walletNotInitialized,
+      revenue,
+      ledger,
+      ledgerMeta,
+      payouts,
+      bankAccount,
+      bankShopKycStatus,
+      failedKeys,
+      failedSections,
+      errorMessage: `${WALLET_NOT_INITIALIZED_MESSAGE}. Đồng thời không thể tải: ${failedSections.join(', ')}. Vui lòng thử lại để đồng bộ đầy đủ.`,
+    };
+  }
+
   return {
     status: 'partial',
     wallet,
+    walletNotInitialized,
     revenue,
     ledger,
     ledgerMeta,
     payouts,
     bankAccount,
+    bankShopKycStatus,
     failedKeys,
     failedSections,
     errorMessage: `Chỉ tải được một phần dữ liệu tài chính (không thể tải: ${failedSections.join(', ')}). Vui lòng thử lại để đồng bộ đầy đủ.`,

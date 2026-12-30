@@ -71,9 +71,9 @@ export const PRODUCTS_CATALOG = [
     primary_category_id: 'dien-thoai',
     isOfficial: true,
     tags: ['Chính hãng', 'Freeship', 'Giao 2H'],
-    image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=500&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=500&auto=format&fit=crop&q=80',
     images: [
-      'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=500&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=500&auto=format&fit=crop&q=80',
       'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=500&auto=format&fit=crop&q=80'
     ],
     shop: {

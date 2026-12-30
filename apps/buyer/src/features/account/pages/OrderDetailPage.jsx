@@ -248,8 +248,8 @@ const OrderDetailPage = () => {
               <span>Tất cả đơn mua</span>
             </Link>
             <div className="flex items-center gap-3 pt-1 min-w-0">
-              <h1 className="text-[18px] sm:text-[20px] font-extrabold text-slate-900 m-0 uppercase break-words">
-                ĐƠN HÀNG {displayOrderNumber ? `#${displayOrderNumber}` : ''}
+              <h1 className="text-[18px] sm:text-[20px] font-extrabold text-slate-900 m-0 break-words">
+                Đơn hàng {displayOrderNumber ? `#${displayOrderNumber}` : ''}
               </h1>
             </div>
             {order.createdAt && (

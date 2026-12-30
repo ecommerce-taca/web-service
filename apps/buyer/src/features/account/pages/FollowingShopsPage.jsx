@@ -73,8 +73,8 @@ const FollowingShopsPage = () => {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6 pb-4 border-b border-slate-100">
           <div>
-            <h1 className="text-[20px] font-extrabold text-taca-text-main m-0 uppercase flex items-center gap-2">
-              CỬA HÀNG ĐANG THEO DÕI
+            <h1 className="text-[20px] font-extrabold text-taca-text-main m-0 flex items-center gap-2">
+              Cửa hàng đang theo dõi
               <span className="text-slate-400 font-semibold text-[14px]">
                 ({shops.length})
               </span>

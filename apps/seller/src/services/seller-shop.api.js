@@ -88,14 +88,94 @@ export const registerSeller = async ({ name, business_name, tax_code, slug, desc
 // ==========================================
 // 2. GET /seller/onboarding (§2.20)
 // ==========================================
-export const getOnboardingProgress = async () => {
+export const getCurrentSellerUserId = () => {
+  const user = getCurrentUser();
+  return user?.id ? String(user.id) : null;
+};
+
+export const createOnboardingInvalidatedError = (
+  message = 'Phiên đăng nhập đã thay đổi. Yêu cầu dữ liệu onboarding trước đó đã bị hủy.'
+) => {
+  const err = new Error(message);
+  err.name = 'CanceledError';
+  err.code = 'ERR_CANCELED';
+  err.__CANCEL__ = true;
+  return err;
+};
+
+const inFlightOnboardingRequests = new Map();
+let onboardingRequestGeneration = 0;
+
+export const clearOnboardingInFlight = () => {
+  onboardingRequestGeneration += 1;
+  for (const entry of inFlightOnboardingRequests.values()) {
+    entry.invalidate();
+  }
+  inFlightOnboardingRequests.clear();
+};
+
+const handleOnboardingAuthLogin = () => {
+  const nextAccountKey = getCurrentSellerUserId() || '__current__';
+  for (const [key, entry] of inFlightOnboardingRequests.entries()) {
+    if (key !== nextAccountKey) {
+      entry.invalidate();
+      inFlightOnboardingRequests.delete(key);
+    }
+  }
+};
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('auth:logout', clearOnboardingInFlight);
+  window.addEventListener('auth:login', handleOnboardingAuthLogin);
+}
+
+export const getOnboardingProgress = async (options = {}) => {
   if (isMockMode()) {
     await new Promise((r) => setTimeout(r, 200));
     return getStoredOnboarding();
   }
 
-  const res = await apiClient.get('/seller/onboarding');
-  return res?.data ?? res;
+  const accountKey = String(options?.accountKey || getCurrentSellerUserId() || '__current__');
+  const forceRefresh = options?.forceRefresh === true;
+
+  if (!forceRefresh) {
+    const existingEntry = inFlightOnboardingRequests.get(accountKey);
+    if (existingEntry) {
+      return existingEntry.promise;
+    }
+  }
+
+  const requestGen = onboardingRequestGeneration;
+  const entry = {
+    invalidated: false,
+    promise: null,
+    invalidate() {
+      this.invalidated = true;
+    },
+  };
+
+  entry.promise = apiClient
+    .get('/seller/onboarding')
+    .then((res) => {
+      if (entry.invalidated || requestGen !== onboardingRequestGeneration) {
+        throw createOnboardingInvalidatedError();
+      }
+      return res?.data ?? res;
+    })
+    .catch((err) => {
+      if (entry.invalidated || requestGen !== onboardingRequestGeneration) {
+        throw createOnboardingInvalidatedError();
+      }
+      throw err;
+    })
+    .finally(() => {
+      if (inFlightOnboardingRequests.get(accountKey) === entry) {
+        inFlightOnboardingRequests.delete(accountKey);
+      }
+    });
+
+  inFlightOnboardingRequests.set(accountKey, entry);
+  return entry.promise;
 };
 
 // ==========================================
@@ -342,10 +422,23 @@ const isMockStorageUrl = (rawUrl) => {
  * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT MinIO/S3 -> complete -> refresh danh sách.
  * Giữ UI page không gọi trực tiếp fetch().
  */
-export const uploadKycDocumentFile = async (file, documentType) => {
+export const uploadKycDocumentFile = async (file, documentType, options = {}) => {
   if (!file || typeof file.size !== 'number' || file.size < 1) {
     throw new Error('Tệp tài liệu không hợp lệ hoặc đang rỗng. Vui lòng chọn tệp khác.');
   }
+
+  const startGen = onboardingRequestGeneration;
+  const startUserId = getCurrentSellerUserId();
+  const isCurrent = typeof options?.isCurrent === 'function' ? options.isCurrent : () => true;
+  const assertSessionActive = () => {
+    if (
+      !isCurrent() ||
+      onboardingRequestGeneration !== startGen ||
+      getCurrentSellerUserId() !== startUserId
+    ) {
+      throw createOnboardingInvalidatedError();
+    }
+  };
 
   const contentType = normalizeKycContentType(file?.type, file?.name);
   const sha256 = await calculateFileSha256(file);
@@ -393,6 +486,7 @@ export const uploadKycDocumentFile = async (file, documentType) => {
     }
   }
 
+  assertSessionActive();
   await completeKycDocument({
     document_id: documentId,
     object_key: objectKey,
@@ -403,7 +497,10 @@ export const uploadKycDocumentFile = async (file, documentType) => {
     file_name: file.name,
   });
 
-  return getKycDocuments();
+  assertSessionActive();
+  const docs = await getKycDocuments({ forceRefresh: true });
+  assertSessionActive();
+  return docs;
 };
 
 // ==========================================
@@ -516,15 +613,82 @@ export const submitKyc = async () => {
 };
 
 // Lấy danh sách tài liệu KYC hiện tại (Helper cho UI KYC Step)
-export const getKycDocuments = async () => {
+export const getKycDocuments = async (options = {}) => {
   if (isMockMode()) {
     await new Promise((r) => setTimeout(r, 150));
     return getStoredKycDocs();
   }
 
   // Live mode: Chỉ đọc từ Backend GET /seller/onboarding -> kyc_documents (không rò mock / không tự bịa tài liệu)
-  const progress = await getOnboardingProgress();
+  // Nếu request bị invalidate do logout/đổi tài khoản, getOnboardingProgress() reject ERR_CANCELED và được propagate thay vì trả []
+  const progress = await getOnboardingProgress(options);
   return Array.isArray(progress?.kyc_documents) ? progress.kyc_documents : [];
+};
+
+// Helper nạp đồng bộ onboarding + shop profile cho OnboardingPage (tránh gọi trùng GET /seller/onboarding ở Live mode và loại bỏ dữ liệu stale)
+export const loadOnboardingBundle = async ({
+  forceRefresh = false,
+  isCurrent = () => true,
+  fetchProgress = getOnboardingProgress,
+  fetchShop = getShopProfile,
+  fetchDocs = getKycDocuments,
+} = {}) => {
+  const startGen = onboardingRequestGeneration;
+  const startUserId = getCurrentSellerUserId();
+  const checkCurrent = () =>
+    Boolean(isCurrent()) &&
+    onboardingRequestGeneration === startGen &&
+    getCurrentSellerUserId() === startUserId;
+
+  if (isMockMode()) {
+    const [progress, shop, docs] = await Promise.all([
+      fetchProgress(),
+      fetchShop(),
+      fetchDocs(),
+    ]);
+    if (!checkCurrent()) {
+      throw createOnboardingInvalidatedError();
+    }
+    return { progress, shop, docs };
+  }
+
+  const [progress, shop] = await Promise.all([
+    fetchProgress({ forceRefresh }),
+    fetchShop(),
+  ]);
+  if (!checkCurrent()) {
+    throw createOnboardingInvalidatedError();
+  }
+  const docs = Array.isArray(progress?.kyc_documents) ? progress.kyc_documents : [];
+  return { progress, shop, docs };
+};
+
+// Helper xóa tài liệu KYC và refresh bắt buộc, ngăn cập nhật danh sách rỗng hoặc báo thành công giả khi bị invalidate
+export const deleteAndRefreshKycDocuments = async (
+  documentId,
+  {
+    isCurrent = () => true,
+    deleteDoc = deleteKycDocument,
+    fetchDocs = getKycDocuments,
+  } = {}
+) => {
+  const startGen = onboardingRequestGeneration;
+  const startUserId = getCurrentSellerUserId();
+  const assertSessionActive = () => {
+    if (
+      !isCurrent() ||
+      onboardingRequestGeneration !== startGen ||
+      getCurrentSellerUserId() !== startUserId
+    ) {
+      throw createOnboardingInvalidatedError();
+    }
+  };
+
+  await deleteDoc(documentId);
+  assertSessionActive();
+  const docs = await fetchDocs({ forceRefresh: true });
+  assertSessionActive();
+  return docs;
 };
 
 // ==========================================

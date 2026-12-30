@@ -174,7 +174,7 @@ export const getSellerOrderStatusMeta = (
     default:
       return {
         code: code || 'UNKNOWN',
-        label: status || 'Đang xử lý',
+        label: 'Chưa xác định',
         badgeType: 'draft',
         canAccept: false,
         canShip: false,

@@ -34,20 +34,12 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { useFavorites } from '../hooks/useFavorites';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const findCategoryInTree = (nodes, slugOrId) => {
-  if (!Array.isArray(nodes) || !slugOrId) return null;
-  for (const node of nodes) {
-    const id = node.category_id || node.id;
-    if (id === slugOrId || node.slug === slugOrId) return node;
-    if (Array.isArray(node.children) && node.children.length > 0) {
-      const found = findCategoryInTree(node.children, slugOrId);
-      if (found) return found;
-    }
-  }
-  return null;
-};
+import {
+  CATEGORY_UUID_REGEX as UUID_REGEX,
+  extractCategoryNodes,
+  findCategoryInTree,
+  resolveCategoryResolution,
+} from '../utils/categoryHelpers';
 
 const USE_CASES = [
   'Chụp ảnh đẹp', 'Gaming & Đồ họa', 'Pin trâu', 'Học tập & Văn phòng', '5G Siêu tốc', 'Gập cao cấp'
@@ -119,6 +111,7 @@ const CategoryLandingPage = () => {
   const [facets, setFacets] = useState(null);
   const [totalProducts, setTotalProducts] = useState(0);
   const [categoryInfo, setCategoryInfo] = useState(null);
+  const [categoryNotFound, setCategoryNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -175,29 +168,47 @@ const CategoryLandingPage = () => {
     }
   };
 
-  const currentTheme = CATEGORY_THEMES[categorySlug] || {
-    title: `${(categorySlug || 'DANH MỤC').replace(/-/g, ' ').toUpperCase()} CHÍNH HÃNG`,
-    subtitle: 'Cam kết 100% hàng thật · Ưu đãi độc quyền hôm nay',
-    bgGradient: 'from-[#F4F8FF] via-[#EEF5FF] to-white',
-    icon: Layers,
-  };
+  const rawTargetSlug = subCategorySlug || categorySlug || 'all';
+  const currentTheme =
+    CATEGORY_THEMES[rawTargetSlug] ||
+    CATEGORY_THEMES[categorySlug] ||
+    CATEGORY_THEMES[categoryInfo?.id] ||
+    (rawTargetSlug === 'all'
+      ? {
+          title: 'TẤT CẢ SẢN PHẨM',
+          subtitle: 'Khám phá toàn bộ sản phẩm chính hãng trên Taca',
+          bgGradient: 'from-[#F4F8FF] via-[#EEF5FF] to-white',
+          icon: Layers,
+        }
+      : {
+          title: 'DANH MỤC SẢN PHẨM',
+          subtitle: 'Cam kết 100% hàng thật · Ưu đãi độc quyền hôm nay',
+          bgGradient: 'from-[#F4F8FF] via-[#EEF5FF] to-white',
+          icon: Layers,
+        });
   const ThemeIcon = currentTheme.icon;
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const rawTarget = subCategorySlug || categorySlug || 'dien-thoai-tablet';
+    const rawTarget = subCategorySlug || categorySlug || 'all';
 
     const loadCategoryAndProducts = async () => {
+      const mockActive = isMockMode();
       setLoading(true);
       setError(null);
+      setCategoryNotFound(false);
 
-      let resolvedCatId = rawTarget;
       let resolvedCatObj = null;
+      let lookupFailed = false;
+      let lookupErrorMessage = '';
 
       if (rawTarget !== 'all') {
-        if (resolvedCategoryRef.current.target === rawTarget) {
-          resolvedCatId = resolvedCategoryRef.current.id;
+        if (
+          resolvedCategoryRef.current.target === rawTarget &&
+          resolvedCategoryRef.current.isMock === mockActive &&
+          resolvedCategoryRef.current.info
+        ) {
           resolvedCatObj = resolvedCategoryRef.current.info;
         } else {
           if (UUID_REGEX.test(rawTarget)) {
@@ -205,38 +216,74 @@ const CategoryLandingPage = () => {
               const catRes = await productApi.getCategoryById(rawTarget, { signal });
               resolvedCatObj = catRes?.data || null;
             } catch (err) {
-              if (!isCancellation(err) && !signal.aborted) {
+              if (signal.aborted || isCancellation(err)) return;
+              const status = err?.status ?? err?.response?.status;
+              if (status === 404) {
+                resolvedCatObj = null;
+              } else {
+                lookupFailed = true;
+                lookupErrorMessage = getSafeErrorMessage(err, 'Không thể tải thông tin danh mục.');
                 console.warn('[CategoryLandingPage] Lỗi lấy thông tin danh mục:', err);
               }
             }
           } else {
             try {
-              const treeRes = await productApi.getCategories({ signal });
-              const tree = Array.isArray(treeRes?.data) ? treeRes.data : [];
-              const matched = findCategoryInTree(tree, rawTarget);
-              if (matched) {
-                resolvedCatObj = matched;
-                resolvedCatId = matched.category_id || matched.id || rawTarget;
-              }
+              const treeRes = await productApi.getCategories();
+              const tree = extractCategoryNodes(treeRes);
+              resolvedCatObj = findCategoryInTree(tree, rawTarget);
             } catch (err) {
-              if (!isCancellation(err) && !signal.aborted) {
-                console.warn('[CategoryLandingPage] Lỗi tra cứu danh mục từ slug:', err);
-              }
+              if (signal.aborted || isCancellation(err)) return;
+              lookupFailed = true;
+              lookupErrorMessage = getSafeErrorMessage(err, 'Không thể tải thông tin danh mục.');
+              console.warn('[CategoryLandingPage] Lỗi tra cứu danh mục từ slug:', err);
             }
           }
           if (signal.aborted) return;
-          resolvedCategoryRef.current = {
-            target: rawTarget,
-            id: resolvedCatId,
-            info: resolvedCatObj,
-          };
+          if (!lookupFailed && resolvedCatObj) {
+            resolvedCategoryRef.current = {
+              target: rawTarget,
+              isMock: mockActive,
+              id: resolvedCatObj.category_id || resolvedCatObj.id || rawTarget,
+              info: resolvedCatObj,
+            };
+          } else if (resolvedCategoryRef.current.target === rawTarget) {
+            resolvedCategoryRef.current = { target: null, isMock: mockActive, id: null, info: null };
+          }
         }
       }
 
       if (signal.aborted) return;
-      setCategoryInfo(resolvedCatObj);
 
-      const mockActive = isMockMode();
+      const resolution = resolveCategoryResolution({
+        rawTarget,
+        matchedCategory: resolvedCatObj,
+        isMock: mockActive,
+        lookupFailed,
+      });
+
+      setCategoryInfo(resolution.resolvedCatObj);
+
+      if (resolution.categoryNotFound) {
+        setProducts([]);
+        setFacets(null);
+        setTotalProducts(0);
+        setCategoryNotFound(true);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+
+      if (!resolution.shouldFetchProducts) {
+        setProducts([]);
+        setFacets(null);
+        setTotalProducts(0);
+        setCategoryNotFound(false);
+        setError(lookupErrorMessage || 'Không thể tải thông tin danh mục.');
+        setLoading(false);
+        return;
+      }
+
+      const resolvedCatId = resolution.resolvedCatId;
       const validLiveCategoryId =
         resolvedCatId !== 'all' && UUID_REGEX.test(String(resolvedCatId)) ? String(resolvedCatId) : undefined;
       const useSearchService = !mockActive && (Boolean(brand) || activeChip === 'rating_desc');
@@ -377,8 +424,12 @@ const CategoryLandingPage = () => {
           Danh mục
         </Link>
         <span>/</span>
-        <span className="text-taca-text-main font-bold capitalize">
-          {categoryInfo?.name || (categorySlug ? categorySlug.replace(/-/g, ' ') : 'Điện thoại')} {subCategorySlug ? `- ${subCategorySlug.replace(/-/g, ' ')}` : ''}
+        <span className="text-taca-text-main font-bold">
+          {loading
+            ? 'Đang tải...'
+            : categoryNotFound
+              ? 'Không tìm thấy danh mục'
+              : categoryInfo?.name || (rawTargetSlug === 'all' ? 'Tất cả sản phẩm' : currentTheme.title)}
         </span>
       </div>
 
@@ -421,11 +472,24 @@ const CategoryLandingPage = () => {
               </div>
 
               <h1 className="text-taca-text-main text-[26px] sm:text-[32px] font-black uppercase m-0 leading-tight tracking-tight">
-                {categoryInfo?.name || currentTheme.title}
+                {loading ? (
+                  <span
+                    className="inline-block h-8 sm:h-9 w-56 sm:w-72 max-w-full rounded bg-slate-200/80 animate-pulse align-middle"
+                    aria-label="Đang tải danh mục"
+                  />
+                ) : categoryNotFound ? (
+                  'Không tìm thấy danh mục'
+                ) : (
+                  categoryInfo?.name || currentTheme.title
+                )}
               </h1>
 
               <p className="text-taca-text-muted text-[13px] font-medium leading-relaxed m-0">
-                {currentTheme.subtitle}
+                {loading
+                  ? ''
+                  : categoryNotFound
+                    ? 'Danh mục bạn đang tìm không tồn tại hoặc đã bị thay đổi.'
+                    : currentTheme.subtitle}
               </p>
 
               <div className="pt-2">
@@ -591,6 +655,30 @@ const CategoryLandingPage = () => {
                     <div className="h-4 bg-taca-surface rounded w-1/2"></div>
                   </div>
                 ))}
+              </div>
+            ) : categoryNotFound ? (
+              <div className="text-center py-12 px-4 text-taca-text-muted bg-white rounded-card border border-dashed border-taca-border space-y-3">
+                <p className="m-0 text-[15px] font-bold text-taca-text-main">
+                  Không tìm thấy danh mục
+                </p>
+                <p className="m-0 text-[13px] text-taca-text-muted">
+                  Danh mục bạn truy cập không tồn tại hoặc đã ngừng kinh doanh.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <Link
+                    to="/"
+                    className="px-4 py-2 rounded-control border border-taca-border bg-white text-taca-text-main hover:border-taca-primary hover:text-taca-primary text-[13px] font-bold no-underline transition-colors"
+                  >
+                    Về trang chủ
+                  </Link>
+                  <Link
+                    to="/category/all"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control bg-taca-primary text-white hover:bg-taca-primary-hover text-[13px] font-bold no-underline transition-colors"
+                  >
+                    <span>Xem tất cả sản phẩm</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             ) : error ? (
               <div className="text-center py-12 bg-white rounded-card border border-rose-200 space-y-3">

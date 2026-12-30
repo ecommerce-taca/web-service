@@ -44,6 +44,7 @@ export default function ProductsPage() {
   const [bulkPublishing, setBulkPublishing] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
   const togglingIdsRef = useRef(new Set());
+  const archivingRef = useRef(false);
 
   const handleAuthRequired = useCallback(() => {
     setIsLoginModalOpen(true);
@@ -271,7 +272,9 @@ export default function ProductsPage() {
   };
 
   const handleConfirmArchiveProduct = async () => {
-    if (!archiveTarget) return;
+    if (!archiveTarget || archivingRef.current) return;
+    const isDraftArchive = archiveTarget.status === 'DRAFT';
+    archivingRef.current = true;
     try {
       setArchiving(true);
       const productId = archiveTarget.product_id || archiveTarget.id || archiveTarget.productId;
@@ -286,10 +289,19 @@ export default function ProductsPage() {
         }
       }
       await sellerProductApi.archiveProduct(productId, currentVersion);
-      toast.success(`Đã chuyển sản phẩm "${archiveTarget.title || archiveTarget.name}" vào lưu trữ.`);
+      toast.success(
+        isDraftArchive
+          ? 'Đã lưu trữ bản nháp thành công'
+          : `Đã chuyển sản phẩm "${archiveTarget.title || archiveTarget.name}" vào lưu trữ.`
+      );
+      setSelectedIds((prev) => prev.filter((id) => id !== productId));
       setFeedback(null);
       setArchiveTarget(null);
-      loadProducts();
+      if (isDraftArchive && activeTab === 'DRAFT' && items.length === 1 && page > 1) {
+        setPage(page - 1);
+      } else {
+        loadProducts();
+      }
     } catch (err) {
       if (isCancellation(err)) return;
       setFeedback({
@@ -297,6 +309,7 @@ export default function ProductsPage() {
         message: getSafeErrorMessage(err, 'Lỗi lưu trữ sản phẩm. Vui lòng thử lại.'),
       });
     } finally {
+      archivingRef.current = false;
       setArchiving(false);
     }
   };
@@ -661,10 +674,14 @@ export default function ProductsPage() {
 
       <ConfirmDialog
         isOpen={Boolean(archiveTarget)}
-        title="Lưu trữ sản phẩm"
-        message={`Bạn có chắc muốn chuyển sản phẩm "${archiveTarget?.title || archiveTarget?.name || ''}" vào danh sách lưu trữ? Sản phẩm sẽ ngừng hiển thị với khách hàng.`}
-        confirmText="Chuyển vào lưu trữ"
-        cancelText="Hủy bỏ"
+        title={archiveTarget?.status === 'DRAFT' ? 'Lưu trữ bản nháp?' : 'Lưu trữ sản phẩm'}
+        message={
+          archiveTarget?.status === 'DRAFT'
+            ? `Sản phẩm "${archiveTarget?.title || archiveTarget?.name || ''}" sẽ được chuyển vào danh sách đã lưu trữ. Theo chức năng hiện tại, sản phẩm đã lưu trữ không thể khôi phục hoặc tiếp tục chỉnh sửa. Bạn có chắc chắn muốn tiếp tục?`
+            : `Bạn có chắc muốn chuyển sản phẩm "${archiveTarget?.title || archiveTarget?.name || ''}" vào danh sách lưu trữ? Sản phẩm sẽ ngừng hiển thị với khách hàng.`
+        }
+        confirmText={archiveTarget?.status === 'DRAFT' ? 'Lưu trữ' : 'Chuyển vào lưu trữ'}
+        cancelText={archiveTarget?.status === 'DRAFT' ? 'Hủy' : 'Hủy bỏ'}
         confirmVariant="danger"
         loading={archiving}
         onCancel={() => !archiving && setArchiveTarget(null)}

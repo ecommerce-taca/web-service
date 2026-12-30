@@ -23,9 +23,12 @@ const ProductContentTabs = ({ description, reviewCount, brand, attributes = [] }
   return (
     <div className="bg-white rounded-card border border-taca-border overflow-hidden shadow-brand">
       {/* Tab Navigation */}
-      <div className="flex border-b border-taca-border overflow-x-auto" role="tablist">
+      <div className="flex border-b border-taca-border" role="tablist">
         <button
-          className={`flex-1 min-w-[120px] px-3 py-4 text-[14px] sm:text-[16px] border-b-[3px] bg-white transition-colors cursor-pointer ${
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'description'}
+          className={`flex-1 min-w-0 px-2 sm:px-4 py-3 sm:py-4 text-[13px] sm:text-[16px] leading-snug border-b-[3px] bg-white transition-colors cursor-pointer ${
             activeTab === 'description'
               ? 'font-bold text-taca-primary border-taca-primary'
               : 'font-semibold text-taca-text-main border-transparent hover:text-taca-primary'
@@ -35,7 +38,10 @@ const ProductContentTabs = ({ description, reviewCount, brand, attributes = [] }
           Mô tả
         </button>
         <button
-          className={`flex-1 min-w-[150px] px-3 py-4 text-[14px] sm:text-[16px] border-b-[3px] bg-white transition-colors cursor-pointer ${
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'specs'}
+          className={`flex-1 min-w-0 px-2 sm:px-4 py-3 sm:py-4 text-[13px] sm:text-[16px] leading-snug border-b-[3px] bg-white transition-colors cursor-pointer ${
             activeTab === 'specs'
               ? 'font-bold text-taca-primary border-taca-primary'
               : 'font-semibold text-taca-text-main border-transparent hover:text-taca-primary'
@@ -45,7 +51,10 @@ const ProductContentTabs = ({ description, reviewCount, brand, attributes = [] }
           Thông số kỹ thuật
         </button>
         <button
-          className={`flex-1 min-w-[130px] px-3 py-4 text-[14px] sm:text-[16px] border-b-[3px] bg-white transition-colors cursor-pointer ${
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'reviews'}
+          className={`flex-1 min-w-0 px-2 sm:px-4 py-3 sm:py-4 text-[13px] sm:text-[16px] leading-snug border-b-[3px] bg-white transition-colors cursor-pointer ${
             activeTab === 'reviews'
               ? 'font-bold text-taca-primary border-taca-primary'
               : 'font-semibold text-taca-text-main border-transparent hover:text-taca-primary'

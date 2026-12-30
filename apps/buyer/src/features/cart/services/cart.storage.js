@@ -134,11 +134,17 @@ export const saveItemMeta = (skuId, meta) => {
   if (typeof window === 'undefined' || !skuId) return;
   try {
     const current = getItemMetaCache();
-    current[String(skuId)] = {
-      image: meta?.image || current[String(skuId)]?.image || '',
-      shopName: meta?.shopName || current[String(skuId)]?.shopName || '',
-      variant: meta?.variant || current[String(skuId)]?.variant || '',
+    const existing = current[String(skuId)] || {};
+    const nextEntry = {
+      image: meta?.image || existing.image || '',
+      shopName: meta?.shopName || existing.shopName || '',
+      variant: meta?.variant || existing.variant || '',
     };
+    const skuCode = String(meta?.skuCode || existing.skuCode || '').trim();
+    if (skuCode) {
+      nextEntry.skuCode = skuCode;
+    }
+    current[String(skuId)] = nextEntry;
     localStorage.setItem(META_CACHE_KEY, JSON.stringify(current));
   } catch {
     // ignore storage errors

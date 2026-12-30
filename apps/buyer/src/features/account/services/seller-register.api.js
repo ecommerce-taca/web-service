@@ -2,6 +2,18 @@ import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client
 
 const STORAGE_KEY_SHOP = 'taca_seller_shop_data';
 const STORAGE_KEY_ONBOARDING = 'taca_seller_onboarding_data';
+const SELLER_ACCESS_ROLES = new Set(['SELLER', 'SELLER_STAFF', 'SELLER_OWNER', 'MERCHANT']);
+const inFlightSellerShopRequests = new Map();
+let sellerRequestGeneration = 0;
+
+export const clearSellerRegistrationInFlight = () => {
+  sellerRequestGeneration += 1;
+  inFlightSellerShopRequests.clear();
+};
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('auth:logout', clearSellerRegistrationInFlight);
+}
 
 const getCurrentUser = () => {
   try {
@@ -10,6 +22,23 @@ const getCurrentUser = () => {
   } catch {
     return null;
   }
+};
+
+export const shouldFetchSellerShop = (user) => {
+  if (!user || typeof user !== 'object') return false;
+  const hasValidShopId = Boolean(
+    String(user.shop_id || user.shopId || user.default_shop_id || user.shop?.id || '').trim()
+  );
+  if (hasValidShopId) return true;
+  const singleRole = typeof user.role === 'string' ? user.role.trim().toUpperCase() : '';
+  const roleList = Array.isArray(user.roles)
+    ? user.roles.map((r) => String(r || '').trim().toUpperCase()).filter(Boolean)
+    : [];
+  if (singleRole && SELLER_ACCESS_ROLES.has(singleRole)) return true;
+  if (roleList.some((r) => SELLER_ACCESS_ROLES.has(r))) return true;
+  // Khi không có thông tin role (token/profile tối giản), không suy đoán BUYER-only để tránh bỏ sót shop DRAFT/PENDING
+  if (!singleRole && roleList.length === 0) return true;
+  return false;
 };
 
 /**
@@ -54,31 +83,72 @@ export const getSellerRegistrationStatus = (targetUserId) => {
 };
 
 /**
- * Lấy trạng thái đăng ký Seller bất đồng bộ (tương thích cả Mock lẫn Live API Gateway)
+ * Lấy trạng thái đăng ký Seller bất đồng bộ (tương thích cả Mock lẫn Live API Gateway).
+ * - Dedupe các request GET /seller/shop đang in-flight theo tài khoản.
+ * - Không gọi GET /seller/shop đối với tài khoản BUYER thuần (không có role seller và không có shop_id) trừ khi skipRoleCheck=true.
+ * - Không cache vĩnh viễn và không abort shared promise theo lifecycle của từng component.
  */
-export const fetchSellerRegistrationStatus = async (targetUserId) => {
+export const fetchSellerRegistrationStatus = async (targetUserId, options = {}) => {
   if (isMockMode()) {
     return getSellerRegistrationStatus(targetUserId);
   }
 
-  try {
-    const res = await apiClient.get('/seller/shop');
-    const shop = res?.data || res;
-    if (shop && shop.id) {
-      return {
-        hasShop: true,
-        shop,
-        kycStatus: shop.kyc_status || 'PENDING',
-        status: shop.status || 'DRAFT',
-      };
-    }
+  const storedUser = getCurrentUser();
+  const providedUser = options?.user && typeof options.user === 'object' ? options.user : null;
+  const resolvedUser =
+    providedUser ||
+    (storedUser && (!targetUserId || String(storedUser.id) === String(targetUserId))
+      ? storedUser
+      : targetUserId
+        ? { id: targetUserId }
+        : null);
+
+  if (options?.skipRoleCheck !== true && !shouldFetchSellerShop(resolvedUser)) {
     return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
-  } catch (err) {
-    if (err?.response?.status === 404 || err?.response?.status === 403) {
-      return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
-    }
-    throw err;
   }
+
+  const accountKey = String(targetUserId || resolvedUser?.id || '__current__');
+  const existingPromise = inFlightSellerShopRequests.get(accountKey);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const requestGen = sellerRequestGeneration;
+  const promise = apiClient
+    .get('/seller/shop')
+    .then((res) => {
+      if (requestGen !== sellerRequestGeneration) {
+        return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
+      }
+      const shop = res?.data || res;
+      if (shop && shop.id) {
+        return {
+          hasShop: true,
+          shop,
+          kycStatus: shop.kyc_status || 'PENDING',
+          status: shop.status || 'DRAFT',
+        };
+      }
+      return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
+    })
+    .catch((err) => {
+      if (requestGen !== sellerRequestGeneration) {
+        return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
+      }
+      const status = err?.response?.status ?? err?.status;
+      if (status === 404 || status === 403) {
+        return { hasShop: false, shop: null, kycStatus: 'NOT_REGISTERED', status: null };
+      }
+      throw err;
+    })
+    .finally(() => {
+      if (inFlightSellerShopRequests.get(accountKey) === promise) {
+        inFlightSellerShopRequests.delete(accountKey);
+      }
+    });
+
+  inFlightSellerShopRequests.set(accountKey, promise);
+  return promise;
 };
 
 /**

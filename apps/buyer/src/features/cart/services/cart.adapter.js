@@ -20,6 +20,37 @@ const ERROR_MESSAGES = {
   CART_INTERNAL_ERROR: 'Lỗi hệ thống giỏ hàng, vui lòng thử lại sau.',
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SKU_PREFIX_UUID_REGEX = /^SKU\s*:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isUuidString = (value) => UUID_REGEX.test(String(value || '').trim());
+
+export const isRawUuidSkuLabel = (value) => {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return false;
+  return UUID_REGEX.test(trimmed) || SKU_PREFIX_UUID_REGEX.test(trimmed);
+};
+
+export const resolveReadableCartVariant = (raw, cachedMeta = {}) => {
+  const beLabel = String(raw?.sku_label_snapshot || '').trim();
+  if (beLabel && !isRawUuidSkuLabel(beLabel)) {
+    return beLabel;
+  }
+  const cachedVariant = String(cachedMeta?.variant || '').trim();
+  if (cachedVariant && !isRawUuidSkuLabel(cachedVariant)) {
+    return cachedVariant;
+  }
+  const cachedSkuCode = String(cachedMeta?.skuCode || '').trim();
+  if (cachedSkuCode && !isUuidString(cachedSkuCode)) {
+    return `SKU: ${cachedSkuCode}`;
+  }
+  const rawVariant = String(raw?.variant || '').trim();
+  if (rawVariant && !isRawUuidSkuLabel(rawVariant)) {
+    return rawVariant;
+  }
+  return 'Tiêu chuẩn';
+};
+
 /**
  * Chuẩn hóa URL ảnh từ Product Catalog Service / Cart item payload.
  * Hỗ trợ: cover_media.url, coverImage, media[].url, image_url, thumbnail_url, image, images[0]
@@ -81,7 +112,7 @@ export const mapCartItemFromApi = (raw, metaCache = {}, catalogMediaByProductId 
     sku: skuId,
     shopId: String(raw?.shop_id || raw?.shopId || ''),
     name: raw?.title_snapshot || raw?.name || 'Sản phẩm',
-    variant: raw?.sku_label_snapshot || raw?.variant || cachedMeta.variant || 'Tiêu chuẩn',
+    variant: resolveReadableCartVariant(raw, cachedMeta),
     price: unitPrice,
     lineTotal,
     quantity,

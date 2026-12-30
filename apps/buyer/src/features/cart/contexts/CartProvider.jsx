@@ -4,6 +4,10 @@ import { CartContext } from './CartContext';
 import { clearCheckoutIntent } from '../../checkout/utils/checkoutIntent';
 import { AuthContext } from '../../auth/contexts/AuthContext';
 import {
+  isRawUuidSkuLabel,
+  isUuidString,
+} from '../services/cart.adapter';
+import {
   cartApi,
   clearPendingBuyNow,
   createCartIdempotencyKey,
@@ -44,7 +48,7 @@ const DEMO_MOCK_ITEMS = [
     quantity: 1,
     available: true,
     availabilityStatus: 'AVAILABLE',
-    image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=300&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=300&auto=format&fit=crop&q=80',
     shopName: 'Taca Apple Flagship Store',
   },
   {
@@ -157,7 +161,12 @@ export const CartProvider = ({ children }) => {
     return () => {
       isMountedRef.current = false;
       Object.values(timers).forEach((timerId) => clearTimeout(timerId));
-      refreshAbortRef.current?.abort();
+      const activeRefreshCtrl = refreshAbortRef.current;
+      const hadInFlightRefresh = Boolean(activeRefreshCtrl && !activeRefreshCtrl.signal.aborted);
+      activeRefreshCtrl?.abort();
+      if (hadInFlightRefresh) {
+        coordinatorRef.current?.markSyncInterrupted?.();
+      }
       Object.values(updateControllers).forEach((ctrl) => ctrl?.abort());
     };
   }, []);
@@ -189,7 +198,9 @@ export const CartProvider = ({ children }) => {
     setError(null);
     try {
       const res = await cartApi.getCart({ signal: controller.signal });
-      if (!isStillValid() || controller.signal.aborted) return;
+      if (!isStillValid() || controller.signal.aborted) {
+        return { stale: !isStillValid(), canceled: controller.signal.aborted };
+      }
       const remoteItems = res?.data?.items || [];
       setCartId(res?.data?.cart_id || null);
       setItems(remoteItems);
@@ -202,16 +213,26 @@ export const CartProvider = ({ children }) => {
         }
         return prev.filter((id) => availableSet.has(id));
       });
+      return { ok: true };
     } catch (err) {
-      if (!isStillValid()) return;
+      if (!isStillValid()) {
+        return { stale: true, canceled: isCancellation(err) };
+      }
+      if (isCancellation(err)) {
+        return { stale: false, canceled: true };
+      }
       const errCode = err?.response?.data?.error?.code || err?.normalizedError?.code;
       const isCartGateway401 = errCode === 'CART_UNAUTHENTICATED';
-      if ((err?.status !== 401 || isCartGateway401) && !isCancellation(err)) {
+      if (err?.status !== 401 || isCartGateway401) {
         setError(getSafeErrorMessage(err, 'Không thể tải giỏ hàng từ hệ thống.'));
       }
+      return { ok: false, error: err };
     } finally {
-      if (isStillValid() && refreshAbortRef.current === controller) {
-        setLoading(false);
+      if (refreshAbortRef.current === controller) {
+        refreshAbortRef.current = null;
+        if (isStillValid()) {
+          setLoading(false);
+        }
       }
     }
   }, []);
@@ -311,17 +332,30 @@ export const CartProvider = ({ children }) => {
       return false;
     }
 
-    const variant =
+    const rawSkuCode = String(options?.sku || product?.sku || '').trim();
+    const readableSkuCode = rawSkuCode && !isUuidString(rawSkuCode) ? rawSkuCode : '';
+    const rawVariantCandidate =
       options?.variant ||
       product?.variant ||
       (options?.selectedAttributes && Object.values(options.selectedAttributes).filter(Boolean).join(' · ')) ||
-      (skuId ? `SKU: ${skuId}` : 'Tiêu chuẩn');
+      '';
+    const variant =
+      rawVariantCandidate && !isRawUuidSkuLabel(rawVariantCandidate)
+        ? rawVariantCandidate
+        : readableSkuCode
+          ? `SKU: ${readableSkuCode}`
+          : 'Tiêu chuẩn';
     const unitPrice = Number(product?.price ?? 0);
     const image = extractProductImageUrl(product);
     const shopName = product?.shop?.name || product?.shopName || '';
     const shopId = String(product?.shop?.id || product?.shop_id || product?.shopId || '');
 
-    saveItemMeta(skuId, { image, shopName, variant });
+    saveItemMeta(skuId, {
+      image,
+      shopName,
+      variant: variant !== 'Tiêu chuẩn' ? variant : '',
+      ...(readableSkuCode ? { skuCode: readableSkuCode } : {}),
+    });
     setError(null);
 
     if (!isMockMode() && hasAccessToken()) {

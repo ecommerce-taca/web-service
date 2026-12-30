@@ -159,12 +159,12 @@ export const MOCK_ADMIN_PRODUCTS = [
     ],
     cover_media: {
       media_id: 'med-01',
-      url: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=600&auto=format&fit=crop',
+      url: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop',
     },
     media: [
       {
         media_id: 'med-01',
-        url: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=600&auto=format&fit=crop',
+        url: 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop',
         status: 'READY',
         is_cover: true,
       },

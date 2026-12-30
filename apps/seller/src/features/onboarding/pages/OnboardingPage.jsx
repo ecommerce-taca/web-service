@@ -6,15 +6,14 @@ import { getFieldErrors, getSafeErrorMessage, isCancellation } from '../../../..
 import SellerPolicyModal from '../../../components/common/SellerPolicyModal';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import {
-  getOnboardingProgress,
+  getCurrentSellerUserId,
+  loadOnboardingBundle,
   updateOnboardingProfile,
   updateOnboardingWarehouse,
   uploadKycDocumentFile,
-  deleteKycDocument,
+  deleteAndRefreshKycDocuments,
   submitKyc,
-  getKycDocuments,
   updateOnboardingBank,
-  getShopProfile,
   getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
 import {
@@ -226,48 +225,68 @@ export default function OnboardingPage() {
     }
   }, [bankCatalog, defaultBank.code, defaultBank.name]);
 
-  const loadAll = useCallback(() => {
-    setLoading(true);
-    setLoadError('');
-    return Promise.all([getOnboardingProgress(), getShopProfile(), getKycDocuments()])
-      .then(([progress, shop, docs]) => {
-        applyData(progress, shop, docs);
-      })
-      .catch((err) => {
-        if (isCancellation(err)) return;
-        setLoadError(
-          getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.')
-        );
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, [applyData]);
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const sessionEpochRef = useRef(0);
+  const activeUserIdRef = useRef(getCurrentSellerUserId());
 
-  useEffect(() => {
-    let ignore = false;
-    const timer = setTimeout(() => {
+  const runOnboardingLoad = useCallback(
+    ({ forceRefresh = false } = {}) => {
+      const reqId = ++requestSeqRef.current;
+      const reqUserId = getCurrentSellerUserId();
+      const isCurrent = () =>
+        isMountedRef.current &&
+        reqId === requestSeqRef.current &&
+        reqUserId === getCurrentSellerUserId();
+
       setLoading(true);
       setLoadError('');
 
-      Promise.all([getOnboardingProgress(), getShopProfile(), getKycDocuments()])
-        .then(([progress, shop, docs]) => {
-          if (!ignore) applyData(progress, shop, docs);
+      return loadOnboardingBundle({ forceRefresh, isCurrent })
+        .then(({ progress, shop, docs }) => {
+          if (!isCurrent()) return;
+          applyData(progress, shop, docs);
         })
         .catch((err) => {
-          if (!ignore && !isCancellation(err)) {
-            setLoadError(
-              getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.')
-            );
-          }
+          if (!isCurrent() || isCancellation(err)) return;
+          setLoadError(
+            getSafeErrorMessage(err, 'Không thể tải thông tin hồ sơ gian hàng. Vui lòng thử lại.')
+          );
         })
         .finally(() => {
-          if (!ignore) setLoading(false);
+          if (isMountedRef.current && reqId === requestSeqRef.current) {
+            setLoading(false);
+          }
         });
+    },
+    [applyData]
+  );
+
+  const loadAll = useCallback(() => runOnboardingLoad({ forceRefresh: true }), [runOnboardingLoad]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    activeUserIdRef.current = getCurrentSellerUserId();
+
+    const timer = setTimeout(() => {
+      if (isMountedRef.current) {
+        runOnboardingLoad({ forceRefresh: false });
+      }
     }, 0);
 
     const handleRefresh = () => {
-      if (!ignore) loadAll();
+      if (isMountedRef.current) loadAll();
+    };
+
+    const handleAuthLogin = () => {
+      if (!isMountedRef.current) return;
+      const nextUserId = getCurrentSellerUserId();
+      if (nextUserId !== activeUserIdRef.current) {
+        activeUserIdRef.current = nextUserId;
+        sessionEpochRef.current += 1;
+        requestSeqRef.current += 1;
+      }
+      loadAll();
     };
 
     const handleStorage = (evt) => {
@@ -278,19 +297,30 @@ export default function OnboardingPage() {
         key === 'taca_user' ||
         key.startsWith('taca_seller_')
       ) {
-        if (!ignore && localStorage.getItem('taca_access_token')) {
+        if (!isMountedRef.current) return;
+        const nextUserId = getCurrentSellerUserId();
+        if (key === 'taca_user' && nextUserId !== activeUserIdRef.current) {
+          activeUserIdRef.current = nextUserId;
+          sessionEpochRef.current += 1;
+          requestSeqRef.current += 1;
+        }
+        if (localStorage.getItem('taca_access_token')) {
           loadAll();
         }
       }
     };
 
     const handleLogout = () => {
-      if (ignore) return;
+      if (!isMountedRef.current) return;
+      activeUserIdRef.current = null;
+      sessionEpochRef.current += 1;
+      requestSeqRef.current += 1;
       setKycStatus('DRAFT');
       setShopStatus('DRAFT');
       setBlockers([]);
       setRejectReason('');
       setKycDocs([]);
+      setPendingDeleteDocId(null);
       setLoadError('');
       setLoading(false);
     };
@@ -298,18 +328,19 @@ export default function OnboardingPage() {
     window.addEventListener('taca:kyc_updated', handleRefresh);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('auth:logout', handleLogout);
-    window.addEventListener('auth:login', handleRefresh);
+    window.addEventListener('auth:login', handleAuthLogin);
 
     return () => {
-      ignore = true;
+      isMountedRef.current = false;
+      requestSeqRef.current += 1;
       clearTimeout(timer);
       if (successTimerRef.current) clearTimeout(successTimerRef.current);
       window.removeEventListener('taca:kyc_updated', handleRefresh);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('auth:logout', handleLogout);
-      window.removeEventListener('auth:login', handleRefresh);
+      window.removeEventListener('auth:login', handleAuthLogin);
     };
-  }, [applyData, loadAll]);
+  }, [loadAll, runOnboardingLoad]);
 
   const notifySuccess = (msg) => {
     setSuccessMessage(msg);
@@ -400,19 +431,30 @@ export default function OnboardingPage() {
       return;
     }
 
+    const actionEpoch = sessionEpochRef.current;
+    const actionUserId = getCurrentSellerUserId();
+    const isActionCurrent = () =>
+      isMountedRef.current &&
+      actionEpoch === sessionEpochRef.current &&
+      actionUserId === getCurrentSellerUserId();
+
     setUploadingDoc(true);
     setErrorMessage('');
     try {
-      const docs = await uploadKycDocumentFile(file, newDocType);
+      const docs = await uploadKycDocumentFile(file, newDocType, {
+        isCurrent: isActionCurrent,
+      });
+      if (!isActionCurrent()) return;
       setKycDocs(docs);
       notifySuccess('Tải lên tài liệu KYC thành công!');
     } catch (err) {
-      if (!isCancellation(err)) {
-        console.error('Lỗi upload KYC:', err);
-        setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi tải tài liệu lên.'));
-      }
+      if (!isActionCurrent() || isCancellation(err)) return;
+      console.error('Lỗi upload KYC:', err);
+      setErrorMessage(getSafeErrorMessage(err, 'Lỗi khi tải tài liệu lên.'));
     } finally {
-      setUploadingDoc(false);
+      if (isMountedRef.current) {
+        setUploadingDoc(false);
+      }
       e.target.value = '';
     }
   };
@@ -421,20 +463,30 @@ export default function OnboardingPage() {
   const { toast } = useToast();
   const handleConfirmDeleteKycDoc = async () => {
     if (!pendingDeleteDocId || saving) return;
+    const actionEpoch = sessionEpochRef.current;
+    const actionUserId = getCurrentSellerUserId();
+    const isActionCurrent = () =>
+      isMountedRef.current &&
+      actionEpoch === sessionEpochRef.current &&
+      actionUserId === getCurrentSellerUserId();
+
     setSaving(true);
     setErrorMessage('');
     try {
-      await deleteKycDocument(pendingDeleteDocId);
-      const docs = await getKycDocuments();
+      const docs = await deleteAndRefreshKycDocuments(pendingDeleteDocId, {
+        isCurrent: isActionCurrent,
+      });
+      if (!isActionCurrent()) return;
       setKycDocs(docs);
       setPendingDeleteDocId(null);
       notifySuccess('Đã xóa tài liệu pháp lý.');
     } catch (err) {
-      if (!isCancellation(err)) {
-        toast.error(getSafeErrorMessage(err, 'Lỗi khi xóa tài liệu.'));
-      }
+      if (!isActionCurrent() || isCancellation(err)) return;
+      toast.error(getSafeErrorMessage(err, 'Lỗi khi xóa tài liệu.'));
     } finally {
-      setSaving(false);
+      if (isMountedRef.current) {
+        setSaving(false);
+      }
     }
   };
 

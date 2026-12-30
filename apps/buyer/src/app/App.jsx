@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, useInRouterContext, Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, useInRouterContext, useLocation, Routes, Route, Navigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Store } from 'lucide-react';
 import BuyerLayout from '../layouts/BuyerLayout';
 import { AuthProvider } from '../features/auth/contexts/AuthProvider';
@@ -8,6 +8,7 @@ import { FavoritesProvider } from '../features/products/contexts/FavoritesProvid
 import { BuyerChatProvider } from '../features/chat/contexts/BuyerChatProvider';
 import ScrollToTop from '../components/common/ScrollToTop';
 import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components';
+import { resolveBuyerDocumentTitle } from './buyerDocumentTitle';
 
 // Lazy-load global overlays so guest initial entry bundle stays lean (PERF-02)
 const AuthModal = lazy(() => import('../features/auth/components/AuthModal'));
@@ -94,9 +95,22 @@ function SellerRedirectNotice() {
   );
 }
 
+function BuyerDocumentTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const nextTitle = resolveBuyerDocumentTitle(pathname);
+    if (nextTitle && document.title !== nextTitle) {
+      document.title = nextTitle;
+    }
+  }, [pathname]);
+  return null;
+}
+
 function AppContent() {
   return (
     <>
+      <BuyerDocumentTitle />
       <ScrollToTop />
       <Suspense fallback={null}>
         <AuthModal />
@@ -114,9 +128,7 @@ function AppContent() {
             
             {/* Dynamic Shop ID Routing (AUD-02) */}
             <Route path="/shop/:id" element={<ShopPage />} />
-            <Route path="/shop/:shopId" element={<ShopPage />} />
             <Route path="/shops/:id" element={<ShopPage />} />
-            <Route path="/shops/:shopId" element={<ShopPage />} />
 
             <Route path="/verify" element={<VerifyEmailPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />

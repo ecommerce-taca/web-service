@@ -188,8 +188,8 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-[12px] text-amber-900 leading-relaxed">
                 <strong>Lưu ý vận hành:</strong> Chỉ hủy được đơn ở trạng thái{' '}
-                <strong>Chờ xác nhận (CONFIRMED)</strong> hoặc{' '}
-                <strong>Đang chuẩn bị (PROCESSING)</strong> trước khi bàn giao vận chuyển. Tồn kho và khoản thanh toán sẽ được hoàn tự động.
+                <strong>Chờ xác nhận</strong> hoặc{' '}
+                <strong>Đang chuẩn bị</strong> trước khi bàn giao vận chuyển. Tồn kho và khoản thanh toán sẽ được hoàn tự động.
               </div>
             </div>
 

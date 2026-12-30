@@ -292,7 +292,7 @@ export default function SellerLayout() {
               >
                 Quy chế hoạt động
               </button>
-              <span className="text-slate-500">Hỗ trợ: 1900 6688</span>
+              <a href="tel:19006688" className="text-slate-500 hover:text-slate-700 hover:underline no-underline">Hỗ trợ: 1900 6688</a>
             </div>
           </div>
         </footer>
@@ -589,7 +589,7 @@ export default function SellerLayout() {
               >
                 Quy chế hoạt động
               </button>
-              <span className="text-slate-500">Hỗ trợ: 1900 6688</span>
+              <a href="tel:19006688" className="text-slate-500 hover:text-slate-700 hover:underline no-underline">Hỗ trợ: 1900 6688</a>
             </div>
           </div>
         </footer>
@@ -633,7 +633,7 @@ export default function SellerLayout() {
             >
               Quy chế hoạt động
             </button>
-            <span className="text-slate-500">Hỗ trợ: 1900 6688</span>
+            <a href="tel:19006688" className="text-slate-500 hover:text-slate-700 hover:underline no-underline">Hỗ trợ: 1900 6688</a>
           </div>
         </div>
       </footer>
