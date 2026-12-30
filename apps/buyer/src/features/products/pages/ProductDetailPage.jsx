@@ -9,22 +9,31 @@ import { useFavorites } from '../hooks/useFavorites';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
 import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
+const STOCK_REFETCH_THROTTLE_MS = 3000;
+
 const ProductDetailPage = () => {
   const { id } = useParams();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingStock, setRefreshingStock] = useState(false);
   const [error, setError] = useState(null);
   const abortControllerRef = useRef(null);
   const isMountedRef = useRef(true);
+  const lastFetchAtRef = useRef(0);
 
-  const fetchProduct = useCallback((targetId) => {
+  const fetchProduct = useCallback((targetId, { silent = false } = {}) => {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    lastFetchAtRef.current = Date.now();
 
-    setLoading(true);
-    setError(null);
+    if (silent) {
+      setRefreshingStock(true);
+    } else {
+      setLoading(true);
+      setError(null);
+    }
 
     productApi.getProductById(targetId, { signal: controller.signal })
       .then(res => {
@@ -33,9 +42,15 @@ const ProductDetailPage = () => {
         const normalized = normalizeProduct(raw);
         setProduct(normalized);
         setLoading(false);
+        setRefreshingStock(false);
       })
       .catch(err => {
         if (!isMountedRef.current || controller.signal.aborted || isCancellation(err)) return;
+        if (silent) {
+          // Keep existing product UI intact on silent stock refresh failure
+          setRefreshingStock(false);
+          return;
+        }
         console.error('Failed to load product detail', err);
         setError('Không thể tải thông tin sản phẩm. Vui lòng thử lại!');
         setLoading(false);
@@ -48,6 +63,30 @@ const ProductDetailPage = () => {
     return () => {
       isMountedRef.current = false;
       abortControllerRef.current?.abort();
+    };
+  }, [id, fetchProduct]);
+
+  useEffect(() => {
+    const maybeSilentRefetch = (force = false) => {
+      if (!force && Date.now() - lastFetchAtRef.current < STOCK_REFETCH_THROTTLE_MS) return;
+      fetchProduct(id, { silent: true });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        maybeSilentRefetch(false);
+      }
+    };
+    const handleWindowFocus = () => maybeSilentRefetch(false);
+    const handleInventoryChanged = () => maybeSilentRefetch(true);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('taca:inventory-changed', handleInventoryChanged);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('taca:inventory-changed', handleInventoryChanged);
     };
   }, [id, fetchProduct]);
 
@@ -111,6 +150,8 @@ const ProductDetailPage = () => {
           product={product} 
           isFavorite={isFavorite(product.id)}
           onToggleFavorite={() => toggleFavorite(product)}
+          onRefreshStock={() => fetchProduct(id, { silent: true })}
+          refreshingStock={refreshingStock}
         />
         
         {/* Shop Card */}

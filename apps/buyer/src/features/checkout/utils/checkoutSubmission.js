@@ -505,6 +505,15 @@ export const executeCheckoutPreview = async ({
   }
 };
 
+const notifyInventoryChanged = (action, detail = {}) => {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  try {
+    window.dispatchEvent(new CustomEvent('taca:inventory-changed', { detail: { action, ...detail } }));
+  } catch {
+    // Ignore environments without CustomEvent
+  }
+};
+
 /**
  * Thực thi luồng submit đặt hàng (CheckoutPage.handlePlaceOrder) với guard đồng bộ, session/attempt isolation & Idempotency-Key.
  */
@@ -724,6 +733,7 @@ export const executeCheckoutSubmit = async ({
       if (typeof refreshCart === 'function') {
         refreshCart();
       }
+      notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'RETRY_LATER' });
       setPendingPayment?.(null);
       setIsVnpayModalOpen?.(false);
       setPendingPaymentNotice?.({
@@ -751,6 +761,7 @@ export const executeCheckoutSubmit = async ({
         if (typeof refreshCart === 'function') {
           refreshCart();
         }
+        notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'MISSING_PAYMENT_ID' });
         setPendingPayment?.(null);
         setIsVnpayModalOpen?.(false);
         setPendingPaymentNotice?.({
@@ -775,6 +786,10 @@ export const executeCheckoutSubmit = async ({
         qrPayload,
         paymentUrl,
       });
+      if (typeof refreshCart === 'function') {
+        refreshCart();
+      }
+      notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'VNPAY_QR' });
       setIsVnpayModalOpen?.(true);
       return { status: 'VNPAY_QR', orderId, paymentId };
     }
@@ -782,6 +797,7 @@ export const executeCheckoutSubmit = async ({
     if (typeof refreshCart === 'function') {
       refreshCart();
     }
+    notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'COD_CREATED' });
     navigate?.('/account/orders');
     return { status: 'COD_CREATED', orderId };
   } catch (e) {

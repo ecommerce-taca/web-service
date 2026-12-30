@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { Star, Zap, Check, MessageCircle, Package } from 'lucide-react';
+import { Star, Zap, Check, MessageCircle, Package, RefreshCw } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
@@ -19,7 +19,13 @@ const toStockInfo = (stock) => {
   return { status: 'UNKNOWN', qty: null };
 };
 
-const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
+const ProductPurchase = ({
+  product,
+  isFavorite = false,
+  onToggleFavorite,
+  onRefreshStock = null,
+  refreshingStock = false,
+}) => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const buyerChat = useBuyerChat();
@@ -399,9 +405,35 @@ const ProductPurchase = ({ product, isFavorite = false, onToggleFavorite }) => {
                 {stockInfo.qty != null ? `Chỉ còn ${stockInfo.qty} sản phẩm` : 'Sắp hết hàng'}
               </span>
             ) : stockInfo.status === 'STALE' ? (
-              <span className="text-amber-700">Tồn kho đang đồng bộ</span>
+              <span className="inline-flex items-center gap-1.5 text-amber-700">
+                <span>Tồn kho đang đồng bộ</span>
+                {onRefreshStock && (
+                  <button
+                    type="button"
+                    disabled={refreshingStock}
+                    onClick={onRefreshStock}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-taca-primary hover:underline bg-transparent border-0 p-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${refreshingStock ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>Làm mới</span>
+                  </button>
+                )}
+              </span>
             ) : stockInfo.status === 'UNKNOWN' ? (
-              <span>Đang cập nhật tồn kho</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>Đang cập nhật tồn kho</span>
+                {onRefreshStock && (
+                  <button
+                    type="button"
+                    disabled={refreshingStock}
+                    onClick={onRefreshStock}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-taca-primary hover:underline bg-transparent border-0 p-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${refreshingStock ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>Làm mới</span>
+                  </button>
+                )}
+              </span>
             ) : stockInfo.qty != null ? (
               <span>Còn <strong className="text-slate-900">{stockInfo.qty}</strong> sản phẩm</span>
             ) : (
@@ -521,7 +553,9 @@ ProductPurchase.propTypes = {
     }))
   }).isRequired,
   isFavorite: PropTypes.bool,
-  onToggleFavorite: PropTypes.func
+  onToggleFavorite: PropTypes.func,
+  onRefreshStock: PropTypes.func,
+  refreshingStock: PropTypes.bool,
 };
 
 export default ProductPurchase;

@@ -265,13 +265,21 @@ export const CartProvider = ({ children }) => {
       coordinator.handleAuthLogoutEvent();
     };
 
+    const handleInventoryChanged = (event) => {
+      if (event?.detail?.action === 'ORDER_CANCELLED' && !isMockMode() && hasAccessToken()) {
+        refreshCart();
+      }
+    };
+
     window.addEventListener('auth:login', handleAuthLogin);
     window.addEventListener('auth:logout', handleAuthLogout);
+    window.addEventListener('taca:inventory-changed', handleInventoryChanged);
     return () => {
       window.removeEventListener('auth:login', handleAuthLogin);
       window.removeEventListener('auth:logout', handleAuthLogout);
+      window.removeEventListener('taca:inventory-changed', handleInventoryChanged);
     };
-  }, [getCoordinator, hasAuthContext]);
+  }, [getCoordinator, hasAuthContext, refreshCart]);
 
   // Chỉ lưu localStorage trong Mock mode để tránh rò rỉ giỏ Live giữa các tài khoản
   useEffect(() => {
