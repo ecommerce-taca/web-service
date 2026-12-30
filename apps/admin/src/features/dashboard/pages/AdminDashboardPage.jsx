@@ -42,7 +42,7 @@ const STATUS_META = {
   FORBIDDEN: { label: 'Thiếu quyền (403)', className: 'bg-amber-100 text-amber-800' },
   UNAUTHORIZED: { label: 'Cần xác thực (401)', className: 'bg-amber-100 text-amber-800' },
   NOT_DEPLOYED: { label: 'Chưa truy cập được (404)', className: 'bg-orange-100 text-orange-800' },
-  MISSING_TOTAL: { label: 'Thiếu meta.total', className: 'bg-slate-200 text-slate-700' },
+  MISSING_TOTAL: { label: 'Thiếu dữ liệu tổng', className: 'bg-slate-200 text-slate-700' },
   SERVER_ERROR: { label: 'Lỗi dịch vụ (5xx)', className: 'bg-rose-100 text-rose-800' },
   NETWORK_ERROR: { label: 'Không kết nối được', className: 'bg-rose-100 text-rose-800' },
 };
@@ -64,15 +64,15 @@ const extractError = (reason) => {
       status,
       kind: 'FORBIDDEN',
       title: 'Không đủ quyền truy cập',
-      message: 'Tài khoản thiếu quyền API này.',
+      message: 'Tài khoản hiện tại không có quyền xem mục này.',
     };
   }
   if (status === 404) {
     return {
       status,
       kind: 'NOT_DEPLOYED',
-      title: 'Chưa truy cập được API (404)',
-      message: 'API đã triển khai ở mã nguồn nhưng endpoint runtime trả 404.',
+      title: 'Không tìm thấy dữ liệu',
+      message: 'Nguồn dữ liệu hiện chưa khả dụng.',
     };
   }
   if (typeof status === 'number' && status >= 500) {
@@ -88,7 +88,7 @@ const extractError = (reason) => {
       status: 0,
       kind: 'NETWORK_ERROR',
       title: 'Lỗi kết nối mạng',
-      message: getSafeErrorMessage(reason, 'Không kết nối được qua API Gateway.'),
+      message: getSafeErrorMessage(reason, 'Không thể kết nối tới hệ thống. Vui lòng thử lại.'),
     };
   }
   return {
@@ -111,7 +111,7 @@ const extractTotalFromResponse = (res) => {
       status: 200,
       kind: 'MISSING_TOTAL',
       title: 'Thiếu trường tổng',
-      message: 'API trả dữ liệu nhưng không có meta.total để đếm tổng chính xác.',
+      message: 'Dữ liệu trả về chưa có tổng số lượng để thống kê.',
     },
   };
 };
@@ -368,7 +368,7 @@ export default function AdminDashboardPage() {
             Tổng quan Quản trị
           </h1>
           <p className="text-[13px] text-slate-500 mt-0.5">
-            Số liệu thực tế từ Backend Admin API (tính theo <code className="font-mono">meta.total</code>). Không dùng số liệu giả lập.
+            Tổng hợp chỉ số vận hành, kiểm duyệt, tài chính và tình trạng đồng bộ tìm kiếm toàn sàn.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -398,7 +398,7 @@ export default function AdminDashboardPage() {
           <MetricCard
             title="Hồ sơ KYC chờ duyệt"
             value={formatCount(kycPending.data)}
-            subtitle="Nguồn: GET /admin/shops/kyc?status=PENDING"
+            subtitle="Hồ sơ người bán đang chờ thẩm định"
             icon={Store}
             state={kycPending}
             linkTo={`${basePath}/shops/kyc`}
@@ -408,7 +408,7 @@ export default function AdminDashboardPage() {
           <MetricCard
             title="Tổng sản phẩm trên sàn"
             value={formatCount(productsTotal.data)}
-            subtitle="Nguồn: GET /admin/catalog/products"
+            subtitle="Tổng số sản phẩm đang quản lý"
             icon={Package}
             state={productsTotal}
             linkTo={`${basePath}/products`}
@@ -418,7 +418,7 @@ export default function AdminDashboardPage() {
           <MetricCard
             title="Sản phẩm đang bị khóa"
             value={formatCount(productsBlocked.data)}
-            subtitle="Trạng thái BLOCKED (Product Catalog)"
+            subtitle="Sản phẩm đang tạm khóa kiểm duyệt"
             icon={ShieldAlert}
             state={productsBlocked}
             linkTo={`${basePath}/products`}
@@ -427,8 +427,8 @@ export default function AdminDashboardPage() {
           />
           <MetricCard
             title="GMV toàn sàn (tích lũy)"
-            value={formatCurrency(financeSummary.data?.gmv)}
-            subtitle="Nguồn: GET /admin/finance/summary"
+            value={formatCurrency(financeSummary.data?.gross_amount ?? financeSummary.data?.gmv)}
+            subtitle="Tổng giá trị giao dịch tích lũy"
             icon={WalletCards}
             state={financeSummary}
             linkTo={`${basePath}/finance`}
@@ -437,16 +437,16 @@ export default function AdminDashboardPage() {
           />
         </div>
 
-        {/* Phase 3B Operational APIs */}
+        {/* Operational Metrics */}
         <div className="pt-2 space-y-3">
           <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-500">
-            Chỉ số vận hành (API Phase 3B)
+            Chỉ số vận hành
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             <MetricCard
               title="Tổng người dùng"
               value={formatCount(usersTotal.data)}
-              subtitle="Nguồn: GET /admin/users (user-service)"
+              subtitle="Tài khoản người dùng toàn sàn"
               icon={Users}
               state={usersTotal}
               linkTo={`${basePath}/users/roles`}
@@ -457,7 +457,7 @@ export default function AdminDashboardPage() {
             <MetricCard
               title="Tổng cửa hàng"
               value={formatCount(shopsTotal.data)}
-              subtitle="Nguồn: GET /admin/shops (user-service)"
+              subtitle="Gian hàng đã đăng ký trên sàn"
               icon={Building2}
               state={shopsTotal}
               linkTo={`${basePath}/shops`}
@@ -468,7 +468,7 @@ export default function AdminDashboardPage() {
             <MetricCard
               title="Tổng đơn hàng"
               value={formatCount(ordersTotal.data)}
-              subtitle="Nguồn: GET /admin/orders (order-service)"
+              subtitle="Đơn hàng ghi nhận toàn sàn"
               icon={ShoppingBag}
               state={ordersTotal}
               linkTo={`${basePath}/orders`}
@@ -479,7 +479,7 @@ export default function AdminDashboardPage() {
             <MetricCard
               title="Tổng đánh giá"
               value={formatCount(reviewsTotal.data)}
-              subtitle="Nguồn: GET /admin/reviews (rating-comment-service)"
+              subtitle="Đánh giá sản phẩm từ người mua"
               icon={Star}
               state={reviewsTotal}
               linkTo={`${basePath}/reviews`}
@@ -490,7 +490,7 @@ export default function AdminDashboardPage() {
             <MetricCard
               title="Tổng vận đơn"
               value={formatCount(shipmentsTotal.data)}
-              subtitle="Nguồn: GET /admin/shipments (shipment-service)"
+              subtitle="Vận đơn đã khởi tạo toàn sàn"
               icon={Truck}
               state={shipmentsTotal}
               linkTo={`${basePath}/shipments`}
@@ -532,25 +532,25 @@ export default function AdminDashboardPage() {
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[11px] text-slate-500">Doanh thu hoa hồng</div>
                   <div className="text-[15px] font-bold text-slate-900 tabular-nums mt-0.5">
-                    {formatCurrency(financeSummary.data?.commission_income)}
+                    {formatCurrency(financeSummary.data?.commission_amount ?? financeSummary.data?.commission_income)}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[11px] text-slate-500">Thuế thu hộ</div>
                   <div className="text-[15px] font-bold text-slate-900 tabular-nums mt-0.5">
-                    {formatCurrency(financeSummary.data?.tax_collected)}
+                    {formatCurrency(financeSummary.data?.tax_amount ?? financeSummary.data?.tax_collected)}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[11px] text-slate-500">Đã hoàn tiền</div>
                   <div className="text-[15px] font-bold text-rose-600 tabular-nums mt-0.5">
-                    {formatCurrency(financeSummary.data?.refunded)}
+                    {formatCurrency(financeSummary.data?.refunded_amount ?? financeSummary.data?.refunded)}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[11px] text-slate-500">Khối lượng chi trả</div>
                   <div className="text-[15px] font-bold text-emerald-700 tabular-nums mt-0.5">
-                    {formatCurrency(financeSummary.data?.payout_volume)}
+                    {formatCurrency(financeSummary.data?.completed_payout_amount ?? financeSummary.data?.payout_volume)}
                   </div>
                 </div>
               </div>

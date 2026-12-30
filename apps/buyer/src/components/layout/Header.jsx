@@ -92,8 +92,8 @@ const Header = () => {
     if (!hasShop || kycStatus === 'NOT_REGISTERED') {
       return {
         title: 'Kênh Người Bán',
-        subText: 'Đăng ký & Onboarding gian hàng',
-        url: '/seller/onboarding',
+        subText: 'Đăng ký mở gian hàng',
+        url: '/account/seller-register',
         badge: 'Đăng ký'
       };
     }
@@ -289,32 +289,61 @@ const Header = () => {
           {/* Right Action Group - Căn phải chuẩn đẹp */}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
             {/* Smart Seller Portal Link — hiển thị cả trên mobile dạng icon gọn */}
-            <a
-              href={getSellerUrl(sellerNav.url)}
-              title={sellerNav.subText}
-              aria-label={sellerNav.title}
-              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
-            >
-              <Store className="w-4 h-4 text-taca-primary shrink-0" />
-              <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
-                {sellerNav.title}
-              </span>
-              {sellerNav.badge && (
-                <span
-                  className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
-                    sellerNav.badge === 'Đang bán'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : sellerNav.badge === 'Đang duyệt'
-                      ? 'bg-amber-400 text-slate-950'
-                      : sellerNav.badge === 'Cần sửa'
-                      ? 'bg-rose-400 text-white'
-                      : 'bg-taca-primary-light text-taca-primary'
-                  }`}
-                >
-                  {sellerNav.badge}
+            {sellerNav.url.startsWith('/account/') ? (
+              <Link
+                to={sellerNav.url}
+                title={sellerNav.subText}
+                aria-label={sellerNav.title}
+                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+              >
+                <Store className="w-4 h-4 text-taca-primary shrink-0" />
+                <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
+                  {sellerNav.title}
                 </span>
-              )}
-            </a>
+                {sellerNav.badge && (
+                  <span
+                    className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
+                      sellerNav.badge === 'Đang bán'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : sellerNav.badge === 'Đang duyệt'
+                        ? 'bg-amber-400 text-slate-950'
+                        : sellerNav.badge === 'Cần sửa'
+                        ? 'bg-rose-400 text-white'
+                        : 'bg-taca-primary-light text-taca-primary'
+                    }`}
+                  >
+                    {sellerNav.badge}
+                  </span>
+                )}
+              </Link>
+            ) : (
+              <a
+                href={getSellerUrl(sellerNav.url)}
+                title={sellerNav.subText}
+                aria-label={sellerNav.title}
+                className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-xl text-taca-text-main hover:bg-white/80 transition-all no-underline group cursor-pointer border border-transparent hover:border-taca-border"
+              >
+                <Store className="w-4 h-4 text-taca-primary shrink-0" />
+                <span className="hidden lg:inline text-[13px] font-bold text-taca-text-main group-hover:text-taca-primary transition-colors whitespace-nowrap">
+                  {sellerNav.title}
+                </span>
+                {sellerNav.badge && (
+                  <span
+                    className={`hidden md:inline px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shadow-2xs whitespace-nowrap ${
+                      sellerNav.badge === 'Đang bán'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : sellerNav.badge === 'Đang duyệt'
+                        ? 'bg-amber-400 text-slate-950'
+                        : sellerNav.badge === 'Cần sửa'
+                        ? 'bg-rose-400 text-white'
+                        : 'bg-taca-primary-light text-taca-primary'
+                    }`}
+                  >
+                    {sellerNav.badge}
+                  </span>
+                )}
+              </a>
+            )}
 
             <span className="hidden sm:block h-5 w-px bg-taca-border" />
 

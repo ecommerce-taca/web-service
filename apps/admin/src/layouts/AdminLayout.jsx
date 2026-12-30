@@ -120,9 +120,15 @@ export default function AdminLayout() {
         subtitle: 'Tra cứu lịch sử thao tác quản trị trên sản phẩm, danh mục và hồ sơ người bán.',
       };
     }
+    if (path === '/admin' || path === '/admin/' || path === '/') {
+      return {
+        title: 'Tổng quan hệ thống',
+        subtitle: 'Theo dõi chỉ số vận hành toàn sàn, kiểm duyệt, tài chính và tình trạng đồng bộ tìm kiếm.',
+      };
+    }
     return {
-      title: 'Thẩm định hồ sơ KYC',
-      subtitle: 'Xét duyệt hồ sơ pháp lý người bán mới đăng ký để mở hoặc từ chối gian hàng.',
+      title: 'Không tìm thấy trang',
+      subtitle: 'Đường dẫn quản trị không tồn tại hoặc đã bị thay đổi.',
     };
   }, [location.pathname]);
 
