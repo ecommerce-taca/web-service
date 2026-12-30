@@ -31,6 +31,11 @@ export default function SellerRegisterPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [registrationStatus, setRegistrationStatus] = useState(() => getSellerRegistrationStatus(user?.id));
 
+  const userRolesKey = Array.isArray(user?.roles) ? user.roles.join(',') : '';
+  const userRole = user?.role || '';
+  const userShopId = user?.shop_id || user?.shopId || '';
+  const userDefaultShopId = user?.default_shop_id || '';
+
   useEffect(() => {
     let ignore = false;
     const initialStatus = getSellerRegistrationStatus(user?.id);
@@ -53,7 +58,15 @@ export default function SellerRegisterPage() {
       return undefined;
     }
 
-    fetchSellerRegistrationStatus(user?.id)
+    fetchSellerRegistrationStatus(user?.id, {
+      user: {
+        id: user.id,
+        role: userRole,
+        roles: userRolesKey ? userRolesKey.split(',') : undefined,
+        shop_id: userShopId || undefined,
+        default_shop_id: userDefaultShopId || undefined,
+      },
+    })
       .then((status) => {
         if (!ignore && status) {
           setRegistrationStatus(status);
@@ -85,13 +98,22 @@ export default function SellerRegisterPage() {
     return () => {
       ignore = true;
     };
-  }, [user?.id, statusReloadKey]);
+  }, [user?.id, userRole, userRolesKey, userShopId, userDefaultShopId, statusReloadKey]);
 
   useEffect(() => {
     const handleKycUpdated = () => {
       if (!user?.id) return;
       setRegistrationStatus(getSellerRegistrationStatus(user.id));
-      fetchSellerRegistrationStatus(user.id)
+      fetchSellerRegistrationStatus(user.id, {
+        user: {
+          id: user.id,
+          role: userRole,
+          roles: userRolesKey ? userRolesKey.split(',') : undefined,
+          shop_id: userShopId || undefined,
+          default_shop_id: userDefaultShopId || undefined,
+        },
+        skipRoleCheck: true,
+      })
         .then((status) => {
           if (status) setRegistrationStatus(status);
         })
@@ -117,7 +139,7 @@ export default function SellerRegisterPage() {
       window.removeEventListener('taca:kyc_updated', handleKycUpdated);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [user?.id]);
+  }, [user?.id, userRole, userRolesKey, userShopId, userDefaultShopId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

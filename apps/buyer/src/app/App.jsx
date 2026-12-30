@@ -114,9 +114,7 @@ function AppContent() {
             
             {/* Dynamic Shop ID Routing (AUD-02) */}
             <Route path="/shop/:id" element={<ShopPage />} />
-            <Route path="/shop/:shopId" element={<ShopPage />} />
             <Route path="/shops/:id" element={<ShopPage />} />
-            <Route path="/shops/:shopId" element={<ShopPage />} />
 
             <Route path="/verify" element={<VerifyEmailPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />

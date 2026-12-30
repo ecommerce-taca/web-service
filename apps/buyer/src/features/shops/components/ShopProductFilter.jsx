@@ -2,7 +2,8 @@ import PropTypes from 'prop-types';
 
 const ShopProductFilter = ({
   categories = [],
-  totalCount = 0,
+  totalCount = null,
+  showCategoryCounts = false,
   selectedCategoryId = 'ALL',
   onSelectCategory,
   loading = false,
@@ -24,9 +25,20 @@ const ShopProductFilter = ({
     return null;
   }
 
+  const normalizedTotal =
+    typeof totalCount === 'number' && Number.isFinite(totalCount) && totalCount >= 0
+      ? totalCount
+      : null;
+
   const options = [
-    { id: 'ALL', name: 'Tất cả', count: totalCount },
-    ...categories,
+    { id: 'ALL', name: 'Tất cả', count: normalizedTotal },
+    ...categories.map((cat) => ({
+      ...cat,
+      count:
+        showCategoryCounts && typeof cat.count === 'number' && Number.isFinite(cat.count)
+          ? cat.count
+          : null,
+    })),
   ];
 
   return (
@@ -51,13 +63,15 @@ const ShopProductFilter = ({
             }`}
           >
             <span>{cat.name}</span>
-            <span
-              className={`text-[11px] font-semibold ${
-                isSelected ? 'text-white/85' : 'text-taca-text-muted'
-              }`}
-            >
-              ({cat.count})
-            </span>
+            {cat.count !== null && (
+              <span
+                className={`text-[11px] font-semibold ${
+                  isSelected ? 'text-white/85' : 'text-taca-text-muted'
+                }`}
+              >
+                ({cat.count})
+              </span>
+            )}
           </button>
         );
       })}
@@ -70,10 +84,11 @@ ShopProductFilter.propTypes = {
     PropTypes.shape({
       id: PropTypes.string.isRequired,
       name: PropTypes.string.isRequired,
-      count: PropTypes.number.isRequired,
+      count: PropTypes.number,
     })
   ),
   totalCount: PropTypes.number,
+  showCategoryCounts: PropTypes.bool,
   selectedCategoryId: PropTypes.string,
   onSelectCategory: PropTypes.func,
   loading: PropTypes.bool,

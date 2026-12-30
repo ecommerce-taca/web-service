@@ -132,14 +132,14 @@ export function useSellerOrders({ initialTab }) {
         id: 'CONFIRMED',
         label: 'CHỜ XÁC NHẬN',
         value: counts.CONFIRMED !== null && counts.CONFIRMED !== undefined ? String(counts.CONFIRMED) : '—',
-        trend: 'Cần xác nhận xử lý (ACCEPT)',
+        trend: 'Cần xác nhận xử lý',
         isWarning: (counts.CONFIRMED || 0) > 0,
       },
       {
         id: 'PROCESSING',
         label: 'ĐANG CHUẨN BỊ HÀNG',
         value: counts.PROCESSING !== null && counts.PROCESSING !== undefined ? String(counts.PROCESSING) : '—',
-        trend: 'Sẵn sàng bàn giao vận chuyển (SHIP)',
+        trend: 'Sẵn sàng bàn giao vận chuyển',
         isPositive: false,
       },
       {
