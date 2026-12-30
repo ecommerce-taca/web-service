@@ -18,25 +18,65 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
-const CATEGORY_ICONS = {
-  'dien-thoai-tablet': Smartphone,
-  'dien-thoai': Smartphone,
-  'laptop-may-tinh': Laptop,
-  'laptop-pc': Laptop,
-  laptop: Laptop,
-  'am-thanh': Headphones,
-  'nha-cua-doi-song': Home,
-  'gia-dung': Home,
-  'tv-dien-may': Tv,
-  'nha-sach-taca': BookOpen,
-  'nha-sach': BookOpen,
-  'thoi-trang': Shirt,
-  'lam-dep-suc-khoe': Sparkles,
+const CATEGORY_ICON_KEYS = new Set([
+  'dien-thoai-tablet',
+  'dien-thoai',
+  'laptop-may-tinh',
+  'laptop-pc',
+  'laptop',
+  'am-thanh',
+  'nha-cua-doi-song',
+  'gia-dung',
+  'tv-dien-may',
+  'nha-sach-taca',
+  'nha-sach',
+  'thoi-trang',
+  'lam-dep-suc-khoe',
+]);
+
+const getCategoryIconKey = (cat) => {
+  if (!cat) return '';
+  if (cat.slug && CATEGORY_ICON_KEYS.has(cat.slug)) return cat.slug;
+  if (cat.key && CATEGORY_ICON_KEYS.has(cat.key)) return cat.key;
+  if (cat.id && CATEGORY_ICON_KEYS.has(cat.id)) return cat.id;
+  return '';
 };
 
-const getCategoryIcon = (cat) => {
-  if (!cat) return Layers;
-  return CATEGORY_ICONS[cat.slug] || CATEGORY_ICONS[cat.key] || CATEGORY_ICONS[cat.id] || Layers;
+const CategoryIcon = ({ category, className }) => {
+  switch (getCategoryIconKey(category)) {
+    case 'dien-thoai-tablet':
+    case 'dien-thoai':
+      return <Smartphone className={className} />;
+    case 'laptop-may-tinh':
+    case 'laptop-pc':
+    case 'laptop':
+      return <Laptop className={className} />;
+    case 'am-thanh':
+      return <Headphones className={className} />;
+    case 'nha-cua-doi-song':
+    case 'gia-dung':
+      return <Home className={className} />;
+    case 'tv-dien-may':
+      return <Tv className={className} />;
+    case 'nha-sach-taca':
+    case 'nha-sach':
+      return <BookOpen className={className} />;
+    case 'thoi-trang':
+      return <Shirt className={className} />;
+    case 'lam-dep-suc-khoe':
+      return <Sparkles className={className} />;
+    default:
+      return <Layers className={className} />;
+  }
+};
+
+CategoryIcon.propTypes = {
+  category: PropTypes.shape({
+    id: PropTypes.string,
+    key: PropTypes.string,
+    slug: PropTypes.string,
+  }),
+  className: PropTypes.string,
 };
 
 const MegaMenu = ({
@@ -53,7 +93,6 @@ const MegaMenu = ({
 
   const list = Array.isArray(categories) ? categories : [];
   const activeCategory = list.find((c) => c.id === activeCategoryId) || list[0] || null;
-  const ActiveIcon = getCategoryIcon(activeCategory);
 
   return (
     <div
@@ -96,7 +135,6 @@ const MegaMenu = ({
           <div className="flex w-full shrink-0 overflow-x-auto border-b border-taca-border bg-taca-surface py-2 sm:w-[210px] sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r lg:w-[250px]">
             {list.map((cat) => {
               const isActive = activeCategory?.id === cat.id;
-              const IconComponent = getCategoryIcon(cat);
               return (
                 <div
                   key={cat.id}
@@ -122,7 +160,10 @@ const MegaMenu = ({
                   )}
 
                   <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <IconComponent className={`w-4 h-4 shrink-0 ${isActive ? 'text-taca-primary' : 'text-taca-text-muted'}`} />
+                    <CategoryIcon
+                      category={cat}
+                      className={`w-4 h-4 shrink-0 ${isActive ? 'text-taca-primary' : 'text-taca-text-muted'}`}
+                    />
                     <span className="text-[13px] truncate">
                       {cat.name}
                     </span>
@@ -140,7 +181,7 @@ const MegaMenu = ({
                 <div>
                   <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100">
                     <h3 className="text-[15px] sm:text-[16px] font-bold text-taca-text-main flex items-center gap-2.5 m-0">
-                      <ActiveIcon className="w-4 h-4 text-taca-primary shrink-0" />
+                      <CategoryIcon category={activeCategory} className="w-4 h-4 text-taca-primary shrink-0" />
                       <span>{activeCategory.name}</span>
                     </h3>
                     <Link
