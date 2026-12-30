@@ -25,6 +25,21 @@ import {
 } from '../../../services/admin-auth.api';
 import adminCatalogApi from '../../../services/admin-catalog.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import {
+  formatOptionalNumberVi,
+  sumOptionalNumbers,
+} from '../../../../../../shared/utils/format';
+import {
+  createInventoryRefetchController,
+  DEFAULT_INVENTORY_POLL_INTERVAL_MS,
+  DEFAULT_INVENTORY_REFETCH_THROTTLE_MS,
+  isAbortLikeError,
+  isRbacForbiddenError,
+} from '../../../../../../shared/utils/inventory-refetch';
+
+const RECONCILIATION_REFETCH_THROTTLE_MS = DEFAULT_INVENTORY_REFETCH_THROTTLE_MS;
+const RECONCILIATION_POLL_INTERVAL_MS = DEFAULT_INVENTORY_POLL_INTERVAL_MS;
+const EMPTY_ITEMS = [];
 
 const shortUuid = (id) => {
   const str = String(id || '').trim();
@@ -60,12 +75,26 @@ export default function AdminInventoryReconciliationPage() {
   const [copiedId, setCopiedId] = useState('');
   const [authEpoch, setAuthEpoch] = useState(0);
   const copyTimerRef = useRef(null);
+  const refetchControllerRef = useRef(null);
   const hasStepUpAccess = Boolean(stepUpToken) || stepUpVerified;
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const canReadReconciliation = useMemo(
+    () => isMockMode() || canAccessAdminPath(getAdminUser(), '/inventory'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [authEpoch]
+  );
+  const hasAccess = canReadReconciliation && !permissionDenied;
+  const isAuthorized = hasAccess && hasStepUpAccess;
 
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
+
+  const visibleItems = isAuthorized ? items : EMPTY_ITEMS;
+  const effectiveLoading = isAuthorized ? loading : false;
+  const effectiveRefreshing = isAuthorized ? isRefreshing : false;
 
   // Human-readable directory for Shop Name & SKU lookup
   const [shopDirectory, setShopDirectory] = useState(() => (isMockMode() ? FALLBACK_MOCK_SHOP_NAMES : {}));
@@ -81,11 +110,137 @@ export default function AdminInventoryReconciliationPage() {
   const [size, setSize] = useState(20);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  const dateValidationError = useMemo(() => {
+    if (fromDateTime && toDateTime && new Date(fromDateTime) > new Date(toDateTime)) {
+      return 'Thời điểm bắt đầu (từ) không được lớn hơn thời điểm kết thúc (đến).';
+    }
+    return null;
+  }, [fromDateTime, toDateTime]);
+
+  const trimmedKeyword = keyword.trim();
+  const serverSkuId = isValidUuid(trimmedKeyword) ? trimmedKeyword : '';
+
+  const requestParams = useMemo(
+    () => ({
+      hasAccess,
+      hasStepUpAccess,
+      stepUpToken,
+      stepUpVerified,
+      dateValidationError,
+      serverSkuId,
+      selectedShopId,
+      statusFilter,
+      fromDateTime,
+      toDateTime,
+      page,
+      size,
+    }),
+    [
+      hasAccess,
+      hasStepUpAccess,
+      stepUpToken,
+      stepUpVerified,
+      dateValidationError,
+      serverSkuId,
+      selectedShopId,
+      statusFilter,
+      fromDateTime,
+      toDateTime,
+      page,
+      size,
+    ]
+  );
+
   useEffect(() => {
+    const controller = createInventoryRefetchController({
+      throttleMs: RECONCILIATION_REFETCH_THROTTLE_MS,
+      pollIntervalMs: RECONCILIATION_POLL_INTERVAL_MS,
+      isCancelled: (err) => isCancellation(err) || isAbortLikeError(err),
+      onLoadingChange: setLoading,
+      onRefreshingChange: setIsRefreshing,
+      fetcher: async ({ signal, silent, isCurrent, args }) => {
+        const params = args || {};
+        if (!params.hasAccess || !params.hasStepUpAccess) {
+          controller.stopAutoRefresh();
+          return;
+        }
+        if (params.dateValidationError) {
+          return;
+        }
+
+        try {
+          const res = await getInventoryReconciliation(
+            {
+              sku_id: params.serverSkuId || undefined,
+              shop_id: params.selectedShopId || undefined,
+              status: params.statusFilter || undefined,
+              from: params.fromDateTime || undefined,
+              to: params.toDateTime || undefined,
+              page: params.page,
+              size: params.size,
+            },
+            {
+              stepUpToken: params.stepUpToken,
+              stepUpVerified: params.stepUpVerified,
+              signal,
+            }
+          );
+          if (!isCurrent()) return;
+
+          setItems(Array.isArray(res?.data) ? res.data : []);
+          setMeta(
+            res?.meta || {
+              page: params.page,
+              size: params.size,
+              total: Array.isArray(res?.data) ? res.data.length : 0,
+              total_pages: 1,
+            }
+          );
+          if (silent) {
+            setError(null);
+          }
+        } catch (err) {
+          if (!isCurrent() || isCancellation(err) || isAbortLikeError(err)) {
+            return;
+          }
+          if (err?.requiresMfa) {
+            controller.stopAutoRefresh();
+            if (params.stepUpVerified && !params.stepUpToken) {
+              setSkipAlreadyVerified(true);
+            }
+            setStepUpToken('');
+            setStepUpVerified(false);
+            setItems([]);
+            setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
+            return;
+          }
+          if (isRbacForbiddenError(err)) {
+            controller.stopAutoRefresh();
+            setPermissionDenied(true);
+            setItems([]);
+            setError(
+              getSafeErrorMessage(
+                err,
+                'Bạn không có quyền truy cập báo cáo đối soát tồn kho.'
+              )
+            );
+            return;
+          }
+          if (!silent) {
+            setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
+          }
+        }
+      },
+    });
+    refetchControllerRef.current = controller;
+
     const handleLogout = () => {
+      controller.reset();
+      controller.stopAutoRefresh();
       setStepUpToken(isMockMode() ? 'mock-stepup-token' : '');
       setStepUpVerified(isMockMode());
       setSkipAlreadyVerified(false);
+      setPermissionDenied(false);
       setItems([]);
       setMeta({ page: 1, size: 20, total: 0, total_pages: 0 });
       setShopDirectory(isMockMode() ? { ...FALLBACK_MOCK_SHOP_NAMES } : {});
@@ -95,12 +250,15 @@ export default function AdminInventoryReconciliationPage() {
     };
     const handleLogin = () => {
       setSkipAlreadyVerified(false);
+      setPermissionDenied(false);
       setAuthEpoch((e) => e + 1);
       setRefreshTick((t) => t + 1);
     };
     window.addEventListener('auth:logout', handleLogout);
     window.addEventListener('auth:login', handleLogin);
     return () => {
+      controller.destroy();
+      refetchControllerRef.current = null;
       window.removeEventListener('auth:logout', handleLogout);
       window.removeEventListener('auth:login', handleLogin);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -199,7 +357,7 @@ export default function AdminInventoryReconciliationPage() {
     Object.entries(shopDirectory).forEach(([id, name]) => {
       map.set(id, name);
     });
-    items.forEach((row) => {
+    visibleItems.forEach((row) => {
       if (row.shop_id && !map.has(row.shop_id)) {
         map.set(row.shop_id, `Shop ${row.shop_id.slice(0, 8)}...`);
       }
@@ -207,98 +365,46 @@ export default function AdminInventoryReconciliationPage() {
     return Array.from(map.entries())
       .map(([shop_id, shop_name]) => ({ shop_id, shop_name }))
       .sort((a, b) => a.shop_name.localeCompare(b.shop_name, 'vi'));
-  }, [shopDirectory, items]);
-
-  const dateValidationError = useMemo(() => {
-    if (fromDateTime && toDateTime && new Date(fromDateTime) > new Date(toDateTime)) {
-      return 'Thời điểm bắt đầu (từ) không được lớn hơn thời điểm kết thúc (đến).';
-    }
-    return null;
-  }, [fromDateTime, toDateTime]);
-
-  const trimmedKeyword = keyword.trim();
-  const serverSkuId = isValidUuid(trimmedKeyword) ? trimmedKeyword : '';
-
-  const loadReconciliation = useCallback(
-    async (signal) => {
-      if (!hasStepUpAccess) {
-        setItems([]);
-        setLoading(false);
-        return;
-      }
-      if (dateValidationError) {
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await getInventoryReconciliation(
-          {
-            sku_id: serverSkuId || undefined,
-            shop_id: selectedShopId || undefined,
-            status: statusFilter || undefined,
-            from: fromDateTime || undefined,
-            to: toDateTime || undefined,
-            page,
-            size,
-          },
-          { stepUpToken, stepUpVerified, signal }
-        );
-        setItems(Array.isArray(res?.data) ? res.data : []);
-        setMeta(
-          res?.meta || {
-            page,
-            size,
-            total: Array.isArray(res?.data) ? res.data.length : 0,
-            total_pages: 1,
-          }
-        );
-      } catch (err) {
-        if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
-        if (err?.requiresMfa) {
-          if (stepUpVerified && !stepUpToken) {
-            setSkipAlreadyVerified(true);
-          }
-          setStepUpToken('');
-          setStepUpVerified(false);
-        }
-        setError(getSafeErrorMessage(err, 'Không thể tải báo cáo đối soát tồn kho.'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [
-      hasStepUpAccess,
-      stepUpToken,
-      stepUpVerified,
-      dateValidationError,
-      serverSkuId,
-      selectedShopId,
-      statusFilter,
-      fromDateTime,
-      toDateTime,
-      page,
-      size,
-    ]
-  );
+  }, [shopDirectory, visibleItems]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = refetchControllerRef.current;
+    if (!controller) return undefined;
+    if (!isAuthorized || dateValidationError) {
+      controller.setDebouncePending(false);
+      controller.abort();
+      return undefined;
+    }
+
+    controller.setDebouncePending(true);
     const timer = setTimeout(() => {
-      loadReconciliation(controller.signal);
+      controller.run({ silent: false, args: requestParams });
     }, 180);
     return () => {
       clearTimeout(timer);
+      controller.setDebouncePending(false);
       controller.abort();
     };
-  }, [loadReconciliation, refreshTick]);
+  }, [isAuthorized, dateValidationError, requestParams, refreshTick]);
+
+  useEffect(() => {
+    const controller = refetchControllerRef.current;
+    if (!controller) return undefined;
+    if (!isAuthorized || dateValidationError) {
+      controller.stopAutoRefresh();
+      return undefined;
+    }
+
+    return controller.startAutoRefresh({
+      canRefresh: () => isAuthorized && !dateValidationError,
+      getArgs: () => requestParams,
+    });
+  }, [isAuthorized, dateValidationError, requestParams]);
 
   const displayedItems = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((row) => {
+    if (!q) return visibleItems;
+    return visibleItems.filter((row) => {
       const shopName = (shopDirectory[row.shop_id] || '').toLowerCase();
       const skuInfo = skuDirectory[row.sku_id] || {};
       const sellerSku = (skuInfo.seller_sku || '').toLowerCase();
@@ -311,22 +417,22 @@ export default function AdminInventoryReconciliationPage() {
         String(row.sku_id || '').toLowerCase().includes(q)
       );
     });
-  }, [items, keyword, shopDirectory, skuDirectory]);
+  }, [visibleItems, keyword, shopDirectory, skuDirectory]);
 
   const matchedCount = useMemo(
-    () => items.filter((r) => r.reconciliation_status === 'MATCHED').length,
-    [items]
+    () => visibleItems.filter((r) => r.reconciliation_status === 'MATCHED').length,
+    [visibleItems]
   );
   const mismatchCount = useMemo(
-    () => items.filter((r) => r.reconciliation_status === 'MISMATCH').length,
-    [items]
+    () => visibleItems.filter((r) => r.reconciliation_status === 'MISMATCH').length,
+    [visibleItems]
   );
   const activeReservationsTotal = useMemo(
-    () => items.reduce((acc, r) => acc + (Number(r.active_reservations) || 0), 0),
-    [items]
+    () => sumOptionalNumbers(visibleItems, (r) => r?.active_reservations),
+    [visibleItems]
   );
   const isClientTextFilterOnMultiPage =
-    Boolean(trimmedKeyword) && !serverSkuId && Number(meta.total || 0) > items.length;
+    Boolean(trimmedKeyword) && !serverSkuId && Number(meta.total || 0) > visibleItems.length;
 
   const handleResetFilters = () => {
     setKeyword('');
@@ -356,15 +462,15 @@ export default function AdminInventoryReconciliationPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {hasStepUpAccess ? (
+          {!hasAccess ? null : hasStepUpAccess ? (
             <button
               type="button"
               onClick={() => setRefreshTick((t) => t + 1)}
-              disabled={loading}
+              disabled={effectiveLoading}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#0A68FF]' : ''}`}
+                className={`w-3.5 h-3.5 ${effectiveLoading || effectiveRefreshing ? 'animate-spin text-[#0A68FF]' : ''}`}
                 aria-hidden="true"
               />
               <span>Làm mới</span>
@@ -404,8 +510,23 @@ export default function AdminInventoryReconciliationPage() {
         ]}
       />
 
-      {/* 2FA Gate */}
-      {!hasStepUpAccess ? (
+      {/* Access Denied / 2FA Gate */}
+      {!hasAccess ? (
+        <div className="bg-white rounded-2xl border border-rose-200 p-10 text-center space-y-4 shadow-2xs">
+          <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-rose-600">
+            <AlertTriangle className="w-7 h-7" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5 max-w-lg mx-auto">
+            <h2 className="text-[17px] font-bold text-slate-900">
+              Không có quyền truy cập
+            </h2>
+            <p className="text-[13px] text-slate-500">
+              {error ||
+                'Tài khoản hiện tại không có quyền xem báo cáo đối soát tồn kho toàn sàn.'}
+            </p>
+          </div>
+        </div>
+      ) : !hasStepUpAccess ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-4 shadow-2xs">
           <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600">
             <ShieldCheck className="w-7 h-7" aria-hidden="true" />
@@ -474,12 +595,14 @@ export default function AdminInventoryReconciliationPage() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] font-bold uppercase text-slate-500">
-                Đang giữ đơn (trang này)
+                Tổng lượt SKU đang giữ (trang này)
               </div>
               <div className="text-[22px] font-extrabold text-blue-600 mt-1">
-                {activeReservationsTotal.toLocaleString('vi-VN')}
+                {formatOptionalNumberVi(activeReservationsTotal)}
               </div>
-              <div className="text-[11px] text-slate-400 mt-1">Lệnh đang giữ chỗ</div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                Cộng theo từng SKU — đơn nhiều SKU có thể lặp
+              </div>
             </div>
           </div>
 
@@ -608,7 +731,7 @@ export default function AdminInventoryReconciliationPage() {
                 <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-start gap-2">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    Từ khóa văn bản chỉ lọc trong <strong>{items.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} dòng). Hãy chọn gian hàng ở danh sách thả xuống, tăng số dòng lên 100 hoặc dán UUID SKU để tìm toàn sàn.
+                    Từ khóa văn bản chỉ lọc trong <strong>{visibleItems.length} dòng của trang hiện tại</strong> (tổng {Number(meta.total).toLocaleString('vi-VN')} dòng). Hãy chọn gian hàng ở danh sách thả xuống, tăng số dòng lên 100 hoặc dán UUID SKU để tìm toàn sàn.
                   </span>
                 </div>
               )}
@@ -616,7 +739,7 @@ export default function AdminInventoryReconciliationPage() {
 
             {/* Table Body */}
             <div className="overflow-x-auto">
-              {loading ? (
+              {effectiveLoading ? (
                 <div className="p-8 space-y-3 animate-pulse">
                   {[1, 2, 3].map((row) => (
                     <div key={row} className="h-12 bg-slate-100 rounded-xl" />
@@ -737,7 +860,7 @@ export default function AdminInventoryReconciliationPage() {
                           <td className="py-3.5 px-4 text-right font-semibold text-slate-900">
                             {Number(row.balance?.available_qty ?? 0).toLocaleString('vi-VN')} /{' '}
                             <span className="text-slate-500">
-                              {Number(row.balance?.reserved_qty ?? 0).toLocaleString('vi-VN')}
+                              {formatOptionalNumberVi(row.balance?.reserved_qty)}
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-right font-semibold text-slate-700">
@@ -747,7 +870,7 @@ export default function AdminInventoryReconciliationPage() {
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-right font-semibold text-blue-700">
-                            {Number(row.active_reservations ?? 0).toLocaleString('vi-VN')}
+                            {formatOptionalNumberVi(row.active_reservations)}
                           </td>
                           <td
                             className={`py-3.5 px-4 text-right font-extrabold ${
@@ -781,7 +904,7 @@ export default function AdminInventoryReconciliationPage() {
             </div>
 
             {/* Pagination */}
-            {!loading && !error && meta.total > 0 && (
+            {!effectiveLoading && !error && meta.total > 0 && (
               <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
                 <div>
                   Hiển thị <strong>{displayedItems.length}</strong> / tổng{' '}
