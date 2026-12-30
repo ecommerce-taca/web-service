@@ -9,6 +9,10 @@ import {
   INVENTORY_REASON_MAX_LENGTH,
 } from '../services/seller-inventory.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import {
+  formatOptionalNumberVi,
+  parseOptionalFiniteNumber,
+} from '../../../../../../shared/utils/format';
 
 const REASON_PRESETS = [
   'Nhập thêm hàng mới từ kho',
@@ -71,8 +75,9 @@ export default function StockAdjustModal({
   if (!isOpen || !item) return null;
 
   const currentAvailable = Number(item.available_qty ?? 0);
-  const currentReserved = Number(item.reserved_qty ?? 0);
-  const currentPhysicalTotal = currentAvailable + currentReserved;
+  const currentReserved = parseOptionalFiniteNumber(item.reserved_qty);
+  const currentManagedTotal =
+    currentReserved !== null ? currentAvailable + currentReserved : null;
   const parsedRaw = amount === '' ? NaN : Number(amount);
   const isValidInt = Number.isInteger(parsedRaw) && parsedRaw >= 0;
 
@@ -221,9 +226,9 @@ export default function StockAdjustModal({
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <div className="text-[10px] font-bold text-slate-500 uppercase">Tổng tồn vật lý</div>
+                <div className="text-[10px] font-bold text-slate-500 uppercase">Tổng đang quản lý</div>
                 <div className="text-[18px] font-extrabold text-slate-800 mt-0.5">
-                  {currentPhysicalTotal.toLocaleString('vi-VN')}
+                  {formatOptionalNumberVi(currentManagedTotal)}
                 </div>
               </div>
               <div>
@@ -235,12 +240,12 @@ export default function StockAdjustModal({
               <div>
                 <div className="text-[10px] font-bold text-slate-500 uppercase">Đang giữ đơn</div>
                 <div className="text-[18px] font-extrabold text-slate-500 mt-0.5">
-                  {currentReserved.toLocaleString('vi-VN')}
+                  {formatOptionalNumberVi(currentReserved)}
                 </div>
               </div>
             </div>
             <p className="text-[11px] text-slate-500 m-0 pt-1.5 border-t border-slate-200/70">
-              Khả dụng = Tổng tồn vật lý − Đang giữ đơn. Thao tác này chỉ điều chỉnh phần hàng khả dụng bán.
+              Tổng đang quản lý = Khả dụng + Đang giữ (không bao gồm hàng đã xuất/commit và không đại diện cho tổng tồn vật lý thực tế). Thao tác này chỉ điều chỉnh phần hàng khả dụng bán.
             </p>
           </div>
 

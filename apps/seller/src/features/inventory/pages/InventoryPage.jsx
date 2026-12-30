@@ -22,6 +22,19 @@ import StockAdjustModal from '../components/StockAdjustModal';
 import { getSellerInventory, isValidUuid } from '../services/seller-inventory.api';
 import { sellerProductApi } from '../../products/services/seller-product.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import {
+  formatOptionalNumberVi,
+  sumOptionalNumbers,
+} from '../../../../../../shared/utils/format';
+import {
+  createInventoryRefetchController,
+  DEFAULT_INVENTORY_POLL_INTERVAL_MS,
+  DEFAULT_INVENTORY_REFETCH_THROTTLE_MS,
+  isAbortLikeError,
+} from '../../../../../../shared/utils/inventory-refetch';
+
+const INVENTORY_REFETCH_THROTTLE_MS = DEFAULT_INVENTORY_REFETCH_THROTTLE_MS;
+const INVENTORY_POLL_INTERVAL_MS = DEFAULT_INVENTORY_POLL_INTERVAL_MS;
 
 const FALLBACK_PRODUCT_TITLES = {
   '01912f31-0001-7000-8000-000000000001': 'iPhone 16 Pro Max Chính Hãng VN/A',
@@ -51,6 +64,7 @@ export default function InventoryPage() {
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0, total_pages: 0 });
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
   const [statusTab, setStatusTab] = useState('ALL');
@@ -66,12 +80,76 @@ export default function InventoryPage() {
   const [authEpoch, setAuthEpoch] = useState(0);
   const copyTimerRef = useRef(null);
   const silentRefreshRef = useRef(false);
+  const refetchControllerRef = useRef(null);
+  const latestQueryRef = useRef({});
 
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  const trimmedSearch = searchKeyword.trim();
+  const serverSkuId = isValidUuid(trimmedSearch) ? trimmedSearch : '';
+
+  latestQueryRef.current = {
+    statusTab,
+    page,
+    size,
+    selectedProductId,
+    serverSkuId,
+  };
+
+  if (!refetchControllerRef.current) {
+    refetchControllerRef.current = createInventoryRefetchController({
+      throttleMs: INVENTORY_REFETCH_THROTTLE_MS,
+      pollIntervalMs: INVENTORY_POLL_INTERVAL_MS,
+      isCancelled: (err) => isCancellation(err) || isAbortLikeError(err),
+      onLoadingChange: setLoading,
+      onRefreshingChange: setIsRefreshing,
+      fetcher: async ({ signal, silent, isCurrent }) => {
+        const query = latestQueryRef.current;
+        const params = { page: query.page, size: query.size };
+        if (query.statusTab !== 'ALL') {
+          params.status = query.statusTab;
+        }
+        if (query.selectedProductId && isValidUuid(query.selectedProductId)) {
+          params.product_id = query.selectedProductId;
+        }
+        if (query.serverSkuId) {
+          params.sku_id = query.serverSkuId;
+        }
+
+        try {
+          const res = await getSellerInventory(params, { signal });
+          if (!isCurrent()) return;
+
+          setItems(Array.isArray(res?.data) ? res.data : []);
+          setMeta(
+            res?.meta || {
+              page: query.page,
+              size: query.size,
+              total: Array.isArray(res?.data) ? res.data.length : 0,
+              total_pages: 1,
+            }
+          );
+          if (silent) {
+            setError(null);
+          }
+        } catch (err) {
+          if (!isCurrent() || isCancellation(err) || isAbortLikeError(err)) {
+            return;
+          }
+          if (!silent) {
+            setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tồn kho.'));
+          }
+        }
+      },
+    });
+  }
+
   useEffect(() => {
+    const controller = refetchControllerRef.current;
+    controller?.mount();
     const handleLogout = () => {
+      controller?.reset();
       setItems([]);
       setMeta({ page: 1, size: 20, total: 0, total_pages: 0 });
       setProductDirectory(isMockMode() ? { ...FALLBACK_PRODUCT_TITLES } : {});
@@ -86,6 +164,7 @@ export default function InventoryPage() {
     window.addEventListener('auth:logout', handleLogout);
     window.addEventListener('auth:login', handleLogin);
     return () => {
+      controller?.destroy();
       window.removeEventListener('auth:logout', handleLogout);
       window.removeEventListener('auth:login', handleLogin);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -141,64 +220,25 @@ export default function InventoryPage() {
     };
   }, [authEpoch]);
 
-  const trimmedSearch = searchKeyword.trim();
-  const serverSkuId = isValidUuid(trimmedSearch) ? trimmedSearch : '';
-
-  const fetchInventory = useCallback(
-    async (signal) => {
-      const isSilent = silentRefreshRef.current;
-      silentRefreshRef.current = false;
-      try {
-        if (!isSilent) {
-          setLoading(true);
-          setError(null);
-        }
-
-        const params = { page, size };
-        if (statusTab !== 'ALL') {
-          params.status = statusTab;
-        }
-        if (selectedProductId && isValidUuid(selectedProductId)) {
-          params.product_id = selectedProductId;
-        }
-        if (serverSkuId) {
-          params.sku_id = serverSkuId;
-        }
-
-        const res = await getSellerInventory(params, { signal });
-        setItems(Array.isArray(res?.data) ? res.data : []);
-        setMeta(
-          res?.meta || {
-            page,
-            size,
-            total: Array.isArray(res?.data) ? res.data.length : 0,
-            total_pages: 1,
-          }
-        );
-      } catch (err) {
-        if (isCancellation(err) || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
-        if (!isSilent) {
-          setError(getSafeErrorMessage(err, 'Không thể tải dữ liệu tồn kho.'));
-        }
-      } finally {
-        if (!isSilent) {
-          setLoading(false);
-        }
-      }
-    },
-    [statusTab, page, size, selectedProductId, serverSkuId]
-  );
-
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = refetchControllerRef.current;
+    const isSilent = silentRefreshRef.current;
+    silentRefreshRef.current = false;
+    controller?.setDebouncePending(true);
     const timer = setTimeout(() => {
-      fetchInventory(controller.signal);
+      controller?.run({ silent: isSilent });
     }, 180);
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      controller?.setDebouncePending(false);
+      controller?.abort();
     };
-  }, [fetchInventory, refreshTick]);
+  }, [statusTab, page, size, selectedProductId, serverSkuId, refreshTick]);
+
+  useEffect(() => {
+    const controller = refetchControllerRef.current;
+    return controller?.startAutoRefresh();
+  }, []);
 
   const productOptions = useMemo(() => {
     const map = new Map();
@@ -250,7 +290,7 @@ export default function InventoryPage() {
     [items]
   );
   const pageReservedTotal = useMemo(
-    () => items.reduce((acc, i) => acc + (Number(i.reserved_qty) || 0), 0),
+    () => sumOptionalNumbers(items, (i) => i?.reserved_qty),
     [items]
   );
   const pageLowStockCount = useMemo(
@@ -268,7 +308,9 @@ export default function InventoryPage() {
           return {
             ...item,
             available_qty: nextAvailable,
-            reserved_qty: updatedData.reserved_qty,
+            ...(updatedData.reserved_qty !== undefined
+              ? { reserved_qty: updatedData.reserved_qty }
+              : {}),
             low_stock: nextAvailable <= 5,
             version: updatedData.version,
             updated_at: new Date().toISOString(),
@@ -315,7 +357,10 @@ export default function InventoryPage() {
           disabled={loading}
           className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-[13px] font-semibold flex items-center gap-2 shadow-sm transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw
+            className={`w-4 h-4 ${loading || isRefreshing ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>Làm mới</span>
         </button>
       </div>
@@ -335,8 +380,8 @@ export default function InventoryPage() {
         />
         <MetricCard
           label="Đang giữ cho đơn chờ (trang này)"
-          value={pageReservedTotal.toLocaleString('vi-VN')}
-          subtitle="Tự động cập nhật khi phát sinh đơn hàng"
+          value={formatOptionalNumberVi(pageReservedTotal)}
+          subtitle="Tự làm mới mỗi 30 giây & khi quay lại tab"
         />
         <MetricCard
           label="Cảnh báo sắp hết (trang này)"
@@ -574,7 +619,7 @@ export default function InventoryPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-semibold text-slate-600">
-                        {Number(item.reserved_qty ?? 0).toLocaleString('vi-VN')}
+                        {formatOptionalNumberVi(item.reserved_qty)}
                       </td>
 
                       <td className="py-3.5 px-4">
