@@ -1,10 +1,12 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Store, User as UserIcon, ShoppingCart, Menu, ChevronDown } from 'lucide-react';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { useCart } from '../../features/cart/hooks/useCart';
 import { getSellerRegistrationStatus } from '../../features/account/services/seller-register.api';
 import searchApi from '../../features/search/services/search.api';
+import productApi from '../../features/products/services/product.api';
+import { extractCategoryNodes, normalizeCategoryTree } from '../../features/products/utils/categoryHelpers';
 import SearchSuggestDropdown from '../../features/search/components/SearchSuggestDropdown';
 import { BrandLogo, NotificationBell } from '@taca/ui-components';
 import { useNotifications } from '../../../../../shared/utils/useNotifications';
@@ -27,10 +29,39 @@ const Header = () => {
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [isSuggestLoading, setIsSuggestLoading] = useState(false);
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState(null);
   const [sellerStatus, setSellerStatus] = useState(() => getSellerRegistrationStatus(user?.id));
   const navigate = useNavigate();
   const megaMenuRef = useRef(null);
   const searchContainerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  const loadCategories = useCallback(async () => {
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    try {
+      const res = await productApi.getCategories();
+      if (!isMountedRef.current) return;
+      const tree = normalizeCategoryTree(extractCategoryNodes(res));
+      setCategories(tree);
+      setCategoriesLoading(false);
+    } catch {
+      if (!isMountedRef.current) return;
+      setCategories([]);
+      setCategoriesError('Không thể tải danh mục sản phẩm lúc này.');
+      setCategoriesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    loadCategories();
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [loadCategories]);
 
   // Đóng MegaMenu khi click ra ngoài hoặc bấm Escape
   useEffect(() => {
@@ -434,27 +465,44 @@ const Header = () => {
               <span className="hidden md:inline">SẢN PHẨM</span>
               <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${isMegaMenuOpen ? 'rotate-180 text-taca-primary' : ''}`} />
             </button>
-            <MegaMenu isOpen={isMegaMenuOpen} onClose={() => setIsMegaMenuOpen(false)} />
+            <MegaMenu
+              isOpen={isMegaMenuOpen}
+              onClose={() => setIsMegaMenuOpen(false)}
+              categories={categories}
+              loading={categoriesLoading}
+              error={categoriesError}
+              onRetry={loadCategories}
+            />
           </div>
           
           <nav className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1">
-            {[
-              { label: 'Điện thoại', to: '/category/dien-thoai-tablet' },
-              { label: 'Laptop', to: '/category/laptop-may-vi-tinh' },
-              { label: 'Nhà sách', to: '/category/nha-sach-taca' },
-              { label: 'Gia dụng', to: '/category/dien-gia-dung' },
-              { label: 'Làm đẹp', to: '/category/lam-dep-suc-khoe' },
-              { label: 'Thời trang', to: '/category/thoi-trang' },
-              { label: 'Voucher', to: '/account/vouchers' },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                to={item.to}
-                className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
-              >
-                {item.label}
-              </Link>
-            ))}
+            {categoriesLoading ? (
+              <>
+                {[1, 2, 3, 4].map((idx) => (
+                  <span
+                    key={idx}
+                    aria-hidden="true"
+                    className="h-5 w-20 rounded-control bg-slate-100 animate-pulse shrink-0 mx-1"
+                  />
+                ))}
+              </>
+            ) : (
+              categories.map((cat) => (
+                <Link
+                  key={cat.id || cat.key}
+                  to={cat.path}
+                  className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
+                >
+                  {cat.name}
+                </Link>
+              ))
+            )}
+            <Link
+              to="/account/vouchers"
+              className="text-[12px] font-medium text-taca-text-muted px-2.5 sm:px-3.5 py-1 rounded-control hover:text-taca-primary hover:bg-taca-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-taca-primary/30 transition-colors no-underline whitespace-nowrap shrink-0"
+            >
+              Voucher
+            </Link>
           </nav>
         </div>
       </div>
