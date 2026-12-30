@@ -18,13 +18,22 @@ const TERMINAL_STATUSES = new Set([
   'PENDING_COD',
 ]);
 
+function normalizePaymentId(raw) {
+  const value = String(raw || '').trim();
+  if (/^[0-9a-fA-F]{32}$/.test(value)) {
+    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  }
+  return value;
+}
+
 export default function VnpayReturnPage() {
   const [searchParams] = useSearchParams();
-  const paymentId =
+  const paymentId = normalizePaymentId(
     searchParams.get('payment_id') ||
-    searchParams.get('paymentId') ||
-    searchParams.get('vnp_TxnRef') ||
-    '';
+      searchParams.get('paymentId') ||
+      searchParams.get('vnp_TxnRef') ||
+      ''
+  );
   const orderId = searchParams.get('order_id') || searchParams.get('orderId') || '';
   const vnpResponseCode = searchParams.get('vnp_ResponseCode') || '';
 
@@ -174,3 +183,4 @@ export default function VnpayReturnPage() {
     </div>
   );
 }
+
