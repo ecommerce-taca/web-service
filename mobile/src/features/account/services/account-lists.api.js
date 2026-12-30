@@ -70,17 +70,23 @@ const writeStoredReviews = async (list) => {
   return scoped;
 };
 
+export const MAX_FOLLOWING_PAGES = 10;
+export const MAX_FOLLOWING_ITEMS = MAX_FOLLOWING_PAGES * 100;
+
 export const accountListsApi = {
   /**
-   * Lấy danh sách sản phẩm yêu thích đầy đủ thông tin (batch hydrate qua GET /products?product_ids=...)
+   * Lấy danh sách sản phẩm yêu thích kèm metadata phân trang (tối đa 1.000 mục).
    */
-  getWishlistProducts: async () => {
-    const favoriteIds = await favoritesApi.getFavoriteIds();
-    if (!favoriteIds.length) return [];
+  getWishlistProductsWithMeta: async () => {
+    const favResult = await favoritesApi.getFavoriteIdsWithMeta();
+    const favoriteIds = favResult.ids || [];
+    if (!favoriteIds.length) {
+      return { items: [], truncated: false, total: 0 };
+    }
 
     if (isMockMode()) {
       const idSet = new Set(favoriteIds.map(String));
-      return MOCK_PRODUCTS.filter((p) => idSet.has(String(p.id))).map((p) => ({
+      const items = MOCK_PRODUCTS.filter((p) => idSet.has(String(p.id))).map((p) => ({
         id: String(p.id),
         name: p.name,
         price: p.price,
@@ -92,6 +98,7 @@ export const accountListsApi = {
         shopName: p.shop_name,
         tag: p.tag,
       }));
+      return { items, truncated: false, total: items.length };
     }
 
     const allItems = [];
@@ -111,27 +118,42 @@ export const accountListsApi = {
           : [];
       allItems.push(...items);
     }
-    return allItems.map(normalizeCatalogCard);
+    const truncated = Boolean(favResult.truncated || favoriteIds.length > 1000);
+    return {
+      items: allItems.map(normalizeCatalogCard),
+      truncated,
+      total: Number(favResult.total || favoriteIds.length),
+    };
   },
 
   /**
-   * Lấy danh sách Shop đang theo dõi: GET /users/me/following
+   * Lấy danh sách sản phẩm yêu thích đầy đủ thông tin (batch hydrate qua GET /products?product_ids=...)
    */
-  getFollowingShops: async () => {
+  getWishlistProducts: async () => {
+    const result = await accountListsApi.getWishlistProductsWithMeta();
+    return result.items;
+  },
+
+  /**
+   * Lấy danh sách Shop đang theo dõi kèm metadata phân trang (tối đa 1.000 mục).
+   */
+  getFollowingShopsWithMeta: async () => {
     if (isMockMode()) {
       await mockDelay(180);
       const ids = await followingShopStorage.getIds();
-      return ids
+      const items = ids
         .map((id) => MOCK_SHOPS[id])
         .filter(Boolean)
         .map((s) => ({ ...s, is_following: true }));
+      return { items, truncated: false, total: items.length };
     }
 
     const allEntries = [];
     const seenShopIds = new Set();
     let page = 1;
     let totalPages = 1;
-    const MAX_FOLLOWING_PAGES = 10;
+    let total = 0;
+    let truncated = false;
 
     do {
       const response = await apiClient.get('/users/me/following', {
@@ -151,16 +173,27 @@ export const accountListsApi = {
         if (key) seenShopIds.add(key);
         allEntries.push(entry);
       }
-      const reportedPages = Number(response?.meta?.total_pages ?? 1);
-      totalPages =
-        Number.isFinite(reportedPages) && reportedPages > 0
-          ? Math.min(reportedPages, MAX_FOLLOWING_PAGES)
-          : 1;
+      const reportedTotal = Number(response?.meta?.total ?? 0);
+      if (Number.isFinite(reportedTotal) && reportedTotal > total) {
+        total = reportedTotal;
+      }
+      const reportedPages = Number(response?.meta?.total_pages ?? 0);
+      const hasValidPages = Number.isFinite(reportedPages) && reportedPages > 0;
+      totalPages = hasValidPages
+        ? Math.min(reportedPages, MAX_FOLLOWING_PAGES)
+        : 1;
+      if (hasValidPages && reportedPages > MAX_FOLLOWING_PAGES) {
+        truncated = true;
+      }
       if (list.length < 100) break;
       page += 1;
     } while (page <= totalPages);
 
-    return allEntries.map((entry) => ({
+    if (total > allEntries.length && page > MAX_FOLLOWING_PAGES) {
+      truncated = true;
+    }
+
+    const items = allEntries.map((entry) => ({
       ...normalizePublicShop(
         {
           ...entry,
@@ -173,6 +206,20 @@ export const accountListsApi = {
       logo_url: entry.logo_url || '',
       followed_at: entry.followed_at || '',
     }));
+
+    return {
+      items,
+      truncated,
+      total: total || items.length,
+    };
+  },
+
+  /**
+   * Lấy danh sách Shop đang theo dõi: GET /users/me/following
+   */
+  getFollowingShops: async () => {
+    const result = await accountListsApi.getFollowingShopsWithMeta();
+    return result.items;
   },
 
   /**

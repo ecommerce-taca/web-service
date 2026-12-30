@@ -30,19 +30,23 @@ const extractPagedItems = (payload) =>
         ? payload.items
         : [];
 
-const MAX_FAVORITES_PAGES = 10;
+export const MAX_FAVORITES_PAGES = 10;
+export const MAX_FAVORITES_ITEMS = MAX_FAVORITES_PAGES * 100;
 
 export const favoritesApi = {
-  getFavoriteIds: async () => {
+  getFavoriteIdsWithMeta: async () => {
     if (isMockMode()) {
       await mockDelay(120);
-      return readMockFavoriteIds();
+      const ids = await readMockFavoriteIds();
+      return { ids, truncated: false, total: ids.length };
     }
 
     const ids = [];
     const seen = new Set();
     let page = 1;
     let totalPages = 1;
+    let total = 0;
+    let truncated = false;
 
     do {
       const response = await apiClient.get('/users/me/favorites', {
@@ -56,16 +60,32 @@ export const favoritesApi = {
           ids.push(id);
         }
       }
-      const reportedPages = Number(response?.meta?.total_pages ?? 1);
-      totalPages =
-        Number.isFinite(reportedPages) && reportedPages > 0
-          ? Math.min(reportedPages, MAX_FAVORITES_PAGES)
-          : 1;
+      const reportedTotal = Number(response?.meta?.total ?? 0);
+      if (Number.isFinite(reportedTotal) && reportedTotal > total) {
+        total = reportedTotal;
+      }
+      const reportedPages = Number(response?.meta?.total_pages ?? 0);
+      const hasValidPages = Number.isFinite(reportedPages) && reportedPages > 0;
+      totalPages = hasValidPages
+        ? Math.min(reportedPages, MAX_FAVORITES_PAGES)
+        : 1;
+      if (hasValidPages && reportedPages > MAX_FAVORITES_PAGES) {
+        truncated = true;
+      }
       if (items.length < 100) break;
       page += 1;
     } while (page <= totalPages);
 
-    return ids;
+    if (total > ids.length && page > MAX_FAVORITES_PAGES) {
+      truncated = true;
+    }
+
+    return { ids, truncated, total: total || ids.length };
+  },
+
+  getFavoriteIds: async () => {
+    const result = await favoritesApi.getFavoriteIdsWithMeta();
+    return result.ids;
   },
 
   addFavorite: async (productId) => {

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -38,7 +39,7 @@ export default function FollowingShopsScreen() {
   const userScopeKey = getUserScopeKey(user);
 
   const {
-    data: shops = [],
+    data: followingData,
     isLoading,
     isRefetching,
     isError,
@@ -46,9 +47,13 @@ export default function FollowingShopsScreen() {
     refetch,
   } = useQuery({
     queryKey: ['account', 'following-shops', userScopeKey],
-    queryFn: () => accountListsApi.getFollowingShops(),
+    queryFn: () => accountListsApi.getFollowingShopsWithMeta(),
     enabled: isAuthenticated,
   });
+
+  const shops = followingData?.items || [];
+  const isTruncated = Boolean(followingData?.truncated);
+  const totalFollowing = Number(followingData?.total || 0);
 
   const unfollowMutation = useMutation({
     mutationFn: (shopId) => catalogApi.unfollowShop(shopId),
@@ -135,6 +140,18 @@ export default function FollowingShopsScreen() {
           data={shops}
           keyExtractor={(shop) => String(shop.id)}
           contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+          ListHeaderComponent={
+            isTruncated ? (
+              <View className="flex-row items-start gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
+                <AlertCircle size={16} color="#D97706" />
+                <Text className="flex-1 text-xs leading-5 text-amber-900">
+                  {totalFollowing > 1000
+                    ? `Đang hiển thị 1.000 / ${totalFollowing.toLocaleString('vi-VN')} gian hàng đang theo dõi đầu tiên (đạt giới hạn tải hiện tại). Danh sách có thể chưa đầy đủ.`
+                    : 'Đang hiển thị tối đa 1.000 gian hàng đang theo dõi đầu tiên. Danh sách có thể chưa đầy đủ.'}
+                </Text>
+              </View>
+            ) : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}

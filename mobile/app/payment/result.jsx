@@ -65,7 +65,9 @@ export default function PaymentResultScreen() {
     ? String(params.status).toUpperCase()
     : shouldVerifyPaymentOnMount
       ? 'LOADING'
-      : 'PENDING';
+      : checkoutGroupId
+        ? 'PENDING'
+        : 'UNVERIFIABLE';
   const method = String(
     params.method || (hasVnpayReturnParams ? 'VNPAY' : 'COD')
   ).toUpperCase();
@@ -292,6 +294,7 @@ export default function PaymentResultScreen() {
   const normalizedStatus = String(effectiveStatus || '').toUpperCase();
   const isLoading = normalizedStatus === 'LOADING';
   const isError = normalizedStatus === 'ERROR';
+  const isUnverifiable = normalizedStatus === 'UNVERIFIABLE';
   const isSuccess =
     normalizedStatus === 'SUCCESS' ||
     normalizedStatus === 'PAID' ||
@@ -325,6 +328,17 @@ export default function PaymentResultScreen() {
           badge: 'Chưa xác minh',
           badgeVariant: 'warning',
         }
+      : isUnverifiable
+        ? {
+            Icon: AlertCircle,
+            iconColor: '#D97706',
+            bg: 'bg-amber-50',
+            title: 'Không thể xác minh thanh toán',
+            subtitle:
+              'Không tìm thấy mã giao dịch thanh toán để đối chiếu với máy chủ. Vui lòng mở mục Đơn hàng của tôi để kiểm tra trạng thái mới nhất.',
+            badge: 'Không thể xác minh',
+            badgeVariant: 'warning',
+          }
       : isSuccess
     ? {
         Icon: CheckCircle2,

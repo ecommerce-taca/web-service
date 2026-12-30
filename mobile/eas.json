@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://taca.thanhtanengineer.id.vn/api/v1",
+        "EXPO_PUBLIC_API_URL": "https://taca-api.thanhtanengineer.id.vn/api/v1",
         "EXPO_PUBLIC_USE_MOCK": "false"
       }
     },
@@ -27,7 +27,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://taca.thanhtanengineer.id.vn/api/v1",
+        "EXPO_PUBLIC_API_URL": "https://taca-api.thanhtanengineer.id.vn/api/v1",
         "EXPO_PUBLIC_USE_MOCK": "false"
       }
     }

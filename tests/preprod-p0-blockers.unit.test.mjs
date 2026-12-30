@@ -261,6 +261,56 @@ describe('Pre-Production P0 Blocker Fixes', () => {
       path.resolve(process.cwd(), 'mobile/app/payment/result.jsx'),
       'utf8'
     );
-    assert.match(mobileResultSrc, /params\.status\s*\|\|\s*'PENDING'/);
+    // Explicit status is honored, deep-link with paymentId verifies via BE starting at LOADING,
+    // and missing both status/paymentId (without checkoutGroupId) resolves to UNVERIFIABLE (never PENDING/SUCCESS).
+    assert.match(mobileResultSrc, /const hasExplicitStatus =[\s\S]*?typeof params\.status === 'string'/);
+    assert.match(mobileResultSrc, /const shouldVerifyPaymentOnMount = Boolean\(paymentIdParam\) && !hasExplicitStatus;/);
+    assert.match(mobileResultSrc, /shouldVerifyPaymentOnMount[\s\S]*?\?\s*'LOADING'[\s\S]*?:\s*checkoutGroupId[\s\S]*?\?\s*'PENDING'[\s\S]*?:\s*'UNVERIFIABLE'/);
+    assert.match(mobileResultSrc, /orderApi\.getPaymentStatus\(paymentIdParam,/);
+    assert.doesNotMatch(mobileResultSrc, /vnp_ResponseCode\s*===\s*'00'/);
+    assert.match(mobileResultSrc, /const isUnverifiable = normalizedStatus === 'UNVERIFIABLE'/);
+
+    assert.equal(
+      fs.existsSync(path.resolve(process.cwd(), 'mobile/app/payment/vnpay/return.jsx')),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.resolve(process.cwd(), 'mobile/app/payment/vnpay-return.jsx')),
+      true
+    );
+  });
+
+  it('Mobile favorites & following expose truncation metadata and render 1,000-item notices', () => {
+    const favoritesApiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/src/features/products/services/favorites.api.js'),
+      'utf8'
+    );
+    assert.match(favoritesApiSrc, /export const MAX_FAVORITES_PAGES = 10;/);
+    assert.match(favoritesApiSrc, /getFavoriteIdsWithMeta:\s*async/);
+    assert.match(favoritesApiSrc, /reportedPages > MAX_FAVORITES_PAGES[\s\S]*?truncated = true/);
+
+    const accountListsApiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/src/features/account/services/account-lists.api.js'),
+      'utf8'
+    );
+    assert.match(accountListsApiSrc, /export const MAX_FOLLOWING_PAGES = 10;/);
+    assert.match(accountListsApiSrc, /getWishlistProductsWithMeta:\s*async/);
+    assert.match(accountListsApiSrc, /getFollowingShopsWithMeta:\s*async/);
+    assert.match(accountListsApiSrc, /favResult\.truncated \|\| favoriteIds\.length > 1000/);
+    assert.match(accountListsApiSrc, /reportedPages > MAX_FOLLOWING_PAGES[\s\S]*?truncated = true/);
+
+    const wishlistSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/app/account/wishlist.jsx'),
+      'utf8'
+    );
+    assert.match(wishlistSrc, /getWishlistProductsWithMeta\(\)/);
+    assert.match(wishlistSrc, /Danh sách có thể chưa đầy đủ\./);
+
+    const followingSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'mobile/app/account/following.jsx'),
+      'utf8'
+    );
+    assert.match(followingSrc, /getFollowingShopsWithMeta\(\)/);
+    assert.match(followingSrc, /Danh sách có thể chưa đầy đủ\./);
   });
 });

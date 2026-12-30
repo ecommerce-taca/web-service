@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, Heart } from 'lucide-react-native';
+import { AlertCircle, ChevronLeft, Heart } from 'lucide-react-native';
 import { ProductCard } from '../../src/components/ProductCard';
 import { EmptyState, ErrorState, LoadingState } from '../../src/components/ui';
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
@@ -24,7 +24,7 @@ export default function WishlistScreen() {
   const { isLiked, toggleWishlist } = useWishlist();
 
   const {
-    data: products = [],
+    data: wishlistData,
     isLoading,
     isRefetching,
     isError,
@@ -32,9 +32,13 @@ export default function WishlistScreen() {
     refetch,
   } = useQuery({
     queryKey: ['account', 'wishlist-products', userScopeKey],
-    queryFn: () => accountListsApi.getWishlistProducts(),
+    queryFn: () => accountListsApi.getWishlistProductsWithMeta(),
     enabled: isAuthenticated,
   });
+
+  const products = wishlistData?.items || [];
+  const isTruncated = Boolean(wishlistData?.truncated);
+  const totalFavorites = Number(wishlistData?.total || 0);
 
   const handleToggle = (product) => {
     toggleWishlist(product);
@@ -111,6 +115,18 @@ export default function WishlistScreen() {
           keyExtractor={(product) => String(product.id)}
           contentContainerStyle={{ padding: 14, paddingBottom: 32 }}
           columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
+          ListHeaderComponent={
+            isTruncated ? (
+              <View className="mb-3 flex-row items-start gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
+                <AlertCircle size={16} color="#D97706" />
+                <Text className="flex-1 text-xs leading-5 text-amber-900">
+                  {totalFavorites > 1000
+                    ? `Đang hiển thị 1.000 / ${totalFavorites.toLocaleString('vi-VN')} sản phẩm yêu thích đầu tiên (đạt giới hạn tải hiện tại). Danh sách có thể chưa đầy đủ.`
+                    : 'Đang hiển thị tối đa 1.000 sản phẩm yêu thích đầu tiên. Danh sách có thể chưa đầy đủ.'}
+                </Text>
+              </View>
+            ) : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
