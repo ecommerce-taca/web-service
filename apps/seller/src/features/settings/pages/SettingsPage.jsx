@@ -12,7 +12,11 @@ import {
   getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import {
+  formatPhoneDisplay,
+  isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
+} from '../../../../../../shared/utils/phone';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 import SettingsSidebarNav from '../components/SettingsSidebarNav';
@@ -230,7 +234,7 @@ export default function SettingsPage() {
       return;
     }
     if (!warehousePhone.trim() || !isValidVietnamesePhone(warehousePhone)) {
-      setErrorMessage('Số điện thoại liên hệ kho không hợp lệ (VD: 0901234567).');
+      setErrorMessage(VN_PHONE_ERROR_MESSAGE);
       return;
     }
     if (!warehouseProvince || !warehouseWard || warehouseAddressLine1.trim().length < 4) {

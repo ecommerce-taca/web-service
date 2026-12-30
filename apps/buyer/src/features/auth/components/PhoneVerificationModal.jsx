@@ -2,7 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Modal, Input, Button } from '@taca/ui-components';
 import { authApi } from '../services/auth.api';
 import { getAuthErrorMessage } from '../utils/authError';
-import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import {
+  formatPhoneDisplay,
+  toBackendPhone,
+  isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
+} from '../../../../../../shared/utils/phone';
 
 const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess }) => {
   const [otp, setOtp] = useState('');
@@ -32,7 +37,7 @@ const PhoneVerificationModal = ({ isOpen, onClose, phone, onVerificationSuccess 
       const cleanPhone = (phone || '').replace(/\s+/g, '');
       if (!isValidVietnamesePhone(cleanPhone)) {
         if (currentRequest === requestRef.current) {
-          setError('Số điện thoại không hợp lệ (Ví dụ: 0912345678).');
+          setError(VN_PHONE_ERROR_MESSAGE);
           setIsResending(false);
         }
         return;

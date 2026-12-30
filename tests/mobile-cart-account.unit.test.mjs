@@ -262,7 +262,7 @@ describe('Mobile Phase 4B — Account, Address, Review & Notification Contract T
           province_code: '79',
           ward_code: '27187',
         }),
-      /Số điện thoại Việt Nam không hợp lệ/
+      /Số điện thoại phải có 10 chữ số và bắt đầu bằng 03, 05, 07, 08 hoặc 09\./
     );
   });
 

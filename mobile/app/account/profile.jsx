@@ -26,6 +26,7 @@ import {
 import {
   formatPhoneDisplay,
   isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
 } from '../../../shared/utils/phone';
 import {
   Badge,
@@ -174,7 +175,7 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
     if (trimmedPhone && !isValidVietnamesePhone(trimmedPhone)) {
       setFeedback({
         type: 'error',
-        text: 'Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).',
+        text: VN_PHONE_ERROR_MESSAGE,
       });
       return;
     }
@@ -224,7 +225,7 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
     if (!isValidVietnamesePhone(phone.trim())) {
       setFeedback({
         type: 'error',
-        text: 'Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).',
+        text: VN_PHONE_ERROR_MESSAGE,
       });
       return;
     }

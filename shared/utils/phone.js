@@ -40,8 +40,15 @@ export const toBackendPhone = (phone) => {
 };
 
 /**
+ * Thông báo lỗi chuẩn khớp quy tắc Backend IdentityNormalizer (^\\+84(?:3|5|7|8|9)\\d{8}$)
+ */
+export const VN_PHONE_ERROR_MESSAGE =
+  'Số điện thoại phải có 10 chữ số và bắt đầu bằng 03, 05, 07, 08 hoặc 09.';
+
+/**
  * Kiểm tra số điện thoại Việt Nam hợp lệ (hỗ trợ cả 0, 84, +84)
- * @param {string} phone 
+ * Khớp quy tắc Backend IdentityNormalizer: đầu số 03, 05, 07, 08, 09 (10 chữ số) hoặc +84/84 tương ứng.
+ * @param {string} phone
  * @returns {boolean}
  */
 export const isValidVietnamesePhone = (phone) => {

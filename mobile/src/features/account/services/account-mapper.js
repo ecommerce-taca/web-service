@@ -6,6 +6,7 @@
 import {
   isValidVietnamesePhone,
   toBackendPhone,
+  VN_PHONE_ERROR_MESSAGE,
 } from '../../../../../shared/utils/phone';
 
 export const REVIEW_EDIT_WINDOW_DAYS = 30;
@@ -44,7 +45,7 @@ export const buildAddressPayload = (input = {}) => {
   if (!recipient) throw new Error('Vui lòng nhập tên người nhận.');
   if (!rawPhone) throw new Error('Vui lòng nhập số điện thoại nhận hàng.');
   if (!isValidVietnamesePhone(rawPhone)) {
-    throw new Error('Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).');
+    throw new Error(VN_PHONE_ERROR_MESSAGE);
   }
   if (!line1) throw new Error('Vui lòng nhập địa chỉ chi tiết (số nhà, tên đường).');
   if (!provinceCode) throw new Error('Vui lòng chọn Tỉnh / Thành phố.');

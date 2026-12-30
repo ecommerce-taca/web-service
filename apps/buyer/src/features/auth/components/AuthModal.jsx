@@ -5,6 +5,7 @@ import { authApi } from '../services/auth.api';
 import { useAuth } from '../hooks/useAuth';
 import { getAuthErrorMessage } from '../utils/authError';
 import { executeGoogleLogin } from '../utils/googleLogin';
+import { isValidVietnamesePhone, VN_PHONE_ERROR_MESSAGE } from '../../../../../../shared/utils/phone';
 import {
   createEmailVerificationState,
   createEmailVerifiedSignInState,
@@ -294,8 +295,7 @@ const AuthModal = () => {
       return null;
     }
     const compactPhone = trimmedId.replace(/\s+/g, '');
-    const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!isValidVietnamesePhone(compactPhone)) return VN_PHONE_ERROR_MESSAGE;
     return null;
   };
 
@@ -309,8 +309,7 @@ const AuthModal = () => {
   const validatePhoneOnly = (phone) => {
     const compactPhone = phone.trim().replace(/\s+/g, '');
     if (!compactPhone) return null; // Không bắt buộc
-    const phoneRegex = /^(0|84|\+84)[35789][0-9]{8}$/;
-    if (!phoneRegex.test(compactPhone)) return 'Số điện thoại không hợp lệ (VD: 0912345678).';
+    if (!isValidVietnamesePhone(compactPhone)) return VN_PHONE_ERROR_MESSAGE;
     return null;
   };
 

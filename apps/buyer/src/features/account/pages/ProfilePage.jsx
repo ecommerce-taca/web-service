@@ -10,7 +10,12 @@ import { addressApi } from '../services/address.api';
 import { getAuthErrorMessage } from '../../auth/utils/authError';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { formatPhoneDisplay, toBackendPhone, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import {
+  formatPhoneDisplay,
+  toBackendPhone,
+  isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
+} from '../../../../../../shared/utils/phone';
 import PropTypes from 'prop-types';
 
 const AddressFormModal = lazy(() => import('../components/AddressFormModal'));
@@ -425,7 +430,7 @@ const ProfilePage = () => {
       if (finalPhone) {
         const cleanPhone = finalPhone.replace(/\s+/g, '');
         if (!isValidVietnamesePhone(cleanPhone)) {
-          setError('Số điện thoại không hợp lệ. Vui lòng nhập số điện thoại Việt Nam (10 số, ví dụ: 0901234567).');
+          setError(VN_PHONE_ERROR_MESSAGE);
           setLoading(false);
           return;
         }

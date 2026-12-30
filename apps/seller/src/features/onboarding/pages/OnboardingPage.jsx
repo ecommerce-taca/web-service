@@ -17,7 +17,11 @@ import {
   getShopProfile,
   getAvailableBankCatalog,
 } from '../../../services/seller-shop.api';
-import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../../../../shared/utils/phone';
+import {
+  formatPhoneDisplay,
+  isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
+} from '../../../../../../shared/utils/phone';
 import {
   isProfileUnchanged,
   isValidTaxCode,
@@ -459,7 +463,7 @@ export default function OnboardingPage() {
       return;
     }
     if (!warehouseForm.contact_phone || !isValidVietnamesePhone(warehouseForm.contact_phone)) {
-      setErrorMessage('Số điện thoại liên hệ kho không hợp lệ. Vui lòng nhập 10 chữ số (VD: 0901234567 hoặc +84...).');
+      setErrorMessage(VN_PHONE_ERROR_MESSAGE);
       return;
     }
     if (!warehouseForm.province) {

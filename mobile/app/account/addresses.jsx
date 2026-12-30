@@ -37,7 +37,11 @@ import {
   Input,
   LoadingState,
 } from '../../src/components/ui';
-import { formatPhoneDisplay, isValidVietnamesePhone } from '../../../shared/utils/phone';
+import {
+  formatPhoneDisplay,
+  isValidVietnamesePhone,
+  VN_PHONE_ERROR_MESSAGE,
+} from '../../../shared/utils/phone';
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
@@ -194,7 +198,7 @@ export default function AddressesScreen() {
       return;
     }
     if (!isValidVietnamesePhone(form.phone.trim())) {
-      setFormError('Số điện thoại Việt Nam không hợp lệ (ví dụ: 0909 123 456).');
+      setFormError(VN_PHONE_ERROR_MESSAGE);
       return;
     }
     if (!form.province_code) {
