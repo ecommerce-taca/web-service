@@ -57,6 +57,17 @@ export function useOrderDetail({ id, toast }) {
       );
       toast.success('Đã hủy đơn hàng thành công.');
       setIsCancelModalOpen(false);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('taca:inventory-changed', {
+              detail: { action: 'ORDER_CANCELLED', orderId: order.order_id || order.id },
+            })
+          );
+        } catch {
+          // Ignore environments without CustomEvent
+        }
+      }
       fetchOrderDetail();
     } catch (err) {
       if (!isCancellation(err)) {
