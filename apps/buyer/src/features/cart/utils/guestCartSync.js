@@ -726,7 +726,7 @@ export const createCartSessionCoordinator = ({
           interruptedOwner = null;
           interruptedEpoch = null;
         }
-        return pendingSyncPromise;
+        return null;
       }
       if (wasInterrupted || needsRetry) {
         clearRetryFlags();
