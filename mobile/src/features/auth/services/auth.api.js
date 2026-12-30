@@ -209,6 +209,24 @@ export const authApi = {
       await mockDelay(400);
       return { accepted: true, email };
     }
+    const storedAccessToken = pendingVerificationAccessToken
+      ? null
+      : await tokenStorage.getAccessToken();
+    if (!pendingVerificationAccessToken && !storedAccessToken) {
+      const err = new Error(
+        'Phiên xác minh tạm đã hết hạn. Vui lòng đăng nhập lại để gửi lại email xác minh.'
+      );
+      err.response = {
+        status: 401,
+        data: {
+          error: {
+            code: 'AUTH_SESSION_EXPIRED',
+            message: err.message,
+          },
+        },
+      };
+      throw err;
+    }
     const config = pendingVerificationAccessToken
       ? {
           _preserveAuthHeader: true,

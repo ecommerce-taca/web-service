@@ -430,9 +430,11 @@ export default function ProductDetailScreen() {
                         {spec.name || spec.key}
                       </Text>
                       <Text className="flex-1 text-right text-xs font-semibold text-taca-text-main">
-                        {Array.isArray(spec.options)
-                          ? spec.options.join(', ')
-                          : String(spec.value || '')}
+                        {Array.isArray(spec.values) && spec.values.length > 0
+                          ? spec.values.join(', ')
+                          : Array.isArray(spec.options)
+                            ? spec.options.join(', ')
+                            : String(spec.value || '')}
                       </Text>
                     </View>
                   ))}

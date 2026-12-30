@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -18,23 +18,69 @@ import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatPriceVnd } from '../../src/lib/format';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_PAYMENT_POLL_ATTEMPTS = 5;
+const PAYMENT_POLL_INTERVAL_MS = 3000;
+const TERMINAL_PAYMENT_STATUSES = new Set([
+  'SUCCESS',
+  'PAID',
+  'CAPTURED',
+  'SUCCEEDED',
+  'FAILED',
+  'EXPIRED',
+  'CANCELLED',
+  'REFUNDED',
+  'PARTIALLY_REFUNDED',
+  'PENDING_COD',
+]);
+
+const normalizePaymentId = (raw) => {
+  const value = String(raw || '').trim();
+  if (/^[0-9a-fA-F]{32}$/.test(value)) {
+    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  }
+  return value;
+};
 
 export default function PaymentResultScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
 
-  const status = String(params.status || 'PENDING').toUpperCase();
-  const method = String(params.method || 'COD').toUpperCase();
-  const orderId = typeof params.orderId === 'string' ? params.orderId : '';
+  const paymentIdParam = normalizePaymentId(
+    (typeof params.payment_id === 'string' && params.payment_id) ||
+      (typeof params.paymentId === 'string' && params.paymentId) ||
+      (typeof params.vnp_TxnRef === 'string' && params.vnp_TxnRef) ||
+      ''
+  );
+  const hasVnpayReturnParams = Boolean(
+    paymentIdParam ||
+      (typeof params.vnp_ResponseCode === 'string' && params.vnp_ResponseCode) ||
+      (typeof params.vnp_TxnRef === 'string' && params.vnp_TxnRef)
+  );
+  const hasExplicitStatus =
+    typeof params.status === 'string' && params.status.trim().length > 0;
+  const shouldVerifyPaymentOnMount = Boolean(paymentIdParam) && !hasExplicitStatus;
+
+  const status = hasExplicitStatus
+    ? String(params.status).toUpperCase()
+    : shouldVerifyPaymentOnMount
+      ? 'LOADING'
+      : 'PENDING';
+  const method = String(
+    params.method || (hasVnpayReturnParams ? 'VNPAY' : 'COD')
+  ).toUpperCase();
+  const initialOrderId =
+    (typeof params.orderId === 'string' && params.orderId) ||
+    (typeof params.order_id === 'string' && params.order_id) ||
+    '';
   const rawOrderNumber =
     typeof params.orderNumber === 'string' && params.orderNumber.trim()
       ? params.orderNumber.trim()
       : '';
-  const orderNumber =
+  const initialOrderNumber =
     rawOrderNumber && !UUID_REGEX.test(rawOrderNumber) ? rawOrderNumber : '';
-  const amount = Number(params.amount || 0);
-  const providerRef = typeof params.ref === 'string' ? params.ref : '';
+  const initialAmount = Number(params.amount || 0);
+  const initialProviderRef = typeof params.ref === 'string' ? params.ref : '';
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
   const checkoutGroupId =
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
@@ -43,7 +89,14 @@ export default function PaymentResultScreen() {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [resolvedStatusOverride, setResolvedStatusOverride] = useState(null);
+  const [resolvedPaymentDetails, setResolvedPaymentDetails] = useState(null);
+  const [verifyRetryToken, setVerifyRetryToken] = useState(0);
   const isMountedRef = useRef(true);
+
+  const orderId = resolvedPaymentDetails?.orderId || initialOrderId;
+  const orderNumber = resolvedPaymentDetails?.orderNumber || initialOrderNumber;
+  const amount = resolvedPaymentDetails?.amount || initialAmount;
+  const providerRef = resolvedPaymentDetails?.providerRef || initialProviderRef;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -51,6 +104,68 @@ export default function PaymentResultScreen() {
       isMountedRef.current = false;
     };
   }, []);
+
+  // Khi quay về từ deep-link VNPAY (/payment/vnpay/return hoặc /payment/vnpay-return),
+  // luôn xác minh trực tiếp qua GET /payments/{paymentId}, KHÔNG tin query param vnp_ResponseCode.
+  useEffect(() => {
+    if (!shouldVerifyPaymentOnMount || !paymentIdParam) return undefined;
+
+    let cancelled = false;
+    let timerId = null;
+    let attempts = 0;
+    const controller = new AbortController();
+
+    const verifyPaymentStatus = async () => {
+      if (isMountedRef.current && !cancelled) {
+        setCheckingStatus(true);
+        if (attempts === 0) setStatusNotice('');
+      }
+      try {
+        const verified = await orderApi.getPaymentStatus(paymentIdParam, {
+          signal: controller.signal,
+        });
+        if (cancelled || !isMountedRef.current || controller.signal.aborted) return;
+        const nextStatus = String(verified?.status || '').toUpperCase() || 'PENDING';
+        const rawNum = String(verified?.orderNumber || '').trim();
+        setResolvedPaymentDetails({
+          orderId: verified?.orderId || '',
+          orderNumber: rawNum && !UUID_REGEX.test(rawNum) ? rawNum : '',
+          amount: Number(verified?.amount || 0),
+          providerRef: verified?.providerRefMasked || '',
+        });
+        setResolvedStatusOverride(nextStatus);
+        setStatusNotice('');
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+
+        if (!TERMINAL_PAYMENT_STATUSES.has(nextStatus) && attempts < MAX_PAYMENT_POLL_ATTEMPTS) {
+          attempts += 1;
+          timerId = setTimeout(verifyPaymentStatus, PAYMENT_POLL_INTERVAL_MS);
+        }
+      } catch (err) {
+        if (cancelled || !isMountedRef.current || controller.signal.aborted) return;
+        setResolvedStatusOverride('ERROR');
+        setStatusNotice(
+          getSafeErrorMessage(
+            err,
+            'Không thể xác minh trạng thái thanh toán từ máy chủ lúc này. Vui lòng thử lại hoặc kiểm tra trong mục Đơn hàng của tôi.'
+          )
+        );
+      } finally {
+        if (isMountedRef.current && !cancelled) {
+          setCheckingStatus(false);
+        }
+      }
+    };
+
+    verifyPaymentStatus();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [shouldVerifyPaymentOnMount, paymentIdParam, verifyRetryToken, queryClient]);
 
   const effectiveStatus = resolvedStatusOverride || status;
 
@@ -175,6 +290,8 @@ export default function PaymentResultScreen() {
   }, [effectiveStatus, reason, checkoutGroupId]);
 
   const normalizedStatus = String(effectiveStatus || '').toUpperCase();
+  const isLoading = normalizedStatus === 'LOADING';
+  const isError = normalizedStatus === 'ERROR';
   const isSuccess =
     normalizedStatus === 'SUCCESS' ||
     normalizedStatus === 'PAID' ||
@@ -186,7 +303,29 @@ export default function PaymentResultScreen() {
     normalizedStatus === 'REFUNDED' || normalizedStatus === 'PARTIALLY_REFUNDED';
   const isCancelled = normalizedStatus === 'CANCELLED';
 
-  const config = isSuccess
+  const config = isLoading
+    ? {
+        Icon: RefreshCw,
+        iconColor: '#0068A0',
+        bg: 'bg-sky-50',
+        title: 'Đang xác nhận thanh toán VNPAY',
+        subtitle:
+          'Hệ thống đang đối chiếu kết quả giao dịch trực tiếp với máy chủ. Vui lòng chờ trong giây lát.',
+        badge: 'Đang xác minh',
+        badgeVariant: 'info',
+      }
+    : isError
+      ? {
+          Icon: AlertCircle,
+          iconColor: '#D97706',
+          bg: 'bg-amber-50',
+          title: 'Chưa thể xác minh thanh toán',
+          subtitle:
+            'Kết nối tới máy chủ tạm gián đoạn. Vui lòng bấm kiểm tra lại hoặc mở Đơn hàng của tôi để xem trạng thái mới nhất.',
+          badge: 'Chưa xác minh',
+          badgeVariant: 'warning',
+        }
+      : isSuccess
     ? {
         Icon: CheckCircle2,
         iconColor: '#10A048',
@@ -280,7 +419,11 @@ export default function PaymentResultScreen() {
       >
         <View className="flex-1 items-center justify-center">
         <View className={`h-20 w-20 items-center justify-center rounded-full ${config.bg}`}>
-          <IconComp size={42} color={config.iconColor} />
+          {isLoading ? (
+            <ActivityIndicator size="large" color={config.iconColor} />
+          ) : (
+            <IconComp size={42} color={config.iconColor} />
+          )}
         </View>
 
         <View className="mt-4">
@@ -333,6 +476,15 @@ export default function PaymentResultScreen() {
           <Text className="text-center text-xs leading-5 text-amber-800">
             {statusNotice}
           </Text>
+        ) : null}
+        {shouldVerifyPaymentOnMount && paymentIdParam && (isPending || isError) ? (
+          <Button
+            title="Kiểm tra lại trạng thái thanh toán"
+            variant="secondary"
+            loading={checkingStatus}
+            icon={<RefreshCw size={15} color="#0068A0" />}
+            onPress={() => setVerifyRetryToken((v) => v + 1)}
+          />
         ) : null}
         {isPending && checkoutGroupId ? (
           <Button

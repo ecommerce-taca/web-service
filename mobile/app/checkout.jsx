@@ -522,7 +522,9 @@ function CheckoutScreenContent({ userScopeKey }) {
             {displayTotals.voucherDiscount > 0 ? (
               <View className="flex-row justify-between">
                 <Text className="text-xs text-taca-text-muted">
-                  Giảm giá Voucher
+                  {!isMockMode() && displayTotals.freeshipDiscount <= 0
+                    ? 'Giảm giá'
+                    : 'Giảm giá Voucher'}
                 </Text>
                 <Text className="text-xs font-semibold text-emerald-600">
                   -{formatCurrencyVnd(displayTotals.voucherDiscount)}

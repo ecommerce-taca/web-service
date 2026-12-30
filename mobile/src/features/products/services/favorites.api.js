@@ -21,6 +21,17 @@ const writeMockFavoriteIds = async (ids) => {
  * - POST   /users/me/favorites         { product_id }
  * - DELETE /users/me/favorites/{id}
  */
+const extractPagedItems = (payload) =>
+  Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+
+const MAX_FAVORITES_PAGES = 10;
+
 export const favoritesApi = {
   getFavoriteIds: async () => {
     if (isMockMode()) {
@@ -28,20 +39,33 @@ export const favoritesApi = {
       return readMockFavoriteIds();
     }
 
-    const response = await apiClient.get('/users/me/favorites', {
-      params: { page: 1, size: 100 },
-    });
-    const payload = unwrapApiResponse(response);
-    const items = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload?.items)
-          ? payload.items
-          : [];
-    return items
-      .map((item) => String(item?.product_id ?? item?.id ?? ''))
-      .filter(Boolean);
+    const ids = [];
+    const seen = new Set();
+    let page = 1;
+    let totalPages = 1;
+
+    do {
+      const response = await apiClient.get('/users/me/favorites', {
+        params: { page, size: 100 },
+      });
+      const items = extractPagedItems(unwrapApiResponse(response));
+      for (const item of items) {
+        const id = String(item?.product_id ?? item?.id ?? '');
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+      const reportedPages = Number(response?.meta?.total_pages ?? 1);
+      totalPages =
+        Number.isFinite(reportedPages) && reportedPages > 0
+          ? Math.min(reportedPages, MAX_FAVORITES_PAGES)
+          : 1;
+      if (items.length < 100) break;
+      page += 1;
+    } while (page <= totalPages);
+
+    return ids;
   },
 
   addFavorite: async (productId) => {

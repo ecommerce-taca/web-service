@@ -15,7 +15,7 @@ import {
   isMessageEditable,
   mergeMessagesBySequence,
   resolveShopConversationParticipantId,
-} from '../../../../../shared/utils/message.api';
+} from '../../../../../shared/utils/message.core';
 import { MessageWsClient } from '../../../../../shared/utils/message-ws.client';
 import { apiClient, isMockMode } from '../../../lib/api';
 import { tokenStorage } from '../../../lib/storage';

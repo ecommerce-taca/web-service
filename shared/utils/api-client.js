@@ -323,7 +323,9 @@ const runCrossTabRefresh = createCrossTabRefreshHandler();
  */
 export const broadcastAuthLogout = () => {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new Event('auth:logout'));
+  if (typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('auth:logout'));
+  }
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel('taca_auth_channel');
@@ -354,11 +356,13 @@ if (typeof window !== 'undefined') {
   }
 
   // Fallback qua storage event khi token bị xóa từ tab khác
-  window.addEventListener('storage', (e) => {
-    if (e.key === 'taca_access_token' && !e.newValue) {
-      window.dispatchEvent(new Event('auth:logout'));
-    }
-  });
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'taca_access_token' && !e.newValue && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new Event('auth:logout'));
+      }
+    });
+  }
 }
 
 export const isMockMode = () => {

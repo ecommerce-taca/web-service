@@ -109,7 +109,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
         cartId,
         itemIds: selectedItemIds,
       }),
-    enabled: checkoutItems.length > 0,
+    enabled: checkoutItems.length > 0 && (isMockMode() || Boolean(cartId)),
   });
 
   const selectedAddress = useMemo(() => {
