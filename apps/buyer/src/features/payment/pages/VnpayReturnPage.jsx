@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, ShoppingBag } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, ShoppingBag, Smartphone } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { paymentApi } from '../services/payment.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -26,6 +26,21 @@ function normalizePaymentId(raw) {
   return value;
 }
 
+const MOBILE_DEEP_LINK_ALLOWLIST = [
+  'vnp_TxnRef',
+  'vnp_ResponseCode',
+  'payment_id',
+  'paymentId',
+  'order_id',
+  'orderId',
+  'status',
+];
+
+function isMobileBrowser() {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
 export default function VnpayReturnPage() {
   const [searchParams] = useSearchParams();
   const paymentId = normalizePaymentId(
@@ -36,6 +51,20 @@ export default function VnpayReturnPage() {
   );
   const orderId = searchParams.get('order_id') || searchParams.get('orderId') || '';
   const vnpResponseCode = searchParams.get('vnp_ResponseCode') || '';
+  const isMobileUa = isMobileBrowser();
+  const mobileAppReturnUrl = useMemo(() => {
+    const nextParams = new URLSearchParams();
+    for (const key of MOBILE_DEEP_LINK_ALLOWLIST) {
+      const val = searchParams.get(key);
+      if (val) nextParams.set(key, val);
+    }
+    if (paymentId && !nextParams.get('payment_id')) {
+      nextParams.set('payment_id', paymentId);
+    }
+    const qs = nextParams.toString();
+    return qs ? `taca://payment/vnpay-return?${qs}` : 'taca://payment/vnpay-return';
+  }, [searchParams, paymentId]);
+  const mobileAutoRedirectedRef = useRef(false);
 
   const [status, setStatus] = useState(
     vnpResponseCode && vnpResponseCode !== '00' ? 'FAILED' : 'LOADING'
@@ -89,6 +118,23 @@ export default function VnpayReturnPage() {
       if (timerId) clearTimeout(timerId);
     };
   }, [paymentId, vnpResponseCode, retryToken]);
+
+  useEffect(() => {
+    if (!isMobileUa || mobileAutoRedirectedRef.current) return undefined;
+    if (typeof window === 'undefined') return undefined;
+    const isExplicitMobileSource = searchParams.get('source') === 'mobile';
+    const isIosWebAuthOrMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+    if (!isExplicitMobileSource && !isIosWebAuthOrMobile) return undefined;
+    mobileAutoRedirectedRef.current = true;
+    const timer = setTimeout(() => {
+      try {
+        window.location.href = mobileAppReturnUrl;
+      } catch {
+        // Fallback: user can tap "Mở lại ứng dụng Taca" button below
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [isMobileUa, mobileAppReturnUrl, searchParams]);
 
   const isSuccess = status === 'SUCCESS';
   const isPending = status === 'PENDING' || status === 'LOADING';
@@ -154,6 +200,15 @@ export default function VnpayReturnPage() {
         )}
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+          {isMobileUa && (
+            <a
+              href={mobileAppReturnUrl}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[13px] no-underline flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Smartphone className="w-4 h-4" aria-hidden="true" />
+              <span>Mở lại ứng dụng Taca</span>
+            </a>
+          )}
           {paymentId && (isPending || status === 'ERROR') && (
             <Button
               type="button"

@@ -71,6 +71,7 @@ export function AuthProvider({ children }) {
     hydrate();
 
     const unsubscribe = registerAuthLogoutListener(() => {
+      authApi.clearPendingVerification();
       pendingActionRef.current = null;
       userRef.current = null;
       setMobileMessageCurrentUserId(null);
@@ -151,6 +152,7 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
+    authApi.clearPendingVerification();
     pendingActionRef.current = null;
     userRef.current = null;
     setMobileMessageCurrentUserId(null);
@@ -191,7 +193,12 @@ export function AuthProvider({ children }) {
     [user, isHydrating]
   );
 
-  const closeAuthGate = useCallback(() => {
+  const dismissAuthGate = useCallback(() => {
+    pendingActionRef.current = null;
+    setAuthGate({ visible: false, context: null });
+  }, []);
+
+  const closeAuthGateForAuth = useCallback(() => {
     setAuthGate({ visible: false, context: null });
   }, []);
 
@@ -243,7 +250,8 @@ export function AuthProvider({ children }) {
           <AuthGateModal
             visible={authGate.visible}
             context={authGate.context}
-            onClose={closeAuthGate}
+            onDismiss={dismissAuthGate}
+            onNavigateToAuth={closeAuthGateForAuth}
           />
         </>
       )}

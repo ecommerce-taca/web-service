@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { Modal, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Mail, ShoppingCart, X } from 'lucide-react-native';
 import { BrandLogo, Button } from '../../../components/ui';
 
@@ -7,16 +8,20 @@ export function AuthGateModal({
   visible,
   context,
   onClose,
+  onDismiss,
+  onNavigateToAuth,
 }) {
   const router = useRouter();
+  const handleDismiss = onDismiss || onClose;
+  const handleProceedToAuth = onNavigateToAuth || onClose;
 
   const handleOpenLogin = () => {
-    onClose?.();
+    handleProceedToAuth?.();
     router.push('/(auth)/login');
   };
 
   const handleOpenRegister = () => {
-    onClose?.();
+    handleProceedToAuth?.();
     router.push('/(auth)/register');
   };
 
@@ -25,12 +30,20 @@ export function AuthGateModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleDismiss}
     >
       <View className="flex-1 justify-end bg-slate-900/50">
-        <Pressable className="flex-1" onPress={onClose} />
+        <Pressable
+          className="flex-1"
+          onPress={handleDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng hộp thoại đăng nhập"
+        />
 
-        <View className="rounded-t-[24px] bg-white px-5 pb-8 pt-3">
+        <SafeAreaView
+          edges={['bottom']}
+          className="rounded-t-[24px] bg-white px-5 pb-6 pt-3"
+        >
           {/* Handle */}
           <View className="mb-4 items-center">
             <View className="h-1 w-11 rounded-full bg-slate-300" />
@@ -40,7 +53,7 @@ export function AuthGateModal({
           <View className="mb-4 flex-row items-center justify-between">
             <BrandLogo height={22} />
             <Pressable
-              onPress={onClose}
+              onPress={handleDismiss}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Đóng"
@@ -91,7 +104,7 @@ export function AuthGateModal({
               <Text className="text-sm font-bold text-taca-buyer">Đăng ký ngay</Text>
             </Pressable>
           </View>
-        </View>
+        </SafeAreaView>
       </View>
     </Modal>
   );

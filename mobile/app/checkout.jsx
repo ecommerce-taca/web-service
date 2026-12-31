@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
   KeyboardAvoidingView,
@@ -41,7 +42,33 @@ import { formatCurrencyVnd, formatPriceVnd } from '../src/lib/format';
 import { useAuth } from '../src/providers/AuthProvider';
 
 export default function CheckoutScreen() {
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">Thanh toán</Text>
+          <View className="h-11 w-11" />
+        </View>
+        <EmptyState
+          title="Đăng nhập để thanh toán"
+          description="Vui lòng đăng nhập tài khoản Taca để xem báo giá và hoàn tất đặt hàng."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
   const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
   return <CheckoutScreenContent key={userScopeKey} userScopeKey={userScopeKey} />;
 }

@@ -57,6 +57,7 @@ export default function MyReviewsScreen() {
   } = useQuery({
     queryKey: ['account', 'my-reviews', userScopeKey],
     queryFn: () => accountListsApi.getMyReviews(),
+    enabled: Boolean(user),
   });
 
   const updateMutation = useMutation({
@@ -158,7 +159,15 @@ export default function MyReviewsScreen() {
         <View className="w-11" />
       </View>
 
-      {isLoading ? (
+      {!user ? (
+        <EmptyState
+          icon={<Star size={26} color="#D97706" />}
+          title="Đăng nhập để xem đánh giá của bạn"
+          description="Vui lòng đăng nhập tài khoản Taca để xem và chỉnh sửa các đánh giá bạn đã gửi."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      ) : isLoading ? (
         <LoadingState message="Đang tải đánh giá của bạn..." />
       ) : isError ? (
         <ErrorState

@@ -42,6 +42,7 @@ import {
 import {
   Badge,
   Button,
+  EmptyState,
   ErrorState,
   LoadingState,
 } from '../../../src/components/ui';
@@ -54,7 +55,6 @@ import {
 import {
   CANCEL_ORDER_REASONS,
   canPayOrderWithVnpay,
-  createCheckoutIdempotencyKey,
   hasValidReorderItems,
   isCancellableOrderStatus,
   isDeliveredStatus,
@@ -76,6 +76,8 @@ export default function OrderDetailScreen() {
 function OrderDetailContent({ orderId }) {
   const {
     order,
+    isAuthenticated,
+    myReviews,
     isLoading,
     isRefetching,
     isError,
@@ -92,7 +94,6 @@ function OrderDetailContent({ orderId }) {
     invoiceData,
     invoiceNotice,
     invoiceErrorRetryable,
-    cancelKeyRef,
     shipment,
     shipmentLoading,
     shipmentError,
@@ -156,7 +157,14 @@ function OrderDetailContent({ orderId }) {
         <View className="w-11" />
       </View>
 
-      {isLoading ? (
+      {!isAuthenticated ? (
+        <EmptyState
+          title="Đăng nhập để xem chi tiết đơn hàng"
+          description="Vui lòng đăng nhập tài khoản Taca để theo dõi trạng thái đơn hàng và vận chuyển."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      ) : isLoading ? (
         <LoadingState message="Đang tải chi tiết đơn hàng..." />
       ) : isError || !order ? (
         <ErrorState
@@ -554,25 +562,41 @@ function OrderDetailContent({ orderId }) {
 
                 {isDeliveredStatus(order.status) ? (
                   <View className="mt-2.5 items-end">
-                    <Button
-                      title="Viết đánh giá"
-                      size="sm"
-                      variant="outline"
-                      icon={<Star size={13} color="#D97706" />}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/account/write-review',
-                          params: {
-                            orderId: order.id,
-                            productId: item.productId,
-                            skuId: item.skuId,
-                            productName: item.name,
-                            variantLabel: item.variant,
-                            shopName: order.shopName,
-                          },
-                        })
-                      }
-                    />
+                    {Array.isArray(myReviews) &&
+                    myReviews.some(
+                      (rv) =>
+                        String(rv.order_id || '') === String(order.id) &&
+                        String(rv.sku_id || '') === String(item.skuId || '')
+                    ) ? (
+                      <Button
+                        title="Đã đánh giá"
+                        size="sm"
+                        variant="secondary"
+                        icon={<Check size={13} color="#059669" />}
+                        onPress={() => router.push('/account/reviews')}
+                      />
+                    ) : (
+                      <Button
+                        title="Viết đánh giá"
+                        size="sm"
+                        variant="outline"
+                        icon={<Star size={13} color="#D97706" />}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/account/write-review',
+                            params: {
+                              orderId: order.id,
+                              orderNumber: order.orderNumber || '',
+                              productId: item.productId,
+                              skuId: item.skuId,
+                              productName: item.name,
+                              variantLabel: item.variant,
+                              shopName: order.shopName,
+                            },
+                          })
+                        }
+                      />
+                    )}
                   </View>
                 ) : null}
               </View>
@@ -737,7 +761,6 @@ function OrderDetailContent({ orderId }) {
                 variant="outline"
                 textClassName="text-taca-sale"
                 onPress={() => {
-                  cancelKeyRef.current = createCheckoutIdempotencyKey();
                   setCancelModalVisible(true);
                 }}
               />
@@ -785,7 +808,6 @@ function OrderDetailContent({ orderId }) {
                   <Pressable
                     key={r.code}
                     onPress={() => {
-                      cancelKeyRef.current = createCheckoutIdempotencyKey();
                       setSelectedReason(r.code);
                     }}
                     className={`flex-row items-center justify-between rounded-control border p-3 ${
@@ -811,7 +833,6 @@ function OrderDetailContent({ orderId }) {
                 <TextInput
                   value={customCancelReason}
                   onChangeText={(text) => {
-                    cancelKeyRef.current = createCheckoutIdempotencyKey();
                     setCustomCancelReason(text);
                   }}
                   multiline

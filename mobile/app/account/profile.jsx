@@ -466,32 +466,51 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
                   <Input
                     label="Số điện thoại"
                     value={phone}
-                    onChangeText={setPhone}
+                    onChangeText={(nextVal) => {
+                      setPhone(nextVal);
+                      if (otpChallengeId) {
+                        setOtpChallengeId('');
+                        setOtpCode('');
+                      }
+                    }}
                     placeholder="0909 123 456"
                     keyboardType="phone-pad"
                     leftIcon={<Phone size={17} color="#64748B" />}
                   />
-                  <View className="mt-2 flex-row items-center justify-between">
-                    <Badge
-                      label={
-                        user?.phone_verified
-                          ? 'SĐT đã xác thực'
-                          : 'SĐT chưa xác thực'
-                      }
-                      variant={user?.phone_verified ? 'success' : 'warning'}
-                    />
-                    {!user?.phone_verified ? (
-                      <Pressable
-                        onPress={handleRequestPhoneOtp}
-                        disabled={otpLoading}
-                        hitSlop={8}
-                      >
-                        <Text className="text-xs font-bold text-taca-buyer">
-                          Gửi OTP xác thực
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
+                  {(() => {
+                    const currentClean = formatPhoneDisplay(phone.trim()).replace(/\s+/g, '');
+                    const savedClean = formatPhoneDisplay(user?.phone || '').replace(/\s+/g, '');
+                    if (!currentClean) return null;
+                    const isChanged = currentClean !== savedClean;
+                    const isVerifiedForCurrent = Boolean(user?.phone_verified) && !isChanged;
+                    return (
+                      <View className="mt-2 flex-row items-center justify-between">
+                        <Badge
+                          label={
+                            isVerifiedForCurrent
+                              ? 'SĐT đã xác thực'
+                              : isChanged
+                                ? 'SĐT mới chưa xác thực'
+                                : 'SĐT chưa xác thực'
+                          }
+                          variant={isVerifiedForCurrent ? 'success' : 'warning'}
+                        />
+                        {!isVerifiedForCurrent ? (
+                          <Pressable
+                            onPress={handleRequestPhoneOtp}
+                            disabled={otpLoading}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Gửi mã OTP xác thực số điện thoại"
+                          >
+                            <Text className="text-xs font-bold text-taca-buyer">
+                              Gửi OTP xác thực
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    );
+                  })()}
                 </View>
 
                 {otpChallengeId ? (

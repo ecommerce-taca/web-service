@@ -4,6 +4,12 @@ import { tokenStorage } from '../../../lib/storage';
 import { toBackendPhone } from '../../../../../shared/utils/phone';
 
 let pendingVerificationAccessToken = null;
+let pendingVerificationEpoch = 0;
+
+export const clearPendingVerification = () => {
+  pendingVerificationEpoch += 1;
+  pendingVerificationAccessToken = null;
+};
 
 const extractSessionFromResponse = (response) => {
   const payload = unwrapApiResponse(response) || response;
@@ -24,11 +30,14 @@ const extractSessionFromResponse = (response) => {
 };
 
 export const authApi = {
+  clearPendingVerification,
+
   /**
    * Đăng nhập thật qua API Gateway: POST /auth/signin
    */
   signIn: async ({ identifier, password, rememberMe = true }) => {
-    pendingVerificationAccessToken = null;
+    clearPendingVerification();
+    const requestEpoch = pendingVerificationEpoch;
     const rawId = String(identifier || '').trim();
     const isEmail = rawId.includes('@');
 
@@ -77,7 +86,9 @@ export const authApi = {
 
     if (session.user && session.user.email_verified === false) {
       // Giữ access_token tạm trong RAM (KHÔNG lưu xuống SecureStore) chỉ để gọi POST /auth/email/resend
-      pendingVerificationAccessToken = session.accessToken || null;
+      if (requestEpoch === pendingVerificationEpoch) {
+        pendingVerificationAccessToken = session.accessToken || null;
+      }
       const err = new Error(
         'Tài khoản chưa được xác minh email. Vui lòng kiểm tra hộp thư để kích hoạt.'
       );
@@ -105,6 +116,8 @@ export const authApi = {
    * Đăng ký tài khoản mới: POST /auth/signup
    */
   signUp: async ({ fullName, email, phone, password }) => {
+    clearPendingVerification();
+    const requestEpoch = pendingVerificationEpoch;
     const cleanPhone = String(phone || '').trim();
     const normalizedPhone = cleanPhone ? toBackendPhone(cleanPhone) : null;
 
@@ -134,10 +147,15 @@ export const authApi = {
     });
 
     const session = extractSessionFromResponse(response);
-    if (session.user && session.user.email_verified === false && session.accessToken) {
+    if (
+      requestEpoch === pendingVerificationEpoch &&
+      session.user &&
+      session.user.email_verified === false &&
+      session.accessToken
+    ) {
       // Giữ access_token tạm trong RAM để người dùng bấm "Gửi lại email xác minh" không bị 401
       pendingVerificationAccessToken = session.accessToken;
-    } else {
+    } else if (requestEpoch === pendingVerificationEpoch) {
       pendingVerificationAccessToken = null;
     }
 
@@ -148,7 +166,7 @@ export const authApi = {
    * Đăng nhập Google OAuth: POST /auth/google
    */
   signInWithGoogle: async (idToken) => {
-    pendingVerificationAccessToken = null;
+    clearPendingVerification();
     const response = await apiClient.post('/auth/google', {
       id_token: idToken,
     });
@@ -159,7 +177,7 @@ export const authApi = {
    * Đăng xuất phía Backend: POST /auth/signout
    */
   signOut: async () => {
-    pendingVerificationAccessToken = null;
+    clearPendingVerification();
     if (isMockMode()) {
       await mockDelay(150);
       return;
@@ -375,7 +393,7 @@ export const authApi = {
         const err = new Error('Mã OTP không đúng (dùng 123456 trong chế độ Mock).');
         err.response = {
           status: 400,
-          data: { error: { code: 'AUTH_INVALID_OTP', message: err.message } },
+          data: { error: { code: 'AUTH_OTP_INVALID', message: err.message } },
         };
         throw err;
       }

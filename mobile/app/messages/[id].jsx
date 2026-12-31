@@ -109,6 +109,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [sending, setSending] = useState(false);
   const [editingMsg, setEditingMsg] = useState(null);
+  const [deletingMessageIds, setDeletingMessageIds] = useState({});
   const [otherTyping, setOtherTyping] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
@@ -162,6 +163,11 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
     }
   }, []);
 
+  const conversationRef = useRef(null);
+  useEffect(() => {
+    conversationRef.current = conversation;
+  }, [conversation]);
+
   const loadRoom = useCallback(
     async ({ silent = false } = {}) => {
       if (!conversationId) return;
@@ -176,17 +182,22 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
         setErrorMsg('');
       }
       try {
-        const [conv, msgRes] = await Promise.all([
+        const [convResult, msgRes] = await Promise.all([
           mobileMessageApi
             .getConversationById(conversationId, { signal: controller.signal })
-            .catch(() => null),
+            .then((data) => ({ ok: true, data }))
+            .catch((err) => ({ ok: false, err })),
           mobileMessageApi.listMessages(conversationId, {
             limit: 50,
             signal: controller.signal,
           }),
         ]);
         if (controller.signal.aborted || activeConvRef.current !== conversationId) return;
-        if (conv) setConversation(conv);
+        if (convResult.ok && convResult.data) {
+          setConversation(convResult.data);
+        } else if (!convResult.ok && !conversationRef.current) {
+          throw convResult.err;
+        }
         const list = Array.isArray(msgRes?.data) ? msgRes.data : [];
         setMessages(list);
         setHasMoreOlder(Boolean(msgRes?.meta?.has_more));
@@ -309,7 +320,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       if (nextState === 'active') {
         client.reconnectNow();
       } else {
-        client.disconnect();
+        client.disconnect({ preserveRooms: true });
       }
     });
 
@@ -493,6 +504,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       if (status === 409) {
         if (editingMsg) {
           setEditingMsg(null);
+          setDraftText('');
         }
         loadRoom({ silent: true });
       }
@@ -506,14 +518,17 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   };
 
   const handleDeleteMessage = (msg) => {
+    const msgId = msg?.message_id;
+    if (!msgId || deletingMessageIds[msgId]) return;
     Alert.alert('Thu hồi tin nhắn', 'Bạn có chắc muốn thu hồi tin nhắn này?', [
       { text: 'Hủy', style: 'cancel' },
       {
         text: 'Thu hồi',
         style: 'destructive',
         onPress: async () => {
+          setDeletingMessageIds((prev) => ({ ...prev, [msgId]: true }));
           try {
-            const deleted = await mobileMessageApi.deleteMessage(msg.message_id, {
+            const deleted = await mobileMessageApi.deleteMessage(msgId, {
               version: msg.version,
             });
             if (deleted) {
@@ -526,6 +541,13 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
               loadRoom({ silent: true });
             }
             setActionError(getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.'));
+          } finally {
+            setDeletingMessageIds((prev) => {
+              if (!prev[msgId]) return prev;
+              const next = { ...prev };
+              delete next[msgId];
+              return next;
+            });
           }
         },
       },
@@ -823,11 +845,16 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                         ) : null}
                         <Pressable
                           onPress={() => handleDeleteMessage(item)}
+                          disabled={Boolean(deletingMessageIds[item.message_id])}
                           hitSlop={8}
-                          className="flex-row items-center gap-1 rounded px-1.5 py-1"
+                          className={`flex-row items-center gap-1 rounded px-1.5 py-1 ${
+                            deletingMessageIds[item.message_id] ? 'opacity-40' : ''
+                          }`}
                         >
                           <Trash2 size={12} color="#E11D48" />
-                          <Text className="text-[11px] font-medium text-rose-600">Thu hồi</Text>
+                          <Text className="text-[11px] font-medium text-rose-600">
+                            {deletingMessageIds[item.message_id] ? 'Đang thu hồi...' : 'Thu hồi'}
+                          </Text>
                         </Pressable>
                       </View>
                     ) : null}

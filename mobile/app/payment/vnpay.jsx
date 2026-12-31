@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -22,6 +22,14 @@ import { formatCurrencyVnd } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
+const normalizePaymentId = (raw) => {
+  const value = String(raw || '').trim();
+  if (/^[0-9a-fA-F]{32}$/.test(value)) {
+    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  }
+  return value;
+};
+
 const formatSeconds = (sec) => {
   const safe = Math.max(0, Math.floor(sec));
   const mm = String(Math.floor(safe / 60)).padStart(2, '0');
@@ -36,7 +44,13 @@ export default function VnpayPaymentScreen() {
   const { user } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
-  const paymentId = typeof params.paymentId === 'string' ? params.paymentId : '';
+  const paymentId = normalizePaymentId(
+    typeof params.paymentId === 'string'
+      ? params.paymentId
+      : typeof params.payment_id === 'string'
+        ? params.payment_id
+        : ''
+  );
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
   const orderNumber = typeof params.orderNumber === 'string' ? params.orderNumber : '';
   const fallbackAmount = Number(params.amount || 0);
@@ -57,7 +71,10 @@ export default function VnpayPaymentScreen() {
     refetch,
   } = useQuery({
     queryKey: ['payment', 'status', userScopeKey, paymentId],
-    queryFn: ({ signal }) => orderApi.getPaymentStatus(paymentId, { signal }),
+    queryFn: ({ signal }) => {
+      pollAttemptsRef.current += 1;
+      return orderApi.getPaymentStatus(paymentId, { signal });
+    },
     enabled: Boolean(paymentId),
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
@@ -68,7 +85,6 @@ export default function VnpayPaymentScreen() {
       if (Number.isFinite(expMs) && expMs > 0 && expMs <= Date.now()) {
         return false;
       }
-      pollAttemptsRef.current += 1;
       if (pollAttemptsRef.current > 180) return false;
       if (pollAttemptsRef.current <= 6) return 2500;
       if (pollAttemptsRef.current <= 24) return 5000;
@@ -121,6 +137,17 @@ export default function VnpayPaymentScreen() {
   const displayAmount = payment?.amount || fallbackAmount;
   const effectivePaymentUrl = payment?.paymentUrl || initialPaymentUrl || '';
 
+  useEffect(() => {
+    if (isTerminalState || !paymentId) return undefined;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        pollAttemptsRef.current = 0;
+        refetch();
+      }
+    });
+    return () => sub.remove();
+  }, [isTerminalState, paymentId, refetch]);
+
   const handleOpenVnpayGateway = async () => {
     setBrowserError('');
     if (!effectivePaymentUrl) {
@@ -128,9 +155,10 @@ export default function VnpayPaymentScreen() {
       return;
     }
     try {
-      const returnUrl = Linking.createURL('payment/result');
+      const returnUrl = Linking.createURL('payment/vnpay-return');
       await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
       // Luôn xác minh trạng thái giao dịch thật từ BE (GET /payments/{paymentId}), không tin query param deep link
+      pollAttemptsRef.current = 0;
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
       refetch();
@@ -267,7 +295,10 @@ export default function VnpayPaymentScreen() {
               disabled={isFetching}
               icon={<RefreshCw size={15} color="#0068A0" />}
               textClassName="text-taca-buyer"
-              onPress={() => refetch()}
+              onPress={() => {
+                pollAttemptsRef.current = 0;
+                refetch();
+              }}
             />
 
             {!effectivePaymentUrl || isLocallyExpired ? (

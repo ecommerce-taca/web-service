@@ -27,6 +27,7 @@
     "android": {
       "package": "vn.taca.ecommerce",
       "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
       "intentFilters": [
         {
           "action": "VIEW",
@@ -36,6 +37,16 @@
               "scheme": "https",
               "host": "taca.thanhtanengineer.id.vn",
               "pathPrefix": "/payment"
+            },
+            {
+              "scheme": "https",
+              "host": "taca.thanhtanengineer.id.vn",
+              "pathPrefix": "/verify"
+            },
+            {
+              "scheme": "https",
+              "host": "taca.thanhtanengineer.id.vn",
+              "pathPrefix": "/reset-password"
             }
           ],
           "category": [

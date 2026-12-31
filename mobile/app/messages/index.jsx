@@ -169,8 +169,11 @@ export default function MessagesListScreen() {
       const appStateSub = AppState.addEventListener('change', (nextState) => {
         if (nextState === 'active') {
           client.reconnectNow();
+          queryClient.invalidateQueries({
+            queryKey: ['messages', 'conversations', userScopeKey],
+          });
         } else {
-          client.disconnect();
+          client.disconnect({ preserveRooms: true });
         }
       });
 
