@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { catalogApi } from '../../home/services/catalog.api';
+import {
+  flattenCategoryTree,
+  resolveCategoryIdFromTree,
+} from '../../home/services/catalog-mapper';
 import { useWishlist } from '../../products/hooks/useWishlist';
 import { EMPTY_FILTERS } from '../components/FilterBottomSheet';
 import { recentSearchStorage } from '../../../lib/storage';
@@ -51,6 +55,16 @@ export function useMobileSearch() {
     queryFn: () => catalogApi.getCategories(),
   });
 
+  const flatCategories = useMemo(
+    () => flattenCategoryTree(categories),
+    [categories]
+  );
+
+  const resolvedCategoryId = useMemo(
+    () => resolveCategoryIdFromTree(categories, filters.category),
+    [categories, filters.category]
+  );
+
   const {
     data: suggestions,
     isLoading: isSuggestionsLoading,
@@ -74,13 +88,13 @@ export function useMobileSearch() {
     error,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ['search', 'products', submittedQuery, sort, filters],
+    queryKey: ['search', 'products', submittedQuery, sort, filters, resolvedCategoryId],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
       catalogApi.searchProducts(
         {
           q: submittedQuery,
-          category: filters.category,
+          category: resolvedCategoryId,
           shopId: filters.shopId || undefined,
           brand: filters.brand || undefined,
           minPrice: filters.minPrice || undefined,
@@ -136,6 +150,7 @@ export function useMobileSearch() {
     if (!firstPage) return undefined;
     return {
       ...lastPage,
+      facets: lastPage?.facets ?? firstPage?.facets ?? null,
       items: products,
       total: lastPage?.total ?? firstPage?.total ?? products.length,
     };
@@ -189,12 +204,16 @@ export function useMobileSearch() {
 
   const categoryNameById = useMemo(() => {
     const map = new Map();
-    categories.forEach((cat) => map.set(cat.id, cat.name));
+    flatCategories.forEach((cat) => {
+      map.set(cat.id, cat.name);
+      if (cat.slug) map.set(cat.slug, cat.name);
+    });
     return map;
-  }, [categories]);
+  }, [flatCategories]);
 
   return {
     categories,
+    flatCategories,
     searchResult,
     isSearching,
     isRefetching,

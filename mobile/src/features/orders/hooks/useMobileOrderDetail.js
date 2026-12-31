@@ -236,6 +236,11 @@ export function useMobileOrderDetail({ orderId } = {}) {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
       queryClient.invalidateQueries({ queryKey: ['product', 'detail'] });
+      queryClient.invalidateQueries({ queryKey: ['home', 'featured-products'] });
+      queryClient.invalidateQueries({ queryKey: ['deals', 'flash-sale'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'products'] });
+      queryClient.invalidateQueries({ queryKey: ['shop', 'products'] });
+      queryClient.invalidateQueries({ queryKey: ['cart'] });
       refetch();
       setActionNotice({ type: 'success', text: 'Đã hủy đơn hàng thành công.' });
     },

@@ -43,16 +43,20 @@ export const buildAddressPayload = (input = {}) => {
   const wardCode = String(input.ward_code ?? input.wardCode ?? '').trim();
 
   if (!recipient) throw new Error('Vui lòng nhập tên người nhận.');
+  if (recipient.length > 120) throw new Error('Tên người nhận không được vượt quá 120 ký tự.');
   if (!rawPhone) throw new Error('Vui lòng nhập số điện thoại nhận hàng.');
   if (!isValidVietnamesePhone(rawPhone)) {
     throw new Error(VN_PHONE_ERROR_MESSAGE);
   }
   if (!line1) throw new Error('Vui lòng nhập địa chỉ chi tiết (số nhà, tên đường).');
+  if (line1.length > 255) throw new Error('Địa chỉ chi tiết không được vượt quá 255 ký tự.');
   if (!provinceCode) throw new Error('Vui lòng chọn Tỉnh / Thành phố.');
   if (!wardCode) throw new Error('Vui lòng chọn Phường / Xã.');
 
   const line2 = String(input.line2 || '').trim();
+  if (line2.length > 255) throw new Error('Thông tin bổ sung địa chỉ không được vượt quá 255 ký tự.');
   const postalCode = String(input.postal_code ?? input.postalCode ?? '').trim();
+  if (postalCode.length > 12) throw new Error('Mã bưu chính không được vượt quá 12 ký tự.');
 
   return {
     recipient,

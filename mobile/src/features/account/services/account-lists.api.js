@@ -118,9 +118,20 @@ export const accountListsApi = {
           : [];
       allItems.push(...items);
     }
+    const byId = new Map();
+    for (const rawItem of allItems) {
+      const normalized = normalizeCatalogCard(rawItem);
+      if (normalized?.id) {
+        byId.set(String(normalized.id), normalized);
+      }
+    }
+    const orderedItems = favoriteIds
+      .slice(0, 1000)
+      .map((id) => byId.get(String(id)))
+      .filter(Boolean);
     const truncated = Boolean(favResult.truncated || favoriteIds.length > 1000);
     return {
-      items: allItems.map(normalizeCatalogCard),
+      items: orderedItems,
       truncated,
       total: Number(favResult.total || favoriteIds.length),
     };

@@ -99,6 +99,8 @@ export default function ForgotPasswordScreen() {
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/login'))}
           hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
           className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
         >
           <ChevronLeft size={20} color="#0F172A" />
@@ -199,7 +201,7 @@ export default function ForgotPasswordScreen() {
               ) : (
                 <View className="mt-6 gap-4">
                   <Input
-                    label="Mã xác thực (Token)"
+                    label="Mã xác thực"
                     value={token}
                     onChangeText={setToken}
                     placeholder="Dán mã xác thực từ email"

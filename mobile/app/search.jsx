@@ -29,6 +29,8 @@ import { ProductCard } from '../src/components/ProductCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '../src/components/ui';
 import { FilterBottomSheet } from '../src/features/search/components/FilterBottomSheet';
 import { getSafeErrorMessage, isMockMode } from '../src/lib/api';
+import { safeGoBack } from '../src/lib/navigation';
+import { formatFacetAttributeLabel } from '../src/features/home/services/catalog-mapper';
 import { formatPriceVnd } from '../src/lib/format';
 import { MOCK_TRENDING_SEARCHES } from '../src/lib/mock-data';
 import { recentSearchStorage } from '../src/lib/storage';
@@ -85,7 +87,7 @@ export default function SearchScreen() {
   } = useMobileSearch();
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Sticky Search Header */}
       <View className="border-b border-taca-border bg-white px-3 py-2.5">
         <View className="flex-row items-center gap-2">
@@ -94,7 +96,7 @@ export default function SearchScreen() {
               if (isShowingResults && !shouldStartWithResults) {
                 setIsShowingResults(false);
               } else {
-                router.back();
+                safeGoBack(router);
               }
             }}
             hitSlop={8}
@@ -380,8 +382,10 @@ export default function SearchScreen() {
                             const updated = await recentSearchStorage.remove(item);
                             setRecentSearches(updated);
                           }}
-                          hitSlop={6}
-                          className="h-6 w-6 items-center justify-center rounded-full"
+                          hitSlop={12}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xóa từ khóa ${item}`}
+                          className="h-7 w-7 items-center justify-center rounded-full"
                         >
                           <X size={12} color="#94A3B8" />
                         </Pressable>
@@ -559,7 +563,7 @@ export default function SearchScreen() {
                         className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1"
                       >
                         <Text className="text-xs font-semibold text-taca-buyer">
-                          {attrKey}: {attrVal}
+                          {formatFacetAttributeLabel(attrKey)}: {attrVal}
                         </Text>
                         <X size={12} color="#0068A0" />
                       </Pressable>

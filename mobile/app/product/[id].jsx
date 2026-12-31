@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   useWindowDimensions,
@@ -16,6 +17,7 @@ import {
   ChevronRight,
   Heart,
   MessageCircle,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -44,6 +46,7 @@ import {
   SkuBottomSheet,
 } from '../../src/features/products/components/SkuBottomSheet';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import {
   formatCompactNumber,
   formatDateVi,
@@ -65,9 +68,12 @@ export default function ProductDetailScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { requireAuth } = useAuth();
   const [openingChat, setOpeningChat] = useState(false);
+  const [failedImages, setFailedImages] = useState({});
   const {
     product,
+    matchedSku,
     isLoading,
+    isRefetching,
     isError,
     error,
     refetch,
@@ -114,7 +120,7 @@ export default function ProductDetailScreen() {
       {/* Sticky Top Header */}
       <View className="flex-row items-center justify-between border-b border-taca-border bg-white px-3 py-2">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router)}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -228,6 +234,17 @@ export default function ProductDetailScreen() {
           <ScrollView
             className="flex-1"
             contentContainerStyle={{ paddingBottom: 24 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetching}
+                onRefresh={() => {
+                  refetch();
+                  refetchReviews();
+                }}
+                tintColor="#0068A0"
+                colors={['#0068A0']}
+              />
+            }
           >
 
             {/* Swipeable Image Gallery */}
@@ -250,12 +267,21 @@ export default function ProductDetailScreen() {
                       style={{ width: screenWidth, height: 320 }}
                       className="bg-slate-100"
                     >
-                      <Image
-                        source={{ uri }}
-                        style={{ width: '100%', height: '100%' }}
-                        contentFit="cover"
-                        cachePolicy="memory-disk"
-                      />
+                      {!failedImages[uri] ? (
+                        <Image
+                          source={{ uri }}
+                          style={{ width: '100%', height: '100%' }}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          onError={() =>
+                            setFailedImages((prev) => ({ ...prev, [uri]: true }))
+                          }
+                        />
+                      ) : (
+                        <View className="flex-1 items-center justify-center">
+                          <ShoppingBag size={42} color="#94A3B8" />
+                        </View>
+                      )}
                     </View>
                   ))
                 ) : (
@@ -318,6 +344,15 @@ export default function ProductDetailScreen() {
                 ) : null}
                 {product.brand ? (
                   <Badge label={product.brand} variant="neutral" />
+                ) : null}
+                {product.taxRateBps !== null && product.taxRateBps !== undefined ? (
+                  <Badge
+                    label={`Đã gồm VAT ${Number((product.taxRateBps / 100).toFixed(1))}%`}
+                    variant="info"
+                  />
+                ) : null}
+                {matchedSku?.sku_code ? (
+                  <Badge label={`SKU: ${matchedSku.sku_code}`} variant="neutral" />
                 ) : null}
               </View>
 
@@ -394,24 +429,41 @@ export default function ProductDetailScreen() {
                 <Text className="text-xs font-semibold text-taca-text-muted">
                   Tình trạng kho
                 </Text>
-                <Text
-                  className={`text-xs font-bold ${
-                    isOutOfStock
-                      ? 'text-taca-sale'
-                      : activeStockStatus === 'LOW_STOCK' ||
-                          activeStockStatus === 'STALE'
-                        ? 'text-amber-600'
-                        : activeStockStatus === 'UNKNOWN'
-                          ? 'text-taca-text-muted'
-                          : 'text-taca-success'
-                  }`}
-                >
-                  {formatStockLabel({
-                    stock: activeStock,
-                    stockStatus: activeStockStatus,
-                    isOutOfStock,
-                  })}
-                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Text
+                    className={`text-xs font-bold ${
+                      isOutOfStock
+                        ? 'text-taca-sale'
+                        : activeStockStatus === 'LOW_STOCK' ||
+                            activeStockStatus === 'STALE'
+                          ? 'text-amber-600'
+                          : activeStockStatus === 'UNKNOWN'
+                            ? 'text-taca-text-muted'
+                            : 'text-taca-success'
+                    }`}
+                  >
+                    {formatStockLabel({
+                      stock: activeStock,
+                      stockStatus: activeStockStatus,
+                      isOutOfStock,
+                    })}
+                  </Text>
+                  {activeStockStatus === 'STALE' || activeStockStatus === 'UNKNOWN' ? (
+                    <Pressable
+                      onPress={() => refetch()}
+                      disabled={isRefetching}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="Làm mới tồn kho"
+                      className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-2.5 py-1"
+                    >
+                      <RefreshCw size={12} color="#0068A0" />
+                      <Text className="text-[11px] font-bold text-taca-buyer">
+                        {isRefetching ? 'Đang tải...' : 'Làm mới'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             )}
 
@@ -846,6 +898,8 @@ export default function ProductDetailScreen() {
             quantity={quantity}
             onChangeAttrs={handleChangeAttrs}
             onChangeQuantity={handleChangeQuantity}
+            onRefreshStock={() => refetch()}
+            isRefreshingStock={isRefetching}
             onClose={() =>
               setSkuSheetState((prev) => ({ ...prev, visible: false }))
             }

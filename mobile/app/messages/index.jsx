@@ -30,6 +30,7 @@ import {
   setMobileMessageCurrentUserId,
 } from '../../src/features/messages/services/message.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import { formatDateVi } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
@@ -227,7 +228,7 @@ export default function MessagesListScreen() {
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router)}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -252,7 +253,7 @@ export default function MessagesListScreen() {
           {searchTerm ? (
             <Pressable
               onPress={() => setSearchTerm('')}
-              hitSlop={8}
+              hitSlop={15}
               accessibilityRole="button"
               accessibilityLabel="Xóa từ khóa tìm kiếm"
             >
@@ -292,6 +293,8 @@ export default function MessagesListScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.conversation_id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl

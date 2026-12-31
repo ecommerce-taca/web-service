@@ -21,10 +21,12 @@ const formatCountdown = (totalSeconds) => {
 export default function DealsScreen() {
   const router = useRouter();
   const [selectedSlotOverride, setSelectedSlotOverride] = useState(null);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [failedImages, setFailedImages] = useState({});
 
   const {
     data,
+    dataUpdatedAt,
     isLoading,
     isRefetching,
     isError,
@@ -39,16 +41,35 @@ export default function DealsScreen() {
   const deals = data?.deals || [];
   const baseCountdown = Number(data?.countdownSeconds || 0);
   const selectedSlot = selectedSlotOverride ?? data?.activeSlotId ?? null;
+  const countdownTargetMs =
+    baseCountdown > 0 && dataUpdatedAt > 0
+      ? dataUpdatedAt + baseCountdown * 1000
+      : 0;
+  const remainingSeconds =
+    countdownTargetMs > 0
+      ? Math.max(0, Math.floor((countdownTargetMs - nowMs) / 1000))
+      : 0;
+  const isCountdownActive = countdownTargetMs > 0 && remainingSeconds > 0;
 
   useEffect(() => {
-    if (baseCountdown <= 0) return undefined;
+    if (!isCountdownActive) return undefined;
     const timer = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= countdownTargetMs) {
+        clearInterval(timer);
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [baseCountdown]);
+  }, [countdownTargetMs, isCountdownActive]);
 
-  const remainingSeconds = Math.max(0, baseCountdown - elapsedSeconds);
+  const activeSlotIdx = slots.findIndex((s) => s.id === data?.activeSlotId);
+  const selectedSlotIdx = slots.findIndex((s) => s.id === selectedSlot);
+  const selectedSlotObj = selectedSlotIdx >= 0 ? slots[selectedSlotIdx] : null;
+  const isSelectedSlotEnded = Boolean(
+    selectedSlotObj?.ended ||
+      (activeSlotIdx > 0 && selectedSlotIdx >= 0 && selectedSlotIdx < activeSlotIdx)
+  );
 
   const visibleDeals =
     slots.length > 0 && selectedSlot
@@ -134,15 +155,15 @@ export default function DealsScreen() {
         <View className="flex-1 p-4">
           <EmptyState
             icon={
-              selectedSlot === '09:00' ? (
+              isSelectedSlotEnded ? (
                 <Clock size={26} color="#64748B" />
               ) : (
                 <Bell size={26} color="#0068A0" />
               )
             }
             title={
-              slots.length > 0 && selectedSlot === '09:00'
-                ? 'Khung giờ 09:00 đã kết thúc'
+              slots.length > 0 && isSelectedSlotEnded
+                ? `Khung giờ ${selectedSlot} đã kết thúc`
                 : slots.length > 0 && selectedSlot
                   ? `Khung giờ ${selectedSlot} sắp mở bán`
                   : 'Chưa có chương trình ưu đãi phù hợp'
@@ -190,12 +211,15 @@ export default function DealsScreen() {
                     accessibilityLabel={`Xem ${deal.name}`}
                     className="relative h-24 w-24 overflow-hidden rounded-control bg-slate-100 active:opacity-90"
                   >
-                    {deal.image ? (
+                    {deal.image && !failedImages[deal.id] ? (
                       <Image
                         source={{ uri: deal.image }}
                         style={{ width: '100%', height: '100%' }}
                         contentFit="cover"
                         cachePolicy="memory-disk"
+                        onError={() =>
+                          setFailedImages((prev) => ({ ...prev, [deal.id]: true }))
+                        }
                       />
                     ) : (
                       <View className="flex-1 items-center justify-center">
@@ -273,7 +297,11 @@ export default function DealsScreen() {
                       <Pressable
                         onPress={() => handleOpenProduct(deal)}
                         disabled={deal.soldOut}
-                        className={`h-9 items-center justify-center rounded-control px-3 ${
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          deal.soldOut ? `${deal.name} đã hết suất` : `Xem và mua ${deal.name}`
+                        }
+                        className={`h-11 items-center justify-center rounded-control px-3.5 ${
                           deal.soldOut ? 'bg-slate-200' : 'bg-taca-buyer'
                         }`}
                       >

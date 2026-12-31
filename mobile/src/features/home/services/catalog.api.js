@@ -12,6 +12,7 @@ import { followingShopStorage, tokenStorage } from '../../../lib/storage';
 import {
   normalizeCategory,
   normalizeProductList,
+  sanitizeMediaUrl,
 } from '../../../../../shared/utils/adapters/product.adapter';
 import {
   buildSearchQueryParams,
@@ -114,7 +115,7 @@ export const catalogApi = {
     }
 
     // Real Mode: chỉ hiển thị sản phẩm có giá giảm thật từ BE, không tự chế fixture
-    const products = await catalogApi.getFeaturedProducts({ limit: 12 });
+    const products = await catalogApi.getFeaturedProducts({ limit: 24 });
     const discounted = products
       .filter(
         (p) => Number(p.originalPrice) > Number(p.price) && Number(p.price) > 0
@@ -125,6 +126,19 @@ export const catalogApi = {
             Number(p.originalPrice)) *
             100
         );
+        const stockSt = String(p.stockStatus || '').toUpperCase();
+        const isOut = stockSt === 'OUT_OF_STOCK' || Number(p.stock) === 0;
+        const statusText = isOut
+          ? 'Tạm hết hàng'
+          : stockSt === 'LOW_STOCK'
+            ? Number(p.stock) > 0
+              ? `Sắp hết hàng (còn ${p.stock})`
+              : 'Sắp hết hàng'
+            : stockSt === 'STALE'
+              ? 'Tồn kho đang đồng bộ'
+              : Number(p.stock) > 0
+                ? `Còn ${p.stock} sản phẩm`
+                : 'Đang mở bán';
         return {
           id: p.id,
           productId: p.id,
@@ -133,15 +147,10 @@ export const catalogApi = {
           originalPrice: p.originalPrice,
           discountLabel: discountPct > 0 ? `-${discountPct}%` : null,
           soldPercent: null,
-          statusText:
-            Number(p.stock) === 0
-              ? 'Tạm hết hàng'
-              : Number(p.stock) > 0
-                ? `Còn ${p.stock} sản phẩm`
-                : 'Đang mở bán',
-          soldOut: Number(p.stock) === 0,
+          statusText,
+          soldOut: isOut,
           slot: null,
-          image: p.image,
+          image: sanitizeMediaUrl(p.image),
         };
       });
 
@@ -379,15 +388,10 @@ export const catalogApi = {
           ? payload.items
           : [];
 
-      // Batch hydrate private MinIO object keys trong 1 request duy nhất (không N+1)
+      // Batch hydrate private MinIO object keys hoặc domain không hợp lệ trong 1 request duy nhất
       const hydratedUrlById = new Map();
       const idsToResolve = rawItems
-        .filter(
-          (item) =>
-            item?.product_id &&
-            item?.cover_url &&
-            !/^(https?:)?\/\//.test(item.cover_url)
-        )
+        .filter((item) => item?.product_id && !sanitizeMediaUrl(item?.cover_url || ''))
         .map((item) => item.product_id);
 
       if (idsToResolve.length > 0) {
@@ -402,11 +406,9 @@ export const catalogApi = {
           const hydratedList = unwrapApiResponse(catalogRes);
           if (Array.isArray(hydratedList)) {
             for (const item of hydratedList) {
-              if (item?.product_id && item?.cover_media?.url) {
-                hydratedUrlById.set(
-                  String(item.product_id),
-                  item.cover_media.url
-                );
+              const safeUrl = sanitizeMediaUrl(item?.cover_media?.url || '');
+              if (item?.product_id && safeUrl) {
+                hydratedUrlById.set(String(item.product_id), safeUrl);
               }
             }
           }
@@ -461,7 +463,7 @@ export const catalogApi = {
     };
   },
 
-  getProductDetail: async (productId) => {
+  getProductDetail: async (productId, options = {}) => {
     if (isMockMode()) {
       await mockDelay(220);
       const found =
@@ -472,12 +474,17 @@ export const catalogApi = {
       return mapMockProductDetail(found);
     }
 
-    const response = await apiClient.get(`/products/${productId}`);
+    const response = await apiClient.get(`/products/${productId}`, {
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
     const payload = unwrapApiResponse(response);
     return normalizeRemoteProductDetail(payload);
   },
 
-  getProductReviews: async (productId, { rating, withMedia = false, page = 1, size = 10 } = {}) => {
+  getProductReviews: async (
+    productId,
+    { rating, withMedia = false, sort, page = 1, size = 10, signal } = {}
+  ) => {
     const safePage = Math.max(1, Math.trunc(Number(page) || 1));
     const safeSize = Math.max(1, Math.min(50, Math.trunc(Number(size) || 10)));
     if (isMockMode()) {
@@ -519,9 +526,11 @@ export const catalogApi = {
       params: {
         ...(rating ? { rating: Number(rating) } : {}),
         ...(withMedia ? { with_media: true } : {}),
+        ...(sort ? { sort } : {}),
         page: safePage,
         size: safeSize,
       },
+      ...(signal ? { signal } : {}),
     });
     const payload = unwrapApiResponse(response);
     const rawReviews = Array.isArray(payload)
@@ -538,9 +547,11 @@ export const catalogApi = {
       variant_label: r.variant_label || r.variantPurchased || '',
       comment: r.comment || '',
       media: Array.isArray(r.media)
-        ? r.media.map((m) => (typeof m === 'string' ? m : m?.url)).filter(Boolean)
+        ? r.media
+            .map((m) => sanitizeMediaUrl(typeof m === 'string' ? m : m?.url || ''))
+            .filter(Boolean)
         : Array.isArray(r.images)
-          ? r.images.filter(Boolean)
+          ? r.images.map((m) => sanitizeMediaUrl(m || '')).filter(Boolean)
           : [],
       is_verified_purchase: Boolean(r.is_verified_purchase ?? true),
       seller_reply:
@@ -559,6 +570,10 @@ export const catalogApi = {
         count: Number(
           aggregateSource.count ?? aggregateSource.totalReviews ?? reviews.length
         ),
+        distribution:
+          aggregateSource.distribution && typeof aggregateSource.distribution === 'object'
+            ? aggregateSource.distribution
+            : null,
       },
       reviews,
       total: Number(response?.meta?.total ?? aggregateSource.count ?? reviews.length),

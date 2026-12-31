@@ -66,7 +66,7 @@ function PickerColumn({ label, options, selectedValue, onSelect, scrollRef }) {
               onPress={() => onSelect(opt.value)}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              className={`h-10 flex-row items-center justify-center rounded-lg px-1.5 ${
+              className={`h-11 flex-row items-center justify-center rounded-lg px-1.5 ${
                 active ? 'bg-taca-buyer' : 'bg-transparent'
               }`}
             >

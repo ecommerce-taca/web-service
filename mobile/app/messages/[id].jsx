@@ -819,11 +819,17 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                           </Text>
                         ) : null}
                         {isMine && !item.deleted && item.delivery_status === 'READ' ? (
-                          <CheckCheck size={12} color="#BAE6FD" />
+                          <View accessibilityLabel="Đã xem">
+                            <CheckCheck size={12} color="#BAE6FD" />
+                          </View>
                         ) : isMine && !item.deleted && item.delivery_status === 'DELIVERED' ? (
-                          <CheckCheck size={12} color="#E2E8F0" />
+                          <View accessibilityLabel="Đã nhận">
+                            <CheckCheck size={12} color="#E2E8F0" />
+                          </View>
                         ) : isMine && !item.deleted && item.delivery_status === 'SENT' ? (
-                          <Check size={12} color="#E2E8F0" />
+                          <View accessibilityLabel="Đã gửi">
+                            <Check size={12} color="#E2E8F0" />
+                          </View>
                         ) : null}
                       </View>
                     </View>
@@ -867,7 +873,12 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
           {actionError ? (
             <View className="flex-row items-center justify-between border-t border-rose-200 bg-rose-50 px-4 py-2">
               <Text className="flex-1 text-xs text-rose-700">{actionError}</Text>
-              <Pressable onPress={() => setActionError('')} hitSlop={8}>
+              <Pressable
+                onPress={() => setActionError('')}
+                hitSlop={15}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng thông báo lỗi"
+              >
                 <X size={15} color="#E11D48" />
               </Pressable>
             </View>
@@ -883,7 +894,9 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                   setEditingMsg(null);
                   setDraftText('');
                 }}
-                hitSlop={8}
+                hitSlop={15}
+                accessibilityRole="button"
+                accessibilityLabel="Hủy chỉnh sửa tin nhắn"
               >
                 <X size={15} color="#0068A0" />
               </Pressable>
@@ -923,7 +936,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                         prev.filter((item) => item.attachment_id !== att.attachment_id)
                       )
                     }
-                    hitSlop={6}
+                    hitSlop={15}
                     accessibilityRole="button"
                     accessibilityLabel="Gỡ tệp đính kèm"
                   >

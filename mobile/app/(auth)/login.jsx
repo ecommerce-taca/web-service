@@ -23,11 +23,18 @@ import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { MOCK_BUYER_USER } from '../../src/lib/mock-data';
 import { useAuth } from '../../src/providers/AuthProvider';
 
-const maskEmail = (email) => {
-  const str = String(email || '').trim();
+const maskEmail = (identifier) => {
+  const str = String(identifier || '').trim();
   const atIndex = str.indexOf('@');
-  if (atIndex <= 2) return str;
-  return `${str.slice(0, 3)}••••${str.slice(atIndex)}`;
+  if (atIndex > 0) {
+    if (atIndex <= 2) return str;
+    return `${str.slice(0, 3)}••••${str.slice(atIndex)}`;
+  }
+  const digits = str.replace(/\s+/g, '');
+  if (digits.length >= 7) {
+    return `${digits.slice(0, 3)}••••${digits.slice(-3)}`;
+  }
+  return str;
 };
 
 const getInitials = (name, email) => {
@@ -71,11 +78,16 @@ export default function LoginScreen() {
   const validate = () => {
     const errors = {};
     const targetId = isReturningMode ? lastAccount.email || lastAccount.phone : identifier;
-    if (!String(targetId || '').trim()) {
+    const cleanId = String(targetId || '').trim();
+    if (!cleanId) {
       errors.identifier = 'Vui lòng nhập email hoặc số điện thoại.';
+    } else if (cleanId.length > 254) {
+      errors.identifier = 'Email hoặc số điện thoại không được vượt quá 254 ký tự.';
     }
     if (!password) {
       errors.password = 'Vui lòng nhập mật khẩu.';
+    } else if (password.length > 72) {
+      errors.password = 'Mật khẩu không được vượt quá 72 ký tự.';
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
