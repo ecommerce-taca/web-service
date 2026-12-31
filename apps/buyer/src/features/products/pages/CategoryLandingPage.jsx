@@ -556,7 +556,7 @@ const CategoryLandingPage = () => {
             <div className="bg-white p-3 sm:p-4 rounded-card border border-taca-border shadow-brand flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-[15px] font-extrabold text-taca-text-main">
-                  Sản phẩm trong ngành ({filteredProducts.length})
+                  Sản phẩm trong ngành ({totalProducts})
                 </span>
                 <button
                   type="button"
@@ -699,9 +699,10 @@ const CategoryLandingPage = () => {
               <div className="space-y-4">
                 <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                   {filteredProducts.map(product => (
-                    <ProductCard 
-                      key={product.id}
-                      id={product.id}
+                    <ProductCard
+                      key={product.id || product.product_id}
+                      product={product}
+                      id={product.id || product.product_id}
                       name={product.name}
                       price={product.price}
                       originalPrice={product.originalPrice}
@@ -711,7 +712,7 @@ const CategoryLandingPage = () => {
                       rating={product.rating}
                       soldCount={product.soldCount}
                       tags={product.tags}
-                      isFavorite={isFavorite(product.id)}
+                      isFavorite={isFavorite(product.id || product.product_id)}
                       onToggleFavorite={() => toggleFavorite(product)}
                     />
                   ))}

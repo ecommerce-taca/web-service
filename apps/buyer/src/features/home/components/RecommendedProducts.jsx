@@ -4,6 +4,8 @@ import { Sparkles, Zap, Flame, ShieldCheck, ArrowRight } from 'lucide-react';
 import { AlertBanner, Button } from '@taca/ui-components';
 import ProductCard from '../../products/components/ProductCard';
 import productApi from '../../products/services/product.api';
+import { useFavorites } from '../../products/hooks/useFavorites';
+import { getProductStatusState } from '../../products/utils/productSelection';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -20,13 +22,18 @@ const RecommendedProducts = () => {
   const [error, setError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const [activeTab, setActiveTab] = useState('all');
+  const { isFavorite, toggleFavorite } = useFavorites();
 
   useEffect(() => {
     const controller = new AbortController();
     productApi.getProducts({ size: 15 }, { signal: controller.signal })
       .then((res) => {
         const items = res?.data?.items || res?.data || [];
-        setProducts(normalizeProductList(Array.isArray(items) ? items : []));
+        const normalized = normalizeProductList(Array.isArray(items) ? items : []).filter((p) => {
+          const state = getProductStatusState(p);
+          return state !== 'UNAVAILABLE' && state !== 'UNKNOWN';
+        });
+        setProducts(normalized);
         setError('');
       })
       .catch((err) => {
@@ -48,7 +55,13 @@ const RecommendedProducts = () => {
       return [...products].sort((a, b) => (b.soldCount || 0) - (a.soldCount || 0));
     }
     if (activeTab === 'deals') {
-      return products.filter((p) => (p.discount || 0) > 15 || p.isFlashSale);
+      return products.filter((p) => {
+        const computedDiscount =
+          p.originalPrice > p.price && p.price > 0
+            ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+            : 0;
+        return (p.discount || computedDiscount) > 15 || p.isFlashSale;
+      });
     }
     if (activeTab === 'official') {
       return products.filter((p) => p.isOfficial || p.shop_projection?.is_official);
@@ -131,9 +144,17 @@ const RecommendedProducts = () => {
         </div>
       ) : filteredProducts.length > 0 ? (
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
-          {filteredProducts.slice(0, 10).map((product) => (
-            <ProductCard key={product.id || product.product_id} product={product} />
-          ))}
+          {filteredProducts.slice(0, 10).map((product) => {
+            const productId = product.id || product.product_id;
+            return (
+              <ProductCard
+                key={productId}
+                product={product}
+                isFavorite={isFavorite(productId)}
+                onToggleFavorite={() => toggleFavorite(product)}
+              />
+            );
+          })}
         </div>
       ) : (
         <div className="py-12 text-center text-slate-400 text-sm">

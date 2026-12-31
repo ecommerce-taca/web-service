@@ -1,5 +1,6 @@
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+import { normalizeSearchProductItem } from '../utils/productSelection';
 
 import { CATEGORIES_TREE, PRODUCTS_CATALOG } from './product.mock';
 
@@ -7,6 +8,7 @@ export { CATEGORIES_TREE, PRODUCTS_CATALOG };
 
 // Sort của SortBar → sort của Search Service (docs search §3.1: relevance|newest|price_asc|price_desc|rating_desc)
 const SEARCH_SORT_MAP = {
+  relevance: 'relevance',
   'price-asc': 'price_asc',
   price_asc: 'price_asc',
   'price-desc': 'price_desc',
@@ -146,16 +148,7 @@ export const productApi = {
 
     const items = rawItems.map((p) => {
       const resolvedUrl = mediaUrlByProductId.get(p.product_id);
-      const fallbackUrl = sanitizeMediaUrl(p.cover_url);
-      return {
-        id: p.product_id,
-        name: p.title,
-        slug: p.slug,
-        price: p.price?.amount ?? 0,
-        image: resolvedUrl || fallbackUrl,
-        rating: p.rating_avg ?? 0,
-        shop: p.shop,
-      };
+      return normalizeSearchProductItem(p, resolvedUrl);
     });
     return { data: { items, total: res?.meta?.total ?? items.length }, meta: res?.meta };
   },
@@ -347,8 +340,9 @@ export const productApi = {
     if (!isMockMode()) {
       const signal = options?.signal;
       if (!inFlightCategoriesPromise) {
+        // Không gắn signal của caller đầu tiên vào request dùng chung để tránh abort dây chuyền
         inFlightCategoriesPromise = apiClient
-          .get('/categories', signal ? { signal } : undefined)
+          .get('/categories')
           .then((res) => {
             categoriesCache = res;
             categoriesCacheTimestamp = Date.now();
@@ -358,7 +352,27 @@ export const productApi = {
             inFlightCategoriesPromise = null;
           });
       }
-      return inFlightCategoriesPromise;
+      if (!signal) {
+        return inFlightCategoriesPromise;
+      }
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        inFlightCategoriesPromise.then(
+          (res) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(res);
+          },
+          (err) => {
+            signal.removeEventListener('abort', onAbort);
+            reject(err);
+          }
+        );
+      });
     }
     const mockRes = { data: CATEGORIES_TREE };
     categoriesCache = mockRes;

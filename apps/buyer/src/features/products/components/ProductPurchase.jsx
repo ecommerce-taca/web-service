@@ -1,23 +1,19 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { Star, Zap, Check, MessageCircle, Package, RefreshCw, Minus, Plus } from 'lucide-react';
+import { Star, Zap, Check, MessageCircle, Package, RefreshCw, Minus, Plus, AlertCircle } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
 import FavoriteButton from './FavoriteButton';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
-
-// Chuẩn hoá stock_display (số từ mock hoặc object từ Product Catalog API) về { status, qty }
-const toStockInfo = (stock) => {
-  if (typeof stock === 'number') {
-    return { status: stock <= 0 ? 'OUT_OF_STOCK' : stock <= 5 ? 'LOW_STOCK' : 'IN_STOCK', qty: stock };
-  }
-  if (stock && typeof stock === 'object') {
-    return { status: stock.status || 'UNKNOWN', qty: stock.available_qty_snapshot ?? null };
-  }
-  return { status: 'UNKNOWN', qty: null };
-};
+import {
+  buildDefaultSelectedAttributes,
+  resolveActiveSku,
+  resolveProductAttributeDefinitions,
+  resolveSkuAvailability,
+  resolveSkuPricing,
+} from '../utils/productSelection';
 
 const ProductPurchase = ({
   product,
@@ -34,125 +30,46 @@ const ProductPurchase = ({
   const [brokenGalleryUrls, setBrokenGalleryUrls] = useState(() => new Set());
   const [quantity, setQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const [cartFeedbackError, setCartFeedbackError] = useState('');
+  const submittingRef = useRef(false);
 
-  // 1. Chuẩn hóa Attribute Definitions từ API backend (attributes) hoặc mock variants
-  // Lọc bỏ các thuộc tính mô tả (non-variant) không xuất hiện trong product.skus[].attributes để tránh khóa nhầm nút Mua
-  const attributeDefinitions = useMemo(() => {
-    let rawDefs = [];
-    if (product.attributes && product.attributes.length > 0) {
-      rawDefs = product.attributes.map(a => ({
-        name: a.label || a.name || a.key,
-        key: a.key || a.name,
-        display_as: (a.type === 'color' || a.key === 'color') ? 'COLOR_SWATCH' : 'PLAIN',
-        values: Array.isArray(a.values) ? a.values : [],
-        value_meta: a.value_meta || {}
-      }));
-    } else if (product.attribute_definitions && product.attribute_definitions.length > 0) {
-      rawDefs = product.attribute_definitions;
-    } else if (product.variants && product.variants.length > 0) {
-      rawDefs = product.variants.map(v => ({
-        name: v.type === 'storage' ? 'Dung lượng' : v.type === 'ram' ? 'RAM' : 'Màu sắc',
-        display_as: v.type === 'color' ? 'COLOR_SWATCH' : 'PLAIN',
-        values: v.options,
-        value_meta: {}
-      }));
-    }
+  // 1. Chuẩn hóa Attribute Definitions (lọc bỏ thuộc tính mô tả non-variant)
+  const attributeDefinitions = useMemo(
+    () => resolveProductAttributeDefinitions(product),
+    [product]
+  );
 
-    if (rawDefs.length === 0 || !Array.isArray(product.skus) || product.skus.length === 0) {
-      return rawDefs;
-    }
+  // 2. Khởi tạo thuộc tính mặc định (ưu tiên SKU đang ACTIVE và còn hàng)
+  const [selectedAttributes, setSelectedAttributes] = useState(() =>
+    buildDefaultSelectedAttributes(product, attributeDefinitions)
+  );
 
-    const skuAttrKeySet = new Set();
-    product.skus.forEach((sku) => {
-      if (sku?.attributes && typeof sku.attributes === 'object') {
-        Object.keys(sku.attributes).forEach((k) => skuAttrKeySet.add(String(k).toLowerCase()));
-      }
-    });
-    if (skuAttrKeySet.size === 0) {
-      return [];
-    }
+  // 3. Tìm SKU phù hợp nhất với tổ hợp thuộc tính đang chọn
+  const activeSku = useMemo(
+    () => resolveActiveSku(product.skus, selectedAttributes, attributeDefinitions, product),
+    [product, selectedAttributes, attributeDefinitions]
+  );
 
-    return rawDefs.filter((def) => {
-      const nameLower = String(def?.name || '').toLowerCase();
-      const keyLower = String(def?.key || '').toLowerCase();
-      return (nameLower && skuAttrKeySet.has(nameLower)) || (keyLower && skuAttrKeySet.has(keyLower));
-    });
-  }, [product]);
+  // 4. Tính toán giá & trạng thái khả dụng chính xác theo SKU đang chọn
+  const { currentPrice, currentOriginalPrice, discountPercent } = useMemo(
+    () => resolveSkuPricing(product, activeSku),
+    [product, activeSku]
+  );
 
-  // 2. Khởi tạo thuộc tính đã chọn mặc định (lấy option đầu tiên của mỗi nhóm)
-  const [selectedAttributes, setSelectedAttributes] = useState(() => {
-    const initial = {};
-    attributeDefinitions.forEach(attr => {
-      if (attr.values && attr.values.length > 0) {
-        initial[attr.name] = attr.values[0];
-      }
-    });
-    return initial;
-  });
-
-  // 3. Tìm SKU phù hợp nhất với tổ hợp thuộc tính đang chọn (hỗ trợ cả normalized key & tiếng Việt)
-  const activeSku = useMemo(() => {
-    if (!product.skus || product.skus.length === 0) return null;
-    if (attributeDefinitions.length === 0) return product.skus[0];
-    return product.skus.find(sku => {
-      if (!sku.attributes) return false;
-      return Object.entries(selectedAttributes).every(([attrName, selectedVal]) => {
-        const def = attributeDefinitions.find(d => d.name === attrName || d.key === attrName);
-        const matchVal = (val) => String(val || '').trim().toLowerCase() === String(selectedVal || '').trim().toLowerCase();
-
-        if (sku.attributes[attrName] !== undefined && matchVal(sku.attributes[attrName])) return true;
-        if (def?.key && sku.attributes[def.key] !== undefined && matchVal(sku.attributes[def.key])) return true;
-
-        const matchedKey = Object.keys(sku.attributes).find(k =>
-          k.toLowerCase() === attrName.toLowerCase() || (def?.key && k.toLowerCase() === def.key.toLowerCase())
-        );
-        if (matchedKey && matchVal(sku.attributes[matchedKey])) return true;
-
-        return false;
-      });
-    }) || null;
-  }, [product.skus, selectedAttributes, attributeDefinitions]);
-
-  // 4. Tính toán giá và tồn kho hiển thị (hỗ trợ cả price số đã chuẩn hóa từ product.adapter và price object { base_price, sale_price })
-  const resolvedSkuPrice =
-    typeof activeSku?.price === 'number' && Number.isFinite(activeSku.price) && activeSku.price > 0
-      ? activeSku.price
-      : activeSku?.price?.sale_price ?? activeSku?.price?.base_price ?? activeSku?.price_override;
-  const rawPrice =
-    resolvedSkuPrice ??
-    (typeof product.price === 'object'
-      ? product.price?.sale_price ?? product.price?.base_price
-      : product.price);
-  const currentPrice =
-    typeof rawPrice === 'object'
-      ? rawPrice?.sale_price ?? rawPrice?.base_price ?? 0
-      : Number(rawPrice) || 0;
-
-  const resolvedSkuOriginal =
-    typeof activeSku?.originalPrice === 'number' &&
-    Number.isFinite(activeSku.originalPrice) &&
-    activeSku.originalPrice > 0
-      ? activeSku.originalPrice
-      : activeSku?.price?.base_price;
-  const rawOriginal =
-    resolvedSkuOriginal ??
-    (typeof product.price === 'object' ? product.price?.base_price : product.originalPrice);
-  const currentOriginalPrice =
-    typeof rawOriginal === 'object' ? rawOriginal?.base_price ?? currentPrice : rawOriginal;
-
-  // stock_display: API thật trả { status, available_qty_snapshot?, as_of } (docs product-catalog §ProductDetail)
-  const stockInfo = toStockInfo(activeSku?.stock_display ?? product.stock_display);
-  const hasMissingSku = Array.isArray(product.skus) && product.skus.length > 0 && !activeSku;
-  const isOutOfStock =
-    hasMissingSku ||
-    stockInfo.status === 'OUT_OF_STOCK' ||
-    (stockInfo.qty !== null && stockInfo.qty <= 0 && stockInfo.status !== 'UNKNOWN' && stockInfo.status !== 'STALE');
-  const currentSkuCode = activeSku?.sku_code || activeSku?.seller_sku || activeSku?.sku_id || product.sku || 'SPU-DEFAULT';
-  const targetSkuId = activeSku?.sku_id || activeSku?.id || currentSkuCode;
-  const maxQuantity =
-    stockInfo?.qty != null && Number.isFinite(Number(stockInfo.qty))
-      ? Math.max(1, Math.min(999, Math.trunc(Number(stockInfo.qty))))
-      : 999;
+  const {
+    canPurchase,
+    unavailableReason,
+    productUnavailable,
+    productStatusUnknown,
+    hasMissingSku,
+    skuUnavailable,
+    skuStatusUnknown,
+    isOutOfStock,
+    stockInfo,
+    targetSkuId,
+    currentSkuCode,
+    maxQuantity,
+  } = useMemo(() => resolveSkuAvailability(product, activeSku), [product, activeSku]);
   const effectiveQuantity = Math.max(1, Math.min(maxQuantity, Math.trunc(Number(quantity) || 1)));
 
   useEffect(() => {
@@ -181,63 +98,76 @@ const ProductPurchase = ({
     setQuantity(Math.min(maxQuantity, parsed));
   };
 
-  // Tính % giảm giá nếu có
-  const discountPercent = currentOriginalPrice && currentOriginalPrice > currentPrice
-    ? Math.round(((currentOriginalPrice - currentPrice) / currentOriginalPrice) * 100)
-    : product.discount;
-
   const handleSelectAttribute = (attrName, value) => {
+    setCartFeedbackError('');
     setSelectedAttributes(prev => ({
       ...prev,
       [attrName]: value
     }));
   };
 
+  const buildCartSnapshot = () => ({
+    payloadProduct: {
+      ...product,
+      product_id: product.product_id || product.id,
+      sku_id: targetSkuId,
+      price: currentPrice,
+      sku: currentSkuCode,
+      shop_id: product.shop?.shop_id || product.shop?.id || product.shop_id || '',
+      category_id: product.primary_category_id || product.category_id || '',
+    },
+    qty: effectiveQuantity,
+    options: {
+      sku: currentSkuCode,
+      sku_id: targetSkuId,
+      selectedAttributes: { ...selectedAttributes },
+    },
+  });
+
   const handleAddToCart = async () => {
-    if (isOutOfStock || submitting) return;
+    if (!canPurchase || submittingRef.current) {
+      if (!canPurchase && unavailableReason) setCartFeedbackError(unavailableReason);
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
+    setCartFeedbackError('');
+    const snapshot = buildCartSnapshot();
     try {
-      const ok = await addToCart(
-        {
-          ...product,
-          product_id: product.product_id || product.id,
-          sku_id: targetSkuId,
-          price: currentPrice,
-          sku: currentSkuCode,
-          shop_id: product.shop?.id || product.shop_id
-        },
-        effectiveQuantity,
-        { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes }
-      );
+      const ok = await addToCart(snapshot.payloadProduct, snapshot.qty, snapshot.options);
       if (ok !== false) {
         setAddedToast(true);
         setTimeout(() => setAddedToast(false), 2500);
+      } else {
+        setCartFeedbackError('Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleBuyNow = async () => {
-    if (isOutOfStock || submitting) return;
+    if (!canPurchase || submittingRef.current) {
+      if (!canPurchase && unavailableReason) setCartFeedbackError(unavailableReason);
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
+    setCartFeedbackError('');
+    const snapshot = buildCartSnapshot();
     try {
-      const ok = await addToCart(
-        {
-          ...product,
-          product_id: product.product_id || product.id,
-          sku_id: targetSkuId,
-          price: currentPrice,
-          sku: currentSkuCode,
-          shop_id: product.shop?.id || product.shop_id
-        },
-        effectiveQuantity,
-        { sku: currentSkuCode, sku_id: targetSkuId, selectedAttributes, buyNow: true }
-      );
+      const ok = await addToCart(snapshot.payloadProduct, snapshot.qty, {
+        ...snapshot.options,
+        buyNow: true,
+      });
       if (ok !== false) {
         navigate('/checkout');
+      } else {
+        setCartFeedbackError('Không thể tiến hành mua ngay. Vui lòng thử lại.');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -444,7 +374,17 @@ const ProductPurchase = ({
           <span>SKU đã chọn: <strong className="text-taca-text-main">{currentSkuCode}</strong></span>
           <span className="text-slate-300">·</span>
           <span>
-            {isOutOfStock ? (
+            {productUnavailable ? (
+              <strong className="text-rose-600">Sản phẩm ngừng bán</strong>
+            ) : productStatusUnknown ? (
+              <strong className="text-amber-700">Trạng thái sản phẩm chưa xác định</strong>
+            ) : hasMissingSku ? (
+              <strong className="text-rose-600">Phân loại không khả dụng</strong>
+            ) : skuUnavailable ? (
+              <strong className="text-rose-600">Phân loại tạm ngừng bán</strong>
+            ) : skuStatusUnknown ? (
+              <strong className="text-amber-700">Trạng thái phân loại chưa xác định</strong>
+            ) : isOutOfStock ? (
               <strong className="text-rose-600">Tạm hết hàng</strong>
             ) : stockInfo.status === 'LOW_STOCK' ? (
               <span className="text-amber-700 font-bold">
@@ -497,7 +437,7 @@ const ProductPurchase = ({
             <button
               type="button"
               onClick={handleDecreaseQuantity}
-              disabled={isOutOfStock || submitting || effectiveQuantity <= 1}
+              disabled={!canPurchase || submitting || effectiveQuantity <= 1}
               aria-label="Giảm số lượng"
               className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
             >
@@ -511,44 +451,62 @@ const ProductPurchase = ({
               value={effectiveQuantity}
               min={1}
               max={maxQuantity}
-              disabled={isOutOfStock || submitting}
+              disabled={!canPurchase || submitting}
               onChange={handleQuantityInputChange}
               className="w-12 h-9 text-center text-[14px] font-bold text-taca-text-main border-x border-taca-border focus:outline-none focus:bg-taca-primary-light/40 disabled:bg-taca-surface disabled:text-taca-text-muted"
             />
             <button
               type="button"
               onClick={handleIncreaseQuantity}
-              disabled={isOutOfStock || submitting || effectiveQuantity >= maxQuantity}
+              disabled={!canPurchase || submitting || effectiveQuantity >= maxQuantity}
               aria-label="Tăng số lượng"
               className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
-          {!isOutOfStock && stockInfo.qty != null && stockInfo.qty > 0 && (
+          {canPurchase && stockInfo.qty != null && stockInfo.qty > 0 && (
             <span className="text-[12px] text-taca-text-muted">
               Tối đa {maxQuantity} sản phẩm
             </span>
           )}
         </div>
 
+        {cartFeedbackError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-control border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-700"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
+            <span>{cartFeedbackError}</span>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mt-1 relative">
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             className="flex-1 h-[48px] text-[15px] font-semibold rounded-control border-2 border-taca-primary text-taca-primary bg-white hover:bg-taca-primary-light"
             onClick={handleAddToCart}
-            disabled={isOutOfStock || submitting}
+            disabled={!canPurchase || submitting}
           >
-            {isOutOfStock ? 'Hết hàng' : 'Thêm vào giỏ'}
+            {productUnavailable || productStatusUnknown || skuUnavailable || skuStatusUnknown || hasMissingSku
+              ? 'Không khả dụng'
+              : isOutOfStock
+                ? 'Hết hàng'
+                : 'Thêm vào giỏ'}
           </Button>
-          <Button 
-            variant="primary" 
+          <Button
+            variant="primary"
             className="flex-[2] h-[48px] text-[15px] font-semibold rounded-[8px]"
             onClick={handleBuyNow}
-            disabled={isOutOfStock || submitting}
+            disabled={!canPurchase || submitting}
           >
-            {isOutOfStock ? 'Tạm hết hàng' : 'Mua ngay'}
+            {productUnavailable || productStatusUnknown || skuUnavailable || skuStatusUnknown || hasMissingSku
+              ? 'Không thể mua'
+              : isOutOfStock
+                ? 'Tạm hết hàng'
+                : 'Mua ngay'}
           </Button>
           {buyerChat && (product.shop_id || product.shop?.shop_id || product.shop?.id) && (
             <button
