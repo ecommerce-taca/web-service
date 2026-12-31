@@ -44,6 +44,7 @@ import {
 } from '../../src/features/messages/services/message.api';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import { formatCompactNumber } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -63,6 +64,7 @@ export default function ShopScreen() {
 
   const [activeTab, setActiveTab] = useState('products');
   const [sort, setSort] = useState('');
+  const [logoFailed, setLogoFailed] = useState(false);
   const [savedVouchers, setSavedVouchers] = useState(() => new Set());
   const { isLiked, toggleWishlist } = useWishlist();
   const [notice, setNotice] = useState('');
@@ -241,12 +243,12 @@ export default function ShopScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Brand Blue Shop Header matching Penpot 10 - Shop Storefront */}
       <View className="bg-taca-buyer px-3 pb-4 pt-2">
         <View className="flex-row items-center justify-between">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router)}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -285,12 +287,13 @@ export default function ShopScreen() {
           <View className="mt-2 px-1">
             <View className="flex-row items-center gap-3">
               <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white">
-                {shop.logo_url ? (
+                {shop.logo_url && !logoFailed ? (
                   <Image
                     source={{ uri: shop.logo_url }}
                     style={{ width: '100%', height: '100%' }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
+                    onError={() => setLogoFailed(true)}
                   />
                 ) : (
                   <Text className="text-base font-bold text-taca-buyer">

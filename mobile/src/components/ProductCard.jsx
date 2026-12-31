@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, Text, View } from 'react-native';
 import { Heart, ShoppingBag, Star } from 'lucide-react-native';
@@ -13,8 +14,13 @@ export function ProductCard({
   onPress,
   onToggleWishlist,
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
   const hasOriginalPrice =
     Number(product.originalPrice) > Number(product.price);
+  const stockStatus = String(product.stockStatus || '').toUpperCase();
+  const isOutOfStock =
+    stockStatus === 'OUT_OF_STOCK' || Number(product.stock) === 0;
+  const isLowStock = !isOutOfStock && stockStatus === 'LOW_STOCK';
 
   return (
     <View className="w-[48.5%] overflow-hidden rounded-card border border-taca-border bg-white">
@@ -25,12 +31,13 @@ export function ProductCard({
           accessibilityLabel={`Xem ${product.name}`}
           className="flex-1 active:opacity-90"
         >
-          {product.image ? (
+          {product.image && !imageFailed ? (
             <Image
               source={{ uri: product.image }}
               style={{ width: '100%', height: '100%' }}
               contentFit="cover"
               cachePolicy="memory-disk"
+              onError={() => setImageFailed(true)}
             />
           ) : (
             <View className="flex-1 items-center justify-center">
@@ -38,6 +45,24 @@ export function ProductCard({
             </View>
           )}
         </Pressable>
+
+        {isOutOfStock ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-0 items-center justify-center bg-slate-900/45"
+          >
+            <View className="rounded-pill bg-slate-900/80 px-2.5 py-1">
+              <Text className="text-[10px] font-bold text-white">Hết hàng</Text>
+            </View>
+          </View>
+        ) : isLowStock ? (
+          <View
+            pointerEvents="none"
+            className="absolute bottom-1.5 left-1.5 rounded bg-amber-500/95 px-1.5 py-0.5"
+          >
+            <Text className="text-[10px] font-bold text-white">Sắp hết hàng</Text>
+          </View>
+        ) : null}
 
         {product.tag ? (
           <View

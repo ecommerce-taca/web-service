@@ -6,6 +6,8 @@
  * - user-auth-service: GetPublicShopResponse, GetFollowerCountResponse, ContainsFavoritesResponse
  */
 
+import { sanitizeMediaUrl } from '../../../../../shared/utils/adapters/product.adapter';
+
 export const CATALOG_SORT_MAP = Object.freeze({
   newest: 'newest',
   price_asc: 'price_asc',
@@ -183,13 +185,14 @@ export const normalizeCatalogCard = (raw = {}) => {
       : 0;
 
   const mediaList = Array.isArray(raw.media) ? raw.media : [];
-  const image =
+  const rawImage =
     raw.cover_media?.url ||
     mediaList.find((m) => m?.is_cover)?.url ||
     mediaList[0]?.url ||
     raw.image_url ||
     raw.image ||
     '';
+  const image = sanitizeMediaUrl(rawImage);
 
   const stockStatus = raw.stock_display?.status || '';
   const numericStock =
@@ -298,7 +301,7 @@ export const normalizeRemoteProductDetail = (raw) => {
   const sortedMedia = [...rawMedia].sort(
     (a, b) => Number(b?.is_cover ? 1 : 0) - Number(a?.is_cover ? 1 : 0) || Number(a?.sort_order ?? 0) - Number(b?.sort_order ?? 0)
   );
-  const images =
+  const rawImages =
     sortedMedia.length > 0
       ? sortedMedia.map((m) => m?.url).filter(Boolean)
       : Array.isArray(raw.images)
@@ -306,6 +309,7 @@ export const normalizeRemoteProductDetail = (raw) => {
         : raw.cover_media?.url
           ? [raw.cover_media.url]
           : [];
+  const images = rawImages.map((u) => sanitizeMediaUrl(u)).filter(Boolean);
 
   const shopRaw = raw.shop || raw.shop_projection || {};
   const shopName = shopRaw.name || raw.shop_name || 'Gian hàng Taca';
@@ -315,7 +319,7 @@ export const normalizeRemoteProductDetail = (raw) => {
         id: shopId,
         name: shopName,
         slug: shopRaw.slug || '',
-        logo_url: shopRaw.logo_url || '',
+        logo_url: sanitizeMediaUrl(shopRaw.logo_url || ''),
         initials: shopName.trim().slice(0, 2).toUpperCase() || 'TC',
         rating: Number(shopRaw.rating ?? 0),
         followers_count: Number(shopRaw.follower_count ?? shopRaw.followers_count ?? 0),
@@ -410,6 +414,10 @@ export const normalizeRemoteProductDetail = (raw) => {
     soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
     stock: totalStock,
     stockStatus: productStockStatus,
+    taxRateBps:
+      raw.tax_rate_bps !== undefined && raw.tax_rate_bps !== null && Number.isFinite(Number(raw.tax_rate_bps))
+        ? Number(raw.tax_rate_bps)
+        : null,
     isOfficial: Boolean(shop?.is_official ?? raw.is_official),
     shopId,
     shopName,
@@ -428,9 +436,9 @@ export const normalizeRemoteProductDetail = (raw) => {
  */
 export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
   const id = String(raw?.product_id || raw?.productId || raw?.id || '');
-  const resolvedUrl = hydratedUrlById.get(id);
+  const resolvedUrl = sanitizeMediaUrl(hydratedUrlById.get(id) || '');
   const rawCover = raw?.cover_url || raw?.cover_media?.url || raw?.image || '';
-  const fallbackUrl = /^(https?:)?\/\//.test(rawCover) ? rawCover : '';
+  const fallbackUrl = sanitizeMediaUrl(rawCover);
   const { price, originalPrice } = extractPricePair(raw);
   const discountPercent =
     originalPrice > price && originalPrice > 0
@@ -512,7 +520,7 @@ export const normalizePublicShop = (
     id: String(payload.id || payload.shop_id || ''),
     name,
     slug: payload.slug || '',
-    logo_url: payload.logo_url || '',
+    logo_url: sanitizeMediaUrl(payload.logo_url || ''),
     initials: name.trim().slice(0, 2).toUpperCase() || 'TC',
     business_name: payload.business_name || '',
     description: payload.description || '',
@@ -527,6 +535,77 @@ export const normalizePublicShop = (
     location: payload.location || '',
     vouchers: Array.isArray(payload.vouchers) ? payload.vouchers : [],
   };
+};
+
+/**
+ * Duyệt đệ quy cây danh mục (tối đa 5 cấp từ Product-Catalog-Service) thành danh sách phẳng
+ */
+export const flattenCategoryTree = (tree = [], depth = 0, parentId = null) => {
+  if (!Array.isArray(tree)) return [];
+  const result = [];
+  for (const node of tree) {
+    if (!node || !node.id) continue;
+    result.push({
+      ...node,
+      depth,
+      parentId,
+    });
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      result.push(...flattenCategoryTree(node.children, depth + 1, node.id));
+    }
+  }
+  return result;
+};
+
+/**
+ * Chuyển đổi tham số category (UUID hoặc slug) sang ID thực tế trong cây danh mục
+ */
+export const resolveCategoryIdFromTree = (tree = [], rawCategory = '') => {
+  const trimmed = String(rawCategory || '').trim();
+  if (!trimmed) return '';
+  const flat = flattenCategoryTree(tree);
+  const lower = trimmed.toLowerCase();
+  const byId = flat.find((c) => String(c.id).toLowerCase() === lower);
+  if (byId) return String(byId.id);
+  const bySlug = flat.find((c) => String(c.slug || '').toLowerCase() === lower);
+  if (bySlug) return String(bySlug.id);
+  return trimmed;
+};
+
+const FACET_ATTRIBUTE_LABELS_VI = Object.freeze({
+  color: 'Màu sắc',
+  colour: 'Màu sắc',
+  mau_sac: 'Màu sắc',
+  size: 'Kích cỡ',
+  kich_co: 'Kích cỡ',
+  storage: 'Dung lượng',
+  capacity: 'Dung lượng',
+  dung_luong: 'Dung lượng',
+  ram: 'RAM',
+  cpu: 'Vi xử lý',
+  chip: 'Chip xử lý',
+  screen_size: 'Kích thước màn hình',
+  material: 'Chất liệu',
+  chat_lieu: 'Chất liệu',
+  origin: 'Xuất xứ',
+  xuat_xu: 'Xuất xứ',
+  warranty: 'Bảo hành',
+  bao_hanh: 'Bảo hành',
+  brand: 'Thương hiệu',
+  style: 'Kiểu dáng',
+  weight: 'Trọng lượng',
+  gender: 'Giới tính',
+});
+
+export const formatFacetAttributeLabel = (attrKey = '') => {
+  const raw = String(attrKey || '').trim();
+  if (!raw) return 'Thuộc tính';
+  const normalized = raw.toLowerCase().replace(/[\s-]+/g, '_');
+  if (FACET_ATTRIBUTE_LABELS_VI[normalized]) {
+    return FACET_ATTRIBUTE_LABELS_VI[normalized];
+  }
+  const spaced = raw.replace(/[_-]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
 /**

@@ -793,7 +793,7 @@ function OrderDetailContent({ orderId }) {
               </Text>
               <Pressable
                 onPress={() => setCancelModalVisible(false)}
-                hitSlop={8}
+                hitSlop={12}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
               >

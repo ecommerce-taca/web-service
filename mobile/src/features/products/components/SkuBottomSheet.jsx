@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Image } from 'expo-image';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertCircle, Minus, Plus, ShoppingBag, X } from 'lucide-react-native';
+import { AlertCircle, Minus, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
 import { formatPriceVnd } from '../../../lib/format';
 import { isStockUnavailable } from '../../home/services/catalog-mapper';
@@ -19,6 +19,8 @@ export const formatStockLabel = ({ stock, stockStatus, isOutOfStock }) => {
   if (stock !== null && stock !== undefined) return `Còn ${stock} sản phẩm`;
   return 'Còn hàng';
 };
+
+const normalizeAttrVal = (v) => String(v ?? '').trim().toLowerCase();
 
 const getAttrValueCaseInsensitive = (attrs = {}, targetKey = '') => {
   if (!attrs || typeof attrs !== 'object') return undefined;
@@ -49,7 +51,7 @@ export const partitionProductAttributes = (attributeDefinitions = [], skus = [])
   }
 
   if (skuList.length === 0) {
-    return { variantAttributes: rawList, specAttributes: [] };
+    return { variantAttributes: [], specAttributes: rawList };
   }
 
   const variantAttributes = [];
@@ -82,7 +84,11 @@ export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
     const attrs = sku.attributes || {};
     const keys = Object.keys(attrs);
     if (keys.length === 0) return false;
-    return keys.every((k) => getAttrValueCaseInsensitive(selectedAttrs, k) === attrs[k]);
+    return keys.every(
+      (k) =>
+        normalizeAttrVal(getAttrValueCaseInsensitive(selectedAttrs, k)) ===
+        normalizeAttrVal(attrs[k])
+    );
   });
   if (exact) return exact;
   // Sản phẩm đơn biến thể (không có thuộc tính phân loại)
@@ -98,12 +104,17 @@ export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
 const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
   if (!Array.isArray(skus) || skus.length === 0) return true;
   const attrLower = String(attrName || '').toLowerCase();
+  const targetVal = normalizeAttrVal(value);
   const matchingWithOtherSelected = skus.filter((sku) => {
     const attrs = sku.attributes || {};
-    if (getAttrValueCaseInsensitive(attrs, attrName) !== value) return false;
+    if (normalizeAttrVal(getAttrValueCaseInsensitive(attrs, attrName)) !== targetVal) {
+      return false;
+    }
     return Object.entries(selectedAttrs).every(([k, v]) => {
       if (String(k).toLowerCase() === attrLower || !v) return true;
-      return getAttrValueCaseInsensitive(attrs, k) === v;
+      return (
+        normalizeAttrVal(getAttrValueCaseInsensitive(attrs, k)) === normalizeAttrVal(v)
+      );
     });
   });
 
@@ -113,8 +124,8 @@ const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
 
   return skus.some(
     (sku) =>
-      getAttrValueCaseInsensitive(sku.attributes, attrName) === value &&
-      !isStockUnavailable(sku)
+      normalizeAttrVal(getAttrValueCaseInsensitive(sku.attributes, attrName)) ===
+        targetVal && !isStockUnavailable(sku)
   );
 };
 
@@ -128,9 +139,12 @@ export function SkuBottomSheet({
   onChangeQuantity,
   onClose,
   onConfirm,
+  onRefreshStock,
+  isRefreshingStock = false,
 }) {
   const [missingGroup, setMissingGroup] = useState('');
   const [stockNotice, setStockNotice] = useState('');
+  const [imageFailed, setImageFailed] = useState(false);
 
   if (!product) return null;
 
@@ -231,17 +245,23 @@ export function SkuBottomSheet({
       onRequestClose={onClose}
     >
       <View className="flex-1 justify-end bg-black/45">
-        <Pressable className="flex-1" onPress={onClose} />
+        <Pressable
+          className="flex-1"
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng hộp chọn phân loại"
+        />
 
         <View className="max-h-[82%] rounded-t-[24px] bg-white">
           {/* Top SKU Summary */}
           <View className="flex-row items-start gap-3 border-b border-taca-border px-5 pb-4 pt-5">
             <View className="h-20 w-20 overflow-hidden rounded-card border border-taca-border bg-slate-100">
-              {product.image ? (
+              {product.image && !imageFailed ? (
                 <Image
                   source={{ uri: product.image }}
                   style={{ width: '100%', height: '100%' }}
                   contentFit="cover"
+                  onError={() => setImageFailed(true)}
                 />
               ) : (
                 <View className="flex-1 items-center justify-center">
@@ -262,17 +282,35 @@ export function SkuBottomSheet({
                 ) : null}
               </View>
 
-              <Text
-                className={`mt-1 text-xs font-semibold ${
-                  isOutOfStock
-                    ? 'text-taca-sale'
-                    : activeStockStatus === 'LOW_STOCK' || activeStockStatus === 'STALE'
-                      ? 'text-amber-600'
-                      : 'text-taca-text-muted'
-                }`}
-              >
-                {stockLabel}
-              </Text>
+              <View className="mt-1 flex-row items-center gap-2">
+                <Text
+                  className={`text-xs font-semibold ${
+                    isOutOfStock
+                      ? 'text-taca-sale'
+                      : activeStockStatus === 'LOW_STOCK' || activeStockStatus === 'STALE'
+                        ? 'text-amber-600'
+                        : 'text-taca-text-muted'
+                  }`}
+                >
+                  {stockLabel}
+                </Text>
+                {(activeStockStatus === 'STALE' || activeStockStatus === 'UNKNOWN') &&
+                typeof onRefreshStock === 'function' ? (
+                  <Pressable
+                    onPress={onRefreshStock}
+                    disabled={isRefreshingStock}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Làm mới tồn kho"
+                    className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-2 py-0.5"
+                  >
+                    <RefreshCw size={11} color="#0068A0" />
+                    <Text className="text-[11px] font-bold text-taca-buyer">
+                      {isRefreshingStock ? 'Đang tải...' : 'Làm mới'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
 
               {attributeGroups.length > 0 ? (
                 <Text

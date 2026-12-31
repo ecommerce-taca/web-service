@@ -207,7 +207,7 @@ export default function FollowingShopsScreen() {
                       </Text>
                     ) : null}
                     {shop.is_official ? (
-                      <Badge label="Official" variant="info" />
+                      <Badge label="Chính hãng" variant="info" />
                     ) : null}
                   </View>
                 </View>

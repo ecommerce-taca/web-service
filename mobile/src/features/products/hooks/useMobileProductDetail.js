@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCart } from '../../cart/hooks/useCart';
 import { createCartIdempotencyKey } from '../../cart/services/cart-mapper';
 import { catalogApi } from '../../home/services/catalog.api';
@@ -30,21 +30,36 @@ export function useMobileProductDetail() {
   const { isLiked: checkIsLiked, toggleWishlist } = useWishlist();
   const { addItem, totalBadgeCount } = useCart();
   const [reviewFilter, setReviewFilter] = useState('all');
+  const [reviewSort, setReviewSort] = useState('newest');
   const [actionToast, setActionToast] = useState({ type: 'success', text: '', showCartLink: false });
   const addingToCartRef = useRef(false);
   const addIdempotencyRef = useRef({ fingerprint: '', key: '' });
+  const lastFocusRefetchMsRef = useRef(0);
 
   const {
     data: product,
     isLoading,
+    isRefetching,
     isError,
     error,
     refetch,
   } = useQuery({
     queryKey: ['product', 'detail', productId],
-    queryFn: () => catalogApi.getProductDetail(productId),
+    queryFn: ({ signal }) => catalogApi.getProductDetail(productId, { signal }),
     enabled: Boolean(productId),
+    staleTime: 3000,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!productId) return undefined;
+      const now = Date.now();
+      if (now - lastFocusRefetchMsRef.current < 3000) return undefined;
+      lastFocusRefetchMsRef.current = now;
+      refetch();
+      return undefined;
+    }, [productId, refetch])
+  );
 
   const REVIEWS_PAGE_SIZE = 10;
   const parsedRatingFilter = ['1', '2', '3', '4', '5'].includes(reviewFilter)
@@ -61,14 +76,16 @@ export function useMobileProductDetail() {
     fetchNextPage: fetchMoreReviews,
     isFetchingNextPage: isLoadingMoreReviews,
   } = useInfiniteQuery({
-    queryKey: ['product', 'reviews', productId, reviewFilter],
+    queryKey: ['product', 'reviews', productId, reviewFilter, reviewSort],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       catalogApi.getProductReviews(productId, {
         withMedia: reviewFilter === 'media',
         rating: parsedRatingFilter,
+        sort: reviewSort,
         page: pageParam,
         size: REVIEWS_PAGE_SIZE,
+        signal,
       }),
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((sum, p) => sum + (p?.reviews?.length || 0), 0);
@@ -116,7 +133,7 @@ export function useMobileProductDetail() {
   const activeProductKey = String(product?.id || productId || '');
   const selectedAttrs =
     attrOverridesByProduct[activeProductKey] ?? defaultAttrs;
-  const quantity = qtyByProduct[activeProductKey] ?? 1;
+  const rawQuantity = qtyByProduct[activeProductKey] ?? 1;
 
   const handleChangeAttrs = (nextAttrs) => {
     setAttrOverridesByProduct((prev) => ({
@@ -132,6 +149,15 @@ export function useMobileProductDetail() {
     }));
   };
 
+  const { variantAttributes, specAttributes } = useMemo(
+    () =>
+      partitionProductAttributes(
+        product?.attributeDefinitions || [],
+        product?.skus || []
+      ),
+    [product?.attributeDefinitions, product?.skus]
+  );
+
   const matchedSku = product ? findMatchingSku(product.skus, selectedAttrs) : null;
   const activePrice = matchedSku?.price ?? product?.price ?? 0;
   const activeOriginalPrice =
@@ -142,20 +168,23 @@ export function useMobileProductDetail() {
   const activeStockStatus = matchedSku
     ? matchedSku.stockStatus || 'UNKNOWN'
     : product?.stockStatus || 'UNKNOWN';
+  const allGroupsSelected = variantAttributes.every((g) =>
+    Boolean(selectedAttrs[g.key || g.name])
+  );
   const hasMissingSku =
-    Array.isArray(product?.skus) && product.skus.length > 0 && !matchedSku;
+    Array.isArray(product?.skus) &&
+    product.skus.length > 0 &&
+    allGroupsSelected &&
+    !matchedSku;
   const isOutOfStock =
     hasMissingSku ||
     isStockUnavailable({ stock: activeStock, stockStatus: activeStockStatus });
 
-  const { variantAttributes, specAttributes } = useMemo(
-    () =>
-      partitionProductAttributes(
-        product?.attributeDefinitions || [],
-        product?.skus || []
-      ),
-    [product?.attributeDefinitions, product?.skus]
-  );
+  const maxQuantity =
+    activeStock !== null && activeStock !== undefined && activeStock > 0
+      ? Math.min(999, Math.trunc(activeStock))
+      : 999;
+  const quantity = Math.max(1, Math.min(maxQuantity, Number(rawQuantity) || 1));
 
   const selectedLabel =
     variantAttributes.length > 0
@@ -274,7 +303,9 @@ export function useMobileProductDetail() {
 
   return {
     product,
+    matchedSku,
     isLoading,
+    isRefetching,
     isError,
     error,
     refetch,
@@ -287,6 +318,8 @@ export function useMobileProductDetail() {
     totalBadgeCount,
     reviewFilter,
     setReviewFilter,
+    reviewSort,
+    setReviewSort,
     actionToast,
     setActionToast,
     reviewData,

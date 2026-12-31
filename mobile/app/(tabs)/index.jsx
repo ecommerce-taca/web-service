@@ -40,7 +40,12 @@ export default function HomeScreen() {
   const { isLiked, toggleWishlist } = useWishlist();
   const { unreadCount } = useUnreadNotificationCount();
 
-  const { data: categories = [] } = useQuery({
+  const {
+    data: categories = [],
+    isLoading: isCategoriesLoading,
+    isError: isCategoriesError,
+    refetch: refetchCategories,
+  } = useQuery({
     queryKey: ['catalog', 'categories'],
     queryFn: () => catalogApi.getCategories(),
   });
@@ -220,36 +225,66 @@ export default function HomeScreen() {
         </View>
 
         {/* Quick Categories (đồng bộ từ BE /categories) */}
-        <View className="mb-5 flex-row items-center justify-around rounded-card border border-taca-border bg-white px-2 py-3">
-          {quickCategories.map((cat) => {
-            const IconComp = cat.icon;
-            return (
-              <Pressable
-                key={cat.categoryId || cat.label}
-                onPress={() => {
-                  if (cat.categoryId) {
-                    router.push({
-                      pathname: '/search',
-                      params: { category: cat.categoryId },
-                    });
-                  } else {
-                    router.push('/(tabs)/deals');
-                  }
-                }}
-                className="flex-1 items-center gap-1.5 px-1"
-              >
-                <View className={`h-10 w-10 items-center justify-center rounded-card ${cat.bg}`}>
-                  <IconComp size={19} color={cat.color} />
+        <View className="mb-5 rounded-card border border-taca-border bg-white px-2 py-3">
+          {isCategoriesLoading ? (
+            <View className="flex-row items-center justify-around py-1">
+              {[0, 1, 2, 3].map((idx) => (
+                <View key={idx} className="flex-1 items-center gap-1.5 px-1">
+                  <View className="h-10 w-10 rounded-card bg-slate-100" />
+                  <View className="h-2.5 w-12 rounded bg-slate-100" />
                 </View>
-                <Text
-                  numberOfLines={1}
-                  className="text-[11px] font-semibold text-taca-text-main"
-                >
-                  {cat.label}
-                </Text>
+              ))}
+            </View>
+          ) : isCategoriesError ? (
+            <View className="flex-row items-center justify-between px-2 py-1">
+              <Text className="flex-1 text-xs text-taca-text-muted">
+                Không thể tải danh mục nổi bật lúc này.
+              </Text>
+              <Pressable
+                onPress={() => refetchCategories()}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Thử lại tải danh mục"
+                className="rounded-control bg-taca-buyer-light px-3 py-1.5"
+              >
+                <Text className="text-xs font-bold text-taca-buyer">Thử lại</Text>
               </Pressable>
-            );
-          })}
+            </View>
+          ) : (
+            <View className="flex-row items-center justify-around">
+              {quickCategories.map((cat) => {
+                const IconComp = cat.icon;
+                return (
+                  <Pressable
+                    key={cat.categoryId || cat.label}
+                    onPress={() => {
+                      if (cat.categoryId) {
+                        router.push({
+                          pathname: '/search',
+                          params: { category: cat.categoryId },
+                        });
+                      } else {
+                        router.push('/(tabs)/deals');
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={cat.label}
+                    className="flex-1 items-center gap-1.5 px-1"
+                  >
+                    <View className={`h-10 w-10 items-center justify-center rounded-card ${cat.bg}`}>
+                      <IconComp size={19} color={cat.color} />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      className="text-[11px] font-semibold text-taca-text-main"
+                    >
+                      {cat.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         <View className="mb-3 flex-row items-center justify-between">

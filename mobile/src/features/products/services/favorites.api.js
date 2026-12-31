@@ -123,10 +123,17 @@ export const favoritesApi = {
       return ids.filter((id) => current.has(id));
     }
 
-    const response = await apiClient.get('/users/me/favorites/contains', {
-      params: { product_ids: ids.join(',') },
-    });
-    const payload = unwrapApiResponse(response);
-    return normalizeContainsFavorites(payload);
+    const matched = new Set();
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const response = await apiClient.get('/users/me/favorites/contains', {
+        params: { product_ids: chunk.join(',') },
+      });
+      const payload = unwrapApiResponse(response);
+      for (const hit of normalizeContainsFavorites(payload)) {
+        matched.add(String(hit));
+      }
+    }
+    return Array.from(matched);
   },
 };

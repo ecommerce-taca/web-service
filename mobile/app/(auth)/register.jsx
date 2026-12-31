@@ -63,6 +63,8 @@ export default function RegisterScreen() {
     const errors = {};
     if (fullName.trim().length < 2) {
       errors.fullName = 'Vui lòng nhập họ và tên từ 2 ký tự trở lên.';
+    } else if (fullName.trim().length > 120) {
+      errors.fullName = 'Họ và tên không được vượt quá 120 ký tự.';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errors.email = 'Địa chỉ email không hợp lệ.';
@@ -128,6 +130,8 @@ export default function RegisterScreen() {
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/login'))}
           hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
           className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
         >
           <ChevronLeft size={20} color="#0F172A" />

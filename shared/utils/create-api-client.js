@@ -10,8 +10,35 @@ const isBlobLike = (value) =>
     ((typeof Blob !== 'undefined' && value instanceof Blob) || typeof value.text === 'function')
   );
 
+const isArrayBufferLike = (value) =>
+  Boolean(
+    value &&
+    ((typeof ArrayBuffer !== 'undefined' && value instanceof ArrayBuffer) ||
+      (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(value)))
+  );
+
 const hydrateBlobErrorData = async (error) => {
   const data = error?.response?.data;
+  if (isArrayBufferLike(data)) {
+    const byteLength = Number(data.byteLength ?? 0);
+    if (byteLength <= 0 || byteLength > 65536) return;
+    try {
+      const bytes =
+        data instanceof ArrayBuffer
+          ? new Uint8Array(data)
+          : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      const rawText =
+        typeof TextDecoder !== 'undefined'
+          ? new TextDecoder('utf-8').decode(bytes)
+          : String.fromCharCode(...bytes);
+      if (typeof rawText === 'string' && rawText.trim().startsWith('{')) {
+        error.response.data = JSON.parse(rawText);
+      }
+    } catch {
+      // Keep original ArrayBuffer if response is not JSON text
+    }
+    return;
+  }
   if (!isBlobLike(data)) return;
   const contentType = String(data.type || '').toLowerCase();
   const size = Number(data.size ?? 0);

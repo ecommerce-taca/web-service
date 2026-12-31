@@ -12,6 +12,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { Button } from '../../../components/ui';
+import {
+  flattenCategoryTree,
+  formatFacetAttributeLabel,
+} from '../../home/services/catalog-mapper';
 import { isMockMode } from '../../../lib/api';
 import { MOCK_BRANDS } from '../../../lib/mock-data';
 
@@ -143,8 +147,9 @@ function FilterBottomSheetContent({
                 Tất cả
               </Text>
             </Pressable>
-            {categories.map((cat) => {
+            {flattenCategoryTree(categories).map((cat) => {
               const active = draft.category === cat.id;
+              const prefix = cat.depth > 0 ? `${'› '.repeat(Math.min(cat.depth, 3))}` : '';
               return (
                 <Pressable
                   key={cat.id}
@@ -165,7 +170,7 @@ function FilterBottomSheetContent({
                       active ? 'text-taca-buyer' : 'text-taca-text-main'
                     }`}
                   >
-                    {cat.name}
+                    {prefix}{cat.name}
                   </Text>
                 </Pressable>
               );
@@ -303,8 +308,8 @@ function FilterBottomSheetContent({
               const selectedVal = draft.attributes?.[attrKey] || '';
               return (
                 <View key={attrKey}>
-                  <Text className="mb-2.5 text-sm font-bold capitalize text-taca-text-main">
-                    {attrKey}
+                  <Text className="mb-2.5 text-sm font-bold text-taca-text-main">
+                    {formatFacetAttributeLabel(attrKey)}
                   </Text>
                   <View className="flex-row flex-wrap gap-2">
                     {buckets.slice(0, 12).map((bucket) => {

@@ -171,6 +171,10 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
       setFeedback({ type: 'error', text: 'Vui lòng nhập họ và tên.' });
       return;
     }
+    if (fullName.trim().length > 120) {
+      setFeedback({ type: 'error', text: 'Họ và tên không được vượt quá 120 ký tự.' });
+      return;
+    }
     const trimmedPhone = phone.trim();
     if (trimmedPhone && !isValidVietnamesePhone(trimmedPhone)) {
       setFeedback({
@@ -185,6 +189,19 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
         text: 'Ngày sinh cần đúng định dạng YYYY-MM-DD (ví dụ: 1999-09-27).',
       });
       return;
+    }
+    if (dateOfBirth.trim()) {
+      const [y, m, d] = dateOfBirth.trim().split('-').map(Number);
+      const now = new Date();
+      const cutoff = new Date(Date.UTC(now.getUTCFullYear() - 14, now.getUTCMonth(), now.getUTCDate()));
+      const selectedUtc = new Date(Date.UTC(y, m - 1, d));
+      if (selectedUtc > cutoff) {
+        setFeedback({
+          type: 'error',
+          text: 'Người dùng phải từ đủ 14 tuổi trở lên theo quy định.',
+        });
+        return;
+      }
     }
 
     try {
@@ -305,6 +322,13 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
       setFeedback({
         type: 'error',
         text: 'Mật khẩu mới phải có độ dài từ 12 đến 72 ký tự theo chuẩn bảo mật.',
+      });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setFeedback({
+        type: 'error',
+        text: 'Mật khẩu mới phải khác mật khẩu hiện tại.',
       });
       return;
     }

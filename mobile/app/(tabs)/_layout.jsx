@@ -1,11 +1,14 @@
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Package, ShoppingCart, User, Zap } from 'lucide-react-native';
 import { useCart } from '../../src/features/cart/hooks/useCart';
 import { usePendingPaymentOrderCount } from '../../src/features/orders/hooks/useOrders';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   const { totalBadgeCount } = useCart();
   const { pendingPaymentCount } = usePendingPaymentOrderCount();
+  const bottomPadding = Math.max(insets.bottom, 10);
   const cartBadge =
     totalBadgeCount > 0 ? (totalBadgeCount > 99 ? '99+' : totalBadgeCount) : undefined;
   const orderBadge =
@@ -24,8 +27,8 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: '#FFFFFF',
           borderTopColor: '#E4EAF1',
-          height: 68,
-          paddingBottom: 10,
+          height: 58 + bottomPadding,
+          paddingBottom: bottomPadding,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
@@ -44,7 +47,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="deals"
         options={{
-          title: 'Deals',
+          title: 'Ưu đãi',
           tabBarIcon: ({ color, size }) => <Zap size={size} color={color} />,
         }}
       />

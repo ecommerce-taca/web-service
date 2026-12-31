@@ -80,6 +80,28 @@ export const createCartIdempotencyKey = () => {
   return `mcart-${Date.now()}-${rand}`;
 };
 
+const RAW_UUID_SKU_LABEL_REGEX =
+  /^(?:sku\s*:\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isRawUuidSkuLabel = (value) =>
+  RAW_UUID_SKU_LABEL_REGEX.test(String(value || '').trim());
+
+export const resolveReadableCartVariant = (raw = {}, cachedMeta = {}) => {
+  const candidates = [
+    raw.sku_label_snapshot,
+    raw.variant,
+    cachedMeta.variant,
+    cachedMeta.skuCode,
+  ];
+  for (const candidate of candidates) {
+    const trimmed = String(candidate || '').trim();
+    if (trimmed && !isRawUuidSkuLabel(trimmed)) {
+      return trimmed;
+    }
+  }
+  return 'Bản tiêu chuẩn';
+};
+
 /**
  * Chuẩn hóa CartItemResponse (snake_case) sang cấu trúc hiển thị Mobile UI
  */
@@ -126,7 +148,7 @@ export const mapCartItemFromApi = (raw = {}, metaCache = {}, hydratedProducts = 
       cachedMeta.shopName ||
       'Gian hàng Taca',
     name: raw.title_snapshot || raw.name || hydrated.name || 'Sản phẩm Taca',
-    variant: raw.sku_label_snapshot || raw.variant || cachedMeta.variant || 'Bản tiêu chuẩn',
+    variant: resolveReadableCartVariant(raw, cachedMeta),
     price: safeUnitPrice,
     lineTotal,
     quantity,

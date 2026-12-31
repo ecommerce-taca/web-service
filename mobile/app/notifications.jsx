@@ -19,9 +19,12 @@ import {
   ChevronLeft,
   CreditCard,
   Lock,
+  MessageCircle,
   Package,
   Settings,
   ShieldCheck,
+  Star,
+  Store,
   Tag,
   Truck,
   X,
@@ -68,6 +71,12 @@ const getCategoryIcon = (category) => {
       return { Icon: CreditCard, color: '#10A048', bg: 'bg-emerald-50' };
     case 'SHIPMENT':
       return { Icon: Truck, color: '#4038C8', bg: 'bg-indigo-50' };
+    case 'REVIEW':
+      return { Icon: Star, color: '#D97706', bg: 'bg-amber-50' };
+    case 'CONVERSATION':
+      return { Icon: MessageCircle, color: '#0068A0', bg: 'bg-sky-50' };
+    case 'SHOP':
+      return { Icon: Store, color: '#0D9488', bg: 'bg-teal-50' };
     case 'SECURITY':
       return { Icon: ShieldCheck, color: '#D97706', bg: 'bg-amber-50' };
     case 'MARKETING':
