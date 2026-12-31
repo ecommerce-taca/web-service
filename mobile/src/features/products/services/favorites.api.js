@@ -108,7 +108,7 @@ export const favoritesApi = {
       return writeMockFavoriteIds(current.filter((item) => item !== id));
     }
 
-    await apiClient.delete(`/users/me/favorites/${id}`);
+    await apiClient.delete(`/users/me/favorites/${encodeURIComponent(id)}`);
     return { product_id: id, liked: false };
   },
 

@@ -178,7 +178,11 @@ export function useMobileProductDetail() {
     !matchedSku;
   const isOutOfStock =
     hasMissingSku ||
-    isStockUnavailable({ stock: activeStock, stockStatus: activeStockStatus });
+    isStockUnavailable({
+      stock: activeStock,
+      stockStatus: activeStockStatus,
+      status: matchedSku?.status,
+    });
 
   const maxQuantity =
     activeStock !== null && activeStock !== undefined && activeStock > 0

@@ -381,6 +381,7 @@ export default function MyVouchersScreen() {
       ) : (
         <ScrollView
           className="flex-1"
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
           refreshControl={
             <RefreshControl

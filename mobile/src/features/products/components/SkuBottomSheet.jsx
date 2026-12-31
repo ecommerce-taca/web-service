@@ -172,7 +172,11 @@ export function SkuBottomSheet({
     skus.length > 0 && attributeGroups.length > 0 && allGroupsSelected && !matchedSku;
   const isOutOfStock =
     hasMissingSelectedSku ||
-    isStockUnavailable({ stock: maxStock, stockStatus: activeStockStatus });
+    isStockUnavailable({
+      stock: maxStock,
+      stockStatus: activeStockStatus,
+      status: matchedSku?.status,
+    });
   const stockLabel = formatStockLabel({
     stock: maxStock,
     stockStatus: activeStockStatus,

@@ -246,7 +246,7 @@ export default function NotificationsScreen() {
 
   if (!isAuthenticated) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router)}
@@ -272,7 +272,7 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable

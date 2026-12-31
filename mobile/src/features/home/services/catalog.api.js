@@ -478,7 +478,7 @@ export const catalogApi = {
       return mapMockProductDetail(found);
     }
 
-    const response = await apiClient.get(`/products/${productId}`, {
+    const response = await apiClient.get(`/products/${encodeURIComponent(productId)}`, {
       ...(options?.signal ? { signal: options.signal } : {}),
     });
     const payload = unwrapApiResponse(response);
@@ -602,7 +602,7 @@ export const catalogApi = {
       };
     }
 
-    const response = await apiClient.get(`/shops/${shopId}`);
+    const response = await apiClient.get(`/shops/${encodeURIComponent(shopId)}`);
     const payload = unwrapApiResponse(response) || {};
     const resolvedShopUuid = String(payload.id || shopId);
     const needsFollowerCount =
@@ -612,7 +612,7 @@ export const catalogApi = {
     const [fallbackFollowers, isFollowing] = await Promise.all([
       needsFollowerCount
         ? apiClient
-            .get(`/shops/${resolvedShopUuid}/followers/count`)
+            .get(`/shops/${encodeURIComponent(resolvedShopUuid)}/followers/count`)
             .then((countRes) => {
               const countPayload = unwrapApiResponse(countRes);
               return Number(countPayload?.follower_count ?? countPayload?.followers_count ?? 0);
@@ -692,7 +692,7 @@ export const catalogApi = {
       };
     }
 
-    const response = await apiClient.get(`/shops/${shopId}/products`, {
+    const response = await apiClient.get(`/shops/${encodeURIComponent(shopId)}/products`, {
       params: sanitizeCatalogQueryParams({
         page: safePage,
         size: safeSize,
@@ -730,7 +730,7 @@ export const catalogApi = {
       await followingShopStorage.follow(shopId);
       return { shop_id: shopId, is_following: true };
     }
-    const response = await apiClient.post(`/shops/${shopId}/follow`);
+    const response = await apiClient.post(`/shops/${encodeURIComponent(shopId)}/follow`);
     return unwrapApiResponse(response);
   },
 
@@ -740,7 +740,7 @@ export const catalogApi = {
       await followingShopStorage.unfollow(shopId);
       return { shop_id: shopId, is_following: false };
     }
-    const response = await apiClient.delete(`/shops/${shopId}/follow`);
+    const response = await apiClient.delete(`/shops/${encodeURIComponent(shopId)}/follow`);
     return unwrapApiResponse(response);
   },
 };

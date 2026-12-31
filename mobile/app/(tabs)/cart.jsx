@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -196,33 +197,43 @@ export default function CartScreen() {
   };
 
   const confirmDelete = (item) => {
+    const executeRemove = async () => {
+      setBanner({ type: '', text: '' });
+      try {
+        markItemBusy(item.id, true);
+        await removeItem(item.itemId);
+        setDeselectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          return next;
+        });
+      } catch (err) {
+        setBanner({
+          type: 'error',
+          text: getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'),
+        });
+      } finally {
+        markItemBusy(item.id, false);
+      }
+    };
+
+    const confirmText = `Bạn muốn bỏ "${item.name}" ra khỏi giỏ hàng?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(confirmText)) {
+        executeRemove();
+      }
+      return;
+    }
+
     Alert.alert(
       'Xóa sản phẩm khỏi giỏ hàng',
-      `Bạn muốn bỏ "${item.name}" ra khỏi giỏ hàng?`,
+      confirmText,
       [
         { text: 'Hủy', style: 'cancel' },
         {
           text: 'Xóa',
           style: 'destructive',
-          onPress: async () => {
-            setBanner({ type: '', text: '' });
-            try {
-              markItemBusy(item.id, true);
-              await removeItem(item.itemId);
-              setDeselectedIds((prev) => {
-                const next = new Set(prev);
-                next.delete(item.id);
-                return next;
-              });
-            } catch (err) {
-              setBanner({
-                type: 'error',
-                text: getSafeErrorMessage(err, 'Không thể xóa sản phẩm khỏi giỏ hàng.'),
-              });
-            } finally {
-              markItemBusy(item.id, false);
-            }
-          },
+          onPress: executeRemove,
         },
       ]
     );
