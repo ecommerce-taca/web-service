@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import ProductCard from '../../products/components/ProductCard';
 import { productApi } from '../../products/services/product.api';
+import { useFavorites } from '../../products/hooks/useFavorites';
 import ShopProductFilter from './ShopProductFilter';
 import {
   flattenCategoryMap,
@@ -24,6 +25,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const { isFavorite, toggleFavorite } = useFavorites();
 
   useEffect(() => {
     setSelectedCategoryId('ALL');
@@ -200,12 +202,17 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-4">
-            {paginatedProducts.map((product) => (
-              <ProductCard
-                key={product.id || product.product_id}
-                product={product}
-              />
-            ))}
+            {paginatedProducts.map((product) => {
+              const productId = product.id || product.product_id;
+              return (
+                <ProductCard
+                  key={productId}
+                  product={product}
+                  isFavorite={isFavorite(productId)}
+                  onToggleFavorite={() => toggleFavorite(product)}
+                />
+              );
+            })}
           </div>
 
           {totalPages > 1 && (

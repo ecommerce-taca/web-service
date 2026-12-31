@@ -242,8 +242,16 @@ describe('Pre-Production P0 Blocker Fixes', () => {
       path.resolve(process.cwd(), 'apps/buyer/src/features/products/components/ProductPurchase.jsx'),
       'utf8'
     );
-    assert.match(purchaseSrc, /if \(attributeDefinitions\.length === 0\) return product\.skus\[0\]/);
-    assert.doesNotMatch(purchaseSrc, /\}\)\s*\|\|\s*product\.skus\[0\]/);
+    const selectionSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/buyer/src/features/products/utils/productSelection.js'),
+      'utf8'
+    );
+    assert.match(purchaseSrc, /resolveActiveSku\(product\?\.skus,\s*selectedAttributes,\s*attributeDefinitions,\s*product\)/);
+    assert.doesNotMatch(purchaseSrc, /product\.skus\[0\]/);
+    assert.match(selectionSrc, /if \(!Array\.isArray\(skus\) \|\| skus\.length === 0\) return null;/);
+    assert.match(selectionSrc, /if \(!Array\.isArray\(attributeDefinitions\) \|\| attributeDefinitions\.length === 0\)/);
+    assert.match(selectionSrc, /\}\)\s*\|\|\s*null/);
+    assert.doesNotMatch(selectionSrc, /\}\)\s*\|\|\s*skus\[0\]/);
 
     const detailSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'apps/buyer/src/features/products/pages/ProductDetailPage.jsx'),

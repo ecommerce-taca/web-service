@@ -5,6 +5,7 @@ import { FavoritesContext } from './FavoritesContext';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { favoritesApi } from '../services/favorites.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
+import { extractProductCoverUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import {
   applyOptimisticFavoriteToggle,
   executeFavoritesServerSync,
@@ -33,17 +34,27 @@ const readLocalFavorites = () => {
 const idOf = (item) => String(item?.id || item?.product_id || '');
 
 // Product Catalog item → shape mà ProductCard/WishlistPage đang dùng
-const toFavoriteItem = (p) => ({
-  ...p,
-  id: p.product_id,
-  product_id: p.product_id,
-  name: p.title,
-  price: p.price?.sale_price ?? p.price?.base_price ?? 0,
-  originalPrice: p.price?.base_price,
-  image: p.cover_media?.url || '',
-  rating: p.rating_summary?.avg ?? p.rating_summary?.average_rating ?? 0,
-  soldCount: p.rating_summary?.sold_count ?? 0,
-});
+const toFavoriteItem = (p) => {
+  const productId = String(p?.product_id || p?.id || '').trim();
+  const title = p?.title || p?.name || '';
+  const price = p?.price?.sale_price ?? p?.price?.base_price ?? (typeof p?.price === 'number' ? p.price : 0);
+  const originalPrice = p?.price?.base_price ?? p?.originalPrice ?? null;
+  const coverUrl = extractProductCoverUrl(p);
+  return {
+    ...p,
+    id: productId,
+    product_id: productId,
+    title,
+    name: title,
+    price,
+    originalPrice,
+    image: coverUrl,
+    rating: p?.rating_summary?.avg ?? p?.rating_summary?.average_rating ?? p?.rating ?? 0,
+    soldCount: p?.rating_summary?.sold_count ?? p?.sold_count ?? p?.soldCount ?? 0,
+    category_id: p?.category_id || p?.primary_category_id || p?.categories?.primary_category_id || '',
+    shop_id: p?.shop_id || p?.shop?.shop_id || p?.shop?.id || p?.shop_projection?.shop_id || '',
+  };
+};
 
 // Lấy chi tiết (tên, giá, ảnh) cho danh sách product_id từ server; giữ thứ tự của server
 const hydrate = async (productIds, signal) => {
@@ -54,7 +65,7 @@ const hydrate = async (productIds, signal) => {
     signal ? { signal } : undefined
   );
   const items = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
-  const byId = new Map(items.map((p) => [String(p.product_id), toFavoriteItem(p)]));
+  const byId = new Map(items.map((p) => [String(p?.product_id || p?.id || ''), toFavoriteItem(p)]));
   return productIds.map((id) => byId.get(String(id)) || { id, product_id: id, name: `Sản phẩm #${id}`, price: 0, image: '' });
 };
 
@@ -192,10 +203,27 @@ export const FavoritesProvider = ({ children }) => {
   }, [favorites]);
 
   const toLocalItem = (productOrId, productId) => {
-    if (typeof productOrId === 'object' && productOrId.name) {
-      return { ...productOrId, id: productId, product_id: productId };
+    if (typeof productOrId === 'object' && (productOrId.name || productOrId.title)) {
+      const displayName = productOrId.name || productOrId.title;
+      return {
+        ...productOrId,
+        id: productId,
+        product_id: productId,
+        name: displayName,
+        title: displayName,
+        image: productOrId.image || extractProductCoverUrl(productOrId),
+      };
     }
-    return { id: productId, product_id: productId, name: `Sản phẩm #${productId}`, price: 0, image: '', rating: 5.0, soldCount: 0 };
+    return {
+      id: productId,
+      product_id: productId,
+      name: `Sản phẩm #${productId}`,
+      title: `Sản phẩm #${productId}`,
+      price: 0,
+      image: '',
+      rating: 0,
+      soldCount: 0,
+    };
   };
 
   // Toggle favorite: cập nhật ngay (optimistic), đồng bộ server khi đã đăng nhập, lỗi thì hoàn tác đúng item

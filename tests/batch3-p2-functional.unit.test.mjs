@@ -59,24 +59,29 @@ describe('Batch 3 — Issue #4: ShopProductList & ShopProductFilter total count'
 describe('Batch 3 — Issue #5: ProductPurchase quantity selector', () => {
   it('adds quantity selector bounded by [1, min(999, stock)] and passes quantity to addToCart for Add & Buy Now', () => {
     const src = readSource('apps/buyer/src/features/products/components/ProductPurchase.jsx');
+    const selectionSrc = readSource('apps/buyer/src/features/products/utils/productSelection.js');
 
     assert.match(src, /const \[quantity, setQuantity\] = useState\(1\);/);
-    assert.match(src, /Math\.max\(1, Math\.min\(999, Math\.trunc\(Number\(stockInfo\.qty\)\)\)\)/);
+    assert.match(selectionSrc, /Math\.max\(1, Math\.min\(999, Math\.trunc\(Number\(stockInfo\.qty\)\)\)\)/);
     assert.match(src, /const effectiveQuantity = Math\.max\(1, Math\.min\(maxQuantity,/);
     // Clamp on SKU / stock change
     assert.match(src, /\[maxQuantity, targetSkuId\]/);
     // Reject non-numeric input
     assert.match(src, /\.replace\(\/\\D\/g, ''\)/);
-    // Both Add to Cart and Buy Now pass effectiveQuantity and guard out-of-stock / submitting
-    const qtyCallMatches = src.match(/effectiveQuantity,\s*\n\s*\{ sku: currentSkuCode/g) || [];
+    // Both Add to Cart and Buy Now pass snapshot.qty (effectiveQuantity) and guard !canPurchase / submittingRef
+    assert.match(src, /qty:\s*effectiveQuantity,/);
+    const qtyCallMatches = src.match(/addToCart\(snapshot\.payloadProduct,\s*snapshot\.qty,/g) || [];
     assert.equal(qtyCallMatches.length, 2);
-    assert.match(src, /if \(isOutOfStock \|\| submitting\) return;/);
+    const guardMatches = src.match(/if \(!canPurchase \|\| submittingRef\.current\)/g) || [];
+    assert.equal(guardMatches.length, 2);
+    assert.match(src, /if \(!canPurchase && unavailableReason\) setCartFeedbackError\(unavailableReason\);/);
     // Buttons and input accessibility & disabled guards
     assert.match(src, /aria-label="Giảm số lượng"/);
     assert.match(src, /aria-label="Tăng số lượng"/);
     assert.match(src, /aria-label="Số lượng"/);
-    assert.match(src, /disabled=\{isOutOfStock \|\| submitting \|\| effectiveQuantity <= 1\}/);
-    assert.match(src, /disabled=\{isOutOfStock \|\| submitting \|\| effectiveQuantity >= maxQuantity\}/);
+    assert.match(src, /disabled=\{!canPurchase \|\| submitting \|\| effectiveQuantity <= 1\}/);
+    assert.match(src, /disabled=\{!canPurchase \|\| submitting\}/);
+    assert.match(src, /disabled=\{!canPurchase \|\| submitting \|\| effectiveQuantity >= maxQuantity\}/);
   });
 });
 

@@ -431,8 +431,9 @@ const SearchPage = () => {
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
               {products.map((product) => (
                 <ProductCard
-                  key={product.id}
-                  id={product.id}
+                  key={product.id || product.product_id}
+                  product={product}
+                  id={product.id || product.product_id}
                   name={product.name}
                   price={product.price}
                   originalPrice={product.originalPrice}
@@ -442,7 +443,7 @@ const SearchPage = () => {
                   soldCount={product.soldCount}
                   tags={product.tags}
                   isOfficial={product.isOfficial}
-                  isFavorite={isFavorite(product.id)}
+                  isFavorite={isFavorite(product.id || product.product_id)}
                   onToggleFavorite={() => toggleFavorite(product)}
                 />
               ))}

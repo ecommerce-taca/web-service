@@ -271,13 +271,13 @@ export const normalizeProduct = (raw = {}) => {
     ratingCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.reviewCount ?? 0),
     reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.reviewCount ?? 0),
     soldCount: Number(raw.sold_count || raw.soldCount || 0),
-    status: raw.status || 'DRAFT',
+    status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim().toUpperCase() : '',
     version: Number(raw.version || 1),
     block_reason: raw.block_reason || '',
     stock_display: raw.stock_display ?? null,
     tax_rate_bps: raw.tax_rate_bps ?? null,
     skus: (raw.skus || []).map((sku, index) => {
-      const skuId = String(sku.sku_id || sku._id || sku.id || `sku-${index}`);
+      const skuId = String(sku.sku_id || sku._id || sku.id || '').trim();
       const skuPriceObj = (sku.price && typeof sku.price === 'object') ? sku.price : {};
       const skuScalarPrice = (typeof sku.price === 'number' || typeof sku.price === 'string') ? Number(sku.price) : 0;
       const skuPrice = Number(
@@ -304,7 +304,7 @@ export const normalizeProduct = (raw = {}) => {
         stock_display: (typeof rawStock === 'object' && rawStock !== null) ? rawStock : safeStock,
         stock_display_status: typeof rawStock === 'object' && rawStock !== null ? (rawStock.status || '') : '',
         barcode: sku.barcode || '',
-        status: sku.status || 'ACTIVE'
+        status: typeof sku.status === 'string' && sku.status.trim() ? sku.status.trim().toUpperCase() : ''
       };
     }),
     attributes: raw.attributes || [],

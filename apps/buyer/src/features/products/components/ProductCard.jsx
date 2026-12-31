@@ -5,6 +5,7 @@ import { Star, Package } from 'lucide-react';
 import { Badge } from '@taca/ui-components';
 import FavoriteButton from './FavoriteButton';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+import { getProductStatusState } from '../utils/productSelection';
 
 const ProductCard = ({
   product,
@@ -23,7 +24,7 @@ const ProductCard = ({
   onToggleFavorite
 }) => {
   // Chuẩn hóa trường theo đặc tả API Product Catalog Service (§3.1)
-  const actualId = product?.product_id || product?.id || id || 1;
+  const actualId = product?.product_id || product?.id || id || '';
   const actualName = product?.title || product?.name || title || name || 'Sản phẩm';
   const actualImage =
     sanitizeMediaUrl(product?.coverImage)
@@ -67,12 +68,16 @@ const ProductCard = ({
   const actualSoldCount = product?.soldCount ?? product?.sold_count ?? soldCount ?? null;
   const actualIsOfficial = product?.shop?.is_official ?? product?.isOfficial ?? isOfficial ?? false;
   const actualStockStatus = product?.stock_display?.status;
+  const productStatusState = getProductStatusState(product);
+  const isUnavailableStatus = productStatusState === 'UNAVAILABLE';
+  const isUnknownStatus = productStatusState === 'UNKNOWN';
   const isOutOfStock = actualStockStatus === 'OUT_OF_STOCK' || product?.stock_display === 0;
-  const isLowStock = !isOutOfStock && actualStockStatus === 'LOW_STOCK';
+  const isLowStock =
+    !isUnavailableStatus && !isUnknownStatus && !isOutOfStock && actualStockStatus === 'LOW_STOCK';
 
   return (
-    <Link 
-      to={`/product/${actualId}`} 
+    <Link
+      to={actualId ? `/product/${actualId}` : '#'}
       className="group relative flex h-full min-w-0 cursor-pointer flex-col gap-2.5 overflow-hidden rounded-[12px] border border-taca-border bg-white p-2.5 transition-all sm:p-3 sm:gap-3 hover:border-taca-primary hover:shadow-md no-underline"
     >
       {/* Image Area */}
@@ -87,8 +92,8 @@ const ProductCard = ({
             decoding="async"
             onError={() => setImgError(true)}
             className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
-              isOutOfStock ? 'grayscale opacity-75' : ''
-            }`} 
+              isOutOfStock || isUnavailableStatus || isUnknownStatus ? 'grayscale opacity-75' : ''
+            }`}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-slate-300">
@@ -96,11 +101,15 @@ const ProductCard = ({
           </div>
         )}
 
-        {/* Hết hàng overlay */}
-        {isOutOfStock && (
+        {/* Ngừng bán / Chưa xác định / Hết hàng overlay */}
+        {(isUnavailableStatus || isUnknownStatus || isOutOfStock) && (
           <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center z-10">
             <span className="bg-slate-900/80 text-white text-[11px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wide">
-              Hết hàng
+              {isUnavailableStatus
+                ? 'Ngừng bán'
+                : isUnknownStatus
+                  ? 'Chưa xác định'
+                  : 'Hết hàng'}
             </span>
           </div>
         )}

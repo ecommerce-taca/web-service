@@ -52,6 +52,7 @@ const ProductDetailPage = () => {
           return;
         }
         console.error('Failed to load product detail', err);
+        setProduct(null);
         setError('Không thể tải thông tin sản phẩm. Vui lòng thử lại!');
         setLoading(false);
       });
