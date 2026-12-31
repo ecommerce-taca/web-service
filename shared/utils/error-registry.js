@@ -885,7 +885,7 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
-  PRODUCT_SHOP_SUSPENDED: createEntry('Gian hàng đang tạm ngưng hoạt động, không thể đăng bán hoặc cập nhật sản phẩm.', {
+  PRODUCT_SHOP_SUSPENDED: createEntry('Sản phẩm hiện không khả dụng do cửa hàng đang tạm ngưng hoạt động.', {
     category: 'permission',
     retryable: false,
   }),
