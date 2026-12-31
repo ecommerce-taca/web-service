@@ -60,6 +60,8 @@ export default function PaymentResultScreen() {
   const hasExplicitStatus =
     typeof params.status === 'string' && params.status.trim().length > 0;
   const shouldVerifyPaymentOnMount = Boolean(paymentIdParam) && !hasExplicitStatus;
+  const checkoutGroupId =
+    typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
 
   const status = hasExplicitStatus
     ? String(params.status).toUpperCase()
@@ -84,8 +86,6 @@ export default function PaymentResultScreen() {
   const initialAmount = Number(params.amount || 0);
   const initialProviderRef = typeof params.ref === 'string' ? params.ref : '';
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
-  const checkoutGroupId =
-    typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
   const initialExpiresAt =
     typeof params.expiresAt === 'string' ? params.expiresAt : '';
   const [checkingStatus, setCheckingStatus] = useState(false);
@@ -219,7 +219,12 @@ export default function PaymentResultScreen() {
         return 'TERMINAL';
       }
 
-      if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
+      if (
+        checkoutStatus === 'PENDING' ||
+        checkoutStatus === 'RECONCILING' ||
+        checkoutStatus === 'INITIATED' ||
+        checkoutStatus === 'RESERVED'
+      ) {
         if (!silent) {
           setStatusNotice(
             'Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.'
@@ -260,7 +265,7 @@ export default function PaymentResultScreen() {
   });
 
   useEffect(() => {
-    if (isMockMode() || effectiveStatus !== 'PENDING' || reason !== 'RETRY_LATER' || !checkoutGroupId) {
+    if (isMockMode() || effectiveStatus !== 'PENDING' || !checkoutGroupId) {
       return undefined;
     }
     let cancelled = false;

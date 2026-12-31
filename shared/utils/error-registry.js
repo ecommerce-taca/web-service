@@ -136,6 +136,14 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     requiresAuth: true,
     retryable: false,
   }),
+  AUTH_SESSION_EXPIRED: createEntry(
+    'Phiên xác minh tạm đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.',
+    {
+      category: 'authentication',
+      requiresAuth: true,
+      retryable: false,
+    }
+  ),
   AUTH_UNAUTHORIZED: createEntry('Phiên làm việc đã hết hạn hoặc bạn không có quyền truy cập.', {
     category: 'authentication',
     requiresAuth: true,

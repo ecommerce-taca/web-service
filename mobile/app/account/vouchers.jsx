@@ -69,6 +69,7 @@ export default function MyVouchersScreen() {
   } = useQuery({
     queryKey: ['account', 'vouchers', userScopeKey],
     queryFn: () => orderApi.getAvailableVouchers(),
+    enabled: Boolean(user),
   });
 
   return (
@@ -89,7 +90,15 @@ export default function MyVouchersScreen() {
         <View className="w-11" />
       </View>
 
-      {isLoading ? (
+      {!user ? (
+        <EmptyState
+          icon={<Ticket size={28} color="#0068A0" />}
+          title="Đăng nhập để xem kho Voucher"
+          description="Vui lòng đăng nhập tài khoản Taca để xem và áp dụng các mã ưu đãi dành cho bạn."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      ) : isLoading ? (
         <LoadingState message="Đang tải kho voucher..." />
       ) : isError ? (
         <ErrorState

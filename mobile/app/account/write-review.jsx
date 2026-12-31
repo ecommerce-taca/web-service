@@ -12,10 +12,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, ChevronLeft, Star } from 'lucide-react-native';
-import { Button, ErrorState } from '../../src/components/ui';
+import { Button, EmptyState, ErrorState } from '../../src/components/ui';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { REVIEW_COMMENT_MAX_LENGTH } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { useAuth } from '../../src/providers/AuthProvider';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const RATING_LABELS = {
   1: 'Rất tệ',
@@ -29,8 +32,13 @@ export default function WriteReviewScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
 
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
+  const rawOrderNumber =
+    typeof params.orderNumber === 'string' ? params.orderNumber.trim() : '';
+  const displayOrderNumber =
+    rawOrderNumber && !UUID_REGEX.test(rawOrderNumber) ? rawOrderNumber : '';
   const productId = typeof params.productId === 'string' ? params.productId : '';
   const skuId = typeof params.skuId === 'string' ? params.skuId : '';
   const productName =
@@ -43,6 +51,7 @@ export default function WriteReviewScreen() {
   const [comment, setComment] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
 
   const submitMutation = useMutation({
     mutationFn: () =>
@@ -61,6 +70,13 @@ export default function WriteReviewScreen() {
       setSubmitted(true);
     },
     onError: (err) => {
+      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      if (err?.response?.status === 409 || errCode === 'REVIEW_ALREADY_EXISTS') {
+        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+        setAlreadyReviewed(true);
+        setSubmitted(true);
+        return;
+      }
       setErrorMsg(
         getSafeErrorMessage(
           err,
@@ -78,6 +94,34 @@ export default function WriteReviewScreen() {
     }
     submitMutation.mutate();
   };
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
+        <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            className="h-11 w-11 items-center justify-center rounded-control"
+          >
+            <ChevronLeft size={22} color="#0F172A" />
+          </Pressable>
+          <Text className="text-base font-bold text-taca-text-main">
+            Đánh giá sản phẩm
+          </Text>
+          <View className="h-11 w-11" />
+        </View>
+        <EmptyState
+          title="Đăng nhập để viết đánh giá"
+          description="Vui lòng đăng nhập tài khoản Taca đã mua hàng để gửi đánh giá sản phẩm."
+          actionLabel="Đăng nhập ngay"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </SafeAreaView>
+    );
+  }
 
   if (!orderId || !productId || !skuId) {
     return (
@@ -140,10 +184,14 @@ export default function WriteReviewScreen() {
                 <CheckCircle2 size={36} color="#10A048" />
               </View>
               <Text className="mt-4 text-lg font-bold text-taca-text-main">
-                Cảm ơn bạn đã đánh giá!
+                {alreadyReviewed
+                  ? 'Bạn đã đánh giá sản phẩm này'
+                  : 'Cảm ơn bạn đã đánh giá!'}
               </Text>
               <Text className="mt-1.5 text-center text-xs leading-5 text-taca-text-muted">
-                Nhận xét của bạn đã được ghi nhận và có thể chỉnh sửa trong vòng 30 ngày tại mục Đánh giá của tôi.
+                {alreadyReviewed
+                  ? 'Sản phẩm trong đơn hàng này đã được bạn đánh giá trước đó. Bạn có thể xem hoặc chỉnh sửa trong mục Đánh giá của tôi.'
+                  : 'Nhận xét của bạn đã được ghi nhận và có thể chỉnh sửa trong vòng 30 ngày tại mục Đánh giá của tôi.'}
               </Text>
               <View className="mt-5 w-full gap-2.5">
                 <Button
@@ -168,9 +216,9 @@ export default function WriteReviewScreen() {
                     Phân loại: {variantLabel}
                   </Text>
                 ) : null}
-                {orderId ? (
+                {displayOrderNumber ? (
                   <Text className="mt-0.5 text-[11px] text-slate-400">
-                    Đơn hàng #{orderId}
+                    Đơn hàng #{displayOrderNumber}
                   </Text>
                 ) : null}
               </View>

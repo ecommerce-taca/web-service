@@ -131,6 +131,18 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   const baseShippingFee = isMockMode() ? Math.max(1, shopGroups.length) * 35000 : 0;
 
+  const itemsDigest = useMemo(
+    () =>
+      checkoutItems
+        .map(
+          (item) =>
+            `${String(item.itemId || item.id || '')}:${Number(item.quantity || 0)}:${Number(item.price || 0)}`
+        )
+        .sort()
+        .join('|'),
+    [checkoutItems]
+  );
+
   const mergedVouchers = useMemo(() => {
     const map = new Map();
     availableVouchers.forEach((v) => {
@@ -154,21 +166,18 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     [mergedVouchers, localSubtotal, baseShippingFee, selectedVoucherIds, shopSubtotals]
   );
 
-  const draftVoucherEval = useMemo(
-    () =>
-      evaluateVoucherSelection(
-        mergedVouchers,
-        localSubtotal,
-        baseShippingFee,
-        draftVoucherIds,
-        { shopSubtotals }
-      ),
-    [mergedVouchers, localSubtotal, baseShippingFee, draftVoucherIds, shopSubtotals]
-  );
-
   const canRunPreview =
     checkoutItems.length > 0 &&
     (isMockMode() || (Boolean(cartId) && Boolean(selectedAddress?.id)));
+
+  const sortedSelectedItemIdsKey = useMemo(
+    () => [...selectedItemIds].map(String).sort().join(','),
+    [selectedItemIds]
+  );
+  const sortedAppliedVoucherIdsKey = useMemo(
+    () => [...voucherEval.appliedVoucherIds].map(String).sort().join(','),
+    [voucherEval.appliedVoucherIds]
+  );
 
   const {
     data: preview,
@@ -182,9 +191,10 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       'preview',
       userScopeKey,
       cartId,
-      selectedItemIds.join(','),
+      sortedSelectedItemIdsKey,
+      itemsDigest,
       selectedAddress?.id || '',
-      voucherEval.appliedVoucherIds.join(','),
+      sortedAppliedVoucherIdsKey,
     ],
     queryFn: ({ signal }) =>
       orderApi.previewCheckout(
@@ -199,7 +209,25 @@ export function useMobileCheckout({ userScopeKey } = {}) {
         { signal }
       ),
     enabled: canRunPreview,
+    staleTime: 0,
+    gcTime: 0,
   });
+
+  const effectiveShippingFee = Number.isFinite(Number(preview?.shippingFee))
+    ? Number(preview.shippingFee)
+    : baseShippingFee;
+
+  const draftVoucherEval = useMemo(
+    () =>
+      evaluateVoucherSelection(
+        mergedVouchers,
+        localSubtotal,
+        effectiveShippingFee,
+        draftVoucherIds,
+        { shopSubtotals }
+      ),
+    [mergedVouchers, localSubtotal, effectiveShippingFee, draftVoucherIds, shopSubtotals]
+  );
 
   const codDisabled =
     Array.isArray(preview?.shops) &&
@@ -253,10 +281,11 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       const fingerprint = JSON.stringify({
         userScopeKey,
         cartId,
-        selectedItemIds,
+        selectedItemIds: [...selectedItemIds].map(String).sort(),
+        itemsDigest,
         addressId: selectedAddress?.id,
         paymentMethod: effectivePaymentMethod,
-        vouchers: voucherEval.appliedVoucherIds,
+        vouchers: [...voucherEval.appliedVoucherIds].map(String).sort(),
         quoteToken: preview?.quoteToken ? String(preview.quoteToken).trim() : '',
       });
       if (idempotencyRef.current.fingerprint !== fingerprint || !idempotencyRef.current.key) {

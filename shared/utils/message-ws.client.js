@@ -78,6 +78,7 @@ export class MessageWsClient {
     this.reconnectTimer = null;
     this.heartbeatTimer = null;
     this.manualDisconnect = false;
+    this.connectionEpoch = 0;
     this.lastToken = null;
     this.consecutiveAuthFailures = 0;
     this.refreshedFromToken = null;
@@ -137,7 +138,11 @@ export class MessageWsClient {
       return;
     }
 
+    this.manualDisconnect = false;
+    const epoch = ++this.connectionEpoch;
+
     let token = await Promise.resolve(this.getAccessToken());
+    if (this.manualDisconnect || epoch !== this.connectionEpoch) return;
     if (!token) {
       this._setStatus('disconnected');
       return;
@@ -145,6 +150,7 @@ export class MessageWsClient {
 
     if (isJwtTokenExpired(token)) {
       const refreshed = await this._tryRefreshToken(token);
+      if (this.manualDisconnect || epoch !== this.connectionEpoch) return;
       if (!refreshed) {
         this._setStatus('disconnected');
         return;
@@ -152,8 +158,8 @@ export class MessageWsClient {
       token = refreshed;
     }
 
+    if (this.manualDisconnect || epoch !== this.connectionEpoch) return;
     this.lastToken = String(token);
-    this.manualDisconnect = false;
     this._clearTimers();
     this._setStatus('connecting');
 
@@ -253,8 +259,9 @@ export class MessageWsClient {
     return this.connect();
   }
 
-  disconnect() {
+  disconnect({ preserveRooms = false } = {}) {
     this.manualDisconnect = true;
+    this.connectionEpoch += 1;
     this._clearTimers();
     if (this.socket) {
       try {
@@ -264,7 +271,9 @@ export class MessageWsClient {
       }
       this.socket = null;
     }
-    this.joinedConversations.clear();
+    if (!preserveRooms) {
+      this.joinedConversations.clear();
+    }
     this._setStatus('disconnected');
   }
 

@@ -533,7 +533,12 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         const createdOrderId = pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id;
         navigate(createdOrderId ? `/account/orders/${createdOrderId}` : '/account/orders');
         return 'TERMINAL';
-      } else if (checkoutStatus === 'INITIATED' || checkoutStatus === 'RESERVED') {
+      } else if (
+        checkoutStatus === 'PENDING' ||
+        checkoutStatus === 'RECONCILING' ||
+        checkoutStatus === 'INITIATED' ||
+        checkoutStatus === 'RESERVED'
+      ) {
         if (!silent) {
           toast.info('Hệ thống đang giữ hàng và khởi tạo phiên thanh toán. Vui lòng kiểm tra lại sau ít giây.');
         }

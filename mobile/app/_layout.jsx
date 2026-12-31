@@ -65,6 +65,10 @@ export default function RootLayout() {
               <Stack.Screen name="checkout" options={{ headerShown: false }} />
               <Stack.Screen name="payment/vnpay" options={{ headerShown: false }} />
               <Stack.Screen name="payment/result" options={{ headerShown: false }} />
+              <Stack.Screen name="payment/vnpay-return" options={{ headerShown: false }} />
+              <Stack.Screen name="payment/vnpay/return" options={{ headerShown: false }} />
+              <Stack.Screen name="verify" options={{ headerShown: false }} />
+              <Stack.Screen name="reset-password" options={{ headerShown: false }} />
               <Stack.Screen name="account/profile" options={{ headerShown: false }} />
               <Stack.Screen name="account/addresses" options={{ headerShown: false }} />
               <Stack.Screen name="account/wishlist" options={{ headerShown: false }} />

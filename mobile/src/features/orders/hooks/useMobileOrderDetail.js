@@ -11,11 +11,13 @@ import {
 import { useCart } from '../../cart/hooks/useCart';
 import { ORDERS_PENDING_COUNT_KEY } from './useOrders';
 import { orderApi } from '../services/order.api';
+import { accountListsApi } from '../../account/services/account-lists.api';
 import {
   CANCEL_ORDER_REASONS,
   createCheckoutIdempotencyKey,
   getOrderStatusMeta,
   getPaymentStatusMeta,
+  isDeliveredStatus,
   resolveCancelOrderReason,
 } from '../services/order-mapper';
 import { getSafeErrorMessage } from '../../../lib/api';
@@ -26,7 +28,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { addItem } = useCart();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
@@ -49,7 +51,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   } = useQuery({
     queryKey: ['orders', 'detail', userScopeKey, orderId],
     queryFn: () => orderApi.getOrderDetail(orderId),
-    enabled: Boolean(orderId),
+    enabled: Boolean(orderId) && isAuthenticated,
   });
 
   const {
@@ -61,7 +63,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   } = useQuery({
     queryKey: ['orders', 'shipment', userScopeKey, orderId],
     queryFn: ({ signal }) => orderApi.getOrderShipment(orderId, { signal }),
-    enabled: Boolean(orderId),
+    enabled: Boolean(orderId) && isAuthenticated,
     retry: (failureCount, err) => {
       const status = err?.response?.status;
       if (status === 403 || status === 404) return false;
@@ -72,7 +74,13 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const { data: statusTimeline, refetch: refetchTimeline } = useQuery({
     queryKey: ['orders', 'status-timeline', userScopeKey, orderId],
     queryFn: () => orderApi.getOrderStatusTimeline(orderId),
-    enabled: Boolean(orderId),
+    enabled: Boolean(orderId) && isAuthenticated,
+  });
+
+  const { data: myReviews = [] } = useQuery({
+    queryKey: ['account', 'my-reviews', userScopeKey],
+    queryFn: () => accountListsApi.getMyReviews(),
+    enabled: Boolean(isAuthenticated && order && isDeliveredStatus(order.status)),
   });
 
   const handleRefreshAll = () => {
@@ -88,7 +96,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const { data: coverMap } = useQuery({
     queryKey: ['orders', 'product-covers', userScopeKey, orderId, missingProductIds.join(',')],
     queryFn: ({ signal }) => orderApi.getProductCoverMap(missingProductIds, { signal }),
-    enabled: Boolean(orderId && missingProductIds.length > 0),
+    enabled: Boolean(isAuthenticated && orderId && missingProductIds.length > 0),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -227,20 +235,27 @@ export function useMobileOrderDetail({ orderId } = {}) {
       cancelKeyRef.current = createCheckoutIdempotencyKey();
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: ['product', 'detail'] });
       refetch();
       setActionNotice({ type: 'success', text: 'Đã hủy đơn hàng thành công.' });
     },
     onError: (err) => {
       setCancelModalVisible(false);
-      const status = err?.response?.status;
+      const status = Number(err?.response?.status || 0);
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
+      const isNonRetryableClientError =
+        (status >= 400 && status < 500 && status !== 429) ||
+        errCode === 'ORDER_VERSION_CONFLICT' ||
+        errCode === 'ORDER_CANCEL_NOT_ALLOWED';
+      if (isNonRetryableClientError) {
+        cancelFingerprintRef.current = '';
+        cancelKeyRef.current = createCheckoutIdempotencyKey();
+      }
       if (
         status === 409 ||
         errCode === 'ORDER_VERSION_CONFLICT' ||
         errCode === 'ORDER_CANCEL_NOT_ALLOWED'
       ) {
-        cancelFingerprintRef.current = '';
-        cancelKeyRef.current = createCheckoutIdempotencyKey();
         refetch();
         queryClient.invalidateQueries({ queryKey: ['orders'] });
       }
@@ -316,6 +331,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
 
   return {
     order,
+    isAuthenticated,
+    myReviews,
     isLoading,
     isRefetching,
     isError,

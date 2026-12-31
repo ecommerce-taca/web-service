@@ -42,6 +42,12 @@ export default function VerifyEmailScreen() {
   const [resending, setResending] = useState(false);
 
   useEffect(() => {
+    return () => {
+      authApi.clearPendingVerification();
+    };
+  }, []);
+
+  useEffect(() => {
     if (cooldown <= 0) return undefined;
     const timer = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearTimeout(timer);

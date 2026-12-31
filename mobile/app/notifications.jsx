@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
@@ -41,6 +41,7 @@ import {
 import { NOTIFICATIONS_UNREAD_KEY } from '../src/features/notifications/hooks/useNotifications';
 import { notificationApi } from '../src/features/notifications/services/notification.api';
 import { getSafeErrorMessage } from '../src/lib/api';
+import { isCancellation } from '../../shared/utils/error-normalizer';
 import { formatDateVi } from '../src/lib/format';
 import { useAuth } from '../src/providers/AuthProvider';
 import { getUserScopeKey } from '../src/providers/auth-session';
@@ -127,7 +128,7 @@ export default function NotificationsScreen() {
     refetch: refetchPrefs,
   } = useQuery({
     queryKey: ['notifications', 'preferences', userScopeKey],
-    queryFn: () => notificationApi.getPreferences(),
+    queryFn: ({ signal }) => notificationApi.getPreferences({ signal }),
     enabled: isAuthenticated && prefsVisible,
   });
 
@@ -149,14 +150,40 @@ export default function NotificationsScreen() {
     data?.pages?.[data.pages.length - 1]?.total ?? items.length
   );
   const unreadCount = Number(data?.pages?.[0]?.unreadCount || 0);
+  const activeScopeRef = useRef(userScopeKey);
+  const mutationControllersRef = useRef(new Set());
+
+  useEffect(() => {
+    activeScopeRef.current = userScopeKey;
+    const controllers = mutationControllersRef.current;
+    return () => {
+      controllers.forEach((ctrl) => ctrl.abort());
+      controllers.clear();
+    };
+  }, [userScopeKey]);
+
+  const runScopedMutation = async (fn) => {
+    const scopeAtStart = activeScopeRef.current;
+    const controller = new AbortController();
+    mutationControllersRef.current.add(controller);
+    try {
+      const result = await fn(controller.signal);
+      return { result, scopeAtStart };
+    } finally {
+      mutationControllersRef.current.delete(controller);
+    }
+  };
 
   const markReadMutation = useMutation({
-    mutationFn: (id) => notificationApi.markRead(id),
-    onSuccess: () => {
+    mutationFn: (id) =>
+      runScopedMutation((signal) => notificationApi.markRead(id, { signal })),
+    onSuccess: ({ scopeAtStart } = {}) => {
+      if (scopeAtStart !== activeScopeRef.current) return;
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
     },
     onError: (err) => {
+      if (isCancellation(err)) return;
       Alert.alert(
         'Thông báo',
         getSafeErrorMessage(err, 'Không thể đánh dấu đã đọc lúc này.')
@@ -165,12 +192,15 @@ export default function NotificationsScreen() {
   });
 
   const markAllMutation = useMutation({
-    mutationFn: () => notificationApi.markAllRead(),
-    onSuccess: () => {
+    mutationFn: () =>
+      runScopedMutation((signal) => notificationApi.markAllRead({ signal })),
+    onSuccess: ({ scopeAtStart } = {}) => {
+      if (scopeAtStart !== activeScopeRef.current) return;
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY });
     },
     onError: (err) => {
+      if (isCancellation(err)) return;
       Alert.alert(
         'Thông báo',
         getSafeErrorMessage(err, 'Không thể đánh dấu đọc tất cả lúc này.')

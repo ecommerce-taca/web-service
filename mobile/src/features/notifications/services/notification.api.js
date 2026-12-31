@@ -132,7 +132,7 @@ export const notificationApi = {
     return Number(payload?.unread_count ?? payload?.count ?? 0);
   },
 
-  markRead: async (notificationId) => {
+  markRead: async (notificationId, options = {}) => {
     if (!notificationId) return;
     if (isMockMode()) {
       const all = await readMockNotifications();
@@ -146,19 +146,24 @@ export const notificationApi = {
     }
     const response = await apiClient.patch(
       `/notifications/${encodeURIComponent(notificationId)}/read`,
-      {}
+      {},
+      { ...(options?.signal ? { signal: options.signal } : {}) }
     );
     return unwrapApiResponse(response);
   },
 
-  markAllRead: async () => {
+  markAllRead: async (options = {}) => {
     if (isMockMode()) {
       const all = await readMockNotifications();
       const next = all.map((item) => ({ ...item, read: true }));
       await appStorage.setJSON(STORAGE_KEYS.MOCK_NOTIFICATIONS, next);
       return { unread_count: 0 };
     }
-    const response = await apiClient.patch('/notifications/read-all', {});
+    const response = await apiClient.patch(
+      '/notifications/read-all',
+      {},
+      { ...(options?.signal ? { signal: options.signal } : {}) }
+    );
     return unwrapApiResponse(response);
   },
 
