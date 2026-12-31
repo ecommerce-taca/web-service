@@ -467,7 +467,7 @@ export function buildReplaceSkusPayload({
       })
     : [];
 
-  let effectiveSkus = skus;
+  let effectiveSkus;
   if (!isMultiVariant) {
     const existingSingle =
       findExistingSingleSku(skus, attributes) ||
