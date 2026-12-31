@@ -8,6 +8,7 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,8 +20,13 @@ import {
   ErrorState,
   LoadingState,
 } from '../../src/components/ui';
+import { useCart } from '../../src/features/cart/hooks/useCart';
 import { orderApi } from '../../src/features/orders/services/order.api';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import {
+  formatCompactVoucherBadge,
+  VOUCHER_INELIGIBLE_LABELS,
+} from '../../src/features/orders/services/order-mapper';
+import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatCurrencyVnd, formatDateVi } from '../../src/lib/format';
 import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -36,9 +42,14 @@ const VOUCHER_TABS = [
 export default function MyVouchersScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { cartId } = useCart();
   const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
   const [activeTab, setActiveTab] = useState('ALL');
   const [copiedCode, setCopiedCode] = useState('');
+  const [checkCode, setCheckCode] = useState('');
+  const [checkLoading, setCheckLoading] = useState(false);
+  const [checkResult, setCheckResult] = useState(null);
+  const [nowMs] = useState(() => Date.now());
   const copyTimerRef = useRef(null);
 
   useEffect(
@@ -47,6 +58,63 @@ export default function MyVouchersScreen() {
     },
     []
   );
+
+  const handleValidateQuickCode = async () => {
+    const clean = checkCode.trim().toUpperCase();
+    if (!clean) return;
+    if (!isMockMode() && !cartId) {
+      setCheckResult({
+        valid: false,
+        message: 'Vui lòng thêm sản phẩm vào giỏ hàng trước khi kiểm tra mã ưu đãi.',
+      });
+      return;
+    }
+    setCheckLoading(true);
+    setCheckResult(null);
+    try {
+      const res = await orderApi.validateVoucher({ code: clean, cartId: cartId || undefined });
+      if (res?.ambiguous) {
+        setCheckResult({
+          valid: false,
+          message:
+            'Có nhiều gian hàng dùng trùng mã này. Hãy chọn trực tiếp ở bước Thanh toán.',
+        });
+      } else if (res?.valid && res?.voucher) {
+        const v = res.voucher;
+        const isFreeshipUnquoted =
+          v.scope === 'FREESHIP' && v.serverDiscountAmount === null;
+        const summaryText = isFreeshipUnquoted
+          ? 'Mã vận chuyển hợp lệ — mức giảm sẽ được tính theo phí ship ở bước Thanh toán'
+          : `Mã hợp lệ: Giảm ${
+              v.serverDiscountAmount !== null
+                ? formatCurrencyVnd(v.serverDiscountAmount)
+                : v.discountType === 'PERCENT'
+                  ? `${v.value}%`
+                  : formatCurrencyVnd(v.value)
+            }`;
+        setCheckResult({
+          valid: true,
+          message: summaryText,
+          subtitle: `Đơn từ ${formatCurrencyVnd(v.minOrder || 0)} · HSD: ${
+            v.expiresAt ? formatDateVi(v.expiresAt) : 'Không giới hạn'
+          }`,
+        });
+      } else {
+        setCheckResult({
+          valid: false,
+          message:
+            res?.message || 'Mã giảm giá không hợp lệ hoặc chưa đủ điều kiện áp dụng.',
+        });
+      }
+    } catch (err) {
+      setCheckResult({
+        valid: false,
+        message: getSafeErrorMessage(err, 'Không thể kiểm tra mã vào lúc này.'),
+      });
+    } finally {
+      setCheckLoading(false);
+    }
+  };
 
   const handleCopyCode = async (code) => {
     const clean = String(code || '').trim();
@@ -77,8 +145,15 @@ export default function MyVouchersScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'vouchers', userScopeKey],
-    queryFn: () => orderApi.getAvailableVouchers(),
+    queryKey: ['account', 'vouchers', userScopeKey, cartId || ''],
+    queryFn: ({ signal }) =>
+      orderApi.getAvailableVouchers(
+        {
+          status: 'AVAILABLE',
+          ...(cartId && !isMockMode() ? { cartId: String(cartId) } : {}),
+        },
+        { signal }
+      ),
     enabled: Boolean(user),
   });
 
@@ -124,30 +199,80 @@ export default function MyVouchersScreen() {
       </View>
 
       {user ? (
-        <View className="flex-row border-b border-taca-border bg-white px-2">
-          {VOUCHER_TABS.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <Pressable
-                key={tab.id}
-                onPress={() => setActiveTab(tab.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                className={`flex-1 items-center border-b-2 py-3 ${
-                  active ? 'border-taca-buyer' : 'border-transparent'
+        <>
+          <View className="border-b border-taca-border bg-white px-4 py-3">
+            <View className="flex-row items-center gap-2">
+              <TextInput
+                value={checkCode}
+                onChangeText={(text) => {
+                  setCheckCode(text);
+                  if (checkResult) setCheckResult(null);
+                }}
+                placeholder="Nhập mã voucher để kiểm tra nhanh..."
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="characters"
+                returnKeyType="done"
+                onSubmitEditing={handleValidateQuickCode}
+                className="h-10 flex-1 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-semibold text-taca-text-main"
+              />
+              <View className="w-24">
+                <Button
+                  title="Kiểm tra"
+                  size="sm"
+                  loading={checkLoading}
+                  onPress={handleValidateQuickCode}
+                />
+              </View>
+            </View>
+            {checkResult ? (
+              <View
+                className={`mt-2 rounded-control border px-3 py-2 ${
+                  checkResult.valid
+                    ? 'border-emerald-200 bg-emerald-50'
+                    : 'border-rose-200 bg-rose-50'
                 }`}
               >
                 <Text
-                  className={`text-xs font-bold ${
-                    active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                  className={`text-xs font-semibold ${
+                    checkResult.valid ? 'text-emerald-800' : 'text-rose-700'
                   }`}
                 >
-                  {tab.label}
+                  {checkResult.message}
                 </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                {checkResult.subtitle ? (
+                  <Text className="mt-0.5 text-[11px] text-emerald-700">
+                    {checkResult.subtitle}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          <View className="flex-row border-b border-taca-border bg-white px-2">
+            {VOUCHER_TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <Pressable
+                  key={tab.id}
+                  onPress={() => setActiveTab(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  className={`flex-1 items-center border-b-2 py-3 ${
+                    active ? 'border-taca-buyer' : 'border-transparent'
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                    }`}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
       ) : null}
 
       {!user ? (
@@ -256,13 +381,42 @@ export default function MyVouchersScreen() {
             const scope = String(v.scope || '').toUpperCase();
             const isFreeship = scope === 'FREESHIP';
             const isShop = scope === 'SHOP';
+            const expiryMs = v.expiresAt ? Date.parse(v.expiresAt) : NaN;
+            const isExpired =
+              v.serverIneligibleReason === 'EXPIRED' ||
+              (Number.isFinite(expiryMs) && expiryMs <= nowMs);
+            const isExpiringSoon =
+              !isExpired &&
+              Number.isFinite(expiryMs) &&
+              expiryMs - nowMs <= 7 * 24 * 60 * 60 * 1000;
+            const ineligibleText =
+              v.serverEligible === false && v.serverIneligibleReason
+                ? VOUCHER_INELIGIBLE_LABELS[v.serverIneligibleReason] ||
+                  'Chưa đủ điều kiện áp dụng'
+                : '';
+            const badgeText = formatCompactVoucherBadge(v);
+
             return (
               <View
                 key={v.id || v.code}
-                className="rounded-card border border-taca-border bg-white p-4"
+                className={`rounded-card border bg-white p-4 ${
+                  isExpired ? 'border-slate-200 opacity-60' : 'border-taca-border'
+                }`}
               >
                 <View className="flex-row items-center justify-between gap-2">
-                  <View className="flex-row items-center gap-2">
+                  <View className="flex-row flex-wrap items-center gap-1.5">
+                    <Badge
+                      label={badgeText}
+                      variant={
+                        isExpired
+                          ? 'neutral'
+                          : isFreeship
+                            ? 'success'
+                            : isShop
+                              ? 'warning'
+                              : 'danger'
+                      }
+                    />
                     <Badge
                       label={v.code}
                       variant={isFreeship ? 'success' : isShop ? 'info' : 'danger'}
@@ -270,19 +424,17 @@ export default function MyVouchersScreen() {
                     <Badge
                       label={
                         isFreeship
-                          ? 'Miễn phí vận chuyển'
+                          ? 'Vận chuyển'
                           : isShop
-                            ? 'Voucher Shop'
-                            : 'Voucher Taca Sàn'
+                            ? v.shopName || 'Voucher Shop'
+                            : 'Taca Sàn'
                       }
                       variant="neutral"
                     />
                   </View>
-                  {v.expiresAt ? (
-                    <Text className="text-[11px] text-slate-400">
-                      HSD: {formatDateVi(v.expiresAt)}
-                    </Text>
-                  ) : null}
+                  <Text className="text-[11px] text-slate-400">
+                    HSD: {v.expiresAt ? formatDateVi(v.expiresAt) : 'Không giới hạn'}
+                  </Text>
                 </View>
 
                 <Text className="mt-2 text-sm font-bold text-taca-text-main">
@@ -294,27 +446,51 @@ export default function MyVouchersScreen() {
                   </Text>
                 ) : null}
 
+                {isExpiringSoon || isExpired || ineligibleText ? (
+                  <View className="mt-2 flex-row flex-wrap gap-1.5">
+                    {isExpired ? (
+                      <Badge label="Đã hết hạn" variant="neutral" />
+                    ) : isExpiringSoon ? (
+                      <Badge label="Sắp hết hạn" variant="warning" />
+                    ) : null}
+                    {ineligibleText && !isExpired ? (
+                      <Badge label={ineligibleText} variant="danger" />
+                    ) : null}
+                  </View>
+                ) : null}
+
                 <View className="mt-3 flex-row items-center justify-end gap-2">
                   <Button
-                    title={copiedCode === v.code ? 'Đã chép mã' : 'Sao chép mã'}
+                    title={
+                      isExpired
+                        ? 'Đã hết hạn'
+                        : copiedCode === v.code
+                          ? 'Đã chép mã'
+                          : 'Sao chép mã'
+                    }
                     size="sm"
                     variant="outline"
+                    disabled={isExpired}
                     icon={
-                      copiedCode === v.code ? (
+                      isExpired ? null : copiedCode === v.code ? (
                         <Check size={14} color="#10A048" />
                       ) : (
                         <Copy size={14} color="#0068A0" />
                       )
                     }
-                    textClassName={copiedCode === v.code ? 'text-taca-success' : 'text-taca-buyer'}
+                    textClassName={
+                      copiedCode === v.code ? 'text-taca-success' : 'text-taca-buyer'
+                    }
                     onPress={() => handleCopyCode(v.code)}
                   />
-                  <Button
-                    title="Dùng ngay"
-                    size="sm"
-                    variant="secondary"
-                    onPress={() => handleUseNow(v.code)}
-                  />
+                  {!isExpired ? (
+                    <Button
+                      title="Dùng ngay"
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => handleUseNow(v.code)}
+                    />
+                  ) : null}
                 </View>
               </View>
             );

@@ -104,11 +104,15 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     refetch: refetchVouchers,
   } = useQuery({
     queryKey: ['checkout', 'vouchers', userScopeKey, cartId || '', selectedItemIds.join(',')],
-    queryFn: () =>
-      orderApi.getAvailableVouchers({
-        cartId,
-        itemIds: selectedItemIds,
-      }),
+    queryFn: ({ signal }) =>
+      orderApi.getAvailableVouchers(
+        {
+          cartId,
+          itemIds: selectedItemIds,
+          status: 'AVAILABLE',
+        },
+        { signal }
+      ),
     enabled: checkoutItems.length > 0 && (isMockMode() || Boolean(cartId)),
   });
 
@@ -268,8 +272,11 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const displayTotals = preview || {
     subtotal: voucherEval.subtotal,
     shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
+    shopDiscount: voucherEval.shopDiscount,
+    platformDiscount: voucherEval.platformDiscount,
     freeshipDiscount: voucherEval.freeshipDiscount,
     voucherDiscount: voucherEval.voucherDiscount,
+    discount: voucherEval.totalSavings,
     tax: 0,
     totalSavings: voucherEval.totalSavings,
     grandTotal: isMockMode() ? voucherEval.grandTotal : voucherEval.subtotal,
@@ -432,6 +439,12 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     applyValidatedVoucher(candidate);
   };
 
+  const handleOpenVoucherModal = () => {
+    setDraftVoucherIds(voucherEval.appliedVoucherIds);
+    setVoucherModalVisible(true);
+    refetchVouchers();
+  };
+
   const handleToggleDraftVoucher = (voucher) => {
     if (!voucher.eligible) return;
     setDraftVoucherIds((prev) => {
@@ -534,6 +547,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     draftVoucherEval,
     displayTotals,
     checkoutMutation,
+    handleOpenVoucherModal,
     handleToggleDraftVoucher,
     handlePlaceOrder,
   };

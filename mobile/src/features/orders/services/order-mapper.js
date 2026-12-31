@@ -61,7 +61,7 @@ export const resolveCancelOrderReason = (selectedCode, customReason = '') => {
 
 export const REVIEW_COMMENT_MAX_LENGTH = 5000;
 
-const VOUCHER_INELIGIBLE_LABELS = Object.freeze({
+export const VOUCHER_INELIGIBLE_LABELS = Object.freeze({
   EXPIRED: 'Mã giảm giá đã hết hạn',
   NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng',
   MIN_ORDER_NOT_MET: 'Chưa đạt giá trị đơn hàng tối thiểu',
@@ -69,6 +69,31 @@ const VOUCHER_INELIGIBLE_LABELS = Object.freeze({
   SCOPE_MISMATCH: 'Không áp dụng cho cửa hàng/sản phẩm trong đơn này',
   ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó',
 });
+
+export const formatCompactVnd = (amount) => {
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  if (num >= 1000000 && num % 1000000 === 0) return `${num / 1000000}Tr`;
+  if (num >= 1000 && num % 1000 === 0) return `${num / 1000}K`;
+  return `${Math.round(num).toLocaleString('vi-VN')}₫`;
+};
+
+export const formatCompactVoucherBadge = (voucher = {}) => {
+  const scope = String(voucher.scope || '').toUpperCase();
+  const discountType = String(voucher.discountType || voucher.discount_type || '').toUpperCase();
+  const isFreeship = scope === 'FREESHIP' || voucher.type === 'SHIPPING';
+  const isPercent =
+    discountType === 'PERCENT' ||
+    (voucher.discount_percent !== undefined && voucher.discount_percent !== null);
+  const percentValue = Number(voucher.discount_percent ?? voucher.value ?? 0);
+  if (isFreeship) {
+    return isPercent && percentValue > 0 ? `Ship -${percentValue}%` : 'Freeship';
+  }
+  if (isPercent && percentValue > 0) {
+    return `${percentValue}%`;
+  }
+  return formatCompactVnd(voucher.value ?? voucher.discount_amount) || 'Giảm giá';
+};
 
 const toFiniteNumber = (value, fallback = 0) => {
   if (value === null || value === undefined || value === '') return fallback;
@@ -362,8 +387,9 @@ export const normalizeVoucher = (raw = {}) => {
   const rawScope = String(raw.scope || '').trim().toUpperCase();
   const rawKind = String(raw.kind || '').trim().toUpperCase();
   const rawType = String(raw.type || '').trim().toUpperCase();
-  const rawDiscountType = String(raw.discount_type || '').trim().toUpperCase();
+  const rawDiscountType = String(raw.discount_type || raw.discountType || '').trim().toUpperCase();
   const rawProvider = String(raw.provider || '').trim().toUpperCase();
+  const rawShopId = raw.shop_id ?? raw.shopId;
 
   let scope = 'PLATFORM';
   if (
@@ -373,19 +399,19 @@ export const normalizeVoucher = (raw = {}) => {
     rawDiscountType === 'FREESHIP'
   ) {
     scope = 'FREESHIP';
-  } else if (rawScope === 'SHOP' || rawProvider === 'SHOP' || Boolean(raw.shop_id)) {
+  } else if (rawScope === 'SHOP' || rawProvider === 'SHOP' || Boolean(rawShopId)) {
     scope = 'SHOP';
   }
 
   let discountType = 'FIXED';
-  if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
-    discountType = 'FREESHIP';
-  } else if (
+  if (
     rawDiscountType === 'PERCENT' ||
     rawDiscountType === 'PERCENTAGE' ||
     (raw.discount_percent !== undefined && raw.discount_percent !== null)
   ) {
     discountType = 'PERCENT';
+  } else if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
+    discountType = 'FREESHIP';
   }
 
   const value = Math.max(
@@ -395,23 +421,32 @@ export const normalizeVoucher = (raw = {}) => {
       0
     )
   );
-  const rawMax = raw.max_discount ?? raw.max_discount_amount;
+  const rawMax = raw.max_discount ?? raw.max_discount_amount ?? raw.maxDiscount;
   const maxDiscount =
     rawMax !== undefined && rawMax !== null && toFiniteNumber(rawMax, 0) > 0
       ? toFiniteNumber(rawMax, 0)
       : null;
   const minOrder = Math.max(
     0,
-    toFiniteNumber(raw.min_order ?? raw.min_order_value ?? raw.minOrderValue, 0)
+    toFiniteNumber(raw.min_order ?? raw.min_order_value ?? raw.minOrderValue ?? raw.minOrder, 0)
   );
-  const shopId = raw.shop_id ? String(raw.shop_id) : null;
-  const expiresAt = raw.expires_at || raw.valid_until || null;
+  const shopId = rawShopId ? String(rawShopId) : null;
+  const shopName = raw.shop_name || raw.shopName || '';
+  const startsAt = raw.starts_at || raw.valid_from || raw.startsAt || null;
+  const expiresAt = raw.expires_at || raw.valid_until || raw.expiresAt || null;
 
   let title = raw.title ? String(raw.title).trim() : '';
   if (!title) {
     if (scope === 'FREESHIP') {
-      const cap = maxDiscount ?? value;
-      title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+      if (discountType === 'PERCENT' && value > 0) {
+        title =
+          maxDiscount !== null
+            ? `Giảm ${value}% phí vận chuyển tối đa ${formatVndSimple(maxDiscount)}`
+            : `Giảm ${value}% phí vận chuyển`;
+      } else {
+        const cap = maxDiscount ?? value;
+        title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+      }
     } else if (discountType === 'PERCENT') {
       title =
         maxDiscount !== null
@@ -426,13 +461,25 @@ export const normalizeVoucher = (raw = {}) => {
     scope === 'FREESHIP'
       ? 'Mã vận chuyển'
       : scope === 'SHOP'
-        ? raw.shop_name || 'Voucher Shop'
+        ? shopName || 'Voucher Shop'
         : 'Voucher Taca Sàn';
 
   const subtitle =
     raw.subtitle ||
     raw.description ||
     (minOrder > 0 ? `Đơn từ ${formatVndSimple(minOrder)} · ${scopeLabel}` : scopeLabel);
+
+  const serverEligible =
+    typeof raw.eligible === 'boolean'
+      ? raw.eligible
+      : typeof raw.serverEligible === 'boolean'
+        ? raw.serverEligible
+        : null;
+  const rawIneligibleReason = raw.ineligible_reason ?? raw.serverIneligibleReason;
+  const rawServerDiscount =
+    raw.discount_amount !== undefined && raw.discount_amount !== null
+      ? raw.discount_amount
+      : raw.serverDiscountAmount;
 
   return {
     id,
@@ -442,21 +489,22 @@ export const normalizeVoucher = (raw = {}) => {
     kind: scope === 'FREESHIP' ? 'FREESHIP' : 'DISCOUNT',
     slotKey: scope === 'SHOP' ? `SHOP:${shopId || 'DEFAULT'}` : scope,
     shopId,
-    shopName: raw.shop_name || '',
+    shopName,
     discountType,
     value,
     maxDiscount,
     minOrder,
+    startsAt,
     expiresAt,
     title,
     subtitle,
-    serverEligible: typeof raw.eligible === 'boolean' ? raw.eligible : null,
-    serverIneligibleReason: raw.ineligible_reason
-      ? String(raw.ineligible_reason).trim().toUpperCase()
+    serverEligible,
+    serverIneligibleReason: rawIneligibleReason
+      ? String(rawIneligibleReason).trim().toUpperCase()
       : null,
     serverDiscountAmount:
-      raw.discount_amount !== undefined && raw.discount_amount !== null
-        ? Math.max(0, toFiniteNumber(raw.discount_amount, 0))
+      rawServerDiscount !== undefined && rawServerDiscount !== null
+        ? Math.max(0, toFiniteNumber(rawServerDiscount, 0))
         : null,
   };
 };
@@ -480,7 +528,9 @@ export const evaluateVoucherSelection = (
 
   const evaluated = vouchers.map((raw) => {
     const v = normalizeVoucher(raw);
-    const expired = Boolean(v.expiresAt && new Date(v.expiresAt).getTime() < Date.now());
+    const nowMs = Date.now();
+    const notStarted = Boolean(v.startsAt && new Date(v.startsAt).getTime() > nowMs);
+    const expired = Boolean(v.expiresAt && new Date(v.expiresAt).getTime() < nowMs);
     const shopMatchSubtotal =
       v.scope === 'SHOP' && shopSubtotals && v.shopId
         ? toFiniteNumber(shopSubtotals[v.shopId], -1)
@@ -494,6 +544,9 @@ export const evaluateVoucherSelection = (
       ineligibleReason =
         VOUCHER_INELIGIBLE_LABELS[v.serverIneligibleReason] ||
         'Mã giảm giá không đủ điều kiện áp dụng';
+    } else if (notStarted) {
+      eligible = false;
+      ineligibleReason = VOUCHER_INELIGIBLE_LABELS.NOT_STARTED;
     } else if (expired) {
       eligible = false;
       ineligibleReason = VOUCHER_INELIGIBLE_LABELS.EXPIRED;
@@ -517,8 +570,14 @@ export const evaluateVoucherSelection = (
             ? Math.min(safeShipping, v.serverDiscountAmount)
             : Math.min(safeSubtotal, v.serverDiscountAmount);
       } else if (v.scope === 'FREESHIP') {
-        const cap = v.maxDiscount ?? (v.value > 0 ? v.value : safeShipping);
-        estimatedDiscount = Math.min(safeShipping, Math.max(0, cap));
+        if (v.discountType === 'PERCENT') {
+          const rawShip = Math.round((safeShipping * v.value) / 100);
+          const capped = v.maxDiscount !== null ? Math.min(rawShip, v.maxDiscount) : rawShip;
+          estimatedDiscount = Math.min(safeShipping, Math.max(0, capped));
+        } else {
+          const cap = v.maxDiscount ?? (v.value > 0 ? v.value : safeShipping);
+          estimatedDiscount = Math.min(safeShipping, Math.max(0, cap));
+        }
       } else {
         const base =
           v.scope === 'SHOP' && shopSubtotals && v.shopId && shopMatchSubtotal >= 0
@@ -574,10 +633,27 @@ export const evaluateVoucherSelection = (
     return { ...v, selected: false };
   });
 
+  // Tính ước tính đúng thứ tự backend: shop -> platform (trên phần sau shop) -> freeship
   const activeShopVouchers = Array.from(activeShopMap.values());
   const freeshipDiscount = activeFreeship ? activeFreeship.estimatedDiscount : 0;
   const shopDiscount = activeShopVouchers.reduce((sum, v) => sum + v.estimatedDiscount, 0);
-  const platformDiscount = activePlatform ? activePlatform.estimatedDiscount : 0;
+  const platformBase = Math.max(0, safeSubtotal - shopDiscount);
+  let platformDiscount = 0;
+  if (activePlatform) {
+    if (activePlatform.serverDiscountAmount !== null && activePlatform.serverEligible === true) {
+      platformDiscount = Math.min(platformBase, activePlatform.serverDiscountAmount);
+    } else if (activePlatform.discountType === 'PERCENT') {
+      const rawPlatform = Math.round((platformBase * activePlatform.value) / 100);
+      platformDiscount = Math.min(
+        platformBase,
+        activePlatform.maxDiscount !== null
+          ? Math.min(rawPlatform, activePlatform.maxDiscount)
+          : rawPlatform
+      );
+    } else {
+      platformDiscount = Math.min(platformBase, activePlatform.value);
+    }
+  }
   const voucherDiscount = Math.min(safeSubtotal, shopDiscount + platformDiscount);
   const totalSavings = freeshipDiscount + voucherDiscount;
   const grandTotal = Math.max(0, safeSubtotal + safeShipping - totalSavings);
