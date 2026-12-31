@@ -2,8 +2,19 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import sellerProductApi from '../../../services/seller-product.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../../../shared/utils/error-normalizer';
 import { sanitizeMediaUrl } from '../../../../../../../../shared/utils/adapters/product.adapter';
-import { generateCartesianCombinations, generateSkusFromCombos, generateSkuCode, hasCombinationsChanged } from '../utils/skuGenerator';
-import { UUID_REGEX, generateSafeSlug, flattenCategoryTree, getAttrKey } from '../utils/productEditorHelpers';
+import {
+  buildAttributeLabelMap,
+  buildReplaceSkusPayload,
+  buildSingleSkuEntry,
+  findExistingSingleSku,
+  generateCartesianCombinations,
+  generateSkusFromCombos,
+  generateSkuCode,
+  getStableAttributeKey,
+  hasCombinationsChanged,
+  initializeEditorSkuState,
+} from '../utils/skuGenerator';
+import { UUID_REGEX, generateSafeSlug, flattenCategoryTree } from '../utils/productEditorHelpers';
 
 export function useProductEditorForm({ product, onClose, onSave }) {
   const [step, setStep] = useState(1);
@@ -114,18 +125,15 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const [brand, setBrand] = useState(product ? (product.brand || '') : '');
   const [spuCode, setSpuCode] = useState(product ? (product.spu_code || product.code || '') : '');
   const [skuPrefix, setSkuPrefix] = useState(product ? (product.spu_code || product.code || '') : '');
-  const [isMultiVariant, setIsMultiVariant] = useState(() => {
-    if (product?.attribute_definitions && product.attribute_definitions.length > 0) return true;
-    if (product?.skus && product.skus.length > 1) return true;
-    return false;
-  });
-  const [singleSkuCode, setSingleSkuCode] = useState(
-    product?.skus?.[0]?.seller_sku || product?.skus?.[0]?.sku_code || (product?.spu_code ? `${product.spu_code}-DEFAULT` : '')
+  const initialSkuState = useMemo(() => initializeEditorSkuState(product), [product]);
+  const [isMultiVariant, setIsMultiVariantState] = useState(initialSkuState.isMultiVariant);
+  const [singleSkuCode, setSingleSkuCode] = useState(initialSkuState.singleSkuCode);
+  const [singleSkuPrice, setSingleSkuPrice] = useState(initialSkuState.singleSkuPrice);
+  const singleSkuSnapshotRef = useRef(
+    !initialSkuState.isMultiVariant ? findExistingSingleSku(initialSkuState.skus, initialSkuState.attributes) : null
   );
-  const [singleSkuPrice, setSingleSkuPrice] = useState(
-    product?.skus?.[0]?.price?.sale_price
-      ? Number(product.skus[0].price.sale_price).toLocaleString('vi-VN')
-      : (product?.skus?.[0]?.price_override ? Number(product.skus[0].price_override).toLocaleString('vi-VN') : '')
+  const multiSkusSnapshotRef = useRef(
+    initialSkuState.isMultiVariant ? initialSkuState.skus : null
   );
   const [currentProduct, setCurrentProduct] = useState(product);
   const [currentVersion, setCurrentVersion] = useState(() => Number(product?.version) || 1);
@@ -177,64 +185,21 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const [uploadingImage, setUploadingImage] = useState(false);
   const imageInputRef = useRef(null);
 
-  // Khởi tạo thuộc tính
-  const [attributes, setAttributes] = useState(() => {
-    if (product?.attribute_definitions && product.attribute_definitions.length > 0) {
-      return product.attribute_definitions.map((a, idx) => ({
-        id: idx + 1,
-        key: a.key,
-        name: a.name || a.label || `attr_${idx + 1}`,
-        label: a.label || a.name || `attr_${idx + 1}`,
-        display_as: a.display_as || 'PLAIN',
-        values: a.values || a.allowed_values || []
-      }));
-    }
-    return [
-      { id: 1, name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Đen', 'Trắng'] },
-      { id: 2, name: 'Kích thước', display_as: 'PLAIN', values: ['Tiêu chuẩn'] },
-    ];
-  });
+  // Khởi tạo thuộc tính (ổn định theo attr.key; name/label chỉ dùng hiển thị)
+  const [attributes, setAttributes] = useState(initialSkuState.attributes);
 
   const [newValueInputs, setNewValueInputs] = useState({});
   const [isAddAttrModalOpen, setIsAddAttrModalOpen] = useState(false);
 
-  // Sinh Cartesian Product từ các thuộc tính
+  // Sinh Cartesian Product từ các thuộc tính (keyed theo attr.key)
   const generatedCombinations = useMemo(() => {
     return generateCartesianCombinations(attributes);
   }, [attributes]);
 
-  // Khởi tạo danh sách SKU trực tiếp từ tổ hợp hoặc sản phẩm
-  const [skus, setSkus] = useState(() => {
-    if (product?.skus && product.skus.length > 0) {
-      return product.skus.map((s, idx) => {
-        const customCode = s.seller_sku || s.sku_code || `SKU-${idx + 1}`;
-        return {
-          id: s.id || s.sku_id || `sku-${idx + 1}`,
-          code: customCode,
-          seller_sku: customCode,
-          name: s.name || Object.values(s.attributes || {}).join(' / ') || `Biến thể ${idx + 1}`,
-          price: s.price?.sale_price
-            ? Number(s.price.sale_price).toLocaleString('vi-VN')
-            : (s.price_override ? Number(s.price_override).toLocaleString('vi-VN') : ''),
-          stock: s.stock_display ?? s.stock ?? 0,
-          enabled: s.status !== 'INACTIVE',
-          attributes: s.attributes || {}
-        };
-      });
-    }
-    return [
-      {
-        id: 'sku-single',
-        code: '',
-        seller_sku: '',
-        name: 'Tiêu chuẩn',
-        price: '',
-        stock: 0,
-        enabled: true,
-        attributes: {}
-      }
-    ];
-  });
+  const attrLabelMap = useMemo(() => buildAttributeLabelMap(attributes), [attributes]);
+
+  // Khởi tạo danh sách SKU bảo toàn nguyên vẹn sku_id, seller_sku, giá, status
+  const [skus, setSkus] = useState(initialSkuState.skus);
 
   // State hỗ trợ cập nhật hàng loạt cho SKU
   const [bulkPriceInput, setBulkPriceInput] = useState('');
@@ -249,27 +214,84 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   }, []);
 
   const handleToggleSku = useCallback((skuId) => {
-    setSkus(prev => prev.map(s => s.id === skuId ? { ...s, enabled: !s.enabled } : s));
+    setSkus(prev => prev.map(s => {
+      if (s.id !== skuId || s.status === 'ARCHIVED') return s;
+      const nextEnabled = !s.enabled;
+      return {
+        ...s,
+        enabled: nextEnabled,
+        status: nextEnabled ? 'ACTIVE' : 'INACTIVE',
+      };
+    }));
   }, []);
+
+  const setIsMultiVariant = useCallback((multi) => {
+    if (Boolean(multi) === isMultiVariant) return;
+    if (!multi) {
+      // Lưu snapshot multi SKUs hiện tại trước khi chuyển sang single
+      multiSkusSnapshotRef.current = skus;
+      const existingSingle =
+        findExistingSingleSku(skus, attributes) ||
+        singleSkuSnapshotRef.current;
+      const nextSingle = buildSingleSkuEntry({
+        existingSingle,
+        singleSkuCode: existingSingle ? (existingSingle.seller_sku || existingSingle.code || '') : singleSkuCode,
+        singleSkuPrice: existingSingle ? existingSingle.price : singleSkuPrice,
+        spuCode,
+      });
+      setIsMultiVariantState(false);
+      setSkus([nextSingle]);
+      setSingleSkuCode(nextSingle.seller_sku || nextSingle.code || '');
+      setSingleSkuPrice(nextSingle.price || '');
+    } else {
+      // Lưu snapshot single SKU hiện tại (kèm chỉnh sửa mới nhất) trước khi chuyển sang multi
+      const currentSingle = findExistingSingleSku(skus, attributes);
+      if (currentSingle) {
+        singleSkuSnapshotRef.current = buildSingleSkuEntry({
+          existingSingle: currentSingle,
+          singleSkuCode,
+          singleSkuPrice,
+          spuCode,
+        });
+      }
+      const existingPool = Array.isArray(multiSkusSnapshotRef.current)
+        ? multiSkusSnapshotRef.current
+        : skus;
+      const synched = generateSkusFromCombos(
+        generatedCombinations,
+        existingPool,
+        skuPrefix || spuCode,
+        '',
+        0,
+        attributes
+      );
+      setIsMultiVariantState(true);
+      setSkus(synched);
+    }
+  }, [attributes, generatedCombinations, isMultiVariant, singleSkuCode, singleSkuPrice, skuPrefix, skus, spuCode]);
 
   const handleRegenerateSkus = () => {
     if (!isMultiVariant) {
-      const code = singleSkuCode || `${spuCode}-DEFAULT`;
+      const existingSingle = findExistingSingleSku(skus, attributes) || singleSkuSnapshotRef.current;
       const single = [
-        {
-          id: 'sku-single',
-          code,
-          seller_sku: code,
-          name: 'Tiêu chuẩn',
-          price: singleSkuPrice,
-          enabled: true,
-          attributes: {}
-        }
+        buildSingleSkuEntry({
+          existingSingle,
+          singleSkuCode,
+          singleSkuPrice,
+          spuCode,
+        }),
       ];
       setSkus(single);
       setNotification('Đã đồng bộ sản phẩm đơn tiêu chuẩn (1 SKU)!');
     } else {
-      const newSkus = generateSkusFromCombos(generatedCombinations, skus, skuPrefix || spuCode);
+      const newSkus = generateSkusFromCombos(
+        generatedCombinations,
+        skus,
+        skuPrefix || spuCode,
+        '',
+        0,
+        attributes
+      );
       setSkus(newSkus);
       setNotification(`Đã sinh lại ${newSkus.length} biến thể SKU từ ${generatedCombinations.length} tổ hợp thuộc tính!`);
     }
@@ -301,24 +323,37 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   };
 
   const handleToggleAllSkus = (enable) => {
-    setSkus(skus.map(s => ({ ...s, enabled: enable })));
+    setSkus(prev => prev.map(s => {
+      if (s.status === 'ARCHIVED') return s;
+      return {
+        ...s,
+        enabled: enable,
+        status: enable ? 'ACTIVE' : 'INACTIVE',
+      };
+    }));
   };
 
   const handleGoToStep = (targetStep) => {
     if (targetStep === 3) {
       if (!isMultiVariant) {
+        const existingSingle = findExistingSingleSku(skus, attributes) || singleSkuSnapshotRef.current;
         setSkus([
-          {
-            id: 'sku-single',
-            code: singleSkuCode || `${spuCode}-DEFAULT`,
-            name: 'Tiêu chuẩn',
-            price: singleSkuPrice,
-            enabled: true,
-            attributes: {}
-          }
+          buildSingleSkuEntry({
+            existingSingle,
+            singleSkuCode,
+            singleSkuPrice,
+            spuCode,
+          }),
         ]);
-      } else if (hasCombinationsChanged(generatedCombinations, skus)) {
-        const synched = generateSkusFromCombos(generatedCombinations, skus, skuPrefix || spuCode);
+      } else if (hasCombinationsChanged(generatedCombinations, skus, attributes)) {
+        const synched = generateSkusFromCombos(
+          generatedCombinations,
+          skus,
+          skuPrefix || spuCode,
+          '',
+          0,
+          attributes
+        );
         setSkus(synched);
       }
     }
@@ -332,7 +367,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
   const handleAddValue = (attrId, directVal = null) => {
     const val = (directVal || newValueInputs[attrId] || '').trim();
     if (!val) return;
-    const updatedAttrs = attributes.map(a => 
+    const updatedAttrs = attributes.map(a =>
       a.id === attrId && !a.values.includes(val)
         ? { ...a, values: [...a.values, val] }
         : a
@@ -345,13 +380,20 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     // Reactive: Tự động cập nhật ma trận SKU ngay lập tức
     if (isMultiVariant) {
       const newCombos = generateCartesianCombinations(updatedAttrs);
-      const synched = generateSkusFromCombos(newCombos, skus, skuPrefix || spuCode);
+      const synched = generateSkusFromCombos(
+        newCombos,
+        skus,
+        skuPrefix || spuCode,
+        '',
+        0,
+        updatedAttrs
+      );
       setSkus(synched);
     }
   };
 
   const handleRemoveValue = (attrId, valToRemove) => {
-    const updatedAttrs = attributes.map(a => 
+    const updatedAttrs = attributes.map(a =>
       a.id === attrId ? { ...a, values: a.values.filter(v => v !== valToRemove) } : a
     );
     setAttributes(updatedAttrs);
@@ -359,7 +401,14 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     // Reactive: Tự động cập nhật ma trận SKU ngay lập tức
     if (isMultiVariant) {
       const newCombos = generateCartesianCombinations(updatedAttrs);
-      const synched = generateSkusFromCombos(newCombos, skus, skuPrefix || spuCode);
+      const synched = generateSkusFromCombos(
+        newCombos,
+        skus,
+        skuPrefix || spuCode,
+        '',
+        0,
+        updatedAttrs
+      );
       setSkus(synched);
     }
   };
@@ -371,20 +420,37 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     // Reactive: Tự động cập nhật ma trận SKU ngay lập tức
     if (isMultiVariant) {
       const newCombos = generateCartesianCombinations(updatedAttrs);
-      const synched = generateSkusFromCombos(newCombos, skus, skuPrefix || spuCode);
+      const synched = generateSkusFromCombos(
+        newCombos,
+        skus,
+        skuPrefix || spuCode,
+        '',
+        0,
+        updatedAttrs
+      );
       setSkus(synched);
     }
   };
 
-  const handleAddNewAttribute = ({ name, display_as, values }) => {
-    const newId = attributes.length + 1;
+  const handleAddNewAttribute = ({ key, name, display_as, values }) => {
+    const maxId = attributes.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0);
+    const existingKeys = new Set(attributes.map((a, idx) => getStableAttributeKey(a, idx)));
+    const baseKey = getStableAttributeKey({ key, name }, attributes.length);
+    let uniqueKey = baseKey;
+    let suffix = 2;
+    while (existingKeys.has(uniqueKey)) {
+      uniqueKey = `${baseKey}_${suffix++}`;
+    }
+
     const updatedAttrs = [
       ...attributes,
       {
-        id: newId,
+        id: maxId + 1,
+        key: uniqueKey,
         name,
+        label: name,
         display_as,
-        values
+        values: Array.from(new Set((values || []).map((v) => String(v).trim()).filter(Boolean)))
       }
     ];
     setAttributes(updatedAttrs);
@@ -393,7 +459,14 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     // Reactive: Tự động cập nhật ma trận SKU ngay lập tức
     if (isMultiVariant) {
       const newCombos = generateCartesianCombinations(updatedAttrs);
-      const synched = generateSkusFromCombos(newCombos, skus, skuPrefix || spuCode);
+      const synched = generateSkusFromCombos(
+        newCombos,
+        skus,
+        skuPrefix || spuCode,
+        '',
+        0,
+        updatedAttrs
+      );
       setSkus(synched);
     }
   };
@@ -403,95 +476,16 @@ export function useProductEditorForm({ product, onClose, onSave }) {
    * Chuẩn hóa ma trận SKU và Attribute Definitions theo đúng DTO và schema của Backend
    */
   const buildSkuPayload = () => {
-    // 1. Chuẩn hóa Attribute Definitions theo đặc tả BE (§2.2 & §3.2)
-    // Nếu single variant (!isMultiVariant), attribute_definitions phải là mảng rỗng
-    const attrDefs = isMultiVariant
-      ? attributes.map((a, idx) => {
-          const key = a.key || getAttrKey(a.name || a.label, idx);
-          const rawVals = a.allowed_values || a.values || [];
-          const vals = rawVals.map(v => String(v).trim()).filter(Boolean);
-          const uniqueVals = Array.from(new Set(vals));
-          return {
-            key,
-            label: (a.name || a.label || `Thuộc tính ${idx + 1}`).trim(),
-            type: 'ENUM',
-            is_variant_dimension: true,
-            allowed_values: uniqueVals.length > 0 ? uniqueVals : ['Default'],
-            display_as: a.display_as === 'COLOR_SWATCH' ? 'COLOR_SWATCH' : (a.display_as === 'IMAGE_THUMB' ? 'IMAGE_THUMB' : 'PLAIN'),
-            sort_order: idx + 1,
-            ...(a.value_meta ? { value_meta: a.value_meta } : {})
-          };
-        })
-      : [];
-
-    const effectiveSkus = !isMultiVariant
-      ? [
-          {
-            id: skus[0]?.id || 'sku-single',
-            sku_id: skus[0]?.sku_id || skus[0]?.id,
-            seller_sku: singleSkuCode.trim() || skus[0]?.seller_sku || skus[0]?.code || `${(spuCode || 'SPU').trim()}-DEFAULT`,
-            code: singleSkuCode.trim() || skus[0]?.code || `${(spuCode || 'SPU').trim()}-DEFAULT`,
-            price: singleSkuPrice || skus[0]?.price || '',
-            enabled: true,
-            attributes: {},
-          },
-        ]
-      : skus;
-
-    const seenSellerSkus = new Set();
-    const formattedSkus = effectiveSkus.map((s, idx) => {
-      let skuCode = (s.seller_sku || s.code || '').trim();
-      if (!skuCode) {
-        skuCode = `${(spuCode || 'SKU').toUpperCase()}-${idx + 1}`;
-      }
-      let finalSkuCode = skuCode;
-      let suffix = 1;
-      while (seenSellerSkus.has(finalSkuCode)) {
-        finalSkuCode = `${skuCode}-${suffix++}`;
-      }
-      seenSellerSkus.add(finalSkuCode);
-
-      const priceNum = Math.round(Number(String(s.price).replace(/\D/g, ''))) || 0;
-
-      const mappedAttrs = {};
-      if (isMultiVariant) {
-        if (s.attributes) {
-          Object.entries(s.attributes).forEach(([k, v]) => {
-            const matchedDef = attrDefs.find(d => d.label === k || d.key === k || d.name === k);
-            if (matchedDef) {
-              mappedAttrs[matchedDef.key] = String(v).trim();
-            }
-          });
-        }
-        // Đảm bảo mọi variant dimension bắt buộc đều có mặt trong attributes của SKU
-        attrDefs.forEach(def => {
-          if (def.is_variant_dimension && !mappedAttrs[def.key]) {
-            mappedAttrs[def.key] = def.allowed_values?.[0] || 'Default';
-          }
-        });
-      }
-
-      const item = {
-        seller_sku: finalSkuCode,
-        attributes: mappedAttrs,
-        status: s.enabled === false ? 'INACTIVE' : 'ACTIVE',
-      };
-
-      if (priceNum > 0) {
-        item.price_override = priceNum;
-      }
-
-      // Chỉ gửi sku_id khi cập nhật sản phẩm đã tồn tại và ID là UUIDv7 hợp lệ
-      const rawId = s.sku_id || s.id;
-      const activeProd = currentProduct || product;
-      if (activeProd && rawId && UUID_REGEX.test(rawId)) {
-        item.sku_id = rawId;
-      }
-
-      return item;
+    return buildReplaceSkusPayload({
+      isMultiVariant,
+      attributes,
+      skus,
+      singleSkuCode,
+      singleSkuPrice,
+      spuCode,
+      existingProduct: currentProduct || product,
+      rememberedSingleSku: singleSkuSnapshotRef.current,
     });
-
-    return { attrDefs, formattedSkus };
   };
 
   /**
@@ -666,7 +660,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       const { attrDefs, formattedSkus } = buildSkuPayload();
 
       const activePrices = formattedSkus
-        .filter((s) => s.status !== 'INACTIVE')
+        .filter((s) => s.status === 'ACTIVE')
         .map((s) => Number(s.price_override) || 0)
         .filter((p) => p > 0);
       const allPrices = formattedSkus
@@ -830,7 +824,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
 
     const { attrDefs, formattedSkus } = buildSkuPayload();
     const activePrices = formattedSkus
-      .filter((s) => s.status !== 'INACTIVE')
+      .filter((s) => s.status === 'ACTIVE')
       .map((s) => Number(s.price_override) || 0)
       .filter((p) => p > 0);
     if (activePrices.length === 0) {
@@ -1039,6 +1033,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     setShowConfirmClose,
     skus,
     setSkus,
+    attrLabelMap,
     generatedCombinations,
     bulkPriceInput,
     setBulkPriceInput,

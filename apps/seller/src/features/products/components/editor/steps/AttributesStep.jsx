@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
 import { X, Plus, Trash2, Sparkles, Layers } from 'lucide-react';
+import { getStableAttributeKey } from '../utils/skuGenerator';
 
 const COMMON_ATTRIBUTE_PRESETS = [
   { name: 'Màu sắc', display_as: 'COLOR_SWATCH', values: ['Đen', 'Trắng', 'Xanh navy', 'Kem'] },
@@ -70,8 +71,11 @@ export default function AttributesStep({
         </div>
         <div className="flex flex-wrap gap-2">
           {COMMON_ATTRIBUTE_PRESETS.map((preset) => {
+            const presetKey = getStableAttributeKey({ name: preset.name });
             const alreadyExists = attributes.some(
-              (a) => a.name.toLowerCase() === preset.name.toLowerCase()
+              (a, idx) =>
+                a.name.toLowerCase() === preset.name.toLowerCase() ||
+                getStableAttributeKey(a, idx) === presetKey
             );
             return (
               <button

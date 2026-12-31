@@ -4,7 +4,6 @@ import { X, CheckCircle2, AlertCircle, ArrowLeft, ArrowRight } from 'lucide-reac
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 
 import { useProductEditorForm } from './editor/hooks/useProductEditorForm';
-import { generateSkusFromCombos } from './editor/utils/skuGenerator';
 import BasicInfoStep from './editor/steps/BasicInfoStep';
 import AttributesStep from './editor/steps/AttributesStep';
 import SkuMatrixStep from './editor/steps/SkuMatrixStep';
@@ -52,7 +51,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     showConfirmClose,
     setShowConfirmClose,
     skus,
-    setSkus,
+    attrLabelMap,
     generatedCombinations,
     bulkPriceInput,
     setBulkPriceInput,
@@ -169,24 +168,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
             onUploadImage={handleUploadImage}
             onRemoveImage={handleRemoveImage}
             isMultiVariant={isMultiVariant}
-            setIsMultiVariant={(multi) => {
-              setIsMultiVariant(multi);
-              if (!multi) {
-                setSkus([
-                  {
-                    id: 'sku-single',
-                    code: singleSkuCode || `${spuCode}-DEFAULT`,
-                    name: 'Tiêu chuẩn',
-                    price: singleSkuPrice,
-                    enabled: true,
-                    attributes: {}
-                  }
-                ]);
-              } else {
-                const synched = generateSkusFromCombos(generatedCombinations, skus, skuPrefix || spuCode);
-                setSkus(synched);
-              }
-            }}
+            setIsMultiVariant={setIsMultiVariant}
             skuPrefix={skuPrefix}
             setSkuPrefix={setSkuPrefix}
             singleSkuCode={singleSkuCode}
@@ -214,6 +196,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
         {step === 3 && (
           <SkuMatrixStep
             skus={skus}
+            attrLabelMap={attrLabelMap}
             skuPrefix={skuPrefix}
             bulkPriceInput={bulkPriceInput}
             setBulkPriceInput={setBulkPriceInput}
