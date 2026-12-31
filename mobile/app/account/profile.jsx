@@ -34,8 +34,13 @@ import {
   DateOfBirthPickerModal,
   EmptyState,
   formatDisplayDateVi,
+  GoogleLogo,
   Input,
 } from '../../src/components/ui';
+import {
+  isGoogleSignInConfigured,
+  requestGoogleIdToken,
+} from '../../src/features/auth/services/google-auth';
 import { authApi } from '../../src/features/auth/services/auth.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -104,8 +109,32 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const showGoogleLink = isGoogleSignInConfigured();
 
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  const handleLinkGoogle = async () => {
+    setFeedback({ type: '', text: '' });
+    try {
+      setLinkingGoogle(true);
+      const { cancelled, idToken } = await requestGoogleIdToken();
+      if (cancelled || !idToken) return;
+      await authApi.linkGoogleIdentity(idToken);
+      await updateUser({ google_linked: true });
+      setFeedback({
+        type: 'success',
+        text: 'Đã liên kết tài khoản Google thành công.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google lúc này.'),
+      });
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileLoadError, setProfileLoadError] = useState('');
 
@@ -639,6 +668,25 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
                 loading={savingPassword}
                 onPress={handleChangePassword}
               />
+
+              {showGoogleLink ? (
+                <View className="mt-2 border-t border-taca-border pt-4">
+                  <Text className="mb-1 text-xs font-bold text-taca-text-main">
+                    Liên kết tài khoản Google
+                  </Text>
+                  <Text className="mb-3 text-xs leading-4 text-taca-text-muted">
+                    Liên kết tài khoản Google giúp bạn đăng nhập nhanh hơn mà không cần nhập mật khẩu.
+                  </Text>
+                  <Button
+                    title={user?.google_linked ? 'Đã liên kết Google' : 'Liên kết với Google'}
+                    variant="outline"
+                    disabled={Boolean(user?.google_linked)}
+                    loading={linkingGoogle}
+                    icon={<GoogleLogo size={17} />}
+                    onPress={handleLinkGoogle}
+                  />
+                </View>
+              ) : null}
             </View>
           )}
         </ScrollView>

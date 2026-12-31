@@ -18,7 +18,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react-native';
-import { BrandLogo, Button, Input } from '../../src/components/ui';
+import { BrandLogo, Button, GoogleLogo, Input } from '../../src/components/ui';
+import {
+  isGoogleSignInConfigured,
+  requestGoogleIdToken,
+} from '../../src/features/auth/services/google-auth';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { MOCK_BUYER_USER } from '../../src/lib/mock-data';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -46,7 +50,9 @@ const getInitials = (name, email) => {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, lastAccount, clearLastAccount } = useAuth();
+  const { login, loginWithGoogle, lastAccount, clearLastAccount } = useAuth();
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const showGoogleSignIn = isGoogleSignInConfigured();
 
   const [useSavedAccount, setUseSavedAccount] = useState(Boolean(lastAccount?.email || lastAccount?.phone));
   const [identifier, setIdentifier] = useState(lastAccount?.email || lastAccount?.phone || '');
@@ -130,6 +136,27 @@ export default function LoginScreen() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setFormError('');
+    try {
+      setGoogleSubmitting(true);
+      const { cancelled, idToken } = await requestGoogleIdToken();
+      if (cancelled || !idToken) return;
+      await loginWithGoogle(idToken);
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)');
+      }
+    } catch (err) {
+      setFormError(
+        getSafeErrorMessage(err, 'Không thể đăng nhập bằng Google lúc này. Vui lòng thử lại.')
+      );
+    } finally {
+      setGoogleSubmitting(false);
     }
   };
 
@@ -280,12 +307,32 @@ export default function LoginScreen() {
           </View>
 
           {/* Submit CTA */}
-          <View className="mt-6">
+          <View className="mt-6 gap-3">
             <Button
               title="Đăng nhập"
               onPress={handleSubmit}
               loading={submitting}
+              disabled={googleSubmitting}
             />
+
+            {showGoogleSignIn ? (
+              <>
+                <View className="my-1 flex-row items-center gap-3">
+                  <View className="h-[1px] flex-1 bg-taca-border" />
+                  <Text className="text-xs font-medium text-taca-text-muted">hoặc</Text>
+                  <View className="h-[1px] flex-1 bg-taca-border" />
+                </View>
+
+                <Button
+                  title="Tiếp tục với Google"
+                  variant="outline"
+                  loading={googleSubmitting}
+                  disabled={submitting}
+                  icon={<GoogleLogo size={18} />}
+                  onPress={handleGoogleLogin}
+                />
+              </>
+            ) : null}
           </View>
 
           {/* Friendly Security Assurance (no technical jargon per NAV-02) */}

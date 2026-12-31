@@ -140,6 +140,15 @@ export function AuthProvider({ children }) {
     [persistSession]
   );
 
+  const loginWithGoogle = useCallback(
+    async (idToken) => {
+      const session = await authApi.signInWithGoogle(idToken);
+      await persistSession(session);
+      return session;
+    },
+    [persistSession]
+  );
+
   const register = useCallback(
     async ({ fullName, email, phone, password }) => {
       const session = await authApi.signUp({ fullName, email, phone, password });
@@ -210,6 +219,7 @@ export function AuthProvider({ children }) {
       isHydrating,
       setSession: persistSession,
       login,
+      loginWithGoogle,
       register,
       logout,
       clearLastAccount,
@@ -222,6 +232,7 @@ export function AuthProvider({ children }) {
       isHydrating,
       persistSession,
       login,
+      loginWithGoogle,
       register,
       logout,
       clearLastAccount,

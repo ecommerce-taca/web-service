@@ -92,11 +92,51 @@ export const orderApi = {
           }
         });
         if (anyFulfilled) {
-          return Array.from(mergedMap.values());
+          const fallbackList = Array.from(mergedMap.values());
+          fallbackList.degradedFreeshipFallback = true;
+          return fallbackList;
         }
       }
       throw err;
     }
+  },
+
+  getVoucherRedemptions: async ({ page = 1, size = 20 } = {}) => {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeSize = Math.max(1, Math.min(50, Number(size) || 20));
+    if (isMockMode()) {
+      await mockDelay(160);
+      return { items: [], total: 0, totalSaved: 0 };
+    }
+    const response = await apiClient.get('/vouchers/redemptions', {
+      params: { page: safePage, size: safeSize },
+    });
+    const payload = unwrapApiResponse(response);
+    const rawItems = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+    const items = rawItems.map((entry, idx) => ({
+      id: String(entry.redemption_id || entry.id || `${entry.code || 'rv'}-${idx}`),
+      code: String(entry.voucher_code || entry.code || '').toUpperCase(),
+      scope: String(entry.scope || 'PLATFORM').toUpperCase(),
+      discountAmount: Number(entry.discount_amount ?? entry.amount_saved ?? 0),
+      orderId: String(entry.order_id || ''),
+      orderNumber: String(entry.order_number || ''),
+      redeemedAt: entry.redeemed_at || entry.created_at || '',
+      status: String(entry.status || 'APPLIED').toUpperCase(),
+    }));
+    const meta = response?.meta || payload?.meta || {};
+    const totalSaved = Number(
+      meta.total_saved ??
+        items.reduce((sum, it) => sum + Number(it.discountAmount || 0), 0)
+    );
+    return {
+      items,
+      total: Number(meta.total ?? items.length),
+      totalSaved: Number.isFinite(totalSaved) ? totalSaved : 0,
+    };
   },
 
   previewCheckout: async (

@@ -24,6 +24,7 @@ import {
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
 import { useUnreadNotificationCount } from '../../src/features/notifications/hooks/useNotifications';
+import { useUnreadChatCount } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -39,6 +40,7 @@ export default function HomeScreen() {
   const { requireAuth } = useAuth();
   const { isLiked, toggleWishlist } = useWishlist();
   const { unreadCount } = useUnreadNotificationCount();
+  const { unreadChatCount } = useUnreadChatCount();
 
   const {
     data: categories = [],
@@ -136,9 +138,16 @@ export default function HomeScreen() {
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Tin nhắn"
-              className="h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
+              className="relative h-10 w-10 items-center justify-center rounded-control bg-taca-surface"
             >
               <MessageCircle size={19} color="#0F172A" />
+              {unreadChatCount > 0 ? (
+                <View className="absolute right-1 top-1 min-w-[16px] items-center justify-center rounded-full bg-taca-sale px-1 py-0.5">
+                  <Text className="text-[9px] font-bold text-white">
+                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
 
             <Pressable
