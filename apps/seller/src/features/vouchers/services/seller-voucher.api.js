@@ -139,6 +139,7 @@ export const getSellerVouchers = async (params = {}, options = {}) => {
       ...(options.signal ? { signal: options.signal } : {}),
     });
     const raw = res?.data || res || {};
+    const topMeta = res?.meta || raw.meta || {};
     const rawItems = Array.isArray(raw)
       ? raw
       : Array.isArray(raw.items)
@@ -149,10 +150,10 @@ export const getSellerVouchers = async (params = {}, options = {}) => {
       ? raw.data
       : [];
     const items = rawItems.map(normalizeSellerVoucherItem);
-    const total = Number(raw.total ?? raw.meta?.total ?? items.length) || 0;
-    const size = Number(raw.size ?? raw.meta?.size ?? liveParams.size ?? 20) || 20;
-    const page = Number(raw.page ?? raw.meta?.page ?? liveParams.page ?? 1) || 1;
-    const totalPages = Math.max(1, Number(raw.total_pages ?? raw.meta?.total_pages) || Math.ceil(total / size) || 1);
+    const total = Number(raw.total ?? topMeta.total ?? items.length) || 0;
+    const size = Number(raw.size ?? topMeta.size ?? liveParams.size ?? 20) || 20;
+    const page = Number(raw.page ?? topMeta.page ?? liveParams.page ?? 1) || 1;
+    const totalPages = Math.max(1, Number(raw.total_pages ?? topMeta.total_pages) || Math.ceil(total / size) || 1);
     return {
       metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
       items,

@@ -50,13 +50,18 @@ export default function PlatformVoucherModal({ isOpen, onClose, voucher = null, 
     }
 
     const numValue = Number(value);
-    if (!numValue || numValue <= 0) {
-      setErrorMsg('Giá trị giảm phải lớn hơn 0.');
+    if (!Number.isInteger(numValue) || numValue <= 0) {
+      setErrorMsg('Giá trị giảm phải là số nguyên lớn hơn 0.');
       return;
     }
 
     if (discountType === 'PERCENT' && numValue > 100) {
       setErrorMsg('Tỷ lệ giảm theo phần trăm không được vượt quá 100%.');
+      return;
+    }
+
+    if (discountType === 'PERCENT' && maxDiscountAmount !== '' && (!Number.isInteger(Number(maxDiscountAmount)) || Number(maxDiscountAmount) < 1)) {
+      setErrorMsg('Mức giảm tối đa phải là số nguyên từ 1 trở lên (hoặc để trống nếu không giới hạn).');
       return;
     }
 

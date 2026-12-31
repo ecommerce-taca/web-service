@@ -8,7 +8,9 @@ import { isCancellation } from '../../../../../../shared/utils/error-normalizer'
 const formatVoucherTitle = (v) => {
   if (v.title) return v.title;
   if (v.discount_type === 'PERCENT') {
-    return `Giảm ${v.value || 0}%${v.min_order ? ` · Đơn từ ${(v.min_order / 1000).toLocaleString('vi-VN')}K` : ''}`;
+    const cap = Number(v.max_discount ?? v.max_discount_amount ?? 0);
+    const capText = cap > 0 ? ` tối đa ${cap.toLocaleString('vi-VN')} ₫` : '';
+    return `Giảm ${v.value || 0}%${capText}${v.min_order ? ` · Đơn từ ${Number(v.min_order).toLocaleString('vi-VN')} ₫` : ''}`;
   }
   const amount = Number(v.value ?? v.discount_amount ?? 0);
   if (amount > 0) {
@@ -35,7 +37,13 @@ const ShopVouchers = ({ shopId = '' }) => {
         .getVouchers({ scope: 'SHOP', shop_id: shopId, status: 'AVAILABLE' })
         .then((res) => {
           if (!isMounted) return;
-          const list = Array.isArray(res?.data) ? res.data : res?.data?.items || [];
+          const list = Array.isArray(res?.data?.data)
+            ? res.data.data
+            : Array.isArray(res?.data?.items)
+              ? res.data.items
+              : Array.isArray(res?.data)
+                ? res.data
+                : [];
           setVouchers(list);
         })
         .catch((err) => {

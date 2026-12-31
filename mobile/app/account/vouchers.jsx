@@ -28,6 +28,7 @@ import { useAuth } from '../../src/providers/AuthProvider';
 const VOUCHER_TABS = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'PLATFORM', label: 'Taca Sàn' },
+  { id: 'FREESHIP', label: 'Vận chuyển' },
   { id: 'SHOP', label: 'Shop' },
   { id: 'REDEEMED', label: 'Đã dùng' },
 ];

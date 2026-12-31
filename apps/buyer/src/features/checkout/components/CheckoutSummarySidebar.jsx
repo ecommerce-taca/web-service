@@ -57,7 +57,28 @@ export default function CheckoutSummarySidebar({
                   )}
                 </span>
               </div>
-              {breakdown.hasValidPreview && breakdown.discount !== null && (
+              {breakdown.hasValidPreview && (breakdown.shopDiscount > 0 || breakdown.platformDiscount > 0 || breakdown.freeshipDiscount > 0) ? (
+                <>
+                  {breakdown.shopDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Giảm giá cửa hàng</span>
+                      <span className="font-bold">- {formatCurrency(breakdown.shopDiscount)}</span>
+                    </div>
+                  )}
+                  {breakdown.platformDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Voucher Taca toàn sàn</span>
+                      <span className="font-bold">- {formatCurrency(breakdown.platformDiscount)}</span>
+                    </div>
+                  )}
+                  {breakdown.freeshipDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Hỗ trợ phí vận chuyển</span>
+                      <span className="font-bold">- {formatCurrency(breakdown.freeshipDiscount)}</span>
+                    </div>
+                  )}
+                </>
+              ) : breakdown.hasValidPreview && breakdown.discount !== null && (
                 <div className={`flex justify-between ${breakdown.discount > 0 ? 'text-emerald-600' : 'text-taca-text-muted'}`}>
                   <span>Giảm giá voucher</span>
                   <span className="font-bold">
@@ -65,6 +86,22 @@ export default function CheckoutSummarySidebar({
                       ? `- ${formatCurrency(breakdown.discount)}`
                       : formatCurrency(0)}
                   </span>
+                </div>
+              )}
+              {(selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {[
+                    ...selectedShopVouchers.map((v) => ({ key: `shop-${v?.voucher_id || v?.code}`, label: v?.code, cls: 'bg-rose-50 text-rose-700 border-rose-200' })),
+                    ...(selectedTacaVoucher ? [{ key: `plat-${selectedTacaVoucher.voucher_id || selectedTacaVoucher.code}`, label: selectedTacaVoucher.code, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' }] : []),
+                    ...(selectedFreeshipVoucher ? [{ key: `ship-${selectedFreeshipVoucher.voucher_id || selectedFreeshipVoucher.code}`, label: selectedFreeshipVoucher.code, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }] : []),
+                  ].filter((chip) => chip.label).map((chip) => (
+                    <span
+                      key={chip.key}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-mono font-bold ${chip.cls}`}
+                    >
+                      {chip.label}
+                    </span>
+                  ))}
                 </div>
               )}
               {!breakdown.hasValidPreview && (selectedShopVouchers.length > 0 || selectedTacaVoucher || selectedFreeshipVoucher) && (

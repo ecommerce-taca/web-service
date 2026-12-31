@@ -56,6 +56,22 @@ export default function EditVoucherModal({ voucher, isOpen, onClose, onSuccess }
       setError(`Số lượng phát hành phải lớn hơn hoặc bằng số lượt đã dùng (${usedCount}).`);
       return;
     }
+    const rawNumericValue =
+      discountType === 'PERCENT'
+        ? Number(String(discountValue).replace(/%/g, '').replace(/,/g, '.').trim())
+        : Number(String(discountValue).replace(/[^0-9]/g, ''));
+    if (!Number.isInteger(rawNumericValue) || rawNumericValue < 1 || (discountType === 'PERCENT' && rawNumericValue > 100)) {
+      setError(
+        discountType === 'PERCENT'
+          ? 'Mức giảm theo phần trăm phải là số nguyên từ 1 đến 100.'
+          : 'Mức giảm cố định phải là số nguyên lớn hơn 0.'
+      );
+      return;
+    }
+    if (discountType === 'PERCENT' && maxDiscountAmount !== '' && (!Number.isInteger(Number(maxDiscountAmount)) || Number(maxDiscountAmount) < 1)) {
+      setError('Mức giảm tối đa phải là số nguyên từ 1 trở lên (hoặc để trống nếu không giới hạn).');
+      return;
+    }
     if (!startsAt || !expiresAt) {
       setError('Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc áp dụng.');
       return;
