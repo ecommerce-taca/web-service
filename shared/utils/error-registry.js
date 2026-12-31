@@ -660,6 +660,20 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
+  SELLER_WALLET_RECOVERY_REQUIRED: createEntry(
+    'Ví gian hàng cần được kiểm tra và khôi phục trước khi tiếp tục. Vui lòng liên hệ bộ phận hỗ trợ.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
+  SHOP_ELIGIBILITY_UNAVAILABLE: createEntry(
+    'Hệ thống chưa thể xác minh điều kiện của gian hàng. Vui lòng thử lại sau.',
+    {
+      category: 'server',
+      retryable: true,
+    }
+  ),
   SETTLEMENT_BATCH_NOT_FOUND: createEntry('Không tìm thấy đợt quyết toán yêu cầu.', {
     category: 'business',
     retryable: false,
