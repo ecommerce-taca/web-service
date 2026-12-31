@@ -507,7 +507,7 @@ export default function ProductDetailModal({
                 <Unlock className="w-4 h-4" />
                 Mở khóa sản phẩm
               </button>
-            ) : product?.status !== 'ARCHIVED' ? (
+            ) : product?.status !== 'ARCHIVED' && normalizedProduct.status !== 'ARCHIVED' ? (
               <button
                 type="button"
                 disabled={!canModerate || unblocking}
