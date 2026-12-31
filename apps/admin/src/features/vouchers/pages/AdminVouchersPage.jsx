@@ -270,6 +270,13 @@ export default function AdminVouchersPage() {
           <span className="text-[11px] text-slate-400">
             {meta.total_redemptions != null ? 'Tổng lượt sử dụng' : 'Trên trang hiện tại'}
           </span>
+          {(meta.reserved_count != null || meta.redeemed_count != null || meta.released_count != null) && (
+            <div className="text-[10px] text-slate-500 mt-1">
+              Giữ: {Number(meta.reserved_count || 0).toLocaleString('vi-VN')} · Dùng:{' '}
+              {Number(meta.redeemed_count || 0).toLocaleString('vi-VN')} · Hoàn:{' '}
+              {Number(meta.released_count || 0).toLocaleString('vi-VN')}
+            </div>
+          )}
         </div>
       </div>
 
@@ -392,11 +399,12 @@ export default function AdminVouchersPage() {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {vouchers.map((v) => {
                   const isFreeship = v.scope === 'FREESHIP';
-                  const usagePct =
-                    v.usage_limit > 0
-                      ? Math.round(((v.used_count || 0) / v.usage_limit) * 100)
-                      : 0;
-                  const isActive = v.status === 'ACTIVE';
+                  const hasLimit = v.usage_limit != null && Number(v.usage_limit) > 0;
+                  const usagePct = hasLimit
+                    ? Math.round(((v.used_count || 0) / Number(v.usage_limit)) * 100)
+                    : 0;
+                  const displayStatus = v.effective_status || v.status;
+                  const isActive = displayStatus === 'ACTIVE';
 
                   return (
                     <tr key={v.voucher_id} className="hover:bg-slate-50/60 transition-colors">
@@ -429,21 +437,31 @@ export default function AdminVouchersPage() {
                       </td>
 
                       <td className="py-3.5 px-6 text-right font-extrabold text-slate-900">
-                        {v.discount_type === 'PERCENT'
-                          ? `${v.value}%`
-                          : `${Number(v.value || 0).toLocaleString('vi-VN')}₫`}
+                        <div>
+                          {v.discount_type === 'PERCENT'
+                            ? `${v.value}%`
+                            : `${Number(v.value || 0).toLocaleString('vi-VN')}₫`}
+                        </div>
+                        {v.discount_type === 'PERCENT' && Number(v.max_discount_amount) > 0 && (
+                          <div className="text-[10px] font-medium text-slate-500">
+                            Tối đa {Number(v.max_discount_amount).toLocaleString('vi-VN')}₫
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-6 text-center">
                         <div className="text-[12px] font-bold text-slate-700">
-                          {v.used_count || 0}/{v.usage_limit}
+                          {Number(v.used_count || 0).toLocaleString('vi-VN')}/
+                          {hasLimit ? Number(v.usage_limit).toLocaleString('vi-VN') : '∞'}
                         </div>
-                        <div className="w-20 h-1.5 bg-slate-100 rounded-full mx-auto mt-1 overflow-hidden">
-                          <div
-                            className="h-full bg-blue-600 rounded-full"
-                            style={{ width: `${Math.min(100, usagePct)}%` }}
-                          />
-                        </div>
+                        {hasLimit && (
+                          <div className="w-20 h-1.5 bg-slate-100 rounded-full mx-auto mt-1 overflow-hidden">
+                            <div
+                              className="h-full bg-blue-600 rounded-full"
+                              style={{ width: `${Math.min(100, usagePct)}%` }}
+                            />
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-6 text-center text-[11px] text-slate-600 font-medium whitespace-nowrap">
@@ -459,12 +477,12 @@ export default function AdminVouchersPage() {
                           className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-bold ${
                             isActive
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : v.status === 'EXPIRED'
+                              : displayStatus === 'EXPIRED'
                               ? 'bg-amber-50 text-amber-700 border border-amber-200'
                               : 'bg-slate-100 text-slate-600 border border-slate-200'
                           }`}
                         >
-                          {ADMIN_VOUCHER_STATUS_LABELS[v.status] || 'Không xác định'}
+                          {ADMIN_VOUCHER_STATUS_LABELS[displayStatus] || 'Không xác định'}
                         </span>
                       </td>
 

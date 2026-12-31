@@ -17,14 +17,18 @@ const VALIDATION_REASON_MESSAGES = {
   CART_REQUIRED: 'Vui lòng thêm sản phẩm vào giỏ hàng trước khi kiểm tra mã ưu đãi.',
   MIN_ORDER_NOT_MET: 'Đơn hàng trong giỏ chưa đạt giá trị tối thiểu để áp dụng mã này.',
   EXPIRED: 'Mã giảm giá đã hết hạn sử dụng.',
+  NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng.',
   USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng.',
+  ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó.',
+  SCOPE_MISMATCH: 'Mã giảm giá không áp dụng cho cửa hàng hoặc sản phẩm trong giỏ hàng hiện tại.',
   NOT_APPLICABLE: 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng hiện tại.',
   AMBIGUOUS_CODE: 'Có nhiều gian hàng dùng trùng mã này. Hãy chọn trực tiếp ở bước Thanh toán.',
 };
 
 const TABS = [
   { label: 'Tất cả', value: '' },
-  { label: 'Taca', value: 'TACA' },
+  { label: 'Taca', value: 'PLATFORM' },
+  { label: 'Vận chuyển', value: 'FREESHIP' },
   { label: 'Cửa hàng', value: 'SHOP' },
   { label: 'Lịch sử đã dùng', value: 'REDEMPTIONS' }
 ];
@@ -42,30 +46,41 @@ const VouchersPage = () => {
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkResult, setCheckResult] = useState(null);
 
-  const fetchVouchers = useCallback(async (provider) => {
+  const fetchVouchers = useCallback(async (tab, signal) => {
     setLoading(true);
     setError('');
     try {
-      if (provider === 'REDEMPTIONS') {
-        const res = await voucherApi.getVoucherRedemptions();
+      if (tab === 'REDEMPTIONS') {
+        const res = await voucherApi.getVoucherRedemptions({}, { signal });
+        if (signal?.aborted) return;
         const items = res?.data?.data || [];
         setRedemptions(items);
         setTotalSaved(res?.meta?.total_saved || 0);
       } else {
-        const response = await voucherApi.getVouchers({ provider: provider || undefined });
+        const params = {
+          status: 'AVAILABLE',
+          ...(tab ? { scope: tab } : {}),
+          ...(cartId && !isMockMode() ? { cart_id: String(cartId) } : {}),
+        };
+        const response = await voucherApi.getVouchers(params, { signal });
+        if (signal?.aborted) return;
         const items = response?.data?.data || [];
         setVouchers(items);
       }
     } catch (err) {
-      if (isCancellation(err)) return;
+      if (isCancellation(err) || signal?.aborted) return;
       setError(getSafeErrorMessage(err, 'Không thể tải danh sách voucher. Vui lòng thử lại.'));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [cartId]);
 
   useEffect(() => {
-    fetchVouchers(activeTab);
+    const controller = new AbortController();
+    fetchVouchers(activeTab, controller.signal);
+    return () => controller.abort();
   }, [activeTab, fetchVouchers]);
 
   const handleValidateVoucher = async (e) => {
@@ -162,7 +177,9 @@ const VouchersPage = () => {
                 {checkResult.valid ? (
                   <div>
                     <p className="font-bold m-0 text-emerald-800">
-                      Mã hợp lệ: Giảm {checkResult.discount_amount ? `${checkResult.discount_amount.toLocaleString('vi-VN')} ₫` : `${checkResult.value}%`}
+                      {checkResult.scope === 'FREESHIP' && checkResult.discount_amount == null
+                        ? 'Mã vận chuyển hợp lệ — mức giảm sẽ được tính theo phí ship ở bước Thanh toán'
+                        : `Mã hợp lệ: Giảm ${checkResult.discount_amount ? `${checkResult.discount_amount.toLocaleString('vi-VN')} ₫` : `${checkResult.value}%`}`}
                     </p>
                     <p className="m-0 mt-0.5 text-[12px] text-emerald-700">
                       Áp dụng cho đơn từ {checkResult.min_order ? `${checkResult.min_order.toLocaleString('vi-VN')} ₫` : '0 ₫'} · HSD: {checkResult.expires_at ? new Date(checkResult.expires_at).toLocaleDateString('vi-VN') : 'Không giới hạn'}

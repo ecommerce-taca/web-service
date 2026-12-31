@@ -32,14 +32,14 @@ export const normalizeVoucher = (raw = {}) => {
   }
 
   let discountType = 'FIXED';
-  if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
-    discountType = 'FREESHIP';
-  } else if (
+  if (
     rawDiscountType === 'PERCENT' ||
     rawDiscountType === 'PERCENTAGE' ||
     (raw.discount_percent !== undefined && raw.discount_percent !== null)
   ) {
     discountType = 'PERCENT';
+  } else if (scope === 'FREESHIP' || rawDiscountType === 'FREESHIP') {
+    discountType = 'FREESHIP';
   }
 
   const value = Math.max(

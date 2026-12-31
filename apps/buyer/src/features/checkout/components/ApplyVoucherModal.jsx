@@ -30,6 +30,11 @@ const computeEstimatedDiscount = (voucher, { subtotal = 0, shippingFee = 0, shop
       : Math.max(0, Number(subtotal) || 0);
 
   if (voucher.scope === 'FREESHIP') {
+    if (voucher.discount_type === 'PERCENT') {
+      const raw = Math.round((Math.max(0, Number(shippingFee) || 0) * (Number(voucher.value) || 0)) / 100);
+      const capped = voucher.max_discount ? Math.min(raw, Number(voucher.max_discount)) : raw;
+      return Math.min(Math.max(0, Number(shippingFee) || 0), capped);
+    }
     const cap = voucher.max_discount ?? (voucher.value > 0 ? voucher.value : shippingFee);
     return Math.min(Math.max(0, Number(shippingFee) || 0), Math.max(0, Number(cap) || 0));
   }
@@ -48,6 +53,9 @@ const evaluateEligibility = (voucher, { subtotal = 0, shopSubtotals = null } = {
       reasonText:
         VOUCHER_REASON_LABELS[voucher.ineligible_reason] || 'Mã giảm giá không đủ điều kiện áp dụng',
     };
+  }
+  if (voucher.starts_at && new Date(voucher.starts_at).getTime() > Date.now()) {
+    return { eligible: false, reasonText: VOUCHER_REASON_LABELS.NOT_STARTED };
   }
   if (voucher.expires_at && new Date(voucher.expires_at).getTime() < Date.now()) {
     return { eligible: false, reasonText: VOUCHER_REASON_LABELS.EXPIRED };
@@ -211,10 +219,10 @@ export default function ApplyVoucherModal({
     wasOpenRef.current = isOpen;
   }, [isOpen, buildInitialShopMap, selectedTacaVoucher, selectedFreeshipVoucher]);
 
-  // Chỉ tải lại danh sách voucher khi modal đang mở hoặc cartId/itemIds thực sự đổi
+  // Luôn tải mới khi mở modal để phản ánh đúng quota/hiệu lực/lượt dùng từ server
   useEffect(() => {
     if (isOpen) {
-      loadActiveVouchers();
+      loadActiveVouchers({ forceRefresh: true });
     } else {
       listAbortRef.current?.abort();
       validateAbortRef.current?.abort();
@@ -346,19 +354,20 @@ export default function ApplyVoucherModal({
     [tempShopVouchersMap]
   );
 
-  // Tính tổng số tiền tiết kiệm trên cả 3 slots (Shop có thể gồm nhiều shop khác nhau)
+  // Tính ước tính số tiền tiết kiệm theo đúng thứ tự backend: shop -> platform (trên phần sau shop) -> freeship
   const totalSavings = useMemo(() => {
-    let savings = 0;
+    let totalShopDiscount = 0;
     tempShopVouchersList.forEach((v) => {
-      savings += computeEstimatedDiscount(v, { subtotal, shippingFee, shopSubtotals });
+      totalShopDiscount += computeEstimatedDiscount(v, { subtotal, shippingFee, shopSubtotals });
     });
-    if (tempTacaVoucher) {
-      savings += computeEstimatedDiscount(tempTacaVoucher, { subtotal, shippingFee, shopSubtotals });
-    }
-    if (tempFreeshipVoucher) {
-      savings += computeEstimatedDiscount(tempFreeshipVoucher, { subtotal, shippingFee, shopSubtotals });
-    }
-    return savings;
+    const platformBase = Math.max(0, subtotal - totalShopDiscount);
+    const platformDiscount = tempTacaVoucher
+      ? computeEstimatedDiscount(tempTacaVoucher, { subtotal: platformBase, shippingFee, shopSubtotals })
+      : 0;
+    const freeshipDiscount = tempFreeshipVoucher
+      ? computeEstimatedDiscount(tempFreeshipVoucher, { subtotal, shippingFee, shopSubtotals })
+      : 0;
+    return totalShopDiscount + platformDiscount + freeshipDiscount;
   }, [tempShopVouchersList, tempTacaVoucher, tempFreeshipVoucher, subtotal, shippingFee, shopSubtotals]);
 
   const selectedCount = tempShopVouchersList.length + (tempTacaVoucher ? 1 : 0) + (tempFreeshipVoucher ? 1 : 0);
@@ -738,10 +747,10 @@ export default function ApplyVoucherModal({
             </p>
             {totalSavings > 0 ? (
               <p className="font-extrabold text-emerald-600 text-[14px] mt-0.5">
-                Tiết kiệm: {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(totalSavings)}
+                Tiết kiệm ước tính: {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(totalSavings)}
               </p>
             ) : (
-              <p className="text-[12px] text-taca-text-muted mt-0.5">Không áp dụng giảm giá</p>
+              <p className="text-[12px] text-taca-text-muted mt-0.5">Mức giảm chính thức sẽ được máy chủ tạm tính</p>
             )}
           </div>
           

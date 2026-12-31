@@ -138,12 +138,16 @@ export default function CreateVoucherModal({ isOpen, onClose, onCreate }) {
       return;
     }
     const numericDiscount = Number(discountValue);
-    if (!Number.isFinite(numericDiscount) || numericDiscount <= 0) {
-      setFormError('Mức giảm phải lớn hơn 0.');
+    if (!Number.isInteger(numericDiscount) || numericDiscount <= 0) {
+      setFormError('Mức giảm phải là số nguyên lớn hơn 0.');
       return;
     }
     if (discountType === 'PERCENT' && numericDiscount > 100) {
       setFormError('Mức giảm theo phần trăm không được vượt quá 100%.');
+      return;
+    }
+    if (discountType === 'PERCENT' && maxDiscountAmount !== '' && (!Number.isInteger(Number(maxDiscountAmount)) || Number(maxDiscountAmount) < 1)) {
+      setFormError('Mức giảm tối đa phải là số nguyên từ 1 trở lên (hoặc để trống nếu không giới hạn).');
       return;
     }
     const numericLimit = Number(usageLimit);
