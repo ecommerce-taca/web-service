@@ -25,6 +25,7 @@ import {
 } from '../../src/features/auth/services/google-auth';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { MOCK_BUYER_USER } from '../../src/lib/mock-data';
+import { dismissAuthModal } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const maskEmail = (identifier) => {
@@ -50,7 +51,7 @@ const getInitials = (name, email) => {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, loginWithGoogle, lastAccount, clearLastAccount } = useAuth();
+  const { login, loginWithGoogle, lastAccount, clearLastAccount, clearPendingAuthAction } = useAuth();
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const showGoogleSignIn = isGoogleSignInConfigured();
 
@@ -112,13 +113,7 @@ export default function LoginScreen() {
         password,
         rememberMe,
       });
-      if (typeof router.dismissAll === 'function' && router.canDismiss?.()) {
-        router.dismissAll();
-      } else if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/(tabs)');
-      }
+      dismissAuthModal(router);
     } catch (err) {
       const code = err?.response?.data?.error?.code;
       if (code === 'AUTH_EMAIL_NOT_VERIFIED') {
@@ -146,11 +141,7 @@ export default function LoginScreen() {
       const { cancelled, idToken } = await requestGoogleIdToken();
       if (cancelled || !idToken) return;
       await loginWithGoogle(idToken);
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/(tabs)');
-      }
+      dismissAuthModal(router);
     } catch (err) {
       setFormError(
         getSafeErrorMessage(err, 'Không thể đăng nhập bằng Google lúc này. Vui lòng thử lại.')
@@ -175,7 +166,14 @@ export default function LoginScreen() {
           <View className="flex-row items-center justify-between">
             <BrandLogo height={30} />
             <Pressable
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+              onPress={() => {
+                clearPendingAuthAction();
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/(tabs)');
+                }
+              }}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Đóng trang đăng nhập"

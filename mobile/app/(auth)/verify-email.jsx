@@ -21,10 +21,12 @@ import {
 import { Button, Input } from '../../src/components/ui';
 import { authApi } from '../../src/features/auth/services/auth.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { clearPendingAuthAction } = useAuth();
 
   const targetEmail = typeof params?.email === 'string' ? params.email : '';
   const deepLinkToken =
@@ -137,7 +139,10 @@ export default function VerifyEmailScreen() {
         </Pressable>
         <Text className="text-base font-bold text-taca-text-main">Xác minh Email</Text>
         <Pressable
-          onPress={() => router.replace('/(tabs)')}
+          onPress={() => {
+            clearPendingAuthAction();
+            router.replace('/(tabs)');
+          }}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Bỏ qua xác minh email lúc này"

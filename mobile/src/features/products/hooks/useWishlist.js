@@ -1,5 +1,7 @@
 import { useCallback, useMemo } from 'react';
+import { Alert, Platform } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getSafeErrorMessage } from '../../../lib/api';
 import { useAuth } from '../../../providers/AuthProvider';
 import { getUserScopeKey } from '../../../providers/auth-session';
 import { favoritesApi } from '../services/favorites.api';
@@ -46,9 +48,18 @@ export function useWishlist() {
       queryClient.setQueryData(scopedWishlistKey, next);
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: (err, _vars, context) => {
       if (context?.previous) {
         queryClient.setQueryData(scopedWishlistKey, context.previous);
+      }
+      const message = getSafeErrorMessage(
+        err,
+        'Không thể cập nhật danh sách yêu thích lúc này. Vui lòng thử lại.'
+      );
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.alert === 'function') {
+        window.alert(message);
+      } else {
+        Alert.alert('Không thể cập nhật yêu thích', message);
       }
     },
     onSettled: () => {

@@ -138,7 +138,7 @@ export default function MyVouchersScreen() {
   };
 
   const {
-    data: vouchers = [],
+    data: vouchersResult,
     isLoading,
     isRefetching,
     isError,
@@ -147,7 +147,7 @@ export default function MyVouchersScreen() {
   } = useQuery({
     queryKey: ['account', 'vouchers', userScopeKey, cartId || ''],
     queryFn: ({ signal }) =>
-      orderApi.getAvailableVouchers(
+      orderApi.getAvailableVouchersWithMeta(
         {
           status: 'AVAILABLE',
           ...(cartId && !isMockMode() ? { cartId: String(cartId) } : {}),
@@ -156,6 +156,12 @@ export default function MyVouchersScreen() {
       ),
     enabled: Boolean(user),
   });
+
+  const vouchers = useMemo(
+    () => (Array.isArray(vouchersResult?.items) ? vouchersResult.items : []),
+    [vouchersResult]
+  );
+  const degradedFreeshipFallback = Boolean(vouchersResult?.degradedFreeshipFallback);
 
   const {
     data: redemptionsData,
@@ -200,6 +206,13 @@ export default function MyVouchersScreen() {
 
       {user ? (
         <>
+          {degradedFreeshipFallback ? (
+            <View className="border-b border-amber-200 bg-amber-50 px-4 py-2">
+              <Text className="text-[11px] leading-4 text-amber-800">
+                Danh sách mã miễn phí vận chuyển đang tạm bảo trì. Bạn vẫn có thể xem và sử dụng Voucher Sàn và Voucher Shop bình thường.
+              </Text>
+            </View>
+          ) : null}
           <View className="border-b border-taca-border bg-white px-4 py-3">
             <View className="flex-row items-center gap-2">
               <TextInput

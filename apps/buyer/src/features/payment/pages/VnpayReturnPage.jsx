@@ -33,7 +33,6 @@ const MOBILE_DEEP_LINK_ALLOWLIST = [
   'paymentId',
   'order_id',
   'orderId',
-  'status',
 ];
 
 function isMobileBrowser() {

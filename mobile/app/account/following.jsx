@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
@@ -29,6 +30,7 @@ import { accountListsApi } from '../../src/features/account/services/account-lis
 import { catalogApi } from '../../src/features/home/services/catalog.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCompactNumber, formatDateVi } from '../../src/lib/format';
+import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
@@ -37,6 +39,7 @@ export default function FollowingShopsScreen() {
   const queryClient = useQueryClient();
   const { user, isAuthenticated } = useAuth();
   const userScopeKey = getUserScopeKey(user);
+  const [failedLogoUrls, setFailedLogoUrls] = useState(() => ({}));
 
   const {
     data: followingData,
@@ -76,7 +79,7 @@ export default function FollowingShopsScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/account')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -104,7 +107,7 @@ export default function FollowingShopsScreen() {
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/(tabs)/account')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -167,11 +170,15 @@ export default function FollowingShopsScreen() {
                 className="flex-row items-center gap-3"
               >
                 <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-taca-buyer-light">
-                  {shop.logo_url ? (
+                  {shop.logo_url && !failedLogoUrls[shop.logo_url] ? (
                     <Image
                       source={{ uri: shop.logo_url }}
                       contentFit="cover"
+                      cachePolicy="memory-disk"
                       style={{ width: '100%', height: '100%' }}
+                      onError={() =>
+                        setFailedLogoUrls((prev) => ({ ...prev, [shop.logo_url]: true }))
+                      }
                     />
                   ) : (
                     <Text className="text-sm font-bold text-taca-buyer">

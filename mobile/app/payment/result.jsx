@@ -41,7 +41,7 @@ const normalizePaymentId = (raw) => {
   return value;
 };
 
-export default function PaymentResultScreen() {
+export default function PaymentResultScreen({ forceVerifyFromServer = false } = {}) {
   const router = useRouter();
   const params = useLocalSearchParams();
   const queryClient = useQueryClient();
@@ -52,13 +52,17 @@ export default function PaymentResultScreen() {
       (typeof params.vnp_TxnRef === 'string' && params.vnp_TxnRef) ||
       ''
   );
-  const hasVnpayReturnParams = Boolean(
-    paymentIdParam ||
-      (typeof params.vnp_ResponseCode === 'string' && params.vnp_ResponseCode) ||
+  const hasRawVnpayParams = Boolean(
+    (typeof params.vnp_ResponseCode === 'string' && params.vnp_ResponseCode) ||
       (typeof params.vnp_TxnRef === 'string' && params.vnp_TxnRef)
   );
+  const hasVnpayReturnParams = Boolean(paymentIdParam || hasRawVnpayParams);
+  // Tuyệt đối không tin tham số `status` trên deep-link trả về từ bên ngoài (taca:// hoặc VNPAY return)
   const hasExplicitStatus =
-    typeof params.status === 'string' && params.status.trim().length > 0;
+    !forceVerifyFromServer &&
+    !hasRawVnpayParams &&
+    typeof params.status === 'string' &&
+    params.status.trim().length > 0;
   const shouldVerifyPaymentOnMount = Boolean(paymentIdParam) && !hasExplicitStatus;
   const checkoutGroupId =
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';

@@ -42,8 +42,8 @@ const getInitials = (name, email) => {
 
 export default function AccountScreen() {
   const router = useRouter();
-  const { user, isAuthenticated, logout, requireAuth } = useAuth();
-  const { unreadCount: unreadChatCount } = useUnreadChatCount();
+  const { user, isAuthenticated, isLoggingOut, logout, requireAuth } = useAuth();
+  const { unreadChatCount } = useUnreadChatCount();
 
   const handleMenuPress = (item) => {
     requireAuth(
@@ -220,6 +220,8 @@ export default function AccountScreen() {
           <Button
             title="Đăng xuất tài khoản"
             variant="outline"
+            loading={isLoggingOut}
+            disabled={isLoggingOut}
             onPress={handleLogoutPress}
             icon={<LogOut size={17} color="#0F172A" />}
           />

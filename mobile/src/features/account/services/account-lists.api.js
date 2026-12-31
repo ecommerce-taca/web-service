@@ -209,12 +209,12 @@ export const accountListsApi = {
         {
           ...entry,
           id: entry.shop_id || entry.id,
+          name: entry.name || entry.shop_name,
           shop_name: entry.shop_name || entry.name,
           follower_count: entry.follower_count ?? entry.followers_count ?? 0,
         },
         { isFollowing: true }
       ),
-      logo_url: entry.logo_url || '',
       followed_at: entry.followed_at || '',
     }));
 

@@ -25,6 +25,7 @@ import {
   requestGoogleIdToken,
 } from '../../src/features/auth/services/google-auth';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { dismissAuthModal } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const getPasswordStrength = (pwd) => {
@@ -105,11 +106,7 @@ export default function RegisterScreen() {
       });
 
       if (session?.accessToken && session?.user?.email_verified !== false) {
-        if (router.canGoBack()) {
-          router.back();
-        } else {
-          router.replace('/(tabs)');
-        }
+        dismissAuthModal(router);
         return;
       }
 
@@ -136,7 +133,7 @@ export default function RegisterScreen() {
       const { cancelled, idToken } = await requestGoogleIdToken();
       if (cancelled || !idToken) return;
       await loginWithGoogle(idToken);
-      router.replace('/(tabs)');
+      dismissAuthModal(router);
     } catch (err) {
       setFormError(
         getSafeErrorMessage(err, 'Không thể đăng ký nhanh bằng Google lúc này. Vui lòng thử lại.')

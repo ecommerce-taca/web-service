@@ -185,7 +185,7 @@ export const notificationApi = {
     return hydrateNotificationPreferences(list).map(normalizeNotificationPreference);
   },
 
-  updatePreference: async ({ channel, category, status }) => {
+  updatePreference: async ({ channel, category, status }, options = {}) => {
     if (isMockMode()) {
       await mockDelay(140);
       const list = await readMockPrefs();
@@ -197,11 +197,15 @@ export const notificationApi = {
       await appStorage.setJSON(STORAGE_KEYS.MOCK_NOTIFICATION_PREFS, next);
       return { channel, category, status };
     }
-    const response = await apiClient.put('/notifications/preferences', {
-      channel,
-      category,
-      status,
-    });
+    const response = await apiClient.put(
+      '/notifications/preferences',
+      {
+        channel,
+        category,
+        status,
+      },
+      options?.signal ? { signal: options.signal } : undefined
+    );
     return unwrapApiResponse(response);
   },
 };

@@ -170,16 +170,27 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
   }
 
   const run = (async () => {
-    const snapshot = await readGuestCart(storage);
+    const rawSnapshot = await readGuestCart(storage);
+    // Loại bỏ mọi item còn sót lại đã được gắn ownerKey của tài khoản khác (chống rò A -> Guest -> B)
+    const snapshot = rawSnapshot.filter(
+      (entry) => !entry?.ownerKey || String(entry.ownerKey) === safeOwner
+    );
+    if (snapshot.length !== rawSnapshot.length) {
+      await writeGuestCart(storage, snapshot);
+    }
     if (snapshot.length === 0) {
+      if (rawSnapshot.length > 0) {
+        await clearGuestCart(storage);
+      }
       return { syncedCount: 0, failedItems: [], skipped: false };
     }
 
-    let remaining = [...snapshot];
+    let remaining = snapshot.map((entry) => ({ ...entry, ownerKey: safeOwner }));
+    await writeGuestCart(storage, remaining);
     let syncedCount = 0;
     const failedItems = [];
 
-    for (const item of snapshot) {
+    for (const item of remaining.slice()) {
       const idempotencyKey = item.syncIdempotencyKey || createCartIdempotencyKey();
       try {
         await addItemApi(
@@ -217,10 +228,10 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
           remaining = remaining.filter((entry) => entry.item_id !== item.item_id);
           await writeGuestCart(storage, remaining);
         } else {
-          // Giữ lại item kèm nguyên syncIdempotencyKey để lần retry tiếp theo không bị double-count
+          // Giữ lại item kèm nguyên syncIdempotencyKey & ownerKey để lần retry tiếp theo không double-count hoặc rò sang user khác
           remaining = remaining.map((entry) =>
             entry.item_id === item.item_id
-              ? { ...entry, syncIdempotencyKey: idempotencyKey }
+              ? { ...entry, ownerKey: safeOwner, syncIdempotencyKey: idempotencyKey }
               : entry
           );
           await writeGuestCart(storage, remaining);

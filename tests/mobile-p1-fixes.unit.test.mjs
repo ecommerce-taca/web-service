@@ -30,7 +30,7 @@ test('[MOB-P1-01..08] Auth, Profile, Address, Wishlist & Following P1 fixes', ()
   const loginSrc = readRepoFile('mobile/app/(auth)/login.jsx');
   const forgotSrc = readRepoFile('mobile/app/(auth)/forgot-password.jsx');
   const verifySrc = readRepoFile('mobile/app/(auth)/verify-email.jsx');
-  assert.match(loginSrc, /router\.dismissAll/);
+  assert.match(loginSrc, /router\.dismissAll|dismissAuthModal/);
   assert.match(forgotSrc, /router\.dismissTo/);
   assert.match(verifySrc, /router\.dismissTo/);
 

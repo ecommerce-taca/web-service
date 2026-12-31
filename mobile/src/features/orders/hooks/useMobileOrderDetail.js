@@ -267,7 +267,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
       setActionNotice({
         type: 'error',
         text:
-          status === 409
+          String(errCode || '').toUpperCase() === 'ORDER_VERSION_CONFLICT'
             ? 'Trạng thái đơn hàng vừa thay đổi. Hệ thống đã tải lại thông tin mới nhất.'
             : getSafeErrorMessage(err, 'Không thể hủy đơn hàng lúc này.'),
       });

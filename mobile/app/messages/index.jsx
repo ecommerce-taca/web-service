@@ -29,6 +29,7 @@ import {
   mobileMessageApi,
   setMobileMessageCurrentUserId,
 } from '../../src/features/messages/services/message.api';
+import { CHAT_UNREAD_COUNT_KEY } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { safeGoBack } from '../../src/lib/navigation';
 import { formatDateVi } from '../../src/lib/format';
@@ -164,6 +165,9 @@ export default function MessagesListScreen() {
               });
             }
           }
+          if (!isEditOrDelete) {
+            queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
+          }
         }
       });
 
@@ -173,6 +177,7 @@ export default function MessagesListScreen() {
           queryClient.invalidateQueries({
             queryKey: ['messages', 'conversations', userScopeKey],
           });
+          queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
         } else {
           client.disconnect({ preserveRooms: true });
         }
@@ -202,7 +207,7 @@ export default function MessagesListScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router)}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"

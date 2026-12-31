@@ -69,6 +69,8 @@ export default function CartScreen() {
     error,
     refetch,
     syncNotice,
+    syncNoticeCanRetry,
+    clearSyncNotice,
     isSyncingGuestCart,
     retryGuestSync,
     updateQuantity,
@@ -302,18 +304,31 @@ export default function CartScreen() {
       {syncNotice ? (
         <View className="flex-row items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5">
           <Text className="flex-1 text-xs leading-4 text-amber-800">{syncNotice}</Text>
-          <Pressable
-            onPress={() => retryGuestSync()}
-            disabled={isSyncingGuestCart}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Thử đồng bộ lại giỏ hàng"
-            className="rounded-control bg-amber-600 px-2.5 py-1"
-          >
-            <Text className="text-[11px] font-bold text-white">
-              {isSyncingGuestCart ? 'Đang đồng bộ...' : 'Thử lại'}
-            </Text>
-          </Pressable>
+          <View className="flex-row items-center gap-1.5">
+            {syncNoticeCanRetry ? (
+              <Pressable
+                onPress={() => retryGuestSync()}
+                disabled={isSyncingGuestCart}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Thử đồng bộ lại giỏ hàng"
+                className="rounded-control bg-amber-600 px-2.5 py-1"
+              >
+                <Text className="text-[11px] font-bold text-white">
+                  {isSyncingGuestCart ? 'Đang đồng bộ...' : 'Thử lại'}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={clearSyncNotice}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng thông báo đồng bộ giỏ hàng"
+              className="rounded-control border border-amber-300 bg-white px-2 py-1"
+            >
+              <Text className="text-[11px] font-bold text-amber-800">Đóng</Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
 

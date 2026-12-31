@@ -39,6 +39,7 @@ import {
 import { formatCheckoutWarning } from '../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../src/lib/api';
 import { formatCurrencyVnd } from '../src/lib/format';
+import { safeGoBack } from '../src/lib/navigation';
 import { useAuth } from '../src/providers/AuthProvider';
 
 export default function CheckoutScreen() {
@@ -91,6 +92,7 @@ function CheckoutScreenContent({ userScopeKey }) {
     refetchPreview,
     addresses,
     availableVouchers,
+    degradedFreeshipFallback,
     preview,
     router,
     checkoutItems,
@@ -136,7 +138,7 @@ function CheckoutScreenContent({ userScopeKey }) {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/cart')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -159,7 +161,7 @@ function CheckoutScreenContent({ userScopeKey }) {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/cart')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -189,7 +191,7 @@ function CheckoutScreenContent({ userScopeKey }) {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/cart')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -218,7 +220,7 @@ function CheckoutScreenContent({ userScopeKey }) {
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/(tabs)/cart')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -779,7 +781,7 @@ function CheckoutScreenContent({ userScopeKey }) {
               </Pressable>
             </View>
 
-            {availableVouchers?.degradedFreeshipFallback ? (
+            {degradedFreeshipFallback ? (
               <View className="border-b border-amber-200 bg-amber-50 px-4 py-2">
                 <Text className="text-[11px] leading-4 text-amber-800">
                   Danh sách mã miễn phí vận chuyển đang tạm bảo trì. Bạn vẫn có thể áp dụng Voucher Sàn và Voucher Shop bình thường.

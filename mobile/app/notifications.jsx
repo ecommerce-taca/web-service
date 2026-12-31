@@ -43,6 +43,7 @@ import {
 } from '../src/features/account/services/account-mapper';
 import { NOTIFICATIONS_UNREAD_KEY } from '../src/features/notifications/hooks/useNotifications';
 import { notificationApi } from '../src/features/notifications/services/notification.api';
+import { safeGoBack } from '../src/lib/navigation';
 import { getSafeErrorMessage } from '../src/lib/api';
 import { isCancellation } from '../../shared/utils/error-normalizer';
 import { formatDateVi } from '../src/lib/format';
@@ -218,11 +219,14 @@ export default function NotificationsScreen() {
   });
 
   const updatePrefMutation = useMutation({
-    mutationFn: (payload) => notificationApi.updatePreference(payload),
-    onSuccess: () => {
+    mutationFn: (payload) =>
+      runScopedMutation((signal) => notificationApi.updatePreference(payload, { signal })),
+    onSuccess: ({ scopeAtStart } = {}) => {
+      if (scopeAtStart !== activeScopeRef.current) return;
       queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
     },
     onError: (err) => {
+      if (isCancellation(err)) return;
       Alert.alert(
         'Cài đặt thông báo',
         getSafeErrorMessage(err, 'Không thể cập nhật cài đặt thông báo lúc này.')
@@ -245,7 +249,7 @@ export default function NotificationsScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router)}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -272,7 +276,7 @@ export default function NotificationsScreen() {
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router)}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
