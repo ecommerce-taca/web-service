@@ -91,4 +91,28 @@ describe('Mobile Production Sign-Off P2 & Web/Mobile Parity Fixes', () => {
     const orderApiSrc = readRepoFile('mobile/src/features/orders/services/order.api.js');
     assert.match(orderApiSrc, /currentUser\?\.sub/);
   });
+
+  it('[FINAL-POLISH] Account uses valid bg-taca-sale token, PDP/SKU pass sku.status, write-review uses safeGoBack, sticky checkout bar & URL encoding', () => {
+    const accountSrc = readRepoFile('mobile/app/(tabs)/account.jsx');
+    assert.doesNotMatch(accountSrc, /bg-taca-danger/);
+    assert.match(accountSrc, /bg-taca-sale/);
+
+    const skuSheetSrc = readRepoFile('mobile/src/features/products/components/SkuBottomSheet.jsx');
+    assert.match(skuSheetSrc, /status:\s*matchedSku\?\.status/);
+
+    const pdpHookSrc = readRepoFile('mobile/src/features/products/hooks/useMobileProductDetail.js');
+    assert.match(pdpHookSrc, /status:\s*matchedSku\?\.status/);
+
+    const writeReviewSrc = readRepoFile('mobile/app/account/write-review.jsx');
+    assert.doesNotMatch(writeReviewSrc, /onPress=\{\(\) => router\.back\(\)\}/);
+
+    const cartSrc = readRepoFile('mobile/app/(tabs)/cart.jsx');
+    assert.match(cartSrc, /window\.confirm\(confirmText\)/);
+
+    const notifSrc = readRepoFile('mobile/app/notifications.jsx');
+    assert.doesNotMatch(notifSrc, /edges=\{\['top'\]\}/);
+
+    const favApiSrc = readRepoFile('mobile/src/features/products/services/favorites.api.js');
+    assert.match(favApiSrc, /encodeURIComponent\(id\)/);
+  });
 });

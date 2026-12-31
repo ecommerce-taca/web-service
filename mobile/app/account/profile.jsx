@@ -251,7 +251,12 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
         phone: trimmedPhone || null,
         date_of_birth: dateOfBirth.trim() || null,
       });
-      const resolvedPhone = updated?.phone !== undefined ? updated.phone : (trimmedPhone || null);
+      const resolvedPhone =
+        updated?.phone !== undefined
+          ? updated.phone
+          : trimmedPhone
+            ? toBackendPhone(trimmedPhone)
+            : null;
       await updateUser({
         full_name: updated?.full_name || fullName.trim(),
         phone: resolvedPhone,

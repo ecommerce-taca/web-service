@@ -163,7 +163,7 @@ export default function WriteReviewScreen() {
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/(tabs)/orders')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"

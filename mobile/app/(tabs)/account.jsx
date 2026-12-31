@@ -205,14 +205,14 @@ export default function AccountScreen() {
                 </View>
                 <View className="flex-row items-center gap-2">
                   {item.route === '/messages' && isAuthenticated && unreadChatCount > 0 ? (
-                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-danger px-1.5 py-0.5">
+                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-sale px-1.5 py-0.5">
                       <Text className="text-[10px] font-bold text-white">
                         {unreadChatCount > 99 ? '99+' : unreadChatCount}
                       </Text>
                     </View>
                   ) : null}
                   {item.route === '/notifications' && isAuthenticated && unreadNotifCount > 0 ? (
-                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-danger px-1.5 py-0.5">
+                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-sale px-1.5 py-0.5">
                       <Text className="text-[10px] font-bold text-white">
                         {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                       </Text>

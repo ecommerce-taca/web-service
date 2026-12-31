@@ -137,7 +137,7 @@ function CheckoutScreenContent({ userScopeKey }) {
 
   if (isLoadingCart || isLoadingAddresses) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router, '/(tabs)/cart')}
@@ -660,7 +660,11 @@ function CheckoutScreenContent({ userScopeKey }) {
                 Tổng thanh toán
               </Text>
               <Text className="text-lg font-bold text-taca-sale">
-                {formatCurrencyVnd(displayTotals.grandTotal)}
+                {!isMockMode() && !hasValidPreview
+                  ? isPreviewing
+                    ? 'Đang tạm tính...'
+                    : 'Chưa tạm tính'
+                  : formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
             <View className="w-40">
