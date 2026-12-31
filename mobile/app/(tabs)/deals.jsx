@@ -211,14 +211,14 @@ export default function DealsScreen() {
                     accessibilityLabel={`Xem ${deal.name}`}
                     className="relative h-24 w-24 overflow-hidden rounded-control bg-slate-100 active:opacity-90"
                   >
-                    {deal.image && !failedImages[deal.id] ? (
+                    {deal.image && !failedImages[deal.image] ? (
                       <Image
                         source={{ uri: deal.image }}
                         style={{ width: '100%', height: '100%' }}
                         contentFit="cover"
                         cachePolicy="memory-disk"
                         onError={() =>
-                          setFailedImages((prev) => ({ ...prev, [deal.id]: true }))
+                          setFailedImages((prev) => ({ ...prev, [deal.image]: true }))
                         }
                       />
                     ) : (

@@ -18,6 +18,7 @@ import {
 import { formatPhoneDisplay } from '../../../shared/utils/phone';
 import { Badge, Button } from '../../src/components/ui';
 import { useUnreadChatCount } from '../../src/features/messages/hooks/useUnreadChatCount';
+import { useUnreadNotificationCount } from '../../src/features/notifications/hooks/useNotifications';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const MENU_ITEMS = [
@@ -44,6 +45,7 @@ export default function AccountScreen() {
   const router = useRouter();
   const { user, isAuthenticated, isLoggingOut, logout, requireAuth } = useAuth();
   const { unreadChatCount } = useUnreadChatCount();
+  const { unreadCount: unreadNotifCount } = useUnreadNotificationCount();
 
   const handleMenuPress = (item) => {
     requireAuth(
@@ -206,6 +208,13 @@ export default function AccountScreen() {
                     <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-danger px-1.5 py-0.5">
                       <Text className="text-[10px] font-bold text-white">
                         {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {item.route === '/notifications' && isAuthenticated && unreadNotifCount > 0 ? (
+                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-danger px-1.5 py-0.5">
+                      <Text className="text-[10px] font-bold text-white">
+                        {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                       </Text>
                     </View>
                   ) : null}

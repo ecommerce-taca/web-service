@@ -418,9 +418,13 @@ export default function CartScreen() {
                       />
                       <Pressable
                         onPress={() =>
+                          group.shopId &&
                           group.shopId !== 'shop-unknown' &&
+                          group.shopId !== 'shop-guest' &&
                           router.push(`/shop/${group.shopId}`)
                         }
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xem gian hàng ${group.shopName}`}
                         className="flex-1 flex-row items-center gap-1.5"
                       >
                         <Store size={15} color="#0068A0" />

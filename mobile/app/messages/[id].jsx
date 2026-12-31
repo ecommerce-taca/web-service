@@ -128,6 +128,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
   const lastScrolledBottomIdRef = useRef(null);
   const wsRef = useRef(null);
   const activeConvRef = useRef(conversationId);
+  const isNearBottomRef = useRef(true);
   const roomAbortRef = useRef(null);
   const olderAbortRef = useRef(null);
   const pendingSendKeyRef = useRef(null);
@@ -144,13 +145,18 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
     const lastMsg = messages[messages.length - 1];
     const lastId = lastMsg?.message_id || lastMsg?.client_message_id || null;
     if (lastId && lastId !== lastScrolledBottomIdRef.current) {
-      const animated = Boolean(lastScrolledBottomIdRef.current);
+      const isInitialLoad = !lastScrolledBottomIdRef.current;
+      const isOwnLastMsg =
+        Boolean(currentUserId) &&
+        String(lastMsg?.sender_user_id || '') === String(currentUserId);
       lastScrolledBottomIdRef.current = lastId;
-      requestAnimationFrame(() => {
-        flatListRef.current?.scrollToEnd({ animated });
-      });
+      if (isInitialLoad || isOwnLastMsg || isNearBottomRef.current) {
+        requestAnimationFrame(() => {
+          flatListRef.current?.scrollToEnd({ animated: !isInitialLoad });
+        });
+      }
     }
-  }, [messages]);
+  }, [messages, currentUserId]);
 
   useEffect(() => {
     setMobileMessageCurrentUserId(currentUserId);
@@ -158,6 +164,9 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
 
   useEffect(() => {
     activeConvRef.current = conversationId;
+    return () => {
+      activeConvRef.current = null;
+    };
   }, [conversationId]);
 
   const stopSelfTyping = useCallback((targetConvId) => {
@@ -714,6 +723,13 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
             data={messages}
             keyExtractor={(item) => item.message_id || item.client_message_id}
             contentContainerStyle={{ padding: 14, gap: 10 }}
+            scrollEventThrottle={100}
+            onScroll={(e) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+              const distanceFromBottom =
+                contentSize.height - (contentOffset.y + layoutMeasurement.height);
+              isNearBottomRef.current = distanceFromBottom <= 120;
+            }}
             ListHeaderComponent={
               hasMoreOlder ? (
                 <View className="mb-2 items-center">
@@ -803,6 +819,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                                     <Image
                                       source={{ uri: att.url }}
                                       contentFit="cover"
+                                      cachePolicy="memory-disk"
                                       style={{ width: 180, height: 140, borderRadius: 8 }}
                                     />
                                   </Pressable>
@@ -1137,6 +1154,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
               <Image
                 source={{ uri: lightboxImageUrl }}
                 contentFit="contain"
+                cachePolicy="memory-disk"
                 style={{ width: '100%', height: '85%' }}
               />
             ) : null}

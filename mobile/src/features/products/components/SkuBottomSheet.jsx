@@ -144,7 +144,8 @@ export function SkuBottomSheet({
 }) {
   const [missingGroup, setMissingGroup] = useState('');
   const [stockNotice, setStockNotice] = useState('');
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageUri, setFailedImageUri] = useState(null);
+  const imageFailed = Boolean(product?.image) && failedImageUri === product.image;
 
   if (!product) return null;
 
@@ -261,7 +262,7 @@ export function SkuBottomSheet({
                   source={{ uri: product.image }}
                   style={{ width: '100%', height: '100%' }}
                   contentFit="cover"
-                  onError={() => setImageFailed(true)}
+                  onError={() => setFailedImageUri(product.image || null)}
                 />
               ) : (
                 <View className="flex-1 items-center justify-center">

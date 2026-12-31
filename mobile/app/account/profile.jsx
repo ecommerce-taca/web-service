@@ -26,6 +26,7 @@ import {
 import {
   formatPhoneDisplay,
   isValidVietnamesePhone,
+  toBackendPhone,
   VN_PHONE_ERROR_MESSAGE,
 } from '../../../shared/utils/phone';
 import {
@@ -52,7 +53,7 @@ export default function ProfileSecurityScreen() {
 
   if (!isAuthenticated) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router, '/(tabs)/account')}
@@ -104,6 +105,15 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
   const [otpChallengeId, setOtpChallengeId] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldown]);
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -287,6 +297,7 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
         return;
       }
       setOtpChallengeId(String(res.challenge_id));
+      setOtpCooldown(60);
       setFeedback({
         type: 'success',
         text: `Đã gửi mã OTP xác thực tới ${res.masked_phone || 'số điện thoại của bạn'}.`,
@@ -322,7 +333,7 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
         }
       } else {
         await updateUser({
-          phone: phone.trim() || user?.phone || null,
+          phone: phone.trim() ? toBackendPhone(phone.trim()) : user?.phone || null,
           phone_verified: true,
         });
       }
@@ -388,7 +399,7 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
@@ -420,7 +431,9 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
                 setActiveTab(tab.id);
                 setFeedback({ type: '', text: '' });
               }}
-              className={`mr-6 border-b-2 pb-2.5 ${
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              className={`mr-6 min-h-[44px] justify-center border-b-2 pb-2 ${
                 active ? 'border-taca-buyer' : 'border-transparent'
               }`}
             >
@@ -552,13 +565,19 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
                         {!isVerifiedForCurrent ? (
                           <Pressable
                             onPress={handleRequestPhoneOtp}
-                            disabled={otpLoading}
+                            disabled={otpLoading || otpCooldown > 0}
                             hitSlop={8}
                             accessibilityRole="button"
                             accessibilityLabel="Gửi mã OTP xác thực số điện thoại"
                           >
-                            <Text className="text-xs font-bold text-taca-buyer">
-                              Gửi OTP xác thực
+                            <Text
+                              className={`text-xs font-bold ${
+                                otpCooldown > 0 ? 'text-slate-400' : 'text-taca-buyer'
+                              }`}
+                            >
+                              {otpCooldown > 0
+                                ? `Gửi lại sau ${otpCooldown}s`
+                                : 'Gửi OTP xác thực'}
                             </Text>
                           </Pressable>
                         ) : null}

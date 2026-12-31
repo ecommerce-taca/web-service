@@ -85,9 +85,11 @@ function CheckoutScreenContent({ userScopeKey }) {
     addressesErrorObj,
     refetchAddresses,
     isVouchersError,
+    isFetchingVouchers,
     refetchVouchers,
     isPreviewing,
     isPreviewError,
+    hasValidPreview,
     previewErrorObj,
     refetchPreview,
     addresses,
@@ -577,12 +579,17 @@ function CheckoutScreenContent({ userScopeKey }) {
             <View className="flex-row justify-between">
               <Text className="text-xs text-taca-text-muted">Phí vận chuyển</Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatCurrencyVnd(displayTotals.shippingFee)}
+                {!isMockMode() && !hasValidPreview
+                  ? isPreviewing
+                    ? 'Đang tính...'
+                    : 'Chưa xác định'
+                  : formatCurrencyVnd(displayTotals.shippingFee)}
               </Text>
             </View>
-            {displayTotals.shopDiscount > 0 ||
-            displayTotals.platformDiscount > 0 ||
-            displayTotals.freeshipDiscount > 0 ? (
+            {hasValidPreview &&
+            (displayTotals.shopDiscount > 0 ||
+              displayTotals.platformDiscount > 0 ||
+              displayTotals.freeshipDiscount > 0) ? (
               <>
                 {displayTotals.shopDiscount > 0 ? (
                   <View className="flex-row justify-between">
@@ -615,7 +622,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                   </View>
                 ) : null}
               </>
-            ) : displayTotals.voucherDiscount > 0 ? (
+            ) : hasValidPreview && displayTotals.voucherDiscount > 0 ? (
               <View className="flex-row justify-between">
                 <Text className="text-xs text-emerald-700">
                   Giảm giá voucher
@@ -630,7 +637,11 @@ function CheckoutScreenContent({ userScopeKey }) {
                 Tổng thanh toán
               </Text>
               <Text className="text-base font-bold text-taca-sale">
-                {formatCurrencyVnd(displayTotals.grandTotal)}
+                {!isMockMode() && !hasValidPreview
+                  ? isPreviewing
+                    ? 'Đang tạm tính...'
+                    : 'Chưa tạm tính'
+                  : formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
             {displayTotals.tax > 0 ? (
@@ -843,8 +854,19 @@ function CheckoutScreenContent({ userScopeKey }) {
               ) : null}
             </View>
 
-            <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
-              {draftVoucherEval.vouchers.length === 0 ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ padding: 16, gap: 10 }}
+            >
+              {isFetchingVouchers && draftVoucherEval.vouchers.length === 0 ? (
+                <LoadingState message="Đang tải danh sách mã giảm giá..." />
+              ) : isVouchersError && draftVoucherEval.vouchers.length === 0 ? (
+                <ErrorState
+                  title="Không thể tải danh sách voucher"
+                  message="Vui lòng kiểm tra kết nối mạng và thử tải lại."
+                  onRetry={refetchVouchers}
+                />
+              ) : draftVoucherEval.vouchers.length === 0 ? (
                 <Text className="py-6 text-center text-xs text-taca-text-muted">
                   Hiện chưa có mã giảm giá khả dụng cho đơn hàng này.
                 </Text>

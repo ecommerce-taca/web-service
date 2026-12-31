@@ -38,7 +38,7 @@ const DEFAULT_MOCK_MY_REVIEWS = [
 
 const getCurrentScopeUserId = async () => {
   const user = await tokenStorage.getUser();
-  return String(user?.user_id || user?.id || '').trim();
+  return String(user?.user_id || user?.id || user?.sub || '').trim();
 };
 
 const readStoredReviews = async () => {

@@ -45,6 +45,7 @@ export default function HomeScreen() {
   const {
     data: categories = [],
     isLoading: isCategoriesLoading,
+    isRefetching: isCategoriesRefetching,
     isError: isCategoriesError,
     refetch: refetchCategories,
   } = useQuery({
@@ -200,8 +201,11 @@ export default function HomeScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
+            refreshing={isRefetching || isCategoriesRefetching}
+            onRefresh={() => {
+              refetch();
+              refetchCategories();
+            }}
             tintColor="#0068A0"
             colors={['#0068A0']}
           />

@@ -526,7 +526,7 @@ export const catalogApi = {
       };
     }
 
-    const response = await apiClient.get(`/products/${productId}/reviews`, {
+    const response = await apiClient.get(`/products/${encodeURIComponent(productId)}/reviews`, {
       params: {
         ...(rating ? { rating: Number(rating) } : {}),
         ...(withMedia ? { with_media: true } : {}),

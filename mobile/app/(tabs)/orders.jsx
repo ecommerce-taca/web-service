@@ -136,7 +136,11 @@ export default function OrdersScreen() {
                 onPress={() => {
                   setActiveStatus(tab.id);
                 }}
-                className={`rounded-pill border px-3.5 py-1.5 ${
+                hitSlop={6}
+                accessibilityRole="tab"
+                accessibilityLabel={`Lọc đơn hàng ${tab.label}`}
+                accessibilityState={{ selected: active }}
+                className={`min-h-[36px] justify-center rounded-pill border px-3.5 py-1.5 ${
                   active
                     ? 'border-taca-buyer bg-taca-buyer-light'
                     : 'border-taca-border bg-white'

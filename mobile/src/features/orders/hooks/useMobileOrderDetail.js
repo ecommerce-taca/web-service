@@ -37,6 +37,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const [actionNotice, setActionNotice] = useState({ type: '', text: '' });
   const [invoiceData, setInvoiceData] = useState(null);
   const [invoiceNotice, setInvoiceNotice] = useState('');
+  const [invoiceNoticeType, setInvoiceNoticeType] = useState('warning');
   const [invoiceErrorRetryable, setInvoiceErrorRetryable] = useState(false);
   const cancelKeyRef = useRef(createCheckoutIdempotencyKey());
   const cancelFingerprintRef = useRef('');
@@ -104,6 +105,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     mutationFn: () => orderApi.getOrderInvoice(orderId),
     onSuccess: (inv) => {
       setInvoiceNotice('');
+      setInvoiceNoticeType('success');
       setInvoiceErrorRetryable(false);
       setInvoiceData(inv);
     },
@@ -113,11 +115,13 @@ export function useMobileOrderDetail({ orderId } = {}) {
       const code = err?.response?.data?.error?.code || err?.response?.data?.code;
       if (code === 'ORDER_INVOICE_NOT_READY' || status === 409) {
         setInvoiceErrorRetryable(false);
+        setInvoiceNoticeType('warning');
         setInvoiceNotice(
           'Hóa đơn điện tử chưa phát hành. Hệ thống sẽ phát hành sau khi đơn được xác nhận và thanh toán.'
         );
       } else {
         setInvoiceErrorRetryable(true);
+        setInvoiceNoticeType('error');
         setInvoiceNotice(
           getSafeErrorMessage(err, 'Không thể kiểm tra hóa đơn điện tử lúc này.')
         );
@@ -150,6 +154,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setInvoiceErrorRetryable(false);
+        setInvoiceNoticeType('success');
         setInvoiceNotice('Đã tải hóa đơn PDF thành công.');
         return;
       }
@@ -176,6 +182,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
         }
 
         const canShare = await Sharing.isAvailableAsync();
+        setInvoiceErrorRetryable(false);
+        setInvoiceNoticeType('success');
         if (canShare) {
           await Sharing.shareAsync(targetFile.uri, {
             mimeType: 'application/pdf',
@@ -187,6 +195,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
           setInvoiceNotice('Đã lưu tạm tệp hóa đơn PDF trên thiết bị.');
         }
       } catch (nativeErr) {
+        setInvoiceErrorRetryable(true);
+        setInvoiceNoticeType('error');
         setInvoiceNotice(
           getSafeErrorMessage(
             nativeErr,
@@ -203,10 +213,14 @@ export function useMobileOrderDetail({ orderId } = {}) {
         status === 409 ||
         status === 404
       ) {
+        setInvoiceErrorRetryable(false);
+        setInvoiceNoticeType('warning');
         setInvoiceNotice(
           'Hóa đơn PDF chưa sẵn sàng. Vui lòng thử lại sau khi đơn hàng được xác nhận và phát hành hóa đơn.'
         );
       } else {
+        setInvoiceErrorRetryable(true);
+        setInvoiceNoticeType('error');
         setInvoiceNotice(
           getSafeErrorMessage(err, 'Không thể tải hóa đơn PDF lúc này.')
         );
@@ -353,6 +367,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     actionNotice,
     invoiceData,
     invoiceNotice,
+    invoiceNoticeType,
     invoiceErrorRetryable,
     cancelKeyRef,
     shipment,
