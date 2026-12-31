@@ -84,7 +84,21 @@ export const toStockInfo = (stock) => {
   return { status: 'UNKNOWN', qty: null };
 };
 
-export const resolveProductAttributeDefinitions = (product) => {
+export const collectSkuAttributeKeys = (skus = []) => {
+  const skuAttrKeySet = new Set();
+  if (!Array.isArray(skus)) return skuAttrKeySet;
+
+  skus.forEach((sku) => {
+    if (sku?.attributes && typeof sku.attributes === 'object') {
+      Object.keys(sku.attributes).forEach((key) =>
+        skuAttrKeySet.add(String(key).toLowerCase())
+      );
+    }
+  });
+  return skuAttrKeySet;
+};
+
+export const resolveProductAttributeDefinitions = (product, providedSkuAttrKeySet = null) => {
   if (!product || typeof product !== 'object') return [];
   let rawDefs = [];
   if (Array.isArray(product.attributes) && product.attributes.length > 0) {
@@ -121,12 +135,10 @@ export const resolveProductAttributeDefinitions = (product) => {
     return rawDefs;
   }
 
-  const skuAttrKeySet = new Set();
-  product.skus.forEach((sku) => {
-    if (sku?.attributes && typeof sku.attributes === 'object') {
-      Object.keys(sku.attributes).forEach((k) => skuAttrKeySet.add(String(k).toLowerCase()));
-    }
-  });
+  const skuAttrKeySet =
+    providedSkuAttrKeySet instanceof Set
+      ? providedSkuAttrKeySet
+      : collectSkuAttributeKeys(product.skus);
   if (skuAttrKeySet.size === 0) {
     return [];
   }
@@ -225,14 +237,15 @@ export const resolveActiveSku = (
   );
 };
 
-export const resolveSkuPricing = (product, activeSku) => {
+export const resolveSkuPricing = (product, activeSku, resolvedSkuPriceOverride = undefined) => {
   const hasSkuList = Array.isArray(product?.skus) && product.skus.length > 0;
   const hasMissingSku = hasSkuList && !activeSku;
 
   const resolvedSkuPrice =
-    typeof activeSku?.price === 'number' && Number.isFinite(activeSku.price) && activeSku.price > 0
+    resolvedSkuPriceOverride ??
+    (typeof activeSku?.price === 'number' && Number.isFinite(activeSku.price) && activeSku.price > 0
       ? activeSku.price
-      : activeSku?.price?.sale_price ?? activeSku?.price?.base_price ?? activeSku?.price_override;
+      : activeSku?.price?.sale_price ?? activeSku?.price?.base_price ?? activeSku?.price_override);
   const rawPrice = hasMissingSku
     ? null
     : (resolvedSkuPrice ??
@@ -274,7 +287,7 @@ export const resolveSkuPricing = (product, activeSku) => {
   return { currentPrice, currentOriginalPrice, discountPercent };
 };
 
-export const resolveSkuAvailability = (product, activeSku) => {
+export const resolveSkuAvailability = (product, activeSku, stockAvailableQuantity = null) => {
   const hasSkuList = Array.isArray(product?.skus) && product.skus.length > 0;
   const hasMissingSku = hasSkuList && !activeSku;
   const productStatusState = getProductStatusState(product);
@@ -284,7 +297,11 @@ export const resolveSkuAvailability = (product, activeSku) => {
   const skuUnavailable = Boolean(activeSku && skuStatusState === 'UNAVAILABLE');
   const skuStatusUnknown = Boolean(activeSku && skuStatusState === 'UNKNOWN');
 
-  const stockInfo = toStockInfo(activeSku?.stock_display ?? product?.stock_display);
+  const stockInfo = toStockInfo(
+    stockAvailableQuantity !== null
+      ? { available_qty_snapshot: stockAvailableQuantity }
+      : (activeSku?.stock_display ?? product?.stock_display)
+  );
   const isOutOfStock =
     hasMissingSku ||
     stockInfo.status === 'OUT_OF_STOCK' ||
