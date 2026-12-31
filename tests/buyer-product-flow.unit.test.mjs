@@ -478,3 +478,77 @@ test('12. cartApi.addItem sends strict { product_id, sku_id, quantity } contract
     else localStorage.setItem('taca_access_token', prevToken);
   }
 });
+
+test('13. P0 regression: resolveSkuAvailability preserves OUT_OF_STOCK/UNKNOWN/STALE when stockQuantitySnapshot is passed', () => {
+  const baseProduct = { id: 'p-stock', status: 'ACTIVE' };
+
+  // OUT_OF_STOCK with available_qty_snapshot = 0 must NEVER become UNKNOWN/purchasable
+  const oosSku = {
+    sku_id: 'sku-oos-0',
+    price: 150000,
+    status: 'ACTIVE',
+    stock_display: { status: 'OUT_OF_STOCK', available_qty_snapshot: 0 },
+  };
+  const oosAvail = resolveSkuAvailability({ ...baseProduct, skus: [oosSku] }, oosSku, 0);
+  assert.equal(oosAvail.stockInfo.status, 'OUT_OF_STOCK');
+  assert.equal(oosAvail.stockInfo.qty, 0);
+  assert.equal(oosAvail.isOutOfStock, true);
+  assert.equal(oosAvail.canPurchase, false);
+
+  // UNKNOWN and STALE with qty = 0 remain distinct from OUT_OF_STOCK
+  const unknownSku = {
+    sku_id: 'sku-unk-0',
+    price: 150000,
+    status: 'ACTIVE',
+    stock_display: { status: 'UNKNOWN', available_qty_snapshot: 0 },
+  };
+  const unknownAvail = resolveSkuAvailability({ ...baseProduct, skus: [unknownSku] }, unknownSku, 0);
+  assert.equal(unknownAvail.stockInfo.status, 'UNKNOWN');
+  assert.equal(unknownAvail.isOutOfStock, false);
+
+  const staleSku = {
+    sku_id: 'sku-stale-0',
+    price: 150000,
+    status: 'ACTIVE',
+    stock_display: { status: 'STALE', available_qty_snapshot: 0 },
+  };
+  const staleAvail = resolveSkuAvailability({ ...baseProduct, skus: [staleSku] }, staleSku, 0);
+  assert.equal(staleAvail.stockInfo.status, 'STALE');
+  assert.equal(staleAvail.isOutOfStock, false);
+
+  // IN_STOCK with positive qty remains purchasable and clamped by maxQuantity
+  const inStockSku = {
+    sku_id: 'sku-in-4',
+    price: 150000,
+    status: 'ACTIVE',
+    stock_display: { status: 'IN_STOCK', available_qty_snapshot: 4 },
+  };
+  const inStockAvail = resolveSkuAvailability({ ...baseProduct, skus: [inStockSku] }, inStockSku, 4);
+  assert.equal(inStockAvail.stockInfo.status, 'IN_STOCK');
+  assert.equal(inStockAvail.isOutOfStock, false);
+  assert.equal(inStockAvail.canPurchase, true);
+  assert.equal(inStockAvail.maxQuantity, 4);
+});
+
+test('14. P1/P2 regression: ProductPurchase uses resolveActiveSku safely, disables qty controls via !canPurchase, and keeps cartFeedbackError guard order', () => {
+  const purchaseSrc = readRepoFile('apps/buyer/src/features/products/components/ProductPurchase.jsx');
+
+  // Must not index product.skus[0] directly
+  assert.ok(!purchaseSrc.includes('return product.skus[0]'));
+  assert.ok(purchaseSrc.includes('resolveActiveSku(product?.skus'));
+
+  // Quantity controls must be disabled by !canPurchase || submitting
+  assert.ok(purchaseSrc.includes('disabled={!canPurchase || submitting || effectiveQuantity <= 1}'));
+  assert.ok(purchaseSrc.includes('disabled={!canPurchase || submitting}'));
+  assert.ok(purchaseSrc.includes('disabled={!canPurchase || submitting || effectiveQuantity >= maxQuantity}'));
+  assert.ok(!purchaseSrc.includes('disabled={isOutOfStock || submitting'));
+
+  // Single quantity clamp effect & no early return swallowing cartFeedbackError
+  assert.ok(!purchaseSrc.includes('stockQuantityLimit'));
+  assert.ok(!purchaseSrc.includes('if (isOutOfStock || submitting) return;'));
+  assert.ok(purchaseSrc.includes('addToCart(snapshot.payloadProduct, snapshot.qty, snapshot.options)'));
+
+  // Safe empty/missing skus handling in resolveActiveSku
+  assert.equal(resolveActiveSku(undefined, {}, [], { status: 'ACTIVE' }), null);
+  assert.equal(resolveActiveSku([], {}, [], { status: 'ACTIVE' }), null);
+});

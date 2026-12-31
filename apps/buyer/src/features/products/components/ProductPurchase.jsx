@@ -50,13 +50,13 @@ const ProductPurchase = ({
   );
 
   // 3. Tìm SKU phù hợp nhất với tổ hợp thuộc tính đang chọn
-  const activeSku = useMemo(() => {
-    if (attributeDefinitions.length === 0) return product.skus[0];
-    return resolveActiveSku(product.skus, selectedAttributes, attributeDefinitions, product);
-  }, [product, selectedAttributes, attributeDefinitions]);
+  const activeSku = useMemo(
+    () => resolveActiveSku(product?.skus, selectedAttributes, attributeDefinitions, product),
+    [product, selectedAttributes, attributeDefinitions]
+  );
   const stock = activeSku?.stock_display ?? product?.stock_display ?? null;
   const stockQuantitySnapshot =
-    stock && stock.available_qty_snapshot !== undefined
+    stock && typeof stock === 'object' && stock.available_qty_snapshot !== undefined
       ? stock.available_qty_snapshot
       : null;
 
@@ -88,13 +88,6 @@ const ProductPurchase = ({
     [product, activeSku, stockQuantitySnapshot]
   );
   const effectiveQuantity = Math.max(1, Math.min(maxQuantity, Math.trunc(Number(quantity) || 1)));
-  const stockQuantityLimit = stockInfo?.qty != null
-    ? Math.max(1, Math.min(999, Math.trunc(Number(stockInfo.qty))))
-    : maxQuantity;
-
-  useEffect(() => {
-    setQuantity((prev) => Math.max(1, Math.min(stockQuantityLimit, Math.trunc(Number(prev) || 1))));
-  }, [stockQuantityLimit, targetSkuId]);
 
   useEffect(() => {
     setQuantity((prev) => Math.max(1, Math.min(maxQuantity, Math.trunc(Number(prev) || 1))));
@@ -149,7 +142,6 @@ const ProductPurchase = ({
   });
 
   const handleAddToCart = async () => {
-    if (isOutOfStock || submitting) return;
     if (!canPurchase || submittingRef.current) {
       if (!canPurchase && unavailableReason) setCartFeedbackError(unavailableReason);
       return;
@@ -159,11 +151,7 @@ const ProductPurchase = ({
     setCartFeedbackError('');
     const snapshot = buildCartSnapshot();
     try {
-      const ok = await addToCart(snapshot.payloadProduct, effectiveQuantity,
-    { sku: currentSkuCode,
-        sku_id: targetSkuId,
-        selectedAttributes: { ...selectedAttributes },
-      });
+      const ok = await addToCart(snapshot.payloadProduct, snapshot.qty, snapshot.options);
       if (ok !== false) {
         setAddedToast(true);
         setTimeout(() => setAddedToast(false), 2500);
@@ -177,7 +165,6 @@ const ProductPurchase = ({
   };
 
   const handleBuyNow = async () => {
-    if (isOutOfStock || submitting) return;
     if (!canPurchase || submittingRef.current) {
       if (!canPurchase && unavailableReason) setCartFeedbackError(unavailableReason);
       return;
@@ -187,10 +174,8 @@ const ProductPurchase = ({
     setCartFeedbackError('');
     const snapshot = buildCartSnapshot();
     try {
-      const ok = await addToCart(snapshot.payloadProduct, effectiveQuantity,
-      { sku: currentSkuCode,
-        sku_id: targetSkuId,
-        selectedAttributes: { ...selectedAttributes },
+      const ok = await addToCart(snapshot.payloadProduct, snapshot.qty, {
+        ...snapshot.options,
         buyNow: true,
       });
       if (ok !== false) {
@@ -469,7 +454,7 @@ const ProductPurchase = ({
             <button
               type="button"
               onClick={handleDecreaseQuantity}
-              disabled={isOutOfStock || submitting || effectiveQuantity <= 1}
+              disabled={!canPurchase || submitting || effectiveQuantity <= 1}
               aria-label="Giảm số lượng"
               className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
             >
@@ -483,14 +468,14 @@ const ProductPurchase = ({
               value={effectiveQuantity}
               min={1}
               max={maxQuantity}
-              disabled={isOutOfStock || submitting}
+              disabled={!canPurchase || submitting}
               onChange={handleQuantityInputChange}
               className="w-12 h-9 text-center text-[14px] font-bold text-taca-text-main border-x border-taca-border focus:outline-none focus:bg-taca-primary-light/40 disabled:bg-taca-surface disabled:text-taca-text-muted"
             />
             <button
               type="button"
               onClick={handleIncreaseQuantity}
-              disabled={isOutOfStock || submitting || effectiveQuantity >= maxQuantity}
+              disabled={!canPurchase || submitting || effectiveQuantity >= maxQuantity}
               aria-label="Tăng số lượng"
               className="w-9 h-9 inline-flex items-center justify-center text-taca-text-main hover:bg-taca-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-0 bg-transparent transition-colors"
             >

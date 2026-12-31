@@ -297,10 +297,13 @@ export const resolveSkuAvailability = (product, activeSku, stockAvailableQuantit
   const skuUnavailable = Boolean(activeSku && skuStatusState === 'UNAVAILABLE');
   const skuStatusUnknown = Boolean(activeSku && skuStatusState === 'UNKNOWN');
 
+  const rawStock = activeSku?.stock_display ?? product?.stock_display;
   const stockInfo = toStockInfo(
-    stockAvailableQuantity !== null
-      ? { available_qty_snapshot: stockAvailableQuantity }
-      : (activeSku?.stock_display ?? product?.stock_display)
+    stockAvailableQuantity !== null && stockAvailableQuantity !== undefined
+      ? typeof rawStock === 'object' && rawStock !== null
+        ? { ...rawStock, available_qty_snapshot: stockAvailableQuantity }
+        : { status: toStockInfo(rawStock).status, available_qty_snapshot: stockAvailableQuantity }
+      : rawStock
   );
   const isOutOfStock =
     hasMissingSku ||
