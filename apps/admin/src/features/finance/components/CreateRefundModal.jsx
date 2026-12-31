@@ -3,9 +3,18 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, RotateCcw, ShieldCheck, AlertCircle } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
+import {
+  getAdminUser,
+  getAdminSessionKey,
+  hasFinanceOpsRole,
+} from '../../../services/admin-auth.api';
 import { isMockMode, unwrapApiResponse } from '../../../../../../shared/utils/api-client';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import {
+  FINANCE_OPS_FORBIDDEN_MESSAGE,
+  runFinanceOpsMfaMutation,
+} from '../utils/adminFinanceState';
 
 const newIdempotencyKey = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -37,6 +46,36 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
   const [isMfaOpen, setIsMfaOpen] = useState(false);
   const idempotencyKeyRef = useRef(newIdempotencyKey());
   const lastFingerprintRef = useRef('');
+  const isMountedRef = useRef(true);
+  const sessionEpochRef = useRef(0);
+  const initialSessionKeyRef = useRef(getAdminSessionKey(getAdminUser()));
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const invalidateIfSessionChanged = (force = false) => {
+      if (force || getAdminSessionKey(getAdminUser()) !== initialSessionKeyRef.current) {
+        sessionEpochRef.current += 1;
+      }
+    };
+    const handleLogin = () => invalidateIfSessionChanged(false);
+    const handleLogout = () => invalidateIfSessionChanged(true);
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (!key || key === 'taca_access_token' || key === 'taca_user') {
+        invalidateIfSessionChanged(false);
+      }
+    };
+    window.addEventListener('auth:login', handleLogin);
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      isMountedRef.current = false;
+      sessionEpochRef.current += 1;
+      window.removeEventListener('auth:login', handleLogin);
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -94,20 +133,38 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
   };
 
   const handleMfaSuccess = async (stepUpToken) => {
+    const reqEpoch = sessionEpochRef.current;
+    const initialSessionKey = initialSessionKeyRef.current;
     try {
       setIsSubmitting(true);
       setError('');
 
-      const res = await adminFinanceApi.createRefund(
-        paymentId.trim(),
-        {
-          amount: numericAmount,
-          reason: (reason.trim() || 'Hoàn tiền đối soát hoàn đơn hàng').slice(0, 500),
-        },
-        stepUpToken,
-        { idempotencyKey: idempotencyKeyRef.current }
-      );
-      const resData = unwrapApiResponse(res);
+      const outcome = await runFinanceOpsMfaMutation({
+        getCurrentUser: getAdminUser,
+        initialSessionKey,
+        getSessionKey: getAdminSessionKey,
+        isStale: () => !isMountedRef.current || reqEpoch !== sessionEpochRef.current,
+        execute: () =>
+          adminFinanceApi.createRefund(
+            paymentId.trim(),
+            {
+              amount: numericAmount,
+              reason: (reason.trim() || 'Hoàn tiền đối soát hoàn đơn hàng').slice(0, 500),
+            },
+            stepUpToken,
+            { idempotencyKey: idempotencyKeyRef.current }
+          ),
+      });
+
+      if (outcome.status === 'stale' || !isMountedRef.current || reqEpoch !== sessionEpochRef.current) {
+        return;
+      }
+      if (outcome.status === 'forbidden') {
+        setError(outcome.errorMessage || FINANCE_OPS_FORBIDDEN_MESSAGE);
+        return;
+      }
+
+      const resData = unwrapApiResponse(outcome.data);
 
       idempotencyKeyRef.current = newIdempotencyKey();
       lastFingerprintRef.current = '';
@@ -121,14 +178,21 @@ function CreateRefundForm({ onClose, onSuccess, initialPayment, defaultPaymentId
       }
       onClose();
     } catch (err) {
-      if (!isCancellation(err)) {
+      if (
+        !isCancellation(err) &&
+        isMountedRef.current &&
+        reqEpoch === sessionEpochRef.current &&
+        getAdminSessionKey(getAdminUser()) === initialSessionKey
+      ) {
         setError(
           getSafeErrorMessage(err, 'Không thể xử lý yêu cầu hoàn tiền. Vui lòng kiểm tra lại mã 2FA.')
         );
       }
     } finally {
-      setIsSubmitting(false);
-      setIsMfaOpen(false);
+      if (isMountedRef.current && reqEpoch === sessionEpochRef.current) {
+        setIsSubmitting(false);
+        setIsMfaOpen(false);
+      }
     }
   };
 
@@ -282,7 +346,7 @@ export default function CreateRefundModal({
   paymentId = '',
   defaultAmount = '',
 }) {
-  if (!isOpen) return null;
+  if (!isOpen || !hasFinanceOpsRole(getAdminUser())) return null;
 
   const formKey = `${initialPayment?.payment_id || paymentId || 'manual'}-${defaultAmount ?? ''}`;
 

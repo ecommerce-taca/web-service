@@ -12,7 +12,11 @@ import {
 import { useToast } from '@taca/ui-components';
 import apiClient, { isMockMode } from '../../../../../../shared/utils/api-client';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { getAdminUser } from '../../../services/admin-auth.api';
+import {
+  getAdminUser,
+  hasFinanceOpsRole as checkFinanceOpsRole,
+  getAdminSessionKey,
+} from '../../../services/admin-auth.api';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
 import CreateFeeRuleModal from '../components/CreateFeeRuleModal';
 import EditTaxRuleModal from '../components/EditTaxRuleModal';
@@ -22,6 +26,11 @@ import {
   computeVersionStatuses,
   flattenCategoryOptions,
 } from '../utils/feeTaxVersioning';
+import {
+  FINANCE_OPS_FORBIDDEN_MESSAGE,
+  deriveAdminFeesTaxesViewState,
+  loadAdminFeesAndTaxesBundle,
+} from '../utils/adminFinanceState';
 
 const MOCK_CATEGORIES = [
   { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d901', name: 'Điện thoại & Máy tính bảng' },
@@ -33,87 +42,212 @@ const MOCK_CATEGORIES = [
 
 export default function AdminFeesTaxesPage() {
   const { toast } = useToast();
-  const [fees, setFees] = useState([]);
-  const [taxes, setTaxes] = useState([]);
-  const [categories, setCategories] = useState(() => (isMockMode() ? MOCK_CATEGORIES : []));
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const mockMode = isMockMode();
+  const [currentAdmin, setCurrentAdmin] = useState(() => getAdminUser());
+  const sessionKey = useMemo(() => getAdminSessionKey(currentAdmin), [currentAdmin]);
+  const [dataSessionKey, setDataSessionKey] = useState(sessionKey);
+  const activeSessionKeyRef = useRef(sessionKey);
+  const hasFinanceOpsRole = checkFinanceOpsRole(currentAdmin);
+
+  const [feesState, setFees] = useState([]);
+  const [taxesState, setTaxes] = useState([]);
+  const [categoriesState, setCategories] = useState(() => (mockMode ? MOCK_CATEGORIES : []));
+  const [loadingState, setLoading] = useState(() => hasFinanceOpsRole);
+  const [loadErrorState, setLoadError] = useState('');
 
   const [feeSearch, setFeeSearch] = useState('');
   const [feeStatusFilter, setFeeStatusFilter] = useState('ALL');
   const [feeScopeFilter, setFeeScopeFilter] = useState('ALL');
 
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedFeeTemplate, setSelectedFeeTemplate] = useState(null);
-  const [isTaxModalOpen, setIsTaxModalOpen] = useState(false);
-  const [selectedTax, setSelectedTax] = useState(null);
+  const [isCreateModalOpenState, setIsCreateModalOpen] = useState(false);
+  const [selectedFeeTemplateState, setSelectedFeeTemplate] = useState(null);
+  const [isTaxModalOpenState, setIsTaxModalOpen] = useState(false);
+  const [selectedTaxState, setSelectedTax] = useState(null);
   const loadAbortRef = useRef(null);
   const isMountedRef = useRef(true);
-  const mockMode = isMockMode();
-  const currentAdmin = getAdminUser();
-  const hasFinanceOpsRole =
-    mockMode ||
-    Boolean(Array.isArray(currentAdmin?.roles) && currentAdmin.roles.includes('FINANCE_OPS'));
+  const sessionEpochRef = useRef(0);
+
+  const clearFeesTaxesState = useCallback((nextError = '', nextDataSessionKey = '') => {
+    setFees([]);
+    setTaxes([]);
+    setCategories(mockMode ? MOCK_CATEGORIES : []);
+    setIsCreateModalOpen(false);
+    setSelectedFeeTemplate(null);
+    setIsTaxModalOpen(false);
+    setSelectedTax(null);
+    setLoading(false);
+    setLoadError(nextError);
+    setDataSessionKey(nextDataSessionKey);
+  }, [mockMode]);
+
+  useEffect(() => {
+    const syncAuthSession = (forceReset = false) => {
+      const nextAdmin = getAdminUser();
+      const nextKey = getAdminSessionKey(nextAdmin);
+      if (forceReset || !nextAdmin || nextKey !== activeSessionKeyRef.current) {
+        sessionEpochRef.current += 1;
+        loadAbortRef.current?.abort();
+        activeSessionKeyRef.current = nextKey;
+        const canAccess = checkFinanceOpsRole(nextAdmin);
+        clearFeesTaxesState(
+          nextAdmin && !canAccess ? FINANCE_OPS_FORBIDDEN_MESSAGE : '',
+          nextKey
+        );
+        setCurrentAdmin(nextAdmin);
+      }
+    };
+
+    const handleLogin = () => syncAuthSession(false);
+    const handleLogout = () => syncAuthSession(true);
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (!key || key === 'taca_access_token' || key === 'taca_user') {
+        syncAuthSession(false);
+      }
+    };
+
+    window.addEventListener('auth:login', handleLogin);
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('auth:login', handleLogin);
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [clearFeesTaxesState]);
 
   const loadData = useCallback(async () => {
     loadAbortRef.current?.abort();
+    const latestAdmin = getAdminUser();
+    const reqSessionKey = getAdminSessionKey(latestAdmin);
+    if (!checkFinanceOpsRole(latestAdmin)) {
+      clearFeesTaxesState(latestAdmin ? FINANCE_OPS_FORBIDDEN_MESSAGE : '', reqSessionKey);
+      return;
+    }
+
     const controller = new AbortController();
     loadAbortRef.current = controller;
+    const reqEpoch = sessionEpochRef.current;
 
     try {
+      setDataSessionKey(reqSessionKey);
       setLoading(true);
       setLoadError('');
-      const [feeRes, taxRes, catRes] = await Promise.allSettled([
-        adminFinanceApi.getFees({ signal: controller.signal }),
-        adminFinanceApi.getTaxes({ signal: controller.signal }),
-        mockMode
-          ? Promise.resolve({ data: MOCK_CATEGORIES })
-          : apiClient.get('/categories', { signal: controller.signal }),
-      ]);
-      if (!isMountedRef.current || controller.signal.aborted) return;
-
-      const failedMessages = [];
-      if (feeRes.status === 'fulfilled' && feeRes.value?.data) {
-        setFees(Array.isArray(feeRes.value.data) ? feeRes.value.data : []);
-      } else if (feeRes.status === 'rejected' && !isCancellation(feeRes.reason)) {
-        failedMessages.push(getSafeErrorMessage(feeRes.reason, 'Không thể tải danh sách biểu phí.'));
+      const result = await loadAdminFeesAndTaxesBundle({
+        user: latestAdmin,
+        api: adminFinanceApi,
+        mockMode,
+        mockCategories: MOCK_CATEGORIES,
+        fetchCategories: ({ signal }) => apiClient.get('/categories', { signal }),
+        signal: controller.signal,
+        isStale: () => !isMountedRef.current || reqEpoch !== sessionEpochRef.current,
+      });
+      if (result.stale || !isMountedRef.current || controller.signal.aborted || reqEpoch !== sessionEpochRef.current) {
+        return;
+      }
+      if (result.status === 'forbidden') {
+        clearFeesTaxesState(result.errorMessage, reqSessionKey);
+        return;
       }
 
-      if (taxRes.status === 'fulfilled' && taxRes.value?.data) {
-        setTaxes(Array.isArray(taxRes.value.data) ? taxRes.value.data : []);
-      } else if (taxRes.status === 'rejected' && !isCancellation(taxRes.reason)) {
-        failedMessages.push(getSafeErrorMessage(taxRes.reason, 'Không thể tải cấu hình thuế.'));
+      setDataSessionKey(reqSessionKey);
+      if (result.fees !== undefined) {
+        setFees(result.fees);
       }
-
-      if (catRes.status === 'fulfilled') {
-        const rawCats = catRes.value?.data?.items || catRes.value?.data || [];
-        const flattened = flattenCategoryOptions(Array.isArray(rawCats) ? rawCats : []);
+      if (result.taxes !== undefined) {
+        setTaxes(result.taxes);
+      }
+      if (result.rawCategories !== undefined) {
+        const flattened = flattenCategoryOptions(result.rawCategories);
         if (flattened.length > 0) {
           setCategories(flattened);
         }
       }
 
-      if (failedMessages.length > 0) {
-        setLoadError(failedMessages.join(' '));
+      if (result.errorMessage) {
+        setLoadError(result.errorMessage);
+      }
+    } catch (err) {
+      if (
+        !isCancellation(err) &&
+        isMountedRef.current &&
+        !controller.signal.aborted &&
+        reqEpoch === sessionEpochRef.current
+      ) {
+        setLoadError(getSafeErrorMessage(err, 'Không thể tải cấu hình biểu phí và thuế.'));
       }
     } finally {
       if (isMountedRef.current && loadAbortRef.current === controller) {
         setLoading(false);
       }
     }
-  }, [mockMode]);
+  }, [mockMode, clearFeesTaxesState]);
 
   useEffect(() => {
     isMountedRef.current = true;
+    if (!hasFinanceOpsRole) {
+      return () => {
+        isMountedRef.current = false;
+        sessionEpochRef.current += 1;
+        loadAbortRef.current?.abort();
+      };
+    }
     const timer = setTimeout(() => {
       loadData();
     }, 0);
     return () => {
       isMountedRef.current = false;
+      sessionEpochRef.current += 1;
       clearTimeout(timer);
       loadAbortRef.current?.abort();
     };
-  }, [loadData]);
+  }, [loadData, hasFinanceOpsRole]);
+
+  const {
+    fees,
+    taxes,
+    categories,
+    isCreateModalOpen,
+    selectedFeeTemplate,
+    isTaxModalOpen,
+    selectedTax,
+    loading,
+    loadError,
+  } = useMemo(
+    () =>
+      deriveAdminFeesTaxesViewState({
+        currentAdmin,
+        hasFinanceOpsRole,
+        fees: feesState,
+        taxes: taxesState,
+        categories: categoriesState,
+        fallbackCategories: mockMode ? MOCK_CATEGORIES : [],
+        isCreateModalOpen: isCreateModalOpenState,
+        selectedFeeTemplate: selectedFeeTemplateState,
+        isTaxModalOpen: isTaxModalOpenState,
+        selectedTax: selectedTaxState,
+        loading: loadingState,
+        loadError: loadErrorState,
+        dataSessionKey,
+        activeSessionKey: sessionKey,
+      }),
+    [
+      currentAdmin,
+      hasFinanceOpsRole,
+      feesState,
+      taxesState,
+      categoriesState,
+      mockMode,
+      isCreateModalOpenState,
+      selectedFeeTemplateState,
+      isTaxModalOpenState,
+      selectedTaxState,
+      loadingState,
+      loadErrorState,
+      dataSessionKey,
+      sessionKey,
+    ]
+  );
 
   const categoryNameById = useMemo(() => {
     const map = new Map();
@@ -162,11 +296,13 @@ export default function AdminFeesTaxesPage() {
       : '—';
 
   const handleOpenFeeModal = (template = null) => {
+    if (!hasFinanceOpsRole) return;
     setSelectedFeeTemplate(template);
     setIsCreateModalOpen(true);
   };
 
   const handleOpenTaxModal = (tax = null) => {
+    if (!hasFinanceOpsRole) return;
     setSelectedTax(tax);
     setIsTaxModalOpen(true);
   };
@@ -204,7 +340,7 @@ export default function AdminFeesTaxesPage() {
         <button
           type="button"
           onClick={loadData}
-          disabled={loading}
+          disabled={loading || !hasFinanceOpsRole}
           className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -219,7 +355,7 @@ export default function AdminFeesTaxesPage() {
         >
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chỉ có thể xem hoặc sẽ bị từ chối khi cập nhật.
+            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa được cấp quyền truy cập hoặc cập nhật cấu hình này.
           </span>
         </div>
       )}
@@ -236,7 +372,7 @@ export default function AdminFeesTaxesPage() {
           <button
             type="button"
             onClick={loadData}
-            disabled={loading}
+            disabled={loading || !hasFinanceOpsRole}
             className="px-3 py-1 bg-white border border-rose-300 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 hover:bg-rose-100/50"
           >
             Thử lại
@@ -578,7 +714,7 @@ export default function AdminFeesTaxesPage() {
       </div>
 
       <CreateFeeRuleModal
-        isOpen={isCreateModalOpen}
+        isOpen={hasFinanceOpsRole && isCreateModalOpen}
         initialRule={selectedFeeTemplate}
         categories={categories}
         onClose={() => {
@@ -592,7 +728,7 @@ export default function AdminFeesTaxesPage() {
       />
 
       <EditTaxRuleModal
-        isOpen={isTaxModalOpen}
+        isOpen={hasFinanceOpsRole && isTaxModalOpen}
         categories={categories}
         onClose={() => setIsTaxModalOpen(false)}
         onSuccess={() => {

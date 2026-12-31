@@ -5,7 +5,7 @@ import { setupBrowserMocks } from './test-env.mjs';
 
 const storage = setupBrowserMocks();
 
-const { normalizeError, ERROR_CATEGORIES } = await import('../shared/utils/error-normalizer.js');
+const { normalizeError, getSafeErrorMessage, ERROR_CATEGORIES } = await import('../shared/utils/error-normalizer.js');
 const { BUSINESS_ERROR_REGISTRY, lookupBusinessError } = await import('../shared/utils/error-registry.js');
 const { default: apiClient } = await import('../shared/utils/api-client.js');
 const { getGlobalToastStore } = await import('../shared/ui-components/src/components/toastStore.js');
@@ -334,5 +334,91 @@ describe('API Client Error Integration', () => {
     assert.equal(logoutFired, true);
     assert.equal(caught.normalizedError?.category, ERROR_CATEGORIES.AUTHENTICATION);
     assert.equal(caught.normalizedError?.requiresAuth, true);
+  });
+});
+
+describe('Batch 5D — Seller Wallet BE error codes', () => {
+  it('maps SELLER_WALLET_RECOVERY_REQUIRED (409, conflict, non-retryable) across response envelopes', () => {
+    const entry = lookupBusinessError('SELLER_WALLET_RECOVERY_REQUIRED');
+    assert.ok(entry);
+    assert.equal(entry.category, ERROR_CATEGORIES.CONFLICT);
+    assert.equal(entry.retryable, false);
+    assert.doesNotMatch(entry.message, /thử lại/i);
+
+    for (const data of [
+      { error: { code: 'SELLER_WALLET_RECOVERY_REQUIRED', message: 'Seller wallet requires financial reconciliation' } },
+      { code: 'SELLER_WALLET_RECOVERY_REQUIRED', message: 'Seller wallet requires financial reconciliation' },
+    ]) {
+      const err = makeAxiosError({ status: 409, config: { url: '/seller/wallet' }, data });
+      const normalized = normalizeError(err);
+      assert.equal(normalized.status, 409);
+      assert.equal(normalized.code, 'SELLER_WALLET_RECOVERY_REQUIRED');
+      assert.equal(normalized.category, ERROR_CATEGORIES.CONFLICT);
+      assert.equal(normalized.retryable, false);
+      assert.equal(getSafeErrorMessage(err, 'Fallback'), entry.message);
+    }
+  });
+
+  it('maps SHOP_ELIGIBILITY_UNAVAILABLE (503, server, retryable) across response envelopes', () => {
+    const entry = lookupBusinessError('SHOP_ELIGIBILITY_UNAVAILABLE');
+    assert.ok(entry);
+    assert.equal(entry.category, ERROR_CATEGORIES.SERVER);
+    assert.equal(entry.retryable, true);
+    assert.match(entry.message, /xác minh điều kiện/i);
+    assert.match(entry.message, /thử lại sau/i);
+
+    for (const data of [
+      { error: { code: 'SHOP_ELIGIBILITY_UNAVAILABLE', message: 'Unable to verify shop eligibility' } },
+      { code: 'SHOP_ELIGIBILITY_UNAVAILABLE', message: 'Unable to verify shop eligibility' },
+    ]) {
+      const err = makeAxiosError({ status: 503, config: { url: '/seller/wallet' }, data });
+      const normalized = normalizeError(err);
+      assert.equal(normalized.status, 503);
+      assert.equal(normalized.code, 'SHOP_ELIGIBILITY_UNAVAILABLE');
+      assert.equal(normalized.category, ERROR_CATEGORIES.SERVER);
+      assert.equal(normalized.retryable, true);
+      assert.equal(getSafeErrorMessage(err, 'Fallback'), entry.message);
+    }
+  });
+
+  it('keeps WALLET_NOT_FOUND separate and leaves unknown codes on fallback message', async () => {
+    const { isWalletNotInitializedError } = await import(
+      '../apps/seller/src/features/finance/utils/sellerFinanceState.js'
+    );
+
+    const notFoundEntry = lookupBusinessError('WALLET_NOT_FOUND');
+    assert.ok(notFoundEntry);
+    assert.equal(notFoundEntry.category, ERROR_CATEGORIES.BUSINESS);
+    assert.equal(notFoundEntry.retryable, false);
+    assert.notEqual(
+      notFoundEntry.message,
+      lookupBusinessError('SELLER_WALLET_RECOVERY_REQUIRED').message
+    );
+    assert.notEqual(
+      notFoundEntry.message,
+      lookupBusinessError('SHOP_ELIGIBILITY_UNAVAILABLE').message
+    );
+
+    const recoveryErr = makeAxiosError({
+      status: 409,
+      data: { error: { code: 'SELLER_WALLET_RECOVERY_REQUIRED' } },
+    });
+    const eligibilityErr = makeAxiosError({
+      status: 503,
+      data: { error: { code: 'SHOP_ELIGIBILITY_UNAVAILABLE' } },
+    });
+    const walletNotFoundErr = makeAxiosError({
+      status: 404,
+      data: { error: { code: 'WALLET_NOT_FOUND' } },
+    });
+    const unknownErr = makeAxiosError({
+      status: 409,
+      data: { error: { code: 'UNKNOWN_WALLET_CODE_XYZ', message: 'SQLSTATE 42000 leak' } },
+    });
+
+    assert.equal(isWalletNotInitializedError(walletNotFoundErr), true);
+    assert.equal(isWalletNotInitializedError(recoveryErr), false);
+    assert.equal(isWalletNotInitializedError(eligibilityErr), false);
+    assert.equal(getSafeErrorMessage(unknownErr, 'Thông báo mặc định'), 'Thông báo mặc định');
   });
 });

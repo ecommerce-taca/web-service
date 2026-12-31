@@ -39,6 +39,7 @@ export default function VnpayReconciliationTable({
   setReconPage,
   reconMeta,
   loadingSummary,
+  hasFinanceOpsRole = true,
   onOpenRefund,
 }) {
   const totalPages = Math.max(1, Number(reconMeta?.total_pages) || 1);
@@ -97,8 +98,9 @@ export default function VnpayReconciliationTable({
 
             <button
               type="button"
-              onClick={() => onOpenRefund(null)}
-              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+              disabled={!hasFinanceOpsRole}
+              onClick={() => hasFinanceOpsRole && onOpenRefund(null)}
+              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
             >
               <RotateCw className="w-3 h-3" aria-hidden="true" />
               <span>Tạo hoàn tiền (2FA)</span>
@@ -183,10 +185,11 @@ export default function VnpayReconciliationTable({
                     <td className="py-3.5 px-6 text-center">
                       <button
                         type="button"
+                        disabled={!hasFinanceOpsRole}
                         onClick={() => {
-                          onOpenRefund(r);
+                          if (hasFinanceOpsRole) onOpenRefund(r);
                         }}
-                        className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                        className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed rounded text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
                       >
                         <RotateCw className="w-3 h-3" aria-hidden="true" />
                         <span>Hoàn tiền</span>
