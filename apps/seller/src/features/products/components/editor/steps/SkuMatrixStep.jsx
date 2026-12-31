@@ -9,6 +9,7 @@ const BULK_PRICE_PRESETS = ['199.000 ₫', '499.000 ₫', '990.000 ₫', '2.490.
  */
 export default function SkuMatrixStep({
   skus,
+  attrLabelMap = {},
   skuPrefix,
   bulkPriceInput,
   setBulkPriceInput,
@@ -164,6 +165,7 @@ export default function SkuMatrixStep({
                 <SkuMatrixRow
                   key={sku.id}
                   sku={sku}
+                  attrLabelMap={attrLabelMap}
                   onUpdateCode={onUpdateSkuCode}
                   onUpdatePrice={onUpdateSkuPrice}
                   onToggle={onToggleSku}
@@ -182,6 +184,7 @@ export default function SkuMatrixStep({
 
 SkuMatrixStep.propTypes = {
   skus: PropTypes.arrayOf(PropTypes.object).isRequired,
+  attrLabelMap: PropTypes.objectOf(PropTypes.string),
   skuPrefix: PropTypes.string,
   bulkPriceInput: PropTypes.string.isRequired,
   setBulkPriceInput: PropTypes.func.isRequired,

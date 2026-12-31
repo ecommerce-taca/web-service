@@ -295,7 +295,7 @@ export const sellerProductApi = {
       }
       if (s.attributes && typeof s.attributes === 'object') {
         Object.entries(s.attributes).forEach(([k, v]) => {
-          const matched = cleanAttrDefs.find(d => d.key === k || d.label === k);
+          const matched = cleanAttrDefs.find(d => d.key === k) || cleanAttrDefs.find(d => d.label === k);
           const finalKey = matched ? matched.key : k;
           if (cleanAttrDefs.some(d => d.key === finalKey)) {
             item.attributes[finalKey] = String(v).trim();

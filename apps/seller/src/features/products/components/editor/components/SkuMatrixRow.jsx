@@ -4,14 +4,15 @@ import PropTypes from 'prop-types';
 /**
  * Single SKU Matrix Row - memoized để tránh re-render hàng loạt khi gõ input
  */
-function SkuMatrixRow({ sku, onUpdateCode, onUpdatePrice, onToggle }) {
+function SkuMatrixRow({ sku, attrLabelMap = {}, onUpdateCode, onUpdatePrice, onToggle }) {
+  const isArchived = sku.status === 'ARCHIVED';
   return (
     <tr className="hover:bg-slate-50/60">
       <td className="py-3 px-4 font-semibold text-slate-800">
         <div>{sku.name}</div>
         {sku.attributes && Object.keys(sku.attributes).length > 0 && (
           <div className="text-[10px] text-slate-400 font-normal mt-0.5">
-            {Object.entries(sku.attributes).map(([k, v]) => `${k}: ${v}`).join(' · ')}
+            {Object.entries(sku.attributes).map(([k, v]) => `${attrLabelMap[k] || k}: ${v}`).join(' · ')}
           </div>
         )}
       </td>
@@ -46,23 +47,33 @@ function SkuMatrixRow({ sku, onUpdateCode, onUpdatePrice, onToggle }) {
         </span>
       </td>
       <td className="py-3 px-4 text-center">
-        <button
-          type="button"
-          onClick={() => onToggle(sku.id)}
-          className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] transition-colors cursor-pointer ${
-            sku.enabled
-              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-              : 'bg-slate-100 text-slate-400 border border-slate-200'
-          }`}
-        >
-          {sku.enabled ? 'ON' : 'OFF'}
-        </button>
+        {isArchived ? (
+          <span
+            title="SKU đã lưu trữ không thể bật lại"
+            className="inline-flex px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed"
+          >
+            ARCHIVED
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onToggle(sku.id)}
+            className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] transition-colors cursor-pointer ${
+              sku.enabled
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-400 border border-slate-200'
+            }`}
+          >
+            {sku.enabled ? 'ON' : 'OFF'}
+          </button>
+        )}
       </td>
     </tr>
   );
 }
 
 SkuMatrixRow.propTypes = {
+  attrLabelMap: PropTypes.objectOf(PropTypes.string),
   sku: PropTypes.shape({
     id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
     code: PropTypes.string,
@@ -70,6 +81,7 @@ SkuMatrixRow.propTypes = {
     name: PropTypes.string,
     price: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     stock: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    status: PropTypes.string,
     enabled: PropTypes.bool,
     attributes: PropTypes.object,
   }).isRequired,
