@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Image } from 'expo-image';
+import * as Clipboard from 'expo-clipboard';
 import {
   useInfiniteQuery,
   useMutation,
@@ -37,6 +38,7 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { orderApi } from '../../src/features/orders/services/order.api';
 import {
   generateMessageIdempotencyKey,
   mobileMessageApi,
@@ -87,6 +89,26 @@ export default function ShopScreen() {
     queryKey: ['catalog', 'categories'],
     queryFn: () => catalogApi.getCategories(),
   });
+
+  const {
+    data: liveShopVouchers = [],
+    refetch: refetchShopVouchers,
+  } = useQuery({
+    queryKey: ['shop', 'vouchers', shopId],
+    queryFn: ({ signal }) =>
+      orderApi.getAvailableVouchers(
+        { scope: 'SHOP', shopId: String(shopId), status: 'AVAILABLE' },
+        { signal }
+      ),
+    enabled: Boolean(shopId) && !isMockMode(),
+  });
+
+  const shopVouchers = useMemo(() => {
+    if (isMockMode()) {
+      return Array.isArray(shop?.vouchers) ? shop.vouchers : [];
+    }
+    return Array.isArray(liveShopVouchers) ? liveShopVouchers : [];
+  }, [shop, liveShopVouchers]);
 
   const SHOP_PRODUCTS_PAGE_SIZE = 20;
 
@@ -225,10 +247,19 @@ export default function ShopScreen() {
     );
   };
 
-  const handleSaveVoucher = (voucher) => {
+  const handleSaveVoucher = async (voucher) => {
     if (!isMockMode()) {
+      const code = String(voucher.code || '').trim();
+      if (code) {
+        await Clipboard.setStringAsync(code).catch(() => {});
+      }
+      setSavedVouchers((prev) => {
+        const next = new Set(prev);
+        next.add(voucher.id);
+        return next;
+      });
       setNotice(
-        `Hãy nhập mã ${voucher.code} tại màn hình Thanh toán để áp dụng ưu đãi của gian hàng.`
+        `Đã sao chép mã ${code}. Dán mã này tại màn hình Thanh toán để áp dụng ưu đãi của gian hàng.`
       );
       return;
     }
@@ -472,6 +503,7 @@ export default function ShopScreen() {
                 onRefresh={() => {
                   refetchShop();
                   refetchProducts();
+                  if (!isMockMode()) refetchShopVouchers();
                 }}
                 tintColor="#0068A0"
                 colors={['#0068A0']}
@@ -480,7 +512,7 @@ export default function ShopScreen() {
           >
 
             {/* Shop Vouchers */}
-            {Array.isArray(shop.vouchers) && shop.vouchers.length > 0 ? (
+            {shopVouchers.length > 0 ? (
               <View className="mb-4">
                 <View className="mb-2 flex-row items-center gap-1.5">
                   <Ticket size={15} color="#0068A0" />
@@ -494,7 +526,7 @@ export default function ShopScreen() {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ gap: 10 }}
                 >
-                  {shop.vouchers.map((voucher) => {
+                  {shopVouchers.map((voucher) => {
                     const isSaved = savedVouchers.has(voucher.id);
                     return (
                       <View
@@ -515,7 +547,7 @@ export default function ShopScreen() {
 
                         <Pressable
                           onPress={() => handleSaveVoucher(voucher)}
-                          disabled={isSaved}
+                          disabled={isSaved && isMockMode()}
                           className={`rounded-control px-3 py-1.5 ${
                             isSaved ? 'bg-slate-200' : 'bg-taca-buyer'
                           }`}
@@ -525,7 +557,13 @@ export default function ShopScreen() {
                               isSaved ? 'text-slate-600' : 'text-white'
                             }`}
                           >
-                            {isSaved ? 'Đã lưu' : 'Lưu'}
+                            {isSaved
+                              ? isMockMode()
+                                ? 'Đã lưu'
+                                : 'Đã chép'
+                              : isMockMode()
+                                ? 'Lưu'
+                                : 'Chép mã'}
                           </Text>
                         </Pressable>
                       </View>
