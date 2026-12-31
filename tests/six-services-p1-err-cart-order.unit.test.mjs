@@ -103,6 +103,16 @@ test('[ERR-P1] shared/utils/error-registry registers all 73+ verified BE error c
   }
 });
 
+test('[ERR-P1] PRODUCT_SHOP_SUSPENDED uses a neutral buyer-safe message without seller-only guidance', () => {
+  const entry = lookupBusinessError('PRODUCT_SHOP_SUSPENDED');
+  assert.ok(entry);
+  assert.equal(entry.code, 'PRODUCT_SHOP_SUSPENDED');
+  assert.equal(entry.category, 'permission');
+  assert.equal(entry.retryable, false);
+  assert.equal(entry.message, 'Sản phẩm hiện không khả dụng do cửa hàng đang tạm ngưng hoạt động.');
+  assert.doesNotMatch(entry.message, /seller center|đăng bán|cập nhật sản phẩm|vĩnh viễn/i);
+});
+
 test('[CRT-P1-01..06] Cart Web & Mobile P1 fixes (sync error UI, pendingBuyNow cleanup, AbortController, idempotency, isolation)', () => {
   const cartPage = readRepoFile('apps/buyer/src/features/cart/pages/CartPage.jsx');
   assert.match(cartPage, /cartSyncError/);
