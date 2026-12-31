@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { AlertBanner, useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import {
@@ -23,6 +23,12 @@ import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/produc
 import ProductDetailModal from '../components/ProductDetailModal';
 import BlockProductModal from '../components/BlockProductModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
+import {
+  executeAdminUnblock,
+  formatVndPrice,
+  normalizeAdminProductDetail,
+  normalizeAdminProductListItem,
+} from '../utils/admin-product-moderation.adapter';
 
 const STATUS_TABS = [
   { id: 'ALL', label: 'Tất cả' },
@@ -59,10 +65,14 @@ export default function AdminProductsPage() {
 
   // Modals state
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedListProduct, setSelectedListProduct] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [productToBlock, setProductToBlock] = useState(null);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
   const [unblockingId, setUnblockingId] = useState(null);
+  const detailRequestIdRef = useRef(0);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -118,7 +128,9 @@ export default function AdminProductsPage() {
       )
       .then((res) => {
         if (!isMounted || controller.signal.aborted) return;
-        const rows = Array.isArray(res?.data) ? res.data : [];
+        const rows = Array.isArray(res?.data)
+          ? res.data.map(normalizeAdminProductListItem).filter(Boolean)
+          : [];
         setProducts(rows);
         if (res?.meta) {
           setMeta(res.meta);
@@ -161,22 +173,50 @@ export default function AdminProductsPage() {
     toast.success(msg);
   };
 
-  const handleOpenDetail = async (prod) => {
+  const loadProductDetail = async (prod, { preserveExisting = false } = {}) => {
+    if (!prod?.product_id) return;
+    const reqId = ++detailRequestIdRef.current;
+    setSelectedListProduct(prod);
+    if (!preserveExisting) {
+      // Xóa ngay chi tiết sản phẩm trước đó để tránh flash stale data khi chuyển SP
+      setSelectedProduct(normalizeAdminProductDetail(null, prod, { loadError: false }));
+    }
+    setDetailLoading(true);
+    setDetailError(null);
+    setIsDetailModalOpen(true);
     try {
       const res = await adminCatalogApi.getAdminProductById(prod.product_id);
-      setSelectedProduct(res?.data || prod);
-    } catch {
-      setSelectedProduct(prod);
+      if (reqId !== detailRequestIdRef.current) return;
+      if (!res?.data || typeof res.data !== 'object') {
+        throw new Error('Phản hồi chi tiết sản phẩm không hợp lệ.');
+      }
+      setSelectedProduct(normalizeAdminProductDetail(res.data, prod, { loadError: false }));
+      setDetailError(null);
+    } catch (err) {
+      if (reqId !== detailRequestIdRef.current || isCancellation(err)) return;
+      const msg = getSafeErrorMessage(
+        err,
+        'Không thể tải đầy đủ chi tiết sản phẩm từ máy chủ.'
+      );
+      setSelectedProduct(normalizeAdminProductDetail(null, prod, { loadError: true }));
+      setDetailError(msg);
+    } finally {
+      if (reqId === detailRequestIdRef.current) {
+        setDetailLoading(false);
+      }
     }
-    setIsDetailModalOpen(true);
+  };
+
+  const handleOpenDetail = (prod) => {
+    loadProductDetail(prod);
   };
 
   const handleOpenBlockModal = async (prod) => {
     let targetProd = prod;
-    if (!prod?.version && prod?.product_id) {
+    if ((prod?.version === undefined || prod?.version === null) && prod?.product_id) {
       try {
         const res = await adminCatalogApi.getAdminProductById(prod.product_id);
-        targetProd = { ...prod, ...(res?.data || {}) };
+        targetProd = normalizeAdminProductDetail(res?.data, prod, { loadError: false });
       } catch {
         // Giữ nguyên prod nếu không lấy được chi tiết
       }
@@ -191,30 +231,57 @@ export default function AdminProductsPage() {
     handleRefresh();
   };
 
-  const handleUnblockConfirm = async ({ productId, version, reason }) => {
+  const handleUnblockFromModal = async ({ productId, version, reason }) => {
     if (!productId || unblockingId === productId) return;
     setUnblockingId(productId);
     try {
-      let resolvedVersion = version;
-      if ((resolvedVersion === undefined || resolvedVersion === null) && productId) {
-        try {
-          const res = await adminCatalogApi.getAdminProductById(productId);
-          resolvedVersion = res?.data?.version ?? 1;
-        } catch {
-          resolvedVersion = 1;
-        }
-      }
-      await adminCatalogApi.unblockProduct(productId, { version: resolvedVersion, reason });
-      showToast('Đã gỡ khóa sản phẩm thành công (chuyển sang trạng thái Tạm ẩn).');
-      handleRefresh();
-    } catch (err) {
-      if (isCancellation(err)) return;
-      const errStatus = err?.response?.status;
-      const errCode = String(err?.response?.data?.error?.code || '').toUpperCase();
-      if (errStatus === 409 || errCode.includes('VERSION_CONFLICT')) {
-        handleRefresh();
-      }
-      toast.error(getSafeErrorMessage(err, 'Không thể gỡ khóa sản phẩm lúc này. Vui lòng thử lại.'));
+      await executeAdminUnblock({
+        productId,
+        version,
+        reason,
+        api: adminCatalogApi,
+        throwOnError: true,
+        onSuccess: () => {
+          showToast('Đã gỡ khóa sản phẩm thành công (chuyển sang trạng thái Tạm ẩn).');
+          handleRefresh();
+        },
+        onConflict: () => {
+          handleRefresh();
+          // Đồng bộ lại version mới nhất cho modal đang mở để lần retry tiếp theo không bị 409 lặp
+          if (isDetailModalOpen && selectedListProduct?.product_id === productId) {
+            loadProductDetail(selectedListProduct, { preserveExisting: true });
+          }
+        },
+        onError: (_err, safeMessage) => {
+          toast.error(safeMessage);
+        },
+      });
+    } finally {
+      setUnblockingId(null);
+    }
+  };
+
+  const handleQuickUnblock = async ({ productId, version, reason }) => {
+    if (!productId || unblockingId === productId) return;
+    setUnblockingId(productId);
+    try {
+      await executeAdminUnblock({
+        productId,
+        version,
+        reason,
+        api: adminCatalogApi,
+        throwOnError: false,
+        onSuccess: () => {
+          showToast('Đã gỡ khóa sản phẩm thành công (chuyển sang trạng thái Tạm ẩn).');
+          handleRefresh();
+        },
+        onConflict: () => {
+          handleRefresh();
+        },
+        onError: (_err, safeMessage) => {
+          toast.error(safeMessage);
+        },
+      });
     } finally {
       setUnblockingId(null);
     }
@@ -524,7 +591,9 @@ export default function AdminProductsPage() {
               <tbody className="divide-y divide-slate-100">
                 {displayedProducts.map((item) => {
                   const isBlocked = item.status === 'BLOCKED';
-                  const safeCoverUrl = sanitizeMediaUrl(item.cover_media?.url);
+                  const safeCoverUrl = sanitizeMediaUrl(
+                    item.cover_media_url || item.cover_media?.url
+                  );
                   const showCover = Boolean(safeCoverUrl) && !brokenImageIds.has(item.product_id);
                   return (
                     <tr key={item.product_id} className="hover:bg-slate-50/70 transition-colors">
@@ -558,9 +627,11 @@ export default function AdminProductsPage() {
                             </span>
                             <div className="font-bold text-slate-900 line-clamp-1">{item.title}</div>
                             <div className="text-[11px] text-slate-500">
-                              {item.price_summary?.sale_price
-                                ? `${Number(item.price_summary.sale_price).toLocaleString('vi-VN')} ₫`
-                                : '—'}
+                              {formatVndPrice(
+                                item.price_meta?.display_price ??
+                                  item.price_summary?.sale_price ??
+                                  item.price_summary?.base_price
+                              )}
                             </div>
                           </div>
                         </div>
@@ -569,13 +640,19 @@ export default function AdminProductsPage() {
                       <td className="px-4 py-3.5">
                         <div className="font-medium text-slate-800 flex items-center gap-1">
                           <Store className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                          <span className="truncate max-w-[140px]">{item.shop_name || item.shop_id}</span>
+                          <span className="truncate max-w-[140px]">
+                            {item.shop_name || 'Chưa có tên gian hàng'}
+                          </span>
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono">{item.shop_id}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          {item.shop_id || '—'}
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5 text-center font-bold text-slate-700 font-mono">
-                        {item.sku_count ?? (item.skus?.length || 0)}
+                        {item.sku_count !== null && item.sku_count !== undefined
+                          ? item.sku_count
+                          : '—'}
                       </td>
 
                       <td className="px-4 py-3.5">
@@ -667,7 +744,7 @@ export default function AdminProductsPage() {
                               type="button"
                               disabled={unblockingId === item.product_id}
                               onClick={() =>
-                                handleUnblockConfirm({
+                                handleQuickUnblock({
                                   productId: item.product_id,
                                   version: item.version,
                                 })
@@ -745,11 +822,22 @@ export default function AdminProductsPage() {
       </div>
 
       <ProductDetailModal
+        key={selectedProduct?.product_id || selectedListProduct?.product_id || 'detail-empty'}
         isOpen={isDetailModalOpen}
-        onClose={() => setIsDetailModalOpen(false)}
+        onClose={() => {
+          detailRequestIdRef.current += 1;
+          setIsDetailModalOpen(false);
+          setDetailLoading(false);
+          setDetailError(null);
+        }}
         product={selectedProduct}
+        detailLoading={detailLoading}
+        detailError={detailError}
+        onRetryDetail={
+          selectedListProduct ? () => loadProductDetail(selectedListProduct) : undefined
+        }
         onBlock={handleOpenBlockModal}
-        onUnblock={handleUnblockConfirm}
+        onUnblock={handleUnblockFromModal}
       />
 
       <BlockProductModal
