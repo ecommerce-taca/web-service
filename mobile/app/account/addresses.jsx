@@ -233,7 +233,7 @@ export default function AddressesScreen() {
 
   if (!isAuthenticated) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router, '/(tabs)/account')}
@@ -261,7 +261,7 @@ export default function AddressesScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
@@ -349,7 +349,7 @@ export default function AddressesScreen() {
                   >
                     <Edit3 size={16} color="#0068A0" />
                   </Pressable>
-                  {addresses.length > 1 && !addr.is_default ? (
+                  {addresses.length > 1 ? (
                     <Pressable
                       onPress={() => handleDelete(addr)}
                       disabled={deleteMutation.isPending}
@@ -404,7 +404,7 @@ export default function AddressesScreen() {
 
           <KeyboardAvoidingView
             className="flex-1"
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
             <ScrollView
               className="flex-1"
@@ -504,13 +504,29 @@ export default function AddressesScreen() {
                 placeholder="Tầng 12, Block A..."
               />
 
+              <Input
+                label="Mã bưu chính (tùy chọn)"
+                value={form.postal_code}
+                onChangeText={(val) => setForm((prev) => ({ ...prev, postal_code: val }))}
+                placeholder="VD: 700000"
+                keyboardType="number-pad"
+                maxLength={12}
+              />
+
               <Pressable
                 disabled={Boolean(form.id && form.was_default)}
                 onPress={() => {
                   if (form.id && form.was_default) return;
                   setForm((prev) => ({ ...prev, is_default: !prev.is_default }));
                 }}
-                className="flex-row items-center gap-2.5 py-1"
+                hitSlop={8}
+                accessibilityRole="checkbox"
+                accessibilityLabel="Đặt làm địa chỉ mặc định"
+                accessibilityState={{
+                  checked: Boolean(form.is_default),
+                  disabled: Boolean(form.id && form.was_default),
+                }}
+                className="min-h-[44px] flex-row items-center gap-2.5 py-1"
               >
                 <View
                   className={`h-5 w-5 items-center justify-center rounded border ${

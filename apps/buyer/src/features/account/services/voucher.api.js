@@ -64,8 +64,15 @@ export const normalizeVoucher = (raw = {}) => {
   let title = raw.title ? String(raw.title).trim() : '';
   if (!title) {
     if (scope === 'FREESHIP') {
-      const cap = maxDiscount ?? value;
-      title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+      if (discountType === 'PERCENT' && value > 0) {
+        title =
+          maxDiscount !== null
+            ? `Giảm ${value}% phí vận chuyển tối đa ${formatVndSimple(maxDiscount)}`
+            : `Giảm ${value}% phí vận chuyển`;
+      } else {
+        const cap = maxDiscount ?? value;
+        title = cap > 0 ? `Miễn phí vận chuyển tối đa ${formatVndSimple(cap)}` : 'Miễn phí vận chuyển';
+      }
     } else if (discountType === 'PERCENT') {
       title =
         maxDiscount !== null

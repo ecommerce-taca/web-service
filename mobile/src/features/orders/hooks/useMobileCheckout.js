@@ -100,6 +100,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   const {
     data: vouchersResult,
+    isFetching: isFetchingVouchers,
     isError: isVouchersError,
     refetch: refetchVouchers,
   } = useQuery({
@@ -271,6 +272,8 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     Boolean(previewExpiresAt) &&
     Number.isFinite(parsedPreviewExpiresAt) &&
     parsedPreviewExpiresAt <= quoteNowMs;
+
+  const hasValidPreview = isMockMode() || (Boolean(preview) && !isPreviewError);
 
   const hasValidQuote =
     isMockMode() || (Boolean(preview?.quoteToken) && !isQuoteExpired);
@@ -515,9 +518,11 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     addressesErrorObj,
     refetchAddresses,
     isVouchersError,
+    isFetchingVouchers,
     refetchVouchers,
     isPreviewing,
     isPreviewError,
+    hasValidPreview,
     previewErrorObj,
     refetchPreview,
     addresses,

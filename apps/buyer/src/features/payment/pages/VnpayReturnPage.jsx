@@ -76,7 +76,8 @@ export default function VnpayReturnPage() {
 
   useEffect(() => {
     if (!paymentId) {
-      setStatus(vnpResponseCode === '00' ? 'SUCCESS' : vnpResponseCode ? 'FAILED' : 'UNKNOWN');
+      // Không tin tham số vnp_ResponseCode=00 trên URL khi thiếu paymentId để xác minh từ máy chủ
+      setStatus(vnpResponseCode && vnpResponseCode !== '00' ? 'FAILED' : 'UNKNOWN');
       return undefined;
     }
 

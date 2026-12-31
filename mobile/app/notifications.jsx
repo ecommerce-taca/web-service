@@ -526,6 +526,11 @@ export default function NotificationsScreen() {
                       <Switch
                         value={enabled}
                         disabled={pref.locked || updatePrefMutation.isPending}
+                        accessibilityLabel={`Bật hoặc tắt thông báo ${
+                          NOTIFICATION_CATEGORY_LABELS[pref.category] || pref.category
+                        } qua ${
+                          NOTIFICATION_CHANNEL_LABELS[pref.channel] || pref.channel
+                        }`}
                         trackColor={{ false: '#CBD5E1', true: '#0068A0' }}
                         onValueChange={(nextVal) =>
                           updatePrefMutation.mutate({

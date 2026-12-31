@@ -76,7 +76,7 @@ export default function FollowingShopsScreen() {
 
   if (!isAuthenticated) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router, '/(tabs)/account')}
@@ -104,7 +104,7 @@ export default function FollowingShopsScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
           onPress={() => safeGoBack(router, '/(tabs)/account')}

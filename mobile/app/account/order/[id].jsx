@@ -92,6 +92,7 @@ function OrderDetailContent({ orderId }) {
     actionNotice,
     invoiceData,
     invoiceNotice,
+    invoiceNoticeType,
     invoiceErrorRetryable,
     shipment,
     shipmentLoading,
@@ -676,7 +677,11 @@ function OrderDetailContent({ orderId }) {
             {invoiceNotice ? (
               <Text
                 className={`text-xs leading-5 ${
-                  invoiceErrorRetryable ? 'text-rose-700' : 'text-amber-800'
+                  invoiceNoticeType === 'success'
+                    ? 'text-emerald-700'
+                    : invoiceNoticeType === 'error' || invoiceErrorRetryable
+                      ? 'text-rose-700'
+                      : 'text-amber-800'
                 }`}
               >
                 {invoiceNotice}
@@ -742,6 +747,13 @@ function OrderDetailContent({ orderId }) {
                   })
                 }
               />
+            ) : canPayOrderWithVnpay(order) ? (
+              <View className="flex-row items-start gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
+                <AlertCircle size={15} color="#D97706" />
+                <Text className="flex-1 text-xs leading-5 text-amber-800">
+                  Hệ thống đang khởi tạo mã giao dịch VNPAY cho đơn hàng này. Vui lòng kéo xuống làm mới sau giây lát.
+                </Text>
+              </View>
             ) : null}
 
             {hasValidReorderItems(order.items) ? (

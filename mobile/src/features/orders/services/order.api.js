@@ -899,7 +899,9 @@ export const orderApi = {
 
     // Lưu bản ghi cục bộ có gắn user_id để cô lập dữ liệu giữa các tài khoản trong "Đánh giá của tôi"
     const currentUser = await tokenStorage.getUser();
-    const currentUserId = String(currentUser?.user_id || currentUser?.id || '').trim();
+    const currentUserId = String(
+      currentUser?.user_id || currentUser?.id || currentUser?.sub || ''
+    ).trim();
     const stored = await appStorage.getJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, []);
     const record = {
       review_id: String(created.review_id || `rv-${Date.now()}`),

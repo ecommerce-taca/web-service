@@ -24,6 +24,13 @@ const saveStoredMockPayment = (paymentId, data) => {
   }
 };
 
+const createPaymentRequestId = () => {
+  if (typeof globalThis?.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `wpay-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 export const paymentApi = {
   /**
    * Lấy trạng thái giao dịch thanh toán: GET /payments/{paymentId}
@@ -39,6 +46,9 @@ export const paymentApi = {
     if (!isMockMode()) {
       const response = await apiClient.get(`/payments/${encodeURIComponent(paymentId)}`, {
         signal: options?.signal,
+        headers: {
+          'X-Request-ID': createPaymentRequestId(),
+        },
       });
       const data = unwrapApiResponse(response);
       return createResponseEnvelope(data);

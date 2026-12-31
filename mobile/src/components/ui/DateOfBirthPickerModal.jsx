@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, X } from 'lucide-react-native';
 import { Button } from './Button';
 
-const MIN_YEAR = 1940;
+const MIN_YEAR = Math.max(1900, new Date().getFullYear() - 120);
 const DECADE_SHORTCUTS = [
   { label: '2000s', year: 2000, min: 2000, max: 2009 },
   { label: '1990s', year: 1995, min: 1990, max: 1999 },
@@ -12,7 +12,7 @@ const DECADE_SHORTCUTS = [
   { label: '1970s', year: 1975, min: 1970, max: 1979 },
   { label: '1960s', year: 1965, min: 1960, max: 1969 },
 ];
-const ITEM_HEIGHT = 40;
+const ITEM_HEIGHT = 44;
 
 export function getDaysInMonth(year, month) {
   return new Date(year, month, 0).getDate();
@@ -239,7 +239,9 @@ export function DateOfBirthPickerModal({
                   <Pressable
                     key={item.label}
                     onPress={() => handleJumpDecade(item.year)}
+                    hitSlop={8}
                     accessibilityRole="button"
+                    accessibilityLabel={`Chọn thập niên ${item.label}`}
                     accessibilityState={{ selected: inDecade }}
                     className={`rounded-full border px-3 py-1.5 ${
                       inDecade

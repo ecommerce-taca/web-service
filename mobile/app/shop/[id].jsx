@@ -67,7 +67,7 @@ export default function ShopScreen() {
   const [activeTab, setActiveTab] = useState('products');
   const [sort, setSort] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
-  const [logoFailed, setLogoFailed] = useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = useState(null);
   const [savedVouchers, setSavedVouchers] = useState(() => new Set());
   const { isLiked, toggleWishlist } = useWishlist();
   const [notice, setNotice] = useState('');
@@ -76,6 +76,7 @@ export default function ShopScreen() {
   const {
     data: shop,
     isLoading: isLoadingShop,
+    isRefetching: isRefetchingShop,
     isError: isShopError,
     error: shopError,
     refetch: refetchShop,
@@ -94,6 +95,7 @@ export default function ShopScreen() {
 
   const {
     data: liveShopVouchers = [],
+    isRefetching: isRefetchingVouchers,
     refetch: refetchShopVouchers,
   } = useQuery({
     queryKey: ['shop', 'vouchers', resolvedShopId],
@@ -252,17 +254,22 @@ export default function ShopScreen() {
   const handleSaveVoucher = async (voucher) => {
     if (!isMockMode()) {
       const code = String(voucher.code || '').trim();
-      if (code) {
-        await Clipboard.setStringAsync(code).catch(() => {});
+      if (!code) return;
+      try {
+        await Clipboard.setStringAsync(code);
+        setSavedVouchers((prev) => {
+          const next = new Set(prev);
+          next.add(voucher.id);
+          return next;
+        });
+        setNotice(
+          `Đã sao chép mã ${code}. Dán mã này tại màn hình Thanh toán để áp dụng ưu đãi của gian hàng.`
+        );
+      } catch {
+        setNotice(
+          `Không thể tự động sao chép. Vui lòng nhập thủ công mã ${code} ở bước Thanh toán.`
+        );
       }
-      setSavedVouchers((prev) => {
-        const next = new Set(prev);
-        next.add(voucher.id);
-        return next;
-      });
-      setNotice(
-        `Đã sao chép mã ${code}. Dán mã này tại màn hình Thanh toán để áp dụng ưu đãi của gian hàng.`
-      );
       return;
     }
     requireAuth(
@@ -327,13 +334,13 @@ export default function ShopScreen() {
           <View className="mt-2 px-1">
             <View className="flex-row items-center gap-3">
               <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white">
-                {shop.logo_url && !logoFailed ? (
+                {shop.logo_url && failedLogoUrl !== shop.logo_url ? (
                   <Image
                     source={{ uri: shop.logo_url }}
                     style={{ width: '100%', height: '100%' }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
-                    onError={() => setLogoFailed(true)}
+                    onError={() => setFailedLogoUrl(shop.logo_url)}
                   />
                 ) : (
                   <Text className="text-base font-bold text-taca-buyer">
@@ -501,7 +508,7 @@ export default function ShopScreen() {
             contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
             refreshControl={
               <RefreshControl
-                refreshing={isRefetching}
+                refreshing={isRefetching || isRefetchingShop || isRefetchingVouchers}
                 onRefresh={() => {
                   refetchShop();
                   refetchProducts();
@@ -670,10 +677,26 @@ export default function ShopScreen() {
                 ) : products.length === 0 ? (
                   <EmptyState
                     icon={<Package size={26} color="#0068A0" />}
-                    title="Shop chưa có sản phẩm nào"
-                    description="Quay lại sau để khám phá các mặt hàng mới từ gian hàng này."
-                    actionLabel="Khám phá sản phẩm khác"
-                    onAction={() => router.replace('/(tabs)')}
+                    title={
+                      selectedCategoryId
+                        ? 'Không có sản phẩm thuộc danh mục này'
+                        : 'Shop chưa có sản phẩm nào'
+                    }
+                    description={
+                      selectedCategoryId
+                        ? 'Thử chọn danh mục khác hoặc xem toàn bộ sản phẩm hiện có của gian hàng.'
+                        : 'Quay lại sau để khám phá các mặt hàng mới từ gian hàng này.'
+                    }
+                    actionLabel={
+                      selectedCategoryId
+                        ? 'Xem tất cả sản phẩm của Shop'
+                        : 'Khám phá sản phẩm khác'
+                    }
+                    onAction={() =>
+                      selectedCategoryId
+                        ? setSelectedCategoryId('')
+                        : router.replace('/(tabs)')
+                    }
                   />
                 ) : (
                   <View>

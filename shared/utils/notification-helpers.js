@@ -100,6 +100,10 @@ export const resolveNotificationTarget = (item, { portal = 'buyer', basePath = '
         return encodedId ? `/messages/${encodedId}` : '/messages';
       case 'SHOP':
         return encodedId ? `/shop/${encodedId}` : '/(tabs)';
+      case 'VOUCHER':
+        return '/account/vouchers';
+      case 'MARKETING':
+        return '/(tabs)/deals';
       case 'SECURITY':
         return '/account/profile';
       default:
