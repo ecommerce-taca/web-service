@@ -431,7 +431,7 @@ export default function AdminDashboardPage() {
             subtitle="Tổng giá trị giao dịch tích lũy"
             icon={WalletCards}
             state={financeSummary}
-            linkTo={`${basePath}/finance`}
+            linkTo={canFinance ? `${basePath}/finance` : undefined}
             linkLabel="Tài chính"
             accent="emerald"
           />
@@ -509,12 +509,14 @@ export default function AdminDashboardPage() {
                 <WalletCards className="w-4 h-4 text-emerald-600" aria-hidden="true" />
                 <h3 className="text-[14px] font-bold text-slate-900">Chi tiết tài chính tích lũy</h3>
               </div>
-              <Link
-                to={`${basePath}/finance`}
-                className="text-[11px] font-bold text-[#0A68FF] hover:text-blue-700 no-underline"
-              >
-                Mở Tài chính →
-              </Link>
+              {canFinance && (
+                <Link
+                  to={`${basePath}/finance`}
+                  className="text-[11px] font-bold text-[#0A68FF] hover:text-blue-700 no-underline"
+                >
+                  Mở Tài chính →
+                </Link>
+              )}
             </div>
             {financeSummary.loading ? (
               <div className="grid grid-cols-2 gap-3">

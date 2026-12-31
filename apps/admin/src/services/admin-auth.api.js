@@ -39,8 +39,8 @@ const ADMIN_ROUTE_ROLE_MAP = [
   { match: '/shipments', roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/reviews', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/inventory', roles: ['SUPER_ADMIN', 'ADMIN'] },
-  { match: '/fees', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
-  { match: '/finance', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS'] },
+  { match: '/fees', roles: ['FINANCE_OPS'] },
+  { match: '/finance', roles: ['FINANCE_OPS'] },
   { match: '/vouchers', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
   { match: '/search-index', roles: ['SUPER_ADMIN', 'SEARCH_ADMIN'] },
   { match: '/notifications', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'FINANCE_OPS', 'SUPPORT_VIEWER'] },
@@ -70,6 +70,36 @@ export const canReadInventoryReconciliation = (user) => {
   return true;
 };
 
+const FINANCE_OPS_PATH_RE = /(?:^|\/)(?:finance|fees)(?:\/|$|\?|#)/i;
+
+const extractRoleCode = (role) => {
+  if (typeof role === 'string') return role;
+  if (role && typeof role === 'object') {
+    const code = role.role ?? role.name ?? role.code ?? role.authority;
+    return typeof code === 'string' ? code : '';
+  }
+  return '';
+};
+
+/**
+ * Chuẩn khớp FinanceOpsPolicy của payment-wallet-service (PR #169):
+ * chỉ vai trò FINANCE_OPS mới được phép truy cập các chức năng FinanceOps.
+ * SUPER_ADMIN, ADMIN, permissions hoặc xác thực MFA không thể thay thế FINANCE_OPS.
+ */
+export const hasFinanceOpsRole = (user) => {
+  if (!user || typeof user !== 'object' || !Array.isArray(user.roles)) return false;
+  return user.roles.some((role) => extractRoleCode(role) === 'FINANCE_OPS');
+};
+
+export const getAdminSessionKey = (user) => {
+  if (!user || typeof user !== 'object') return '';
+  const id = user.id ?? user.user_id ?? user.sub ?? user.email ?? '';
+  const roles = Array.isArray(user.roles)
+    ? [...user.roles].map(extractRoleCode).filter(Boolean).sort().join(',')
+    : '';
+  return `${String(id)}::${roles}`;
+};
+
 export const canAccessAdminPath = (user, pathname = '') => {
   if (!user || !Array.isArray(user.roles)) return false;
 
@@ -80,6 +110,10 @@ export const canAccessAdminPath = (user, pathname = '') => {
 
   if (normalizedPath.includes('/inventory')) {
     return canReadInventoryReconciliation(user);
+  }
+
+  if (FINANCE_OPS_PATH_RE.test(normalizedPath)) {
+    return hasFinanceOpsRole(user);
   }
 
   if (user.roles.includes('SUPER_ADMIN')) return true;

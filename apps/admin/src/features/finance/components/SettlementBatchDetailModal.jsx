@@ -3,7 +3,10 @@ import PropTypes from 'prop-types';
 import { createPortal } from 'react-dom';
 import { X, AlertTriangle, Building2 } from 'lucide-react';
 import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
-import { formatSettlementPeriod } from '../utils/adminFinanceState';
+import {
+  canRenderSettlementBatchDetailModal,
+  formatSettlementPeriod,
+} from '../utils/adminFinanceState';
 
 const ITEM_STATUS_META = {
   COMPLETED: { label: 'Đã chi trả', className: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
@@ -13,9 +16,21 @@ const ITEM_STATUS_META = {
   PARTIALLY_HELD: { label: 'Giữ một phần', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
 };
 
-export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetail, onRetry }) {
+export default function SettlementBatchDetailModal({
+  isOpen,
+  onClose,
+  batchDetail,
+  onRetry,
+  hasFinanceOpsRole = false,
+}) {
+  const canRender = canRenderSettlementBatchDetailModal({
+    isOpen,
+    batchDetail,
+    hasFinanceOpsRole,
+  });
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!canRender) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e) => {
@@ -26,9 +41,9 @@ export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetai
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [canRender, onClose]);
 
-  if (!isOpen || !batchDetail) return null;
+  if (!canRender) return null;
 
   const resolvedBatchId = batchDetail.id || batchDetail.batch_id || '—';
   const resolvedPeriod = formatSettlementPeriod(batchDetail);
@@ -220,10 +235,10 @@ export default function SettlementBatchDetailModal({ isOpen, onClose, batchDetai
             Số liệu được hạch toán tự động từ ví người bán và lịch sử giao dịch thanh toán.
           </div>
           <div className="flex items-center gap-3">
-            {isRetryable && onRetry && resolvedBatchId !== '—' && (
+            {isRetryable && onRetry && resolvedBatchId !== '—' && hasFinanceOpsRole === true && (
               <button
                 type="button"
-                onClick={() => onRetry(resolvedBatchId)}
+                onClick={() => hasFinanceOpsRole === true && onRetry(resolvedBatchId)}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-[12px] shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -265,4 +280,5 @@ SettlementBatchDetailModal.propTypes = {
     shops: PropTypes.array,
   }),
   onRetry: PropTypes.func,
+  hasFinanceOpsRole: PropTypes.bool,
 };

@@ -214,7 +214,7 @@ export default function AdminFinancePage() {
           {!isMockMode() && (
             <button
               type="button"
-              disabled={loadingSummary}
+              disabled={loadingSummary || !hasFinanceOpsRole}
               onClick={() => loadData()}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
@@ -235,7 +235,7 @@ export default function AdminFinancePage() {
           )}
           <button
             type="button"
-            disabled={isExporting}
+            disabled={isExporting || !hasFinanceOpsRole}
             onClick={handleExport}
             className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl font-bold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
@@ -252,7 +252,7 @@ export default function AdminFinancePage() {
         >
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa có quyền này nên các thao tác tải dữ liệu hoặc phê duyệt có thể bị từ chối (403).
+            Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa có quyền này nên hệ thống đã khóa các thao tác tải dữ liệu và phê duyệt.
           </span>
         </div>
       )}
@@ -273,7 +273,7 @@ export default function AdminFinancePage() {
           <button
             type="button"
             onClick={() => loadData()}
-            disabled={loadingSummary}
+            disabled={loadingSummary || !hasFinanceOpsRole}
             className="px-3 py-1 bg-white border border-current/20 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 hover:bg-slate-50"
           >
             Thử lại
@@ -358,6 +358,7 @@ export default function AdminFinancePage() {
         setBatchSearch={setBatchSearch}
         batchStatusFilter={batchStatusFilter}
         setBatchStatusFilter={setBatchStatusFilter}
+        hasFinanceOpsRole={hasFinanceOpsRole}
         onViewDetail={handleViewBatchDetail}
         onRetry={handleOpenRetryMfa}
       />
@@ -374,21 +375,24 @@ export default function AdminFinancePage() {
         setReconPage={setReconPage}
         reconMeta={reconMeta}
         loadingSummary={loadingSummary}
+        hasFinanceOpsRole={hasFinanceOpsRole}
         onOpenRefund={(payment) => {
+          if (!hasFinanceOpsRole) return;
           setSelectedPaymentForRefund(payment);
           setIsRefundModalOpen(true);
         }}
       />
 
       <SettlementBatchDetailModal
-        isOpen={isDetailModalOpen}
+        isOpen={hasFinanceOpsRole && isDetailModalOpen}
+        hasFinanceOpsRole={hasFinanceOpsRole}
         onClose={() => setIsDetailModalOpen(false)}
         batchDetail={selectedBatchDetail}
         onRetry={handleOpenRetryMfa}
       />
 
       <StepUpMfaModal
-        isOpen={isRetryMfaOpen}
+        isOpen={hasFinanceOpsRole && isRetryMfaOpen}
         onClose={() => {
           setIsRetryMfaOpen(false);
           setRetryBatchId(null);
@@ -399,7 +403,7 @@ export default function AdminFinancePage() {
       />
 
       <CreateRefundModal
-        isOpen={isRefundModalOpen}
+        isOpen={hasFinanceOpsRole && isRefundModalOpen}
         onClose={() => {
           setIsRefundModalOpen(false);
           setSelectedPaymentForRefund(null);
@@ -407,6 +411,7 @@ export default function AdminFinancePage() {
         paymentId={selectedPaymentForRefund?.payment_id}
         defaultAmount={selectedPaymentForRefund?.amount}
         onSuccess={(refundData) => {
+          if (!hasFinanceOpsRole) return;
           showNotice(
             {
               type: 'success',

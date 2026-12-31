@@ -1,5 +1,17 @@
 import { unwrapApiResponse } from '../../../../../../shared/utils/api-client';
-import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { hasFinanceOpsRole } from '../../../services/admin-auth.api';
+
+export const FINANCE_OPS_FORBIDDEN_MESSAGE =
+  'Chức năng này yêu cầu vai trò Vận hành tài chính (FINANCE_OPS). Tài khoản hiện tại chưa được cấp quyền truy cập.';
+
+export const DEFAULT_RECON_META = {
+  page: 1,
+  size: 20,
+  total: 0,
+  total_pages: 1,
+  mismatch_count: 0,
+};
 
 const extractListPayload = (resValue) => {
   const unwrapped = unwrapApiResponse(resValue);
@@ -199,3 +211,242 @@ export const evaluateAdminFinanceSettledResults = ({ sumRes, reconRes, setRes, r
     errorMessage: `Chỉ tải được một phần dữ liệu tài chính (không thể tải: ${failedSections.join(', ')}). Dữ liệu hiển thị có thể chưa đầy đủ.`,
   };
 };
+
+/**
+ * Tải dữ liệu tổng quan Tài chính, Đối soát & Quyết toán.
+ * Tuyệt đối không gọi bất kỳ Finance API nào nếu user không có vai trò FINANCE_OPS.
+ */
+export const loadAdminFinanceBundle = async ({
+  user,
+  api,
+  summaryParams,
+  reconPage = 1,
+  signal,
+  isStale = () => false,
+}) => {
+  if (!hasFinanceOpsRole(user)) {
+    return {
+      status: 'forbidden',
+      stale: false,
+      summary: null,
+      reconciliation: [],
+      reconciliationMeta: { ...DEFAULT_RECON_META },
+      settlements: [],
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+
+  const [sumRes, reconRes, setRes] = await Promise.allSettled([
+    api.getFinanceSummary(summaryParams, { signal }),
+    api.getPaymentReconciliation({ page: reconPage, size: 20 }, { signal }),
+    api.getSettlements(undefined, { signal }),
+  ]);
+
+  if (signal?.aborted || isStale()) {
+    return { status: 'stale', stale: true };
+  }
+
+  return {
+    stale: false,
+    ...evaluateAdminFinanceSettledResults({
+      sumRes,
+      reconRes,
+      setRes,
+      reconPage,
+    }),
+  };
+};
+
+/**
+ * Tải cấu hình Biểu phí & Thuế.
+ * Tuyệt đối không gọi API nếu user không có vai trò FINANCE_OPS.
+ */
+export const loadAdminFeesAndTaxesBundle = async ({
+  user,
+  api,
+  mockMode = false,
+  mockCategories = [],
+  fetchCategories,
+  signal,
+  isStale = () => false,
+}) => {
+  if (!hasFinanceOpsRole(user)) {
+    return {
+      status: 'forbidden',
+      stale: false,
+      fees: [],
+      taxes: [],
+      categories: [],
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+
+  const [feeRes, taxRes, catRes] = await Promise.allSettled([
+    api.getFees({ signal }),
+    api.getTaxes({ signal }),
+    mockMode
+      ? Promise.resolve({ data: mockCategories })
+      : fetchCategories({ signal }),
+  ]);
+
+  if (signal?.aborted || isStale()) {
+    return { status: 'stale', stale: true };
+  }
+
+  const failedMessages = [];
+  let fees = undefined;
+  let taxes = undefined;
+  let rawCategories = undefined;
+
+  if (feeRes.status === 'fulfilled' && feeRes.value?.data) {
+    fees = Array.isArray(feeRes.value.data) ? feeRes.value.data : [];
+  } else if (feeRes.status === 'rejected' && !isCancellation(feeRes.reason)) {
+    failedMessages.push(getSafeErrorMessage(feeRes.reason, 'Không thể tải danh sách biểu phí.'));
+  }
+
+  if (taxRes.status === 'fulfilled' && taxRes.value?.data) {
+    taxes = Array.isArray(taxRes.value.data) ? taxRes.value.data : [];
+  } else if (taxRes.status === 'rejected' && !isCancellation(taxRes.reason)) {
+    failedMessages.push(getSafeErrorMessage(taxRes.reason, 'Không thể tải cấu hình thuế.'));
+  }
+
+  if (catRes.status === 'fulfilled') {
+    const rawCats = catRes.value?.data?.items || catRes.value?.data || [];
+    rawCategories = Array.isArray(rawCats) ? rawCats : [];
+  }
+
+  return {
+    status: failedMessages.length > 0 ? 'error' : 'success',
+    stale: false,
+    fees,
+    taxes,
+    rawCategories,
+    errorMessage: failedMessages.join(' '),
+  };
+};
+
+/**
+ * Thực thi luồng xuất báo cáo tài chính với AbortSignal và kiểm tra quyền/session chặt chẽ.
+ */
+export const runFinanceExport = async ({
+  getCurrentUser,
+  api,
+  exportParams,
+  isMock = false,
+  signal,
+  isStale = () => false,
+  openExternal,
+  downloadBlob,
+}) => {
+  if (!hasFinanceOpsRole(getCurrentUser())) {
+    return {
+      status: 'forbidden',
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+
+  const res = await api.exportFinanceSummary(exportParams, { signal });
+  if (signal?.aborted || isStale()) {
+    return { status: 'stale' };
+  }
+
+  const payload = unwrapApiResponse(res);
+  const url = payload?.download_url || payload?.export_url;
+  if (!url) {
+    throw new Error('EXPORT_URL_MISSING');
+  }
+
+  if (isMock || /^https?:\/\//i.test(url)) {
+    if (signal?.aborted || isStale()) {
+      return { status: 'stale' };
+    }
+    if (!hasFinanceOpsRole(getCurrentUser())) {
+      return {
+        status: 'forbidden',
+        errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+      };
+    }
+    openExternal?.(url);
+    return { status: 'success', mode: 'external', url };
+  }
+
+  const downloaded = await api.downloadFinanceExport(url, { signal });
+  if (signal?.aborted || isStale()) {
+    return { status: 'stale' };
+  }
+  if (!hasFinanceOpsRole(getCurrentUser())) {
+    return {
+      status: 'forbidden',
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+
+  if (downloaded?.externalUrl) {
+    openExternal?.(downloaded.externalUrl);
+    return { status: 'success', mode: 'external', url: downloaded.externalUrl };
+  }
+  if (downloaded?.blob) {
+    downloadBlob?.(downloaded);
+    return { status: 'success', mode: 'blob', filename: downloaded.filename };
+  }
+  return { status: 'success', mode: 'empty' };
+};
+
+/**
+ * Bảo vệ callback mutation sau bước xác thực MFA:
+ * re-check FINANCE_OPS và session key trước & sau khi gọi API.
+ */
+export const runFinanceOpsMfaMutation = async ({
+  getCurrentUser,
+  initialSessionKey,
+  getSessionKey,
+  execute,
+  isStale = () => false,
+}) => {
+  const beforeUser = getCurrentUser();
+  if (!hasFinanceOpsRole(beforeUser)) {
+    return {
+      status: 'forbidden',
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+  if (
+    typeof getSessionKey === 'function' &&
+    initialSessionKey !== undefined &&
+    getSessionKey(beforeUser) !== initialSessionKey
+  ) {
+    return { status: 'stale' };
+  }
+
+  const data = await execute();
+  if (isStale()) {
+    return { status: 'stale' };
+  }
+
+  const afterUser = getCurrentUser();
+  if (!hasFinanceOpsRole(afterUser)) {
+    return {
+      status: 'forbidden',
+      errorMessage: FINANCE_OPS_FORBIDDEN_MESSAGE,
+    };
+  }
+  if (
+    typeof getSessionKey === 'function' &&
+    initialSessionKey !== undefined &&
+    getSessionKey(afterUser) !== initialSessionKey
+  ) {
+    return { status: 'stale' };
+  }
+
+  return { status: 'success', data };
+};
+
+/**
+ * Quyết định hiển thị SettlementBatchDetailModal theo nguyên tắc fail-closed:
+ * thiếu prop hoặc hasFinanceOpsRole !== true đều phải bị khóa.
+ */
+export const canRenderSettlementBatchDetailModal = ({
+  isOpen,
+  batchDetail,
+  hasFinanceOpsRole = false,
+} = {}) => Boolean(isOpen) && Boolean(batchDetail) && hasFinanceOpsRole === true;

@@ -23,6 +23,7 @@ export default function SettlementBatchesTable({
   setBatchSearch,
   batchStatusFilter,
   setBatchStatusFilter,
+  hasFinanceOpsRole = true,
   onViewDetail,
   onRetry,
 }) {
@@ -119,9 +120,9 @@ export default function SettlementBatchesTable({
                       <td className="py-3.5 px-6 font-mono font-bold text-indigo-600">
                         <button
                           type="button"
-                          disabled={!batchId}
-                          onClick={() => onViewDetail(batchId)}
-                          className="hover:underline font-bold text-indigo-700 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                          disabled={!batchId || !hasFinanceOpsRole}
+                          onClick={() => hasFinanceOpsRole && onViewDetail(batchId)}
+                          className="hover:underline font-bold text-indigo-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                           title={batchId}
                         >
                           <Eye className="w-3.5 h-3.5 text-indigo-500 shrink-0" aria-hidden="true" />
@@ -150,10 +151,10 @@ export default function SettlementBatchesTable({
                       </td>
                       <td className="py-3.5 px-6 text-center">
                         <div className="flex items-center justify-center gap-2">
-                          {isRetryable && batchId && (
+                          {isRetryable && batchId && hasFinanceOpsRole && (
                             <button
                               type="button"
-                              onClick={() => onRetry(batchId)}
+                              onClick={() => hasFinanceOpsRole && onRetry(batchId)}
                               className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                             >
                               <span>Thử lại (2FA)</span>
@@ -161,9 +162,9 @@ export default function SettlementBatchesTable({
                           )}
                           <button
                             type="button"
-                            disabled={!batchId}
-                            onClick={() => onViewDetail(batchId)}
-                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
+                            disabled={!batchId || !hasFinanceOpsRole}
+                            onClick={() => hasFinanceOpsRole && onViewDetail(batchId)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
                           >
                             Chi tiết
                           </button>

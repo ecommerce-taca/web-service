@@ -10,6 +10,7 @@ import {
   signoutAdmin,
   canAccessAdminPath,
   getDefaultAdminPath,
+  getAdminSessionKey,
 } from '../services/admin-auth.api';
 
 export default function AdminLayout() {
@@ -21,6 +22,7 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
   const hasRouteAccess = adminUser ? canAccessAdminPath(adminUser, location.pathname) : false;
+  const adminUserKey = useMemo(() => getAdminSessionKey(adminUser), [adminUser]);
 
   const headerInfo = useMemo(() => {
     const path = location.pathname;
@@ -240,7 +242,7 @@ export default function AdminLayout() {
               </button>
             </div>
           ) : (
-            <Outlet />
+            <Outlet key={adminUserKey} />
           )}
         </main>
       </div>

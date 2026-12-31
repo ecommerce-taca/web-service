@@ -1,10 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { X, ShieldCheck } from 'lucide-react';
 import { adminFinanceApi } from '../../../services/admin-finance.api';
+import {
+  getAdminUser,
+  getAdminSessionKey,
+  hasFinanceOpsRole,
+} from '../../../services/admin-auth.api';
 import StepUpMfaModal from '../../../components/common/StepUpMfaModal';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import {
+  FINANCE_OPS_FORBIDDEN_MESSAGE,
+  runFinanceOpsMfaMutation,
+} from '../utils/adminFinanceState';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,6 +33,36 @@ function CreateFeeRuleForm({ onClose, onSuccess, initialRule, categories }) {
   const [isMfaOpen, setIsMfaOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const isMountedRef = useRef(true);
+  const sessionEpochRef = useRef(0);
+  const initialSessionKeyRef = useRef(getAdminSessionKey(getAdminUser()));
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const invalidateIfSessionChanged = (force = false) => {
+      if (force || getAdminSessionKey(getAdminUser()) !== initialSessionKeyRef.current) {
+        sessionEpochRef.current += 1;
+      }
+    };
+    const handleLogin = () => invalidateIfSessionChanged(false);
+    const handleLogout = () => invalidateIfSessionChanged(true);
+    const handleStorage = (evt) => {
+      const key = evt?.key;
+      if (!key || key === 'taca_access_token' || key === 'taca_user') {
+        invalidateIfSessionChanged(false);
+      }
+    };
+    window.addEventListener('auth:login', handleLogin);
+    window.addEventListener('auth:logout', handleLogout);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      isMountedRef.current = false;
+      sessionEpochRef.current += 1;
+      window.removeEventListener('auth:login', handleLogin);
+      window.removeEventListener('auth:logout', handleLogout);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -68,6 +107,8 @@ function CreateFeeRuleForm({ onClose, onSuccess, initialRule, categories }) {
   };
 
   const handleMfaSuccess = async (verifiedStepUpToken) => {
+    const reqEpoch = sessionEpochRef.current;
+    const initialSessionKey = initialSessionKeyRef.current;
     try {
       setIsSubmitting(true);
       setError('');
@@ -75,27 +116,47 @@ function CreateFeeRuleForm({ onClose, onSuccess, initialRule, categories }) {
       const rateBps = Math.round(parseFloat(commissionPercent) * 100);
       const normalizedScope = scope === 'CATEGORY' ? 'CATEGORY' : 'PLATFORM';
 
-      await adminFinanceApi.updateFees(
-        {
-          scope: normalizedScope,
-          category_id: normalizedScope === 'CATEGORY' ? categoryId.trim() : null,
-          rate_bps: rateBps,
-          effective_from: new Date(`${effectiveFrom}T00:00:00.000Z`).toISOString(),
-          note:
-            note.trim() ||
-            (normalizedScope === 'CATEGORY'
-              ? 'Cập nhật biểu phí theo danh mục sản phẩm'
-              : 'Cập nhật biểu phí hoa hồng toàn sàn'),
-        },
-        verifiedStepUpToken
-      );
+      const outcome = await runFinanceOpsMfaMutation({
+        getCurrentUser: getAdminUser,
+        initialSessionKey,
+        getSessionKey: getAdminSessionKey,
+        isStale: () => !isMountedRef.current || reqEpoch !== sessionEpochRef.current,
+        execute: () =>
+          adminFinanceApi.updateFees(
+            {
+              scope: normalizedScope,
+              category_id: normalizedScope === 'CATEGORY' ? categoryId.trim() : null,
+              rate_bps: rateBps,
+              effective_from: new Date(`${effectiveFrom}T00:00:00.000Z`).toISOString(),
+              note:
+                note.trim() ||
+                (normalizedScope === 'CATEGORY'
+                  ? 'Cập nhật biểu phí theo danh mục sản phẩm'
+                  : 'Cập nhật biểu phí hoa hồng toàn sàn'),
+            },
+            verifiedStepUpToken
+          ),
+      });
+
+      if (outcome.status === 'stale' || !isMountedRef.current || reqEpoch !== sessionEpochRef.current) {
+        return;
+      }
+      if (outcome.status === 'forbidden') {
+        setError(outcome.errorMessage || FINANCE_OPS_FORBIDDEN_MESSAGE);
+        return;
+      }
 
       if (onSuccess) {
         onSuccess();
       }
       onClose();
     } catch (err) {
-      if (!isCancellation(err)) {
+      if (
+        !isCancellation(err) &&
+        isMountedRef.current &&
+        reqEpoch === sessionEpochRef.current &&
+        getAdminSessionKey(getAdminUser()) === initialSessionKey
+      ) {
         setError(
           getSafeErrorMessage(
             err,
@@ -104,8 +165,10 @@ function CreateFeeRuleForm({ onClose, onSuccess, initialRule, categories }) {
         );
       }
     } finally {
-      setIsSubmitting(false);
-      setIsMfaOpen(false);
+      if (isMountedRef.current && reqEpoch === sessionEpochRef.current) {
+        setIsSubmitting(false);
+        setIsMfaOpen(false);
+      }
     }
   };
 
@@ -315,7 +378,7 @@ export default function CreateFeeRuleModal({
   initialRule = null,
   categories = [],
 }) {
-  if (!isOpen) return null;
+  if (!isOpen || !hasFinanceOpsRole(getAdminUser())) return null;
   const formKey = initialRule?.id || initialRule?.version_id || 'new';
   return (
     <CreateFeeRuleForm
