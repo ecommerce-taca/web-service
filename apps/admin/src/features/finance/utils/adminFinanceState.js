@@ -450,3 +450,120 @@ export const canRenderSettlementBatchDetailModal = ({
   batchDetail,
   hasFinanceOpsRole = false,
 } = {}) => Boolean(isOpen) && Boolean(batchDetail) && hasFinanceOpsRole === true;
+
+/**
+ * Suy diễn state hiển thị cho useAdminFinance theo nguyên tắc fail-closed:
+ * nếu thiếu FINANCE_OPS hoặc dữ liệu không khớp session hiện tại thì ẩn ngay dữ liệu cũ
+ * mà không cần gọi setState đồng bộ trong useEffect.
+ */
+export const deriveAdminFinanceViewState = ({
+  currentAdmin,
+  hasFinanceOpsRole,
+  summary,
+  reconciliation,
+  reconMeta,
+  settlements,
+  selectedBatchDetail,
+  isDetailModalOpen,
+  isExporting,
+  retryBatchId,
+  isRetryMfaOpen,
+  isRefundModalOpen,
+  selectedPaymentForRefund,
+  loadingSummary,
+  loadStatus,
+  loadError,
+  dataSessionKey,
+  activeSessionKey,
+}) => {
+  const sessionMatches = Boolean(dataSessionKey && activeSessionKey && dataSessionKey === activeSessionKey);
+  if (!hasFinanceOpsRole || !sessionMatches) {
+    return {
+      summary: null,
+      reconciliation: [],
+      reconMeta: { ...DEFAULT_RECON_META },
+      settlements: [],
+      selectedBatchDetail: null,
+      isDetailModalOpen: false,
+      isExporting: false,
+      retryBatchId: null,
+      isRetryMfaOpen: false,
+      isRefundModalOpen: false,
+      selectedPaymentForRefund: null,
+      loadingSummary: false,
+      loadStatus: !hasFinanceOpsRole
+        ? (currentAdmin ? 'forbidden' : 'idle')
+        : 'idle',
+      loadError: !hasFinanceOpsRole && currentAdmin
+        ? FINANCE_OPS_FORBIDDEN_MESSAGE
+        : '',
+    };
+  }
+
+  return {
+    summary,
+    reconciliation,
+    reconMeta,
+    settlements,
+    selectedBatchDetail,
+    isDetailModalOpen,
+    isExporting,
+    retryBatchId,
+    isRetryMfaOpen,
+    isRefundModalOpen,
+    selectedPaymentForRefund,
+    loadingSummary,
+    loadStatus,
+    loadError,
+  };
+};
+
+/**
+ * Suy diễn state hiển thị cho AdminFeesTaxesPage theo nguyên tắc fail-closed:
+ * ẩn ngay biểu phí/thuế/modal cũ khi mất quyền hoặc lệch session mà không cần setState trong effect.
+ */
+export const deriveAdminFeesTaxesViewState = ({
+  currentAdmin,
+  hasFinanceOpsRole,
+  fees,
+  taxes,
+  categories,
+  fallbackCategories = [],
+  isCreateModalOpen,
+  selectedFeeTemplate,
+  isTaxModalOpen,
+  selectedTax,
+  loading,
+  loadError,
+  dataSessionKey,
+  activeSessionKey,
+}) => {
+  const sessionMatches = Boolean(dataSessionKey && activeSessionKey && dataSessionKey === activeSessionKey);
+  if (!hasFinanceOpsRole || !sessionMatches) {
+    return {
+      fees: [],
+      taxes: [],
+      categories: fallbackCategories,
+      isCreateModalOpen: false,
+      selectedFeeTemplate: null,
+      isTaxModalOpen: false,
+      selectedTax: null,
+      loading: false,
+      loadError: !hasFinanceOpsRole && currentAdmin
+        ? FINANCE_OPS_FORBIDDEN_MESSAGE
+        : '',
+    };
+  }
+
+  return {
+    fees,
+    taxes,
+    categories,
+    isCreateModalOpen,
+    selectedFeeTemplate,
+    isTaxModalOpen,
+    selectedTax,
+    loading,
+    loadError,
+  };
+};

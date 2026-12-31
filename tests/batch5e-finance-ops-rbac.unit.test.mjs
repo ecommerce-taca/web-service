@@ -19,6 +19,8 @@ const {
 
 const {
   FINANCE_OPS_FORBIDDEN_MESSAGE,
+  deriveAdminFinanceViewState,
+  deriveAdminFeesTaxesViewState,
   loadAdminFinanceBundle,
   loadAdminFeesAndTaxesBundle,
   runFinanceExport,
@@ -471,6 +473,141 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     );
   });
 
+  it('deriveAdminFinanceViewState & deriveAdminFeesTaxesViewState fail closed on missing role or session mismatch', () => {
+    const keyA = getAdminSessionKey({ id: 'u-a', roles: ['FINANCE_OPS'] });
+    const keyB = getAdminSessionKey({ id: 'u-b', roles: ['FINANCE_OPS'] });
+    const financeBase = {
+      summary: { gross_amount: 1230000 },
+      reconciliation: [{ payment_id: 'p-1', match: true }],
+      reconMeta: { page: 2, size: 20, total: 25, total_pages: 2, mismatch_count: 1 },
+      settlements: [{ id: 'batch-1', status: 'FAILED' }],
+      selectedBatchDetail: { id: 'batch-1' },
+      isDetailModalOpen: true,
+      isExporting: true,
+      retryBatchId: 'batch-1',
+      isRetryMfaOpen: true,
+      isRefundModalOpen: true,
+      selectedPaymentForRefund: { payment_id: 'p-1' },
+      loadingSummary: true,
+      loadStatus: 'success',
+      loadError: '',
+      dataSessionKey: keyA,
+    };
+
+    // 1. Same authorized session -> exposes data normally
+    const okFinance = deriveAdminFinanceViewState({
+      ...financeBase,
+      currentAdmin: { id: 'u-a', roles: ['FINANCE_OPS'] },
+      hasFinanceOpsRole: true,
+      activeSessionKey: keyA,
+    });
+    assert.equal(okFinance.summary.gross_amount, 1230000);
+    assert.equal(okFinance.reconciliation.length, 1);
+    assert.equal(okFinance.settlements.length, 1);
+    assert.equal(okFinance.isDetailModalOpen, true);
+    assert.equal(okFinance.isRetryMfaOpen, true);
+    assert.equal(okFinance.isRefundModalOpen, true);
+
+    // 2. Role revoked -> hides all data, closes all modals, returns forbidden immediately
+    const revokedFinance = deriveAdminFinanceViewState({
+      ...financeBase,
+      currentAdmin: { id: 'u-a', roles: ['SUPER_ADMIN'] },
+      hasFinanceOpsRole: false,
+      activeSessionKey: getAdminSessionKey({ id: 'u-a', roles: ['SUPER_ADMIN'] }),
+    });
+    assert.equal(revokedFinance.summary, null);
+    assert.deepEqual(revokedFinance.reconciliation, []);
+    assert.deepEqual(revokedFinance.settlements, []);
+    assert.equal(revokedFinance.selectedBatchDetail, null);
+    assert.equal(revokedFinance.isDetailModalOpen, false);
+    assert.equal(revokedFinance.isExporting, false);
+    assert.equal(revokedFinance.retryBatchId, null);
+    assert.equal(revokedFinance.isRetryMfaOpen, false);
+    assert.equal(revokedFinance.isRefundModalOpen, false);
+    assert.equal(revokedFinance.loadingSummary, false);
+    assert.equal(revokedFinance.loadStatus, 'forbidden');
+    assert.equal(revokedFinance.loadError, FINANCE_OPS_FORBIDDEN_MESSAGE);
+
+    // 3. Switched to another FINANCE_OPS account before clear -> hides old account's data
+    const switchedFinance = deriveAdminFinanceViewState({
+      ...financeBase,
+      currentAdmin: { id: 'u-b', roles: ['FINANCE_OPS'] },
+      hasFinanceOpsRole: true,
+      activeSessionKey: keyB,
+    });
+    assert.equal(switchedFinance.summary, null);
+    assert.deepEqual(switchedFinance.reconciliation, []);
+    assert.deepEqual(switchedFinance.settlements, []);
+    assert.equal(switchedFinance.isDetailModalOpen, false);
+    assert.equal(switchedFinance.loadStatus, 'idle');
+    assert.equal(switchedFinance.loadError, '');
+
+    // 4. Logged out (null admin) -> hides everything with idle status
+    const loggedOutFinance = deriveAdminFinanceViewState({
+      ...financeBase,
+      currentAdmin: null,
+      hasFinanceOpsRole: false,
+      activeSessionKey: '',
+    });
+    assert.equal(loggedOutFinance.summary, null);
+    assert.equal(loggedOutFinance.loadStatus, 'idle');
+    assert.equal(loggedOutFinance.loadError, '');
+
+    // Fees & Taxes derivation
+    const feesBase = {
+      fees: [{ id: 'f-1' }],
+      taxes: [{ id: 't-1' }],
+      categories: [{ id: 'c-1', name: 'Cat' }],
+      fallbackCategories: [],
+      isCreateModalOpen: true,
+      selectedFeeTemplate: { id: 'f-1' },
+      isTaxModalOpen: true,
+      selectedTax: { id: 't-1' },
+      loading: true,
+      loadError: '',
+      dataSessionKey: keyA,
+    };
+
+    const okFees = deriveAdminFeesTaxesViewState({
+      ...feesBase,
+      currentAdmin: { id: 'u-a', roles: ['FINANCE_OPS'] },
+      hasFinanceOpsRole: true,
+      activeSessionKey: keyA,
+    });
+    assert.equal(okFees.fees.length, 1);
+    assert.equal(okFees.taxes.length, 1);
+    assert.equal(okFees.isCreateModalOpen, true);
+    assert.equal(okFees.isTaxModalOpen, true);
+
+    const revokedFees = deriveAdminFeesTaxesViewState({
+      ...feesBase,
+      currentAdmin: { id: 'u-a', roles: ['ADMIN'] },
+      hasFinanceOpsRole: false,
+      activeSessionKey: getAdminSessionKey({ id: 'u-a', roles: ['ADMIN'] }),
+    });
+    assert.deepEqual(revokedFees.fees, []);
+    assert.deepEqual(revokedFees.taxes, []);
+    assert.deepEqual(revokedFees.categories, []);
+    assert.equal(revokedFees.isCreateModalOpen, false);
+    assert.equal(revokedFees.selectedFeeTemplate, null);
+    assert.equal(revokedFees.isTaxModalOpen, false);
+    assert.equal(revokedFees.selectedTax, null);
+    assert.equal(revokedFees.loading, false);
+    assert.equal(revokedFees.loadError, FINANCE_OPS_FORBIDDEN_MESSAGE);
+
+    const switchedFees = deriveAdminFeesTaxesViewState({
+      ...feesBase,
+      currentAdmin: { id: 'u-b', roles: ['FINANCE_OPS'] },
+      hasFinanceOpsRole: true,
+      activeSessionKey: keyB,
+    });
+    assert.deepEqual(switchedFees.fees, []);
+    assert.deepEqual(switchedFees.taxes, []);
+    assert.equal(switchedFees.isCreateModalOpen, false);
+    assert.equal(switchedFees.isTaxModalOpen, false);
+    assert.equal(switchedFees.loadError, '');
+  });
+
   it('[source-wiring] wires route guard, sidebar, dashboard, export abort, MFA modals, and Finance tables consistently', () => {
     const sidebarSrc = read('apps/admin/src/components/layout/AdminSidebar.jsx');
     assert.match(sidebarSrc, /canAccessAdminPath\(user, candidate\)/);
@@ -492,6 +629,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     assert.match(hookSrc, /loadAdminFinanceBundle\(/);
     assert.match(hookSrc, /runFinanceExport\(/);
     assert.match(hookSrc, /exportAbortRef\.current\?\.abort\(\)/);
+    assert.match(hookSrc, /deriveAdminFinanceViewState\(/);
     assert.match(hookSrc, /window\.addEventListener\('auth:logout'/);
     assert.match(hookSrc, /window\.addEventListener\('auth:login'/);
     assert.match(hookSrc, /clearFinanceState/);
@@ -499,6 +637,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     const feesSrc = read('apps/admin/src/features/finance/pages/AdminFeesTaxesPage.jsx');
     assert.doesNotMatch(feesSrc, /mockMode\s*\|\|\s*Boolean\(/);
     assert.match(feesSrc, /loadAdminFeesAndTaxesBundle\(/);
+    assert.match(feesSrc, /deriveAdminFeesTaxesViewState\(/);
     assert.match(feesSrc, /window\.addEventListener\('auth:logout'/);
     assert.match(feesSrc, /window\.addEventListener\('auth:login'/);
     assert.match(feesSrc, /isOpen=\{hasFinanceOpsRole && isCreateModalOpen\}/);

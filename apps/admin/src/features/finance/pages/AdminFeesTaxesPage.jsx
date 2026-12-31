@@ -28,6 +28,7 @@ import {
 } from '../utils/feeTaxVersioning';
 import {
   FINANCE_OPS_FORBIDDEN_MESSAGE,
+  deriveAdminFeesTaxesViewState,
   loadAdminFeesAndTaxesBundle,
 } from '../utils/adminFinanceState';
 
@@ -41,30 +42,32 @@ const MOCK_CATEGORIES = [
 
 export default function AdminFeesTaxesPage() {
   const { toast } = useToast();
-  const [fees, setFees] = useState([]);
-  const [taxes, setTaxes] = useState([]);
-  const [categories, setCategories] = useState(() => (isMockMode() ? MOCK_CATEGORIES : []));
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const mockMode = isMockMode();
+  const [currentAdmin, setCurrentAdmin] = useState(() => getAdminUser());
+  const sessionKey = useMemo(() => getAdminSessionKey(currentAdmin), [currentAdmin]);
+  const [dataSessionKey, setDataSessionKey] = useState(sessionKey);
+  const activeSessionKeyRef = useRef(sessionKey);
+  const hasFinanceOpsRole = checkFinanceOpsRole(currentAdmin);
+
+  const [feesState, setFees] = useState([]);
+  const [taxesState, setTaxes] = useState([]);
+  const [categoriesState, setCategories] = useState(() => (mockMode ? MOCK_CATEGORIES : []));
+  const [loadingState, setLoading] = useState(() => hasFinanceOpsRole);
+  const [loadErrorState, setLoadError] = useState('');
 
   const [feeSearch, setFeeSearch] = useState('');
   const [feeStatusFilter, setFeeStatusFilter] = useState('ALL');
   const [feeScopeFilter, setFeeScopeFilter] = useState('ALL');
 
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedFeeTemplate, setSelectedFeeTemplate] = useState(null);
-  const [isTaxModalOpen, setIsTaxModalOpen] = useState(false);
-  const [selectedTax, setSelectedTax] = useState(null);
+  const [isCreateModalOpenState, setIsCreateModalOpen] = useState(false);
+  const [selectedFeeTemplateState, setSelectedFeeTemplate] = useState(null);
+  const [isTaxModalOpenState, setIsTaxModalOpen] = useState(false);
+  const [selectedTaxState, setSelectedTax] = useState(null);
   const loadAbortRef = useRef(null);
   const isMountedRef = useRef(true);
   const sessionEpochRef = useRef(0);
-  const mockMode = isMockMode();
-  const [currentAdmin, setCurrentAdmin] = useState(() => getAdminUser());
-  const sessionKey = useMemo(() => getAdminSessionKey(currentAdmin), [currentAdmin]);
-  const activeSessionKeyRef = useRef(sessionKey);
-  const hasFinanceOpsRole = checkFinanceOpsRole(currentAdmin);
 
-  const clearFeesTaxesState = useCallback((nextError = '') => {
+  const clearFeesTaxesState = useCallback((nextError = '', nextDataSessionKey = '') => {
     setFees([]);
     setTaxes([]);
     setCategories(mockMode ? MOCK_CATEGORIES : []);
@@ -74,6 +77,7 @@ export default function AdminFeesTaxesPage() {
     setSelectedTax(null);
     setLoading(false);
     setLoadError(nextError);
+    setDataSessionKey(nextDataSessionKey);
   }, [mockMode]);
 
   useEffect(() => {
@@ -85,7 +89,10 @@ export default function AdminFeesTaxesPage() {
         loadAbortRef.current?.abort();
         activeSessionKeyRef.current = nextKey;
         const canAccess = checkFinanceOpsRole(nextAdmin);
-        clearFeesTaxesState(nextAdmin && !canAccess ? FINANCE_OPS_FORBIDDEN_MESSAGE : '');
+        clearFeesTaxesState(
+          nextAdmin && !canAccess ? FINANCE_OPS_FORBIDDEN_MESSAGE : '',
+          nextKey
+        );
         setCurrentAdmin(nextAdmin);
       }
     };
@@ -112,8 +119,9 @@ export default function AdminFeesTaxesPage() {
   const loadData = useCallback(async () => {
     loadAbortRef.current?.abort();
     const latestAdmin = getAdminUser();
+    const reqSessionKey = getAdminSessionKey(latestAdmin);
     if (!checkFinanceOpsRole(latestAdmin)) {
-      clearFeesTaxesState(latestAdmin ? FINANCE_OPS_FORBIDDEN_MESSAGE : '');
+      clearFeesTaxesState(latestAdmin ? FINANCE_OPS_FORBIDDEN_MESSAGE : '', reqSessionKey);
       return;
     }
 
@@ -122,6 +130,7 @@ export default function AdminFeesTaxesPage() {
     const reqEpoch = sessionEpochRef.current;
 
     try {
+      setDataSessionKey(reqSessionKey);
       setLoading(true);
       setLoadError('');
       const result = await loadAdminFeesAndTaxesBundle({
@@ -137,10 +146,11 @@ export default function AdminFeesTaxesPage() {
         return;
       }
       if (result.status === 'forbidden') {
-        clearFeesTaxesState(result.errorMessage);
+        clearFeesTaxesState(result.errorMessage, reqSessionKey);
         return;
       }
 
+      setDataSessionKey(reqSessionKey);
       if (result.fees !== undefined) {
         setFees(result.fees);
       }
@@ -176,7 +186,6 @@ export default function AdminFeesTaxesPage() {
   useEffect(() => {
     isMountedRef.current = true;
     if (!hasFinanceOpsRole) {
-      clearFeesTaxesState(currentAdmin ? FINANCE_OPS_FORBIDDEN_MESSAGE : '');
       return () => {
         isMountedRef.current = false;
         sessionEpochRef.current += 1;
@@ -192,7 +201,53 @@ export default function AdminFeesTaxesPage() {
       clearTimeout(timer);
       loadAbortRef.current?.abort();
     };
-  }, [loadData, hasFinanceOpsRole, currentAdmin, clearFeesTaxesState]);
+  }, [loadData, hasFinanceOpsRole]);
+
+  const {
+    fees,
+    taxes,
+    categories,
+    isCreateModalOpen,
+    selectedFeeTemplate,
+    isTaxModalOpen,
+    selectedTax,
+    loading,
+    loadError,
+  } = useMemo(
+    () =>
+      deriveAdminFeesTaxesViewState({
+        currentAdmin,
+        hasFinanceOpsRole,
+        fees: feesState,
+        taxes: taxesState,
+        categories: categoriesState,
+        fallbackCategories: mockMode ? MOCK_CATEGORIES : [],
+        isCreateModalOpen: isCreateModalOpenState,
+        selectedFeeTemplate: selectedFeeTemplateState,
+        isTaxModalOpen: isTaxModalOpenState,
+        selectedTax: selectedTaxState,
+        loading: loadingState,
+        loadError: loadErrorState,
+        dataSessionKey,
+        activeSessionKey: sessionKey,
+      }),
+    [
+      currentAdmin,
+      hasFinanceOpsRole,
+      feesState,
+      taxesState,
+      categoriesState,
+      mockMode,
+      isCreateModalOpenState,
+      selectedFeeTemplateState,
+      isTaxModalOpenState,
+      selectedTaxState,
+      loadingState,
+      loadErrorState,
+      dataSessionKey,
+      sessionKey,
+    ]
+  );
 
   const categoryNameById = useMemo(() => {
     const map = new Map();

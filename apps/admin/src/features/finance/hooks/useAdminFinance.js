@@ -10,6 +10,7 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 import {
   DEFAULT_RECON_META,
   FINANCE_OPS_FORBIDDEN_MESSAGE,
+  deriveAdminFinanceViewState,
   loadAdminFinanceBundle,
   runFinanceExport,
   normalizeSettlementDetail,
@@ -26,6 +27,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
 
   const [currentAdmin, setCurrentAdmin] = useState(() => getAdminUser());
   const sessionKey = useMemo(() => getAdminSessionKey(currentAdmin), [currentAdmin]);
+  const [dataSessionKey, setDataSessionKey] = useState(sessionKey);
   const activeSessionKeyRef = useRef(sessionKey);
   const hasFinanceOpsRole = checkFinanceOpsRole(currentAdmin);
 
@@ -58,7 +60,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [selectedPaymentForRefund, setSelectedPaymentForRefund] = useState(null);
 
-  const clearFinanceState = useCallback((nextStatus = 'idle', nextError = '') => {
+  const clearFinanceState = useCallback((nextStatus = 'idle', nextError = '', nextDataSessionKey = '') => {
     hasInitialLoadedRef.current = false;
     setSummary(null);
     setReconciliation([]);
@@ -75,6 +77,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
     setLoadingSummary(false);
     setLoadStatus(nextStatus);
     setLoadError(nextError);
+    setDataSessionKey(nextDataSessionKey);
   }, []);
 
   useEffect(() => {
@@ -92,7 +95,8 @@ export function useAdminFinance({ showNotice, setNotice }) {
         const canAccess = checkFinanceOpsRole(nextAdmin);
         clearFinanceState(
           nextAdmin && !canAccess ? 'forbidden' : 'idle',
-          nextAdmin && !canAccess ? FINANCE_OPS_FORBIDDEN_MESSAGE : ''
+          nextAdmin && !canAccess ? FINANCE_OPS_FORBIDDEN_MESSAGE : '',
+          nextKey
         );
         setCurrentAdmin(nextAdmin);
       }
@@ -178,9 +182,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
       const controller = new AbortController();
       loadAbortRef.current = controller;
       const reqEpoch = sessionEpochRef.current;
+      const reqSessionKey = getAdminSessionKey(latestAdmin);
       const currentReconPage = reconPageRef.current;
 
       try {
+        setDataSessionKey(reqSessionKey);
         setLoadingSummary(true);
         setLoadError('');
         const summaryParams = customParams || { from: fromDate, to: toDate };
@@ -196,10 +202,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
           return;
         }
         if (evaluated.status === 'forbidden') {
-          clearFinanceState('forbidden', evaluated.errorMessage);
+          clearFinanceState('forbidden', evaluated.errorMessage, reqSessionKey);
           return;
         }
 
+        setDataSessionKey(reqSessionKey);
         if (evaluated.summary !== undefined) {
           setSummary(evaluated.summary);
         }
@@ -241,6 +248,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
     const controller = new AbortController();
     reconAbortRef.current = controller;
     const reqEpoch = sessionEpochRef.current;
+    const reqSessionKey = activeSessionKeyRef.current;
 
     adminFinanceApi
       .getPaymentReconciliation({ page: reconPage, size: 20 }, { signal: controller.signal })
@@ -248,6 +256,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
         if (!isMountedRef.current || controller.signal.aborted || reqEpoch !== sessionEpochRef.current) return;
         const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
         const meta = res?.meta || {};
+        setDataSessionKey(reqSessionKey);
         setReconciliation(rows);
         setReconMeta({
           page: Number(meta.page ?? reconPage) || 1,
@@ -263,18 +272,62 @@ export function useAdminFinance({ showNotice, setNotice }) {
 
   useEffect(() => {
     if (!hasFinanceOpsRole) {
-      clearFinanceState('forbidden', currentAdmin ? FINANCE_OPS_FORBIDDEN_MESSAGE : '');
+      hasInitialLoadedRef.current = false;
       return undefined;
     }
     const timer = setTimeout(() => {
       loadData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadData, hasFinanceOpsRole, currentAdmin, clearFinanceState]);
+  }, [loadData, hasFinanceOpsRole]);
+
+  const viewState = useMemo(
+    () =>
+      deriveAdminFinanceViewState({
+        currentAdmin,
+        hasFinanceOpsRole,
+        summary,
+        reconciliation,
+        reconMeta,
+        settlements,
+        selectedBatchDetail,
+        isDetailModalOpen,
+        isExporting,
+        retryBatchId,
+        isRetryMfaOpen,
+        isRefundModalOpen,
+        selectedPaymentForRefund,
+        loadingSummary,
+        loadStatus,
+        loadError,
+        dataSessionKey,
+        activeSessionKey: sessionKey,
+      }),
+    [
+      currentAdmin,
+      hasFinanceOpsRole,
+      summary,
+      reconciliation,
+      reconMeta,
+      settlements,
+      selectedBatchDetail,
+      isDetailModalOpen,
+      isExporting,
+      retryBatchId,
+      isRetryMfaOpen,
+      isRefundModalOpen,
+      selectedPaymentForRefund,
+      loadingSummary,
+      loadStatus,
+      loadError,
+      dataSessionKey,
+      sessionKey,
+    ]
+  );
 
   const filteredSettlements = useMemo(() => {
     const q = batchSearch.trim().toLowerCase();
-    return settlements.filter((b) => {
+    return viewState.settlements.filter((b) => {
       if (batchStatusFilter !== 'ALL' && b.status !== batchStatusFilter) return false;
       if (q) {
         const hay = `${b.id || b.batch_id || ''} ${b.period || ''}`.toLowerCase();
@@ -282,11 +335,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
       }
       return true;
     });
-  }, [settlements, batchSearch, batchStatusFilter]);
+  }, [viewState.settlements, batchSearch, batchStatusFilter]);
 
   const filteredReconciliation = useMemo(() => {
     const q = reconSearch.trim().toLowerCase();
-    return reconciliation.filter((r) => {
+    return viewState.reconciliation.filter((r) => {
       if (reconMatchFilter === 'MATCHED' && !r.match) return false;
       if (reconMatchFilter === 'MISMATCH' && r.match) return false;
       if (q) {
@@ -295,11 +348,11 @@ export function useAdminFinance({ showNotice, setNotice }) {
       }
       return true;
     });
-  }, [reconciliation, reconSearch, reconMatchFilter]);
+  }, [viewState.reconciliation, reconSearch, reconMatchFilter]);
 
   const reconMatchedCount = useMemo(
-    () => reconciliation.filter((r) => r.match).length,
-    [reconciliation]
+    () => viewState.reconciliation.filter((r) => r.match).length,
+    [viewState.reconciliation]
   );
 
   const handleFromDateChange = (val) => {
@@ -521,28 +574,28 @@ export function useAdminFinance({ showNotice, setNotice }) {
   };
 
   return {
-    summary,
-    reconciliation,
+    summary: viewState.summary,
+    reconciliation: viewState.reconciliation,
     reconPage,
     setReconPage,
-    reconMeta,
-    settlements,
+    reconMeta: viewState.reconMeta,
+    settlements: viewState.settlements,
     hasFinanceOpsRole,
-    selectedBatchDetail,
-    isDetailModalOpen,
+    selectedBatchDetail: viewState.selectedBatchDetail,
+    isDetailModalOpen: viewState.isDetailModalOpen,
     setIsDetailModalOpen,
-    isExporting,
+    isExporting: viewState.isExporting,
     exportFormat,
     setExportFormat,
-    loadError,
-    loadStatus,
-    retryBatchId,
+    loadError: viewState.loadError,
+    loadStatus: viewState.loadStatus,
+    retryBatchId: viewState.retryBatchId,
     setRetryBatchId,
-    isRetryMfaOpen,
+    isRetryMfaOpen: viewState.isRetryMfaOpen,
     setIsRetryMfaOpen,
-    isRefundModalOpen,
+    isRefundModalOpen: viewState.isRefundModalOpen,
     setIsRefundModalOpen,
-    selectedPaymentForRefund,
+    selectedPaymentForRefund: viewState.selectedPaymentForRefund,
     setSelectedPaymentForRefund,
     batchSearch,
     setBatchSearch,
@@ -555,7 +608,7 @@ export function useAdminFinance({ showNotice, setNotice }) {
     today,
     fromDate,
     toDate,
-    loadingSummary,
+    loadingSummary: viewState.loadingSummary,
     isPresetActive,
     loadData,
     filteredSettlements,
