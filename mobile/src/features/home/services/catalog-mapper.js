@@ -261,7 +261,14 @@ export const parseStockDisplay = (rawStock, fallbackStock = null) => {
   return { stock: null, stockStatus: 'UNKNOWN' };
 };
 
-export const isStockUnavailable = ({ stock, stockStatus } = {}) => {
+export const isStockUnavailable = ({ stock, stockStatus, status: skuStatus } = {}) => {
+  const normalizedSkuStatus = String(skuStatus || '').trim().toUpperCase();
+  if (
+    normalizedSkuStatus &&
+    normalizedSkuStatus !== 'ACTIVE'
+  ) {
+    return true;
+  }
   const status = String(stockStatus || '').trim().toUpperCase();
   if (
     status === 'OUT_OF_STOCK' ||
@@ -364,6 +371,7 @@ export const normalizeRemoteProductDetail = (raw) => {
         return {
           id: String(sku.sku_id || sku.id || `sku-${idx}`),
           sku_code: sku.seller_sku || sku.sku_code || '',
+          status: String(sku.status || 'ACTIVE').trim().toUpperCase(),
           attributes: normalizedAttrs,
           price: skuPrices.price || price,
           original_price: skuPrices.originalPrice || originalPrice,

@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../src/components/ui';
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
@@ -49,7 +50,7 @@ export default function WishlistScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/account')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -77,7 +78,7 @@ export default function WishlistScreen() {
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/(tabs)/account')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"

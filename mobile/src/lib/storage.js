@@ -146,6 +146,7 @@ export const tokenStorage = {
   },
   clearAccountCaches: async () => {
     await Promise.all([
+      AsyncStorage.removeItem(STORAGE_KEYS.GUEST_CART).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.SUBMITTED_REVIEWS).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.CART_ID).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.CART_ITEM_META).catch(() => {}),

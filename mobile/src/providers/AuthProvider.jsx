@@ -29,9 +29,11 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [lastAccount, setLastAccount] = useState(null);
   const [isHydrating, setIsHydrating] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [authGate, setAuthGate] = useState({ visible: false, context: null });
   const pendingActionRef = useRef(null);
   const pendingActionTimerRef = useRef(null);
+  const loggingOutRef = useRef(false);
   const userRef = useRef(null);
 
   useEffect(() => {
@@ -160,17 +162,32 @@ export function AuthProvider({ children }) {
     [persistSession]
   );
 
-  const logout = useCallback(async () => {
-    authApi.clearPendingVerification();
+  const clearPendingAuthAction = useCallback(() => {
     pendingActionRef.current = null;
+    if (pendingActionTimerRef.current) {
+      clearTimeout(pendingActionTimerRef.current);
+      pendingActionTimerRef.current = null;
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    setIsLoggingOut(true);
+    authApi.clearPendingVerification();
+    clearPendingAuthAction();
     userRef.current = null;
     setMobileMessageCurrentUserId(null);
     try {
       await performAuthLogout({ authApi, tokenStorage, queryClient });
+    } catch {
+      // Phiên cục bộ đã được dọn trong finally của performAuthLogout
     } finally {
       setUser(null);
+      loggingOutRef.current = false;
+      setIsLoggingOut(false);
     }
-  }, []);
+  }, [clearPendingAuthAction]);
 
   const clearLastAccount = useCallback(async () => {
     setLastAccount(null);
@@ -217,12 +234,14 @@ export function AuthProvider({ children }) {
       lastAccount,
       isAuthenticated: Boolean(user),
       isHydrating,
+      isLoggingOut,
       setSession: persistSession,
       login,
       loginWithGoogle,
       register,
       logout,
       clearLastAccount,
+      clearPendingAuthAction,
       updateUser,
       requireAuth,
     }),
@@ -230,12 +249,14 @@ export function AuthProvider({ children }) {
       user,
       lastAccount,
       isHydrating,
+      isLoggingOut,
       persistSession,
       login,
       loginWithGoogle,
       register,
       logout,
       clearLastAccount,
+      clearPendingAuthAction,
       updateUser,
       requireAuth,
     ]

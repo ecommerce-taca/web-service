@@ -19,7 +19,11 @@ const getIosClientId = () =>
 export const isGoogleSignInConfigured = () => {
   if (isMockMode()) return true;
   if (Platform.OS === 'web') return false;
-  return Boolean(getWebClientId());
+  if (!getWebClientId()) return false;
+  if (Platform.OS === 'ios') {
+    return Boolean(getIosClientId());
+  }
+  return true;
 };
 
 export const requestGoogleIdToken = async () => {

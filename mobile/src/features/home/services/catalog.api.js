@@ -16,6 +16,7 @@ import {
 } from '../../../../../shared/utils/adapters/product.adapter';
 import {
   buildSearchQueryParams,
+  isStockUnavailable,
   normalizeCatalogCard,
   normalizePublicShop,
   normalizeRemoteProductDetail,
@@ -127,7 +128,10 @@ export const catalogApi = {
             100
         );
         const stockSt = String(p.stockStatus || '').toUpperCase();
-        const isOut = stockSt === 'OUT_OF_STOCK' || Number(p.stock) === 0;
+        const isOut = isStockUnavailable({
+          stock: p.stock,
+          stockStatus: stockSt,
+        });
         const statusText = isOut
           ? 'Tạm hết hàng'
           : stockSt === 'LOW_STOCK'
@@ -600,6 +604,7 @@ export const catalogApi = {
 
     const response = await apiClient.get(`/shops/${shopId}`);
     const payload = unwrapApiResponse(response) || {};
+    const resolvedShopUuid = String(payload.id || shopId);
     const needsFollowerCount =
       payload.follower_count === undefined && payload.followers_count === undefined;
     const needsFollowCheck = payload.is_following === undefined;
@@ -607,7 +612,7 @@ export const catalogApi = {
     const [fallbackFollowers, isFollowing] = await Promise.all([
       needsFollowerCount
         ? apiClient
-            .get(`/shops/${shopId}/followers/count`)
+            .get(`/shops/${resolvedShopUuid}/followers/count`)
             .then((countRes) => {
               const countPayload = unwrapApiResponse(countRes);
               return Number(countPayload?.follower_count ?? countPayload?.followers_count ?? 0);

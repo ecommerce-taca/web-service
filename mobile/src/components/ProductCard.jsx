@@ -7,6 +7,7 @@ import {
   formatSoldCount,
   getProductTagBg,
 } from '../lib/format';
+import { isStockUnavailable } from '../features/home/services/catalog-mapper';
 
 export function ProductCard({
   product,
@@ -14,12 +15,15 @@ export function ProductCard({
   onPress,
   onToggleWishlist,
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageUri, setFailedImageUri] = useState(null);
+  const imageFailed = Boolean(product.image) && failedImageUri === product.image;
   const hasOriginalPrice =
     Number(product.originalPrice) > Number(product.price);
   const stockStatus = String(product.stockStatus || '').toUpperCase();
-  const isOutOfStock =
-    stockStatus === 'OUT_OF_STOCK' || Number(product.stock) === 0;
+  const isOutOfStock = isStockUnavailable({
+    stock: product.stock,
+    stockStatus,
+  });
   const isLowStock = !isOutOfStock && stockStatus === 'LOW_STOCK';
 
   return (
@@ -37,7 +41,7 @@ export function ProductCard({
               style={{ width: '100%', height: '100%' }}
               contentFit="cover"
               cachePolicy="memory-disk"
-              onError={() => setImageFailed(true)}
+              onError={() => setFailedImageUri(product.image || null)}
             />
           ) : (
             <View className="flex-1 items-center justify-center">

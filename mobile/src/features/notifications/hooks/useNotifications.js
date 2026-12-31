@@ -23,7 +23,7 @@ export function useUnreadNotificationCount() {
   });
 
   return {
-    unreadCount: Number(query.data || 0),
+    unreadCount: isAuthenticated ? Number(query.data || 0) : 0,
     refetchUnread: query.refetch,
   };
 }

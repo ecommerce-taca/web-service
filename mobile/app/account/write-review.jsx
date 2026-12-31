@@ -16,6 +16,7 @@ import { Button, EmptyState, ErrorState } from '../../src/components/ui';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { REVIEW_COMMENT_MAX_LENGTH } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,13 +67,20 @@ export default function WriteReviewScreen() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['account', 'pending-review-orders'] });
       queryClient.invalidateQueries({ queryKey: ['product', 'reviews', productId] });
+      queryClient.invalidateQueries({ queryKey: ['product', 'detail', String(productId)] });
       setSubmitted(true);
     },
     onError: (err) => {
-      const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-      if (err?.response?.status === 409 || errCode === 'REVIEW_ALREADY_EXISTS') {
+      const errCode = String(
+        err?.response?.data?.error?.code || err?.response?.data?.code || ''
+      )
+        .trim()
+        .toUpperCase();
+      if (errCode === 'REVIEW_ALREADY_EXISTS') {
         queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+        queryClient.invalidateQueries({ queryKey: ['account', 'pending-review-orders'] });
         setAlreadyReviewed(true);
         setSubmitted(true);
         return;
@@ -128,7 +136,7 @@ export default function WriteReviewScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/orders')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -201,7 +209,7 @@ export default function WriteReviewScreen() {
                 <Button
                   title="Quay lại đơn hàng"
                   variant="outline"
-                  onPress={() => router.back()}
+                  onPress={() => safeGoBack(router, '/(tabs)/orders')}
                 />
               </View>
             </View>

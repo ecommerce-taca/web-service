@@ -193,6 +193,16 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     requiresAuth: true,
     retryable: false,
   }),
+  AUTH_TOKEN_INVALID: createEntry('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  AUTH_TOKEN_EXPIRED: createEntry('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
   AUTH_OTP_RATE_LIMITED: createEntry('Bạn đã yêu cầu gửi mã OTP quá nhanh. Vui lòng chờ giây lát rồi thử lại.', {
     category: 'rate_limit',
     retryable: true,
@@ -230,6 +240,14 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
   }),
   ADDRESS_LIMIT_REACHED: createEntry('Bạn đã đạt giới hạn tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ.', {
     category: 'business',
+    retryable: false,
+  }),
+  FAVORITE_LIMIT_REACHED: createEntry('Bạn đã đạt giới hạn tối đa số sản phẩm yêu thích. Vui lòng bỏ bớt sản phẩm cũ.', {
+    category: 'conflict',
+    retryable: false,
+  }),
+  SHOP_FOLLOW_LIMIT_REACHED: createEntry('Bạn đã đạt giới hạn tối đa số gian hàng đang theo dõi. Vui lòng bỏ theo dõi bớt gian hàng cũ.', {
+    category: 'conflict',
     retryable: false,
   }),
   ADDRESS_NOT_FOUND: createEntry('Không tìm thấy địa chỉ nhận hàng yêu cầu.', {

@@ -99,13 +99,13 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   });
 
   const {
-    data: availableVouchers = [],
+    data: vouchersResult,
     isError: isVouchersError,
     refetch: refetchVouchers,
   } = useQuery({
     queryKey: ['checkout', 'vouchers', userScopeKey, cartId || '', selectedItemIds.join(',')],
     queryFn: ({ signal }) =>
-      orderApi.getAvailableVouchers(
+      orderApi.getAvailableVouchersWithMeta(
         {
           cartId,
           itemIds: selectedItemIds,
@@ -115,6 +115,12 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       ),
     enabled: checkoutItems.length > 0 && (isMockMode() || Boolean(cartId)),
   });
+
+  const availableVouchers = useMemo(
+    () => (Array.isArray(vouchersResult?.items) ? vouchersResult.items : []),
+    [vouchersResult]
+  );
+  const degradedFreeshipFallback = Boolean(vouchersResult?.degradedFreeshipFallback);
 
   const selectedAddress = useMemo(() => {
     if (selectedAddressIdOverride) {
@@ -516,6 +522,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     refetchPreview,
     addresses,
     availableVouchers,
+    degradedFreeshipFallback,
     preview,
     router,
     checkoutItems,

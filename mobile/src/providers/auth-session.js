@@ -101,10 +101,23 @@ export async function performAuthLogout({
   authApi,
   tokenStorage,
   queryClient,
+  signOutTimeoutMs = 4000,
 }) {
+  let timeoutId = null;
   try {
-    await authApi.signOut();
+    const signOutPromise = Promise.resolve().then(() => authApi.signOut());
+    if (signOutTimeoutMs > 0) {
+      await Promise.race([
+        signOutPromise,
+        new Promise((resolve) => {
+          timeoutId = setTimeout(resolve, signOutTimeoutMs);
+        }),
+      ]);
+    } else {
+      await signOutPromise;
+    }
   } finally {
+    if (timeoutId) clearTimeout(timeoutId);
     await tokenStorage.clearSession();
     queryClient?.clear?.();
   }

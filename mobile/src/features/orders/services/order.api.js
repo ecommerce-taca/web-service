@@ -48,7 +48,10 @@ export const orderApi = {
    * Chỉ gửi `item_ids` khi có `cart_id`, tuyệt đối không gửi `product_id` ở Live mode.
    * Fallback gọi song song scope=PLATFORM và scope=SHOP nếu BE trả 503 CHECKOUT_DEPENDENCY_UNAVAILABLE.
    */
-  getAvailableVouchers: async (
+  /**
+   * Lấy danh sách voucher khả dụng kèm cờ degradedFreeshipFallback (plain object an toàn với React Query structuralSharing).
+   */
+  getAvailableVouchersWithMeta: async (
     { cartId, itemIds, scope, shopId, status } = {},
     { signal } = {}
   ) => {
@@ -63,7 +66,7 @@ export const orderApi = {
         const targetShop = String(shopId).trim();
         list = list.filter((v) => !v.shopId || String(v.shopId) === targetShop);
       }
-      return list;
+      return { items: list, degradedFreeshipFallback: false };
     }
 
     const cleanCartId = cartId ? String(cartId).trim() : '';
@@ -86,7 +89,10 @@ export const orderApi = {
 
     try {
       const response = await apiClient.get('/vouchers', reqConfig);
-      return extractVoucherArray(response);
+      return {
+        items: extractVoucherArray(response),
+        degradedFreeshipFallback: false,
+      };
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
         throw err;
@@ -116,13 +122,23 @@ export const orderApi = {
           }
         });
         if (anyFulfilled) {
-          const fallbackList = Array.from(mergedMap.values());
-          fallbackList.degradedFreeshipFallback = true;
-          return fallbackList;
+          return {
+            items: Array.from(mergedMap.values()),
+            degradedFreeshipFallback: true,
+          };
         }
       }
       throw err;
     }
+  },
+
+  getAvailableVouchers: async (params = {}, options = {}) => {
+    const result = await orderApi.getAvailableVouchersWithMeta(params, options);
+    const list = Array.isArray(result?.items) ? [...result.items] : [];
+    if (result?.degradedFreeshipFallback) {
+      list.degradedFreeshipFallback = true;
+    }
+    return list;
   },
 
   getVoucherRedemptions: async ({ page = 1, size = 20 } = {}) => {

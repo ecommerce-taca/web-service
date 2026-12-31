@@ -12,10 +12,11 @@ export function useUnreadChatCount() {
   const query = useQuery({
     queryKey: [...CHAT_UNREAD_COUNT_KEY, userScopeKey],
     queryFn: async ({ signal }) => {
-      const res = await mobileMessageApi.listConversations(
-        { page: 1, size: 50 },
-        { signal }
-      );
+      const res = await mobileMessageApi.listConversations({
+        page: 1,
+        size: 50,
+        signal,
+      });
       const list = Array.isArray(res?.data) ? res.data : [];
       return list.reduce((sum, conv) => sum + Math.max(0, Number(conv?.unread_count || 0)), 0);
     },

@@ -43,6 +43,7 @@ import {
   VN_PHONE_ERROR_MESSAGE,
 } from '../../../shared/utils/phone';
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
+import { safeGoBack } from '../../src/lib/navigation';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -173,9 +174,16 @@ export default function AddressesScreen() {
   };
 
   const handleDelete = (addr) => {
+    const confirmMsg = `Bạn chắc chắn muốn xóa địa chỉ của ${addr.recipient}?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(confirmMsg)) {
+        deleteMutation.mutate(addr.id);
+      }
+      return;
+    }
     Alert.alert(
       'Xóa địa chỉ nhận hàng',
-      `Bạn chắc chắn muốn xóa địa chỉ của ${addr.recipient}?`,
+      confirmMsg,
       [
         { text: 'Hủy', style: 'cancel' },
         {
@@ -228,7 +236,7 @@ export default function AddressesScreen() {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/(tabs)/account')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -257,7 +265,7 @@ export default function AddressesScreen() {
       {/* Header */}
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/(tabs)/account')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"

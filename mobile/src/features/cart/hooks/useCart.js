@@ -15,6 +15,15 @@ import {
 
 export const CART_QUERY_KEY = ['cart'];
 
+// Chia sẻ thông báo đồng bộ giỏ tạm giữa các instance useCart() (VD: (tabs)/_layout và cart.jsx)
+let sharedSyncNotice = { scope: '', message: '', canRetry: false };
+const syncNoticeListeners = new Set();
+
+const publishSyncNotice = (next) => {
+  sharedSyncNotice = next;
+  syncNoticeListeners.forEach((listener) => listener(next));
+};
+
 export function useCart() {
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuth();
@@ -23,13 +32,30 @@ export function useCart() {
     () => [...CART_QUERY_KEY, isAuthenticated ? userScopeKey : 'guest'],
     [isAuthenticated, userScopeKey]
   );
-  const [syncNotice, setSyncNotice] = useState('');
+  const [noticeState, setNoticeState] = useState(() => sharedSyncNotice);
   const [isSyncingGuestCart, setIsSyncingGuestCart] = useState(false);
+
+  useEffect(() => {
+    const listener = (next) => setNoticeState(next);
+    syncNoticeListeners.add(listener);
+    return () => {
+      syncNoticeListeners.delete(listener);
+    };
+  }, []);
+
+  const clearSyncNotice = useCallback(() => {
+    publishSyncNotice({ scope: '', message: '', canRetry: false });
+  }, []);
 
   const runGuestSync = useCallback(async () => {
     if (!isAuthenticated || userScopeKey === 'anon') return null;
     const pendingItems = await readGuestCart(appStorage);
-    if (!pendingItems.length) return null;
+    if (!pendingItems.length) {
+      if (sharedSyncNotice.scope === userScopeKey && sharedSyncNotice.canRetry) {
+        publishSyncNotice({ scope: '', message: '', canRetry: false });
+      }
+      return null;
+    }
     setIsSyncingGuestCart(true);
     try {
       const outcome = await syncGuestCartToServer({
@@ -42,13 +68,16 @@ export function useCart() {
       }
       if (outcome.failedItems.length > 0) {
         const retryableCount = outcome.failedItems.filter((f) => !f.permanent).length;
-        setSyncNotice(
-          retryableCount > 0
-            ? `Có ${retryableCount} sản phẩm trong giỏ hàng tạm chưa thể đồng bộ do lỗi mạng. Bạn có thể bấm thử lại.`
-            : `Một số sản phẩm trong giỏ hàng tạm đã hết hàng hoặc ngừng kinh doanh nên không thể thêm vào giỏ.`
-        );
+        publishSyncNotice({
+          scope: userScopeKey,
+          canRetry: retryableCount > 0,
+          message:
+            retryableCount > 0
+              ? `Có ${retryableCount} sản phẩm trong giỏ hàng tạm chưa thể đồng bộ do lỗi mạng. Bạn có thể bấm thử lại.`
+              : `Một số sản phẩm trong giỏ hàng tạm đã hết hàng hoặc ngừng kinh doanh nên không thể thêm vào giỏ.`,
+        });
       } else {
-        setSyncNotice('');
+        publishSyncNotice({ scope: '', message: '', canRetry: false });
       }
       return outcome;
     } finally {
@@ -175,8 +204,19 @@ export function useCart() {
     isError: cartQuery.isError,
     error: cartQuery.error,
     refetch: cartQuery.refetch,
-    syncNotice: isAuthenticated && userScopeKey !== 'anon' ? syncNotice : '',
-    clearSyncNotice: () => setSyncNotice(''),
+    syncNotice:
+      isAuthenticated &&
+      userScopeKey !== 'anon' &&
+      noticeState.scope === userScopeKey
+        ? noticeState.message
+        : '',
+    syncNoticeCanRetry:
+      isAuthenticated &&
+      userScopeKey !== 'anon' &&
+      noticeState.scope === userScopeKey
+        ? Boolean(noticeState.canRetry)
+        : false,
+    clearSyncNotice,
     isSyncingGuestCart,
     retryGuestSync: runGuestSync,
     addItem: addItemMutation.mutateAsync,

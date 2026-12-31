@@ -90,17 +90,19 @@ export default function ShopScreen() {
     queryFn: () => catalogApi.getCategories(),
   });
 
+  const resolvedShopId = String(shop?.id || '').trim();
+
   const {
     data: liveShopVouchers = [],
     refetch: refetchShopVouchers,
   } = useQuery({
-    queryKey: ['shop', 'vouchers', shopId],
+    queryKey: ['shop', 'vouchers', resolvedShopId],
     queryFn: ({ signal }) =>
       orderApi.getAvailableVouchers(
-        { scope: 'SHOP', shopId: String(shopId), status: 'AVAILABLE' },
+        { scope: 'SHOP', shopId: resolvedShopId, status: 'AVAILABLE' },
         { signal }
       ),
-    enabled: Boolean(shopId) && !isMockMode(),
+    enabled: Boolean(resolvedShopId) && !isMockMode(),
   });
 
   const shopVouchers = useMemo(() => {
@@ -123,10 +125,10 @@ export default function ShopScreen() {
     isFetchingNextPage: isLoadingMoreProducts,
     refetch: refetchProducts,
   } = useInfiniteQuery({
-    queryKey: ['shop', 'products', shopId, sort, selectedCategoryId],
+    queryKey: ['shop', 'products', resolvedShopId, sort, selectedCategoryId],
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
-      catalogApi.getShopProductsPage(shopId, {
+      catalogApi.getShopProductsPage(resolvedShopId, {
         sort,
         categoryId: selectedCategoryId,
         page: pageParam,
@@ -139,7 +141,7 @@ export default function ShopScreen() {
       if (lastLen < SHOP_PRODUCTS_PAGE_SIZE || loaded >= total) return undefined;
       return allPages.length + 1;
     },
-    enabled: Boolean(shopId),
+    enabled: Boolean(resolvedShopId),
   });
 
   const products = useMemo(() => {

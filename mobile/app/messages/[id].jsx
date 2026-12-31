@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -57,8 +58,11 @@ import {
   setMobileMessageCurrentUserId,
   uploadMobileAttachment,
 } from '../../src/features/messages/services/message.api';
+import { CHAT_UNREAD_COUNT_KEY } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { getSafeErrorMessage, isCancellation, isMockMode } from '../../src/lib/api';
+import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
+import { getUserScopeKey } from '../../src/providers/auth-session';
 
 const TYPING_THROTTLE_MS = 2500;
 const TYPING_AUTO_STOP_MS = 3500;
@@ -80,20 +84,24 @@ const resolveMobileContextRoute = (context) => {
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
+  const { user } = useAuth();
+  const userScopeKey = getUserScopeKey(user);
   const conversationId = Array.isArray(params.id) ? params.id[0] : params.id;
   const headerTitleParam = Array.isArray(params.title) ? params.title[0] : params.title;
 
   return (
     <ChatRoomContent
-      key={conversationId || 'none'}
+      key={`${userScopeKey}:${conversationId || 'none'}`}
       conversationId={conversationId}
       headerTitleParam={headerTitleParam}
+      userScopeKey={userScopeKey}
     />
   );
 }
 
-function ChatRoomContent({ conversationId, headerTitleParam }) {
+function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const currentUserId = user?.id || user?.user_id || null;
 
@@ -209,6 +217,12 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
         if (maxSeq > 0) {
           mobileMessageApi
             .markRead(conversationId, { last_read_sequence: maxSeq, delivered_sequence: maxSeq })
+            .then(() => {
+              queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
+              queryClient.invalidateQueries({
+                queryKey: ['messages', 'conversations', userScopeKey],
+              });
+            })
             .catch(() => {});
           wsRef.current?.sendRead(conversationId, maxSeq);
         }
@@ -226,7 +240,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
         }
       }
     },
-    [conversationId]
+    [conversationId, queryClient, userScopeKey]
   );
 
   useEffect(() => {
@@ -266,6 +280,10 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
           if (String(data.sender_user_id) !== String(currentUserId)) {
             client.sendDelivered(conversationId, data.sequence);
             client.sendRead(conversationId, data.sequence);
+            queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
+            queryClient.invalidateQueries({
+              queryKey: ['messages', 'conversations', userScopeKey],
+            });
           }
         }
       } else if (event === 'message.edited' || event === 'message.deleted') {
@@ -286,6 +304,20 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
         setMessages((prev) => mergeMessagesBySequence(prev, data.messages));
         if (Number.isInteger(data.next_after_sequence)) {
           client.updateLastSequence(conversationId, data.next_after_sequence);
+        }
+        const maxIncomingSeq = data.messages.reduce((acc, m) => {
+          if (String(m?.sender_user_id || '') !== String(currentUserId)) {
+            return Math.max(acc, Number(m?.sequence || 0));
+          }
+          return acc;
+        }, 0);
+        if (maxIncomingSeq > 0) {
+          client.sendDelivered(conversationId, maxIncomingSeq);
+          client.sendRead(conversationId, maxIncomingSeq);
+          queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
+          queryClient.invalidateQueries({
+            queryKey: ['messages', 'conversations', userScopeKey],
+          });
         }
       } else if (event === 'message.read' || event === 'message.delivered') {
         // Bỏ qua self-echo từ BE để không đánh dấu sai "Đã xem" cho tin của chính mình
@@ -321,6 +353,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         client.reconnectNow();
+        loadRoom({ silent: true });
       } else {
         client.disconnect({ preserveRooms: true });
       }
@@ -337,7 +370,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       client.disconnect();
       wsRef.current = null;
     };
-  }, [conversationId, currentUserId, stopSelfTyping]);
+  }, [conversationId, currentUserId, stopSelfTyping, loadRoom, queryClient, userScopeKey]);
 
   const handleLoadOlder = async () => {
     if (!conversationId || loadingOlder || !hasMoreOlder || messages.length === 0) return;
@@ -522,36 +555,45 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   const handleDeleteMessage = (msg) => {
     const msgId = msg?.message_id;
     if (!msgId || deletingMessageIds[msgId]) return;
+    const executeDelete = async () => {
+      setDeletingMessageIds((prev) => ({ ...prev, [msgId]: true }));
+      try {
+        const deleted = await mobileMessageApi.deleteMessage(msgId, {
+          version: msg.version,
+        });
+        if (deleted) {
+          setMessages((prev) =>
+            prev.map((m) => (m.message_id === deleted.message_id ? { ...m, ...deleted } : m))
+          );
+        }
+      } catch (err) {
+        if (err?.response?.status === 409) {
+          loadRoom({ silent: true });
+        }
+        setActionError(getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.'));
+      } finally {
+        setDeletingMessageIds((prev) => {
+          if (!prev[msgId]) return prev;
+          const next = { ...prev };
+          delete next[msgId];
+          return next;
+        });
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm('Bạn có chắc muốn thu hồi tin nhắn này?')) {
+        executeDelete();
+      }
+      return;
+    }
+
     Alert.alert('Thu hồi tin nhắn', 'Bạn có chắc muốn thu hồi tin nhắn này?', [
       { text: 'Hủy', style: 'cancel' },
       {
         text: 'Thu hồi',
         style: 'destructive',
-        onPress: async () => {
-          setDeletingMessageIds((prev) => ({ ...prev, [msgId]: true }));
-          try {
-            const deleted = await mobileMessageApi.deleteMessage(msgId, {
-              version: msg.version,
-            });
-            if (deleted) {
-              setMessages((prev) =>
-                prev.map((m) => (m.message_id === deleted.message_id ? { ...m, ...deleted } : m))
-              );
-            }
-          } catch (err) {
-            if (err?.response?.status === 409) {
-              loadRoom({ silent: true });
-            }
-            setActionError(getSafeErrorMessage(err, 'Không thể thu hồi tin nhắn này.'));
-          } finally {
-            setDeletingMessageIds((prev) => {
-              if (!prev[msgId]) return prev;
-              const next = { ...prev };
-              delete next[msgId];
-              return next;
-            });
-          }
-        },
+        onPress: executeDelete,
       },
     ]);
   };
@@ -568,7 +610,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
       <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => safeGoBack(router, '/messages')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -593,7 +635,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router, '/messages')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
