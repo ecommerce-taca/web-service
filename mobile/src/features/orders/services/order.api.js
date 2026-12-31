@@ -48,26 +48,44 @@ export const orderApi = {
    * Chỉ gửi `item_ids` khi có `cart_id`, tuyệt đối không gửi `product_id` ở Live mode.
    * Fallback gọi song song scope=PLATFORM và scope=SHOP nếu BE trả 503 CHECKOUT_DEPENDENCY_UNAVAILABLE.
    */
-  getAvailableVouchers: async ({ cartId, itemIds, scope } = {}) => {
+  getAvailableVouchers: async (
+    { cartId, itemIds, scope, shopId, status } = {},
+    { signal } = {}
+  ) => {
     if (isMockMode()) {
       await mockDelay(140);
-      return DEFAULT_MOCK_VOUCHERS.map(normalizeVoucher);
+      let list = DEFAULT_MOCK_VOUCHERS.map(normalizeVoucher);
+      if (scope) {
+        const targetScope = String(scope).toUpperCase();
+        list = list.filter((v) => v.scope === targetScope);
+      }
+      if (shopId) {
+        const targetShop = String(shopId).trim();
+        list = list.filter((v) => !v.shopId || String(v.shopId) === targetShop);
+      }
+      return list;
     }
 
     const cleanCartId = cartId ? String(cartId).trim() : '';
+    const cleanShopId = shopId ? String(shopId).trim() : '';
+    const cleanStatus = status ? String(status).trim().toUpperCase() : '';
     const cleanItemIds = Array.isArray(itemIds)
       ? itemIds.map((id) => String(id || '').trim()).filter(Boolean)
       : [];
     const params = {
       page: 1,
       size: 50,
+      ...(cleanStatus ? { status: cleanStatus } : {}),
       ...(scope ? { scope: String(scope).toUpperCase() } : {}),
+      ...(cleanShopId ? { shop_id: cleanShopId } : {}),
       ...(cleanCartId ? { cart_id: cleanCartId } : {}),
       ...(cleanCartId && cleanItemIds.length > 0 ? { item_ids: cleanItemIds.join(',') } : {}),
     };
 
+    const reqConfig = { params, ...(signal ? { signal } : {}) };
+
     try {
-      const response = await apiClient.get('/vouchers', { params });
+      const response = await apiClient.get('/vouchers', reqConfig);
       return extractVoucherArray(response);
     } catch (err) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
@@ -75,8 +93,14 @@ export const orderApi = {
       }
       if (!scope && isDependencyUnavailable503(err)) {
         const [platformRes, shopRes] = await Promise.allSettled([
-          apiClient.get('/vouchers', { params: { ...params, scope: 'PLATFORM' } }),
-          apiClient.get('/vouchers', { params: { ...params, scope: 'SHOP' } }),
+          apiClient.get('/vouchers', {
+            params: { ...params, scope: 'PLATFORM' },
+            ...(signal ? { signal } : {}),
+          }),
+          apiClient.get('/vouchers', {
+            params: { ...params, scope: 'SHOP' },
+            ...(signal ? { signal } : {}),
+          }),
         ]);
         const mergedMap = new Map();
         let anyFulfilled = false;
@@ -178,8 +202,11 @@ export const orderApi = {
       return {
         subtotal: calc.subtotal,
         shippingFee: calc.shippingFee,
+        shopDiscount: calc.shopDiscount,
+        platformDiscount: calc.platformDiscount,
         freeshipDiscount: calc.freeshipDiscount,
         voucherDiscount: calc.voucherDiscount,
+        discount: calc.totalSavings,
         tax: 0,
         totalSavings: calc.totalSavings,
         grandTotal: calc.grandTotal,
@@ -194,24 +221,38 @@ export const orderApi = {
     const summary = data.summary || data;
     const subtotal = Number(summary.subtotal ?? 0);
     const shippingFee = Number(summary.shipping_fee ?? 0);
-    const freeshipDiscount = Number(summary.freeship_discount ?? 0);
-    const voucherDiscount = Number(
+    const shopDiscount = Number(summary.shop_discount ?? summary.shopDiscount ?? 0);
+    const platformDiscount = Number(summary.platform_discount ?? summary.platformDiscount ?? 0);
+    const freeshipDiscount = Number(summary.freeship_discount ?? summary.freeshipDiscount ?? 0);
+    const hasSplitDiscounts =
+      shopDiscount > 0 || platformDiscount > 0 || freeshipDiscount > 0;
+    const totalDiscount = Number(
       summary.discount ??
-        Number(summary.shop_discount ?? 0) + Number(summary.platform_discount ?? 0)
+        summary.discount_amount ??
+        shopDiscount + platformDiscount + freeshipDiscount
     );
+    const voucherDiscount = hasSplitDiscounts
+      ? Math.max(0, shopDiscount + platformDiscount)
+      : Math.max(0, totalDiscount - freeshipDiscount);
+    const totalSavings = hasSplitDiscounts
+      ? Math.max(totalDiscount, shopDiscount + platformDiscount + freeshipDiscount)
+      : totalDiscount;
     const tax = Number(summary.tax ?? 0);
     const grandTotal = Number(
       summary.grand_total ??
-        Math.max(0, subtotal + shippingFee - freeshipDiscount - voucherDiscount)
+        Math.max(0, subtotal + shippingFee - totalSavings)
     );
 
     return {
       subtotal,
       shippingFee,
+      shopDiscount,
+      platformDiscount,
       freeshipDiscount,
       voucherDiscount,
+      discount: totalDiscount,
       tax,
-      totalSavings: freeshipDiscount + voucherDiscount,
+      totalSavings,
       grandTotal,
       quoteToken:
         typeof data.quote_token === 'string' && data.quote_token.trim()

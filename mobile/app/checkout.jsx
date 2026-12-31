@@ -101,7 +101,6 @@ function CheckoutScreenContent({ userScopeKey }) {
     voucherModalVisible,
     setVoucherModalVisible,
     setSelectedVoucherIds,
-    setDraftVoucherIds,
     voucherCodeInput,
     setVoucherCodeInput,
     voucherCodeError,
@@ -121,6 +120,7 @@ function CheckoutScreenContent({ userScopeKey }) {
     draftVoucherEval,
     displayTotals,
     checkoutMutation,
+    handleOpenVoucherModal,
     handleToggleDraftVoucher,
     handlePlaceOrder,
   } = useMobileCheckout({ userScopeKey });
@@ -419,10 +419,7 @@ function CheckoutScreenContent({ userScopeKey }) {
 
           {/* Taca Voucher (CHK-01) */}
           <Pressable
-            onPress={() => {
-              setDraftVoucherIds(voucherEval.appliedVoucherIds);
-              setVoucherModalVisible(true);
-            }}
+            onPress={handleOpenVoucherModal}
             className="flex-row items-center justify-between rounded-card border border-taca-border bg-white p-4"
           >
             <View className="flex-1 flex-row items-center gap-2.5 pr-2">
@@ -432,12 +429,57 @@ function CheckoutScreenContent({ userScopeKey }) {
                   Taca Voucher & Freeship
                 </Text>
                 <Text className="mt-0.5 text-xs text-taca-text-muted">
-                  {voucherEval.totalSavings > 0
-                    ? `Đang áp dụng ${voucherEval.appliedVoucherIds.length} mã · Tiết kiệm ${formatCurrencyVnd(voucherEval.totalSavings)}`
+                  {voucherEval.appliedVoucherIds.length > 0
+                    ? voucherEval.totalSavings > 0
+                      ? `Đang áp dụng ${voucherEval.appliedVoucherIds.length} mã · Ước tính giảm ${formatCurrencyVnd(voucherEval.totalSavings)}`
+                      : `Đang áp dụng ${voucherEval.appliedVoucherIds.length} mã ưu đãi`
                     : availableVouchers.length > 0
                       ? 'Cộng dồn tối đa 1 mã Sàn + 1 Freeship + 1 mã Shop'
                       : 'Hiện chưa có mã khả dụng'}
                 </Text>
+                {voucherEval.appliedVoucherIds.length > 0 ? (
+                  <View className="mt-1.5 flex-row flex-wrap gap-1.5">
+                    {[
+                      ...(voucherEval.activeShopVouchers || []).map((v) => ({
+                        key: `shop-${v.id}`,
+                        label: v.code,
+                        bg: 'bg-rose-50 border-rose-200',
+                        text: 'text-rose-700',
+                      })),
+                      ...(voucherEval.activePlatform
+                        ? [
+                            {
+                              key: `plat-${voucherEval.activePlatform.id}`,
+                              label: voucherEval.activePlatform.code,
+                              bg: 'bg-indigo-50 border-indigo-200',
+                              text: 'text-indigo-700',
+                            },
+                          ]
+                        : []),
+                      ...(voucherEval.activeFreeship
+                        ? [
+                            {
+                              key: `ship-${voucherEval.activeFreeship.id}`,
+                              label: voucherEval.activeFreeship.code,
+                              bg: 'bg-emerald-50 border-emerald-200',
+                              text: 'text-emerald-700',
+                            },
+                          ]
+                        : []),
+                    ]
+                      .filter((chip) => chip.label)
+                      .map((chip) => (
+                        <View
+                          key={chip.key}
+                          className={`rounded border px-2 py-0.5 ${chip.bg}`}
+                        >
+                          <Text className={`text-[10px] font-bold ${chip.text}`}>
+                            {chip.label}
+                          </Text>
+                        </View>
+                      ))}
+                  </View>
+                ) : null}
               </View>
             </View>
             <ChevronRight size={17} color="#94A3B8" />
@@ -536,22 +578,45 @@ function CheckoutScreenContent({ userScopeKey }) {
                 {formatCurrencyVnd(displayTotals.shippingFee)}
               </Text>
             </View>
-            {displayTotals.freeshipDiscount > 0 ? (
+            {displayTotals.shopDiscount > 0 ||
+            displayTotals.platformDiscount > 0 ||
+            displayTotals.freeshipDiscount > 0 ? (
+              <>
+                {displayTotals.shopDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="text-xs text-emerald-700">
+                      Giảm giá cửa hàng
+                    </Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      -{formatCurrencyVnd(displayTotals.shopDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
+                {displayTotals.platformDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="text-xs text-emerald-700">
+                      Voucher Taca toàn sàn
+                    </Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      -{formatCurrencyVnd(displayTotals.platformDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
+                {displayTotals.freeshipDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="text-xs text-emerald-700">
+                      Hỗ trợ phí vận chuyển
+                    </Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      -{formatCurrencyVnd(displayTotals.freeshipDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </>
+            ) : displayTotals.voucherDiscount > 0 ? (
               <View className="flex-row justify-between">
-                <Text className="text-xs text-taca-text-muted">
-                  Giảm phí vận chuyển
-                </Text>
-                <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatCurrencyVnd(displayTotals.freeshipDiscount)}
-                </Text>
-              </View>
-            ) : null}
-            {displayTotals.voucherDiscount > 0 ? (
-              <View className="flex-row justify-between">
-                <Text className="text-xs text-taca-text-muted">
-                  {!isMockMode() && displayTotals.freeshipDiscount <= 0
-                    ? 'Giảm giá'
-                    : 'Giảm giá Voucher'}
+                <Text className="text-xs text-emerald-700">
+                  Giảm giá voucher
                 </Text>
                 <Text className="text-xs font-semibold text-emerald-600">
                   -{formatCurrencyVnd(displayTotals.voucherDiscount)}
@@ -838,10 +903,15 @@ function CheckoutScreenContent({ userScopeKey }) {
             </ScrollView>
 
             <View className="border-t border-taca-border px-4 pt-3">
+              {draftVoucherEval.totalSavings <= 0 ? (
+                <Text className="mb-2 text-center text-[11px] text-taca-text-muted">
+                  Mức giảm chính thức sẽ được máy chủ tạm tính ở bước Thanh toán
+                </Text>
+              ) : null}
               <Button
                 title={
                   draftVoucherEval.totalSavings > 0
-                    ? `Xác nhận (Tiết kiệm ${formatCurrencyVnd(draftVoucherEval.totalSavings)})`
+                    ? `Xác nhận (Tiết kiệm ước tính ${formatCurrencyVnd(draftVoucherEval.totalSavings)})`
                     : 'Xác nhận'
                 }
                 onPress={() => {
