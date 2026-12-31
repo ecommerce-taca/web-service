@@ -64,7 +64,6 @@ import {
   formatCurrencyVnd,
   formatDateTimeVi,
   formatDateVi,
-  formatPriceVnd,
 } from '../../../src/lib/format';
 
 export default function OrderDetailScreen() {
@@ -551,7 +550,7 @@ function OrderDetailContent({ orderId }) {
                     ) : null}
                     <View className="mt-1.5 flex-row items-center justify-between">
                       <Text className="text-xs font-bold text-taca-sale">
-                        {formatPriceVnd(item.unitPrice)}
+                        {formatCurrencyVnd(item.unitPrice)}
                       </Text>
                       <Text className="text-xs text-taca-text-muted">
                         ×{item.quantity}

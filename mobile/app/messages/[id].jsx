@@ -10,6 +10,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -113,6 +114,7 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
   const [otherTyping, setOtherTyping] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+  const [lightboxImageUrl, setLightboxImageUrl] = useState('');
 
   const flatListRef = useRef(null);
   const lastScrolledBottomIdRef = useRef(null);
@@ -748,15 +750,11 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
                                   <Pressable
                                     key={att.attachment_id}
                                     accessibilityRole="button"
-                                    accessibilityLabel="Mở hình ảnh đính kèm"
+                                    accessibilityLabel="Xem ảnh đính kèm toàn màn hình"
                                     onPress={() => {
-                                      if (att.url && /^https?:\/\//i.test(String(att.url))) {
-                                        Linking.openURL(att.url).catch(() => {
-                                          Alert.alert(
-                                            'Không thể mở hình ảnh',
-                                            'Thiết bị không mở được liên kết hình ảnh này.'
-                                          );
-                                        });
+                                      const rawUrl = String(att.url || '').trim();
+                                      if (rawUrl && (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('data:image/'))) {
+                                        setLightboxImageUrl(rawUrl);
                                       }
                                     }}
                                   >
@@ -1050,6 +1048,59 @@ function ChatRoomContent({ conversationId, headerTitleParam }) {
           )}
         </KeyboardAvoidingView>
       )}
+
+      <Modal
+        visible={Boolean(lightboxImageUrl)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLightboxImageUrl('')}
+      >
+        <View className="flex-1 items-center justify-center bg-black/90 px-4 py-8">
+          <SafeAreaView className="w-full flex-row items-center justify-end gap-2" edges={['top']}>
+            {/^https?:\/\//i.test(lightboxImageUrl) ? (
+              <Pressable
+                onPress={() => {
+                  Linking.openURL(lightboxImageUrl).catch(() => {
+                    Alert.alert(
+                      'Không thể mở hình ảnh',
+                      'Thiết bị không mở được liên kết hình ảnh này.'
+                    );
+                  });
+                }}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Mở ảnh bằng trình duyệt"
+                className="h-11 w-11 items-center justify-center rounded-full bg-white/15"
+              >
+                <ExternalLink size={20} color="#FFFFFF" />
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setLightboxImageUrl('')}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng ảnh xem trước"
+              className="h-11 w-11 items-center justify-center rounded-full bg-white/20"
+            >
+              <X size={22} color="#FFFFFF" />
+            </Pressable>
+          </SafeAreaView>
+          <Pressable
+            onPress={() => setLightboxImageUrl('')}
+            className="flex-1 w-full items-center justify-center"
+            accessibilityRole="button"
+            accessibilityLabel="Chạm để đóng ảnh xem trước"
+          >
+            {lightboxImageUrl ? (
+              <Image
+                source={{ uri: lightboxImageUrl }}
+                contentFit="contain"
+                style={{ width: '100%', height: '85%' }}
+              />
+            ) : null}
+          </Pressable>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -656,7 +656,10 @@ export const catalogApi = {
     );
   },
 
-  getShopProductsPage: async (shopId, { sort = '', page = 1, size = 20 } = {}) => {
+  getShopProductsPage: async (
+    shopId,
+    { sort = '', categoryId = '', page = 1, size = 20 } = {}
+  ) => {
     const safePage = Math.max(1, Number(page) || 1);
     const safeSize = Math.max(1, Math.min(100, Number(size) || 20));
     if (isMockMode()) {
@@ -664,6 +667,9 @@ export const catalogApi = {
       let list = MOCK_PRODUCTS.filter((p) => p.shop_id === shopId);
       if (list.length === 0) {
         list = MOCK_PRODUCTS.slice(0, 4);
+      }
+      if (categoryId) {
+        list = list.filter((p) => String(p.category_id || p.categoryId || '') === String(categoryId));
       }
       if (sort === 'newest') {
         list = [...list].reverse();
@@ -682,7 +688,12 @@ export const catalogApi = {
     }
 
     const response = await apiClient.get(`/shops/${shopId}/products`, {
-      params: sanitizeCatalogQueryParams({ page: safePage, size: safeSize, sort }),
+      params: sanitizeCatalogQueryParams({
+        page: safePage,
+        size: safeSize,
+        sort,
+        ...(categoryId ? { category_id: categoryId } : {}),
+      }),
     });
     const payload = unwrapApiResponse(response);
     const items = Array.isArray(payload)

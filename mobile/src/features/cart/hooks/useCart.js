@@ -1,8 +1,17 @@
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../providers/AuthProvider';
+import { appStorage } from '../../../lib/storage';
 import { cartApi } from '../services/cart.api';
 import { groupCartItemsByShop } from '../services/cart-mapper';
+import {
+  addGuestCartItem,
+  mapGuestCartItems,
+  readGuestCart,
+  removeGuestCartItem,
+  syncGuestCartToServer,
+  updateGuestCartItemQuantity,
+} from '../services/guest-cart-sync';
 
 export const CART_QUERY_KEY = ['cart'];
 
@@ -10,12 +19,74 @@ export function useCart() {
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuth();
   const userScopeKey = user?.id || user?.user_id || user?.email || 'anon';
-  const scopedCartQueryKey = useMemo(() => [...CART_QUERY_KEY, userScopeKey], [userScopeKey]);
+  const scopedCartQueryKey = useMemo(
+    () => [...CART_QUERY_KEY, isAuthenticated ? userScopeKey : 'guest'],
+    [isAuthenticated, userScopeKey]
+  );
+  const [syncNotice, setSyncNotice] = useState('');
+  const [isSyncingGuestCart, setIsSyncingGuestCart] = useState(false);
+
+  const runGuestSync = useCallback(async () => {
+    if (!isAuthenticated || userScopeKey === 'anon') return null;
+    const pendingItems = await readGuestCart(appStorage);
+    if (!pendingItems.length) return null;
+    setIsSyncingGuestCart(true);
+    try {
+      const outcome = await syncGuestCartToServer({
+        storage: appStorage,
+        ownerKey: userScopeKey,
+        addItemApi: cartApi.addItem,
+      });
+      if (outcome.syncedCount > 0) {
+        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      }
+      if (outcome.failedItems.length > 0) {
+        const retryableCount = outcome.failedItems.filter((f) => !f.permanent).length;
+        setSyncNotice(
+          retryableCount > 0
+            ? `Có ${retryableCount} sản phẩm trong giỏ hàng tạm chưa thể đồng bộ do lỗi mạng. Bạn có thể bấm thử lại.`
+            : `Một số sản phẩm trong giỏ hàng tạm đã hết hàng hoặc ngừng kinh doanh nên không thể thêm vào giỏ.`
+        );
+      } else {
+        setSyncNotice('');
+      }
+      return outcome;
+    } finally {
+      setIsSyncingGuestCart(false);
+    }
+  }, [isAuthenticated, userScopeKey, queryClient]);
+
+  useEffect(() => {
+    if (!isAuthenticated || userScopeKey === 'anon') {
+      return undefined;
+    }
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) return runGuestSync();
+        return null;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, userScopeKey, runGuestSync]);
 
   const cartQuery = useQuery({
     queryKey: scopedCartQueryKey,
-    queryFn: ({ signal }) => cartApi.getCart({ signal }),
-    enabled: isAuthenticated,
+    queryFn: async ({ signal }) => {
+      if (!isAuthenticated) {
+        const rawGuest = await readGuestCart(appStorage);
+        const mapped = mapGuestCartItems(rawGuest);
+        return {
+          cartId: null,
+          items: mapped,
+          itemCount: mapped.length,
+          isGuestCart: true,
+        };
+      }
+      return cartApi.getCart({ signal });
+    },
     staleTime: 30 * 1000,
   });
 
@@ -34,6 +105,9 @@ export function useCart() {
   const addItemMutation = useMutation({
     mutationFn: (payload) => {
       const { _idempotencyKey, ...body } = payload || {};
+      if (!isAuthenticated) {
+        return addGuestCartItem(appStorage, body);
+      }
       return cartApi.addItem(body, { idempotencyKey: _idempotencyKey });
     },
     onSuccess: () => {
@@ -47,7 +121,12 @@ export function useCart() {
   });
 
   const updateQuantityMutation = useMutation({
-    mutationFn: ({ itemId, quantity }) => cartApi.updateItemQuantity(itemId, quantity),
+    mutationFn: ({ itemId, quantity }) => {
+      if (!isAuthenticated) {
+        return updateGuestCartItemQuantity(appStorage, itemId, quantity);
+      }
+      return cartApi.updateItemQuantity(itemId, quantity);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
@@ -64,7 +143,12 @@ export function useCart() {
   });
 
   const removeItemMutation = useMutation({
-    mutationFn: (itemId) => cartApi.removeItem(itemId),
+    mutationFn: (itemId) => {
+      if (!isAuthenticated) {
+        return removeGuestCartItem(appStorage, itemId);
+      }
+      return cartApi.removeItem(itemId);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
     },
@@ -82,6 +166,7 @@ export function useCart() {
 
   return {
     cartId: cartQuery.data?.cartId || null,
+    isGuestCart: !isAuthenticated,
     items,
     groups,
     totalBadgeCount,
@@ -90,6 +175,10 @@ export function useCart() {
     isError: cartQuery.isError,
     error: cartQuery.error,
     refetch: cartQuery.refetch,
+    syncNotice: isAuthenticated && userScopeKey !== 'anon' ? syncNotice : '',
+    clearSyncNotice: () => setSyncNotice(''),
+    isSyncingGuestCart,
+    retryGuestSync: runGuestSync,
     addItem: addItemMutation.mutateAsync,
     updateQuantity: updateQuantityMutation.mutateAsync,
     removeItem: removeItemMutation.mutateAsync,

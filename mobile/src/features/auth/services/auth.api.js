@@ -167,10 +167,35 @@ export const authApi = {
    */
   signInWithGoogle: async (idToken) => {
     clearPendingVerification();
+    if (isMockMode()) {
+      await mockDelay(400);
+      return {
+        user: { ...MOCK_BUYER_USER, google_linked: true },
+        accessToken: `mock-google-access-${Date.now()}`,
+        refreshToken: `mock-google-refresh-${Date.now()}`,
+        raw: { user: MOCK_BUYER_USER },
+      };
+    }
     const response = await apiClient.post('/auth/google', {
-      id_token: idToken,
+      id_token: String(idToken || '').trim(),
     });
     return extractSessionFromResponse(response);
+  },
+
+  /**
+   * Liên kết tài khoản Google vào tài khoản hiện tại: POST /auth/identities/google/link
+   */
+  linkGoogleIdentity: async (idToken) => {
+    if (isMockMode()) {
+      await mockDelay(350);
+      const saved = (await tokenStorage.getUser()) || MOCK_BUYER_USER;
+      await tokenStorage.setUser({ ...saved, google_linked: true });
+      return { linked: true };
+    }
+    const response = await apiClient.post('/auth/identities/google/link', {
+      id_token: String(idToken || '').trim(),
+    });
+    return unwrapApiResponse(response);
   },
 
   /**

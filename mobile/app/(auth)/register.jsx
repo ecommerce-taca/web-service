@@ -19,7 +19,11 @@ import {
   User,
 } from 'lucide-react-native';
 import { isValidVietnamesePhone, VN_PHONE_ERROR_MESSAGE } from '../../../shared/utils/phone';
-import { BrandLogo, Button, Input } from '../../src/components/ui';
+import { BrandLogo, Button, GoogleLogo, Input } from '../../src/components/ui';
+import {
+  isGoogleSignInConfigured,
+  requestGoogleIdToken,
+} from '../../src/features/auth/services/google-auth';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -45,7 +49,9 @@ const getPasswordStrength = (pwd) => {
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const showGoogleSignIn = isGoogleSignInConfigured();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -120,6 +126,23 @@ export default function RegisterScreen() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    setFormError('');
+    try {
+      setGoogleSubmitting(true);
+      const { cancelled, idToken } = await requestGoogleIdToken();
+      if (cancelled || !idToken) return;
+      await loginWithGoogle(idToken);
+      router.replace('/(tabs)');
+    } catch (err) {
+      setFormError(
+        getSafeErrorMessage(err, 'Không thể đăng ký nhanh bằng Google lúc này. Vui lòng thử lại.')
+      );
+    } finally {
+      setGoogleSubmitting(false);
     }
   };
 
@@ -279,12 +302,24 @@ export default function RegisterScreen() {
             <Text className="mt-1 text-xs text-taca-sale">{fieldErrors.terms}</Text>
           ) : null}
 
-          <View className="mt-6">
+          <View className="mt-6 gap-3">
             <Button
               title="Đăng ký tài khoản"
               onPress={handleSubmit}
               loading={submitting}
+              disabled={googleSubmitting}
             />
+
+            {showGoogleSignIn ? (
+              <Button
+                title="Đăng ký nhanh với Google"
+                variant="outline"
+                loading={googleSubmitting}
+                disabled={submitting}
+                icon={<GoogleLogo size={18} />}
+                onPress={handleGoogleSignUp}
+              />
+            ) : null}
           </View>
 
           <View className="mt-5 flex-row items-center justify-center gap-1.5">

@@ -30,9 +30,11 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
+import { orderApi } from '../../src/features/orders/services/order.api';
 import { isWithinReviewEditWindow } from '../../src/features/account/services/account-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatDateVi } from '../../src/lib/format';
+import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
@@ -42,6 +44,7 @@ export default function MyReviewsScreen() {
   const { user } = useAuth();
   const userScopeKey = getUserScopeKey(user);
 
+  const [activeTab, setActiveTab] = useState('submitted'); // 'submitted' | 'pending'
   const [editingReview, setEditingReview] = useState(null);
   const [editRating, setEditRating] = useState(5);
   const [editComment, setEditComment] = useState('');
@@ -59,6 +62,23 @@ export default function MyReviewsScreen() {
     queryFn: () => accountListsApi.getMyReviews(),
     enabled: Boolean(user),
   });
+
+  const {
+    data: deliveredOrdersRes,
+    isLoading: isLoadingDelivered,
+    isRefetching: isRefetchingDelivered,
+    isError: isDeliveredError,
+    error: deliveredError,
+    refetch: refetchDelivered,
+  } = useQuery({
+    queryKey: ['account', 'pending-review-orders', userScopeKey],
+    queryFn: () => orderApi.getOrders({ status: 'DELIVERED', page: 1, size: 20 }),
+    enabled: Boolean(user) && activeTab === 'pending',
+  });
+
+  const deliveredOrders = Array.isArray(deliveredOrdersRes?.items)
+    ? deliveredOrdersRes.items
+    : [];
 
   const updateMutation = useMutation({
     mutationFn: ({ reviewId, version, rating, comment }) =>
@@ -142,10 +162,10 @@ export default function MyReviewsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack(router)}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -159,6 +179,36 @@ export default function MyReviewsScreen() {
         <View className="w-11" />
       </View>
 
+      {user ? (
+        <View className="flex-row border-b border-taca-border bg-white px-3">
+          {[
+            { id: 'submitted', label: `Đã đánh giá (${reviews.length})` },
+            { id: 'pending', label: 'Chờ đánh giá' },
+          ].map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => setActiveTab(tab.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                className={`flex-1 items-center border-b-2 py-3 ${
+                  active ? 'border-taca-buyer' : 'border-transparent'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-bold ${
+                    active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       {!user ? (
         <EmptyState
           icon={<Star size={26} color="#D97706" />}
@@ -167,6 +217,57 @@ export default function MyReviewsScreen() {
           actionLabel="Đăng nhập ngay"
           onAction={() => router.push('/(auth)/login')}
         />
+      ) : activeTab === 'pending' ? (
+        isLoadingDelivered ? (
+          <LoadingState message="Đang tải các đơn hàng đã giao..." />
+        ) : isDeliveredError ? (
+          <ErrorState
+            title="Không thể tải đơn chờ đánh giá"
+            message={getSafeErrorMessage(deliveredError, 'Vui lòng thử lại sau.')}
+            onRetry={refetchDelivered}
+          />
+        ) : deliveredOrders.length === 0 ? (
+          <EmptyState
+            icon={<Star size={26} color="#D97706" />}
+            title="Chưa có đơn hàng chờ đánh giá"
+            description="Các đơn hàng đã giao thành công sẽ xuất hiện tại đây để bạn đánh giá sản phẩm."
+            actionLabel="Xem đơn hàng của tôi"
+            onAction={() => router.push('/(tabs)/orders')}
+          />
+        ) : (
+          <FlatList
+            className="flex-1"
+            data={deliveredOrders}
+            keyExtractor={(order) => String(order.id)}
+            contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetchingDelivered}
+                onRefresh={refetchDelivered}
+                tintColor="#0068A0"
+                colors={['#0068A0']}
+              />
+            }
+            renderItem={({ item: order }) => (
+              <View className="flex-row items-center justify-between gap-3 rounded-card border border-taca-border bg-white p-4">
+                <View className="flex-1">
+                  <Text numberOfLines={1} className="text-sm font-bold text-taca-text-main">
+                    {order.orderNumber ? `Đơn hàng #${order.orderNumber}` : 'Đơn hàng đã giao'}
+                  </Text>
+                  <Text className="mt-1 text-xs text-taca-text-muted">
+                    Mở chi tiết đơn hàng để chọn sản phẩm viết đánh giá.
+                  </Text>
+                </View>
+                <Button
+                  title="Đánh giá"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => router.push(`/account/order/${order.id}`)}
+                />
+              </View>
+            )}
+          />
+        )
       ) : isLoading ? (
         <LoadingState message="Đang tải đánh giá của bạn..." />
       ) : isError ? (
@@ -270,6 +371,19 @@ export default function MyReviewsScreen() {
                   <Text className="mt-2 text-xs leading-5 text-taca-text-main">
                     {review.comment}
                   </Text>
+                ) : null}
+
+                {review.seller_reply ? (
+                  <View className="mt-2.5 rounded-control border border-taca-border bg-taca-surface p-2.5">
+                    <Text className="text-[11px] font-bold text-taca-buyer">
+                      Phản hồi từ gian hàng
+                    </Text>
+                    <Text className="mt-1 text-xs leading-4 text-taca-text-main">
+                      {typeof review.seller_reply === 'string'
+                        ? review.seller_reply
+                        : review.seller_reply.content || ''}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
             );

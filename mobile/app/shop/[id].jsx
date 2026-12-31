@@ -64,6 +64,7 @@ export default function ShopScreen() {
 
   const [activeTab, setActiveTab] = useState('products');
   const [sort, setSort] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [logoFailed, setLogoFailed] = useState(false);
   const [savedVouchers, setSavedVouchers] = useState(() => new Set());
   const { isLiked, toggleWishlist } = useWishlist();
@@ -82,6 +83,11 @@ export default function ShopScreen() {
     enabled: Boolean(shopId),
   });
 
+  const { data: categories = [] } = useQuery({
+    queryKey: ['catalog', 'categories'],
+    queryFn: () => catalogApi.getCategories(),
+  });
+
   const SHOP_PRODUCTS_PAGE_SIZE = 20;
 
   const {
@@ -95,11 +101,12 @@ export default function ShopScreen() {
     isFetchingNextPage: isLoadingMoreProducts,
     refetch: refetchProducts,
   } = useInfiniteQuery({
-    queryKey: ['shop', 'products', shopId, sort],
+    queryKey: ['shop', 'products', shopId, sort, selectedCategoryId],
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       catalogApi.getShopProductsPage(shopId, {
         sort,
+        categoryId: selectedCategoryId,
         page: pageParam,
         size: SHOP_PRODUCTS_PAGE_SIZE,
       }),
@@ -560,6 +567,54 @@ export default function ShopScreen() {
                     );
                   })}
                 </ScrollView>
+
+                {categories.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    className="mb-3"
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    <Pressable
+                      onPress={() => setSelectedCategoryId('')}
+                      className={`rounded-pill border px-3 py-1.5 ${
+                        !selectedCategoryId
+                          ? 'border-taca-buyer bg-taca-buyer-light'
+                          : 'border-taca-border bg-white'
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          !selectedCategoryId ? 'text-taca-buyer' : 'text-taca-text-muted'
+                        }`}
+                      >
+                        Tất cả danh mục
+                      </Text>
+                    </Pressable>
+                    {categories.slice(0, 12).map((cat) => {
+                      const active = selectedCategoryId === cat.id;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => setSelectedCategoryId(active ? '' : cat.id)}
+                          className={`rounded-pill border px-3 py-1.5 ${
+                            active
+                              ? 'border-taca-buyer bg-taca-buyer-light'
+                              : 'border-taca-border bg-white'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                            }`}
+                          >
+                            {cat.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
 
                 {isLoadingProducts ? (
                   <LoadingState message="Đang tải sản phẩm của Shop..." />

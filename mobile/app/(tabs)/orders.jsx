@@ -35,7 +35,7 @@ import {
   ORDER_STATUS_TABS,
 } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
-import { formatCurrencyVnd, formatDateVi, formatPriceVnd } from '../../src/lib/format';
+import { formatCurrencyVnd, formatDateVi } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const ORDERS_PAGE_SIZE = 20;
@@ -202,9 +202,13 @@ export default function OrdersScreen() {
             const firstItem = order.items[0];
             const extraCount = Math.max(0, order.items.length - 1);
             const showSummaryLayout = order.isSummaryOnly || order.items.length === 0;
-            const showPayVnpay =
-              canPayOrderWithVnpay(order) && Boolean(order.payment?.paymentId);
-            const showReview = isDeliveredStatus(order.status) && Boolean(firstItem);
+            const showPayVnpay = canPayOrderWithVnpay(order);
+            const showReview = isDeliveredStatus(order.status);
+            const orderDisplayTitle = order.hasShopName
+              ? order.shopName
+              : order.orderNumber
+                ? `Đơn hàng #${order.orderNumber}`
+                : 'Đơn hàng Taca';
 
             return (
               <Pressable
@@ -223,9 +227,7 @@ export default function OrdersScreen() {
                       numberOfLines={1}
                       className="flex-1 text-xs font-bold text-taca-text-main"
                     >
-                      {order.hasShopName
-                        ? order.shopName
-                        : 'Đơn hàng Taca'}
+                      {orderDisplayTitle}
                     </Text>
                   </View>
                   <Badge label={statusMeta.label} variant={statusMeta.variant} />
@@ -273,7 +275,7 @@ export default function OrdersScreen() {
                       ) : null}
                       <View className="mt-1 flex-row items-center justify-between">
                         <Text className="text-xs font-bold text-taca-text-main">
-                          {formatPriceVnd(firstItem.unitPrice)}
+                          {formatCurrencyVnd(firstItem.unitPrice)}
                         </Text>
                         <Text className="text-xs text-taca-text-muted">
                           ×{firstItem.quantity}
@@ -309,16 +311,21 @@ export default function OrdersScreen() {
                         title="Thanh toán"
                         size="sm"
                         icon={<CreditCard size={13} color="#FFFFFF" />}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/payment/vnpay',
-                            params: {
-                              paymentId: order.payment.paymentId,
-                              orderId: order.id,
-                              amount: String(order.amounts.grandTotal),
-                            },
-                          })
-                        }
+                        onPress={() => {
+                          if (order.payment?.paymentId) {
+                            router.push({
+                              pathname: '/payment/vnpay',
+                              params: {
+                                paymentId: order.payment.paymentId,
+                                orderId: order.id,
+                                orderNumber: order.orderNumber || '',
+                                amount: String(order.amounts.grandTotal),
+                              },
+                            });
+                          } else {
+                            router.push(`/account/order/${order.id}`);
+                          }
+                        }}
                       />
                     ) : showReview ? (
                       <Button
@@ -326,19 +333,24 @@ export default function OrdersScreen() {
                         size="sm"
                         variant="outline"
                         icon={<Star size={13} color="#D97706" />}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/account/write-review',
-                            params: {
-                              orderId: order.id,
-                              productId: firstItem.productId,
-                              skuId: firstItem.skuId,
-                              productName: firstItem.name,
-                              variantLabel: firstItem.variant,
-                              shopName: order.shopName,
-                            },
-                          })
-                        }
+                        onPress={() => {
+                          if (firstItem?.productId && firstItem?.skuId) {
+                            router.push({
+                              pathname: '/account/write-review',
+                              params: {
+                                orderId: order.id,
+                                orderNumber: order.orderNumber || '',
+                                productId: firstItem.productId,
+                                skuId: firstItem.skuId,
+                                productName: firstItem.name,
+                                variantLabel: firstItem.variant,
+                                shopName: order.shopName,
+                              },
+                            });
+                          } else {
+                            router.push(`/account/order/${order.id}`);
+                          }
+                        }}
                       />
                     ) : (
                       <View className="flex-row items-center gap-0.5">

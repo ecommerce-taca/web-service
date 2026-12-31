@@ -17,6 +17,7 @@ import {
 } from 'lucide-react-native';
 import { formatPhoneDisplay } from '../../../shared/utils/phone';
 import { Badge, Button } from '../../src/components/ui';
+import { useUnreadChatCount } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 const MENU_ITEMS = [
@@ -42,6 +43,7 @@ const getInitials = (name, email) => {
 export default function AccountScreen() {
   const router = useRouter();
   const { user, isAuthenticated, logout, requireAuth } = useAuth();
+  const { unreadCount: unreadChatCount } = useUnreadChatCount();
 
   const handleMenuPress = (item) => {
     requireAuth(
@@ -199,7 +201,16 @@ export default function AccountScreen() {
                     </Text>
                   </View>
                 </View>
-                <ChevronRight size={17} color="#94A3B8" />
+                <View className="flex-row items-center gap-2">
+                  {item.route === '/messages' && isAuthenticated && unreadChatCount > 0 ? (
+                    <View className="min-w-[20px] items-center justify-center rounded-full bg-taca-danger px-1.5 py-0.5">
+                      <Text className="text-[10px] font-bold text-white">
+                        {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <ChevronRight size={17} color="#94A3B8" />
+                </View>
               </Pressable>
             );
           })}

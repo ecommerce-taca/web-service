@@ -119,7 +119,7 @@ test('[CRT-P1-01..06] Cart Web & Mobile P1 fixes (sync error UI, pendingBuyNow c
   assert.doesNotMatch(webCartApi, /saveStoredCartId\(cartId\);\s*saveStoredLocalCart\(items\);/);
 
   const mobileUseCart = readRepoFile('mobile/src/features/cart/hooks/useCart.js');
-  assert.match(mobileUseCart, /queryFn:\s*\(\{\s*signal\s*\}\)\s*=>\s*cartApi\.getCart\(\{\s*signal\s*\}\)/);
+  assert.match(mobileUseCart, /queryFn:\s*(?:async\s*)?\(\{\s*signal\s*\}\)\s*=>[\s\S]*cartApi\.getCart\(\{\s*signal\s*\}\)/);
   assert.match(mobileUseCart, /CART_VERSION_CONFLICT/);
 
   const mobileStorage = readRepoFile('mobile/src/lib/storage.js');

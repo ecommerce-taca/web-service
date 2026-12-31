@@ -18,7 +18,7 @@ export function useMobileProductDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
   const productId = Array.isArray(id) ? id[0] : id;
-  const { requireAuth } = useAuth();
+  const { isAuthenticated, requireAuth } = useAuth();
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [attrOverridesByProduct, setAttrOverridesByProduct] = useState({});
@@ -203,7 +203,7 @@ export function useMobileProductDetail() {
     setSkuSheetState({ visible: true, mode });
   };
 
-  const handleConfirmSku = ({ sku, quantity: qty, mode }) => {
+  const handleConfirmSku = async ({ sku, quantity: qty, mode }) => {
     setSkuSheetState((prev) => ({ ...prev, visible: false }));
     const variantDesc = selectedLabel ? ` (${selectedLabel})` : '';
     const effectiveSku = sku || matchedSku || defaultSku;
@@ -220,70 +220,67 @@ export function useMobileProductDetail() {
       return;
     }
 
-    requireAuth(
-      async () => {
-        if (addingToCartRef.current) return;
-        addingToCartRef.current = true;
-        const fingerprint = `${product.id}|${resolvedSkuId}|${qty}`;
-        if (addIdempotencyRef.current.fingerprint !== fingerprint || !addIdempotencyRef.current.key) {
-          addIdempotencyRef.current = {
-            fingerprint,
-            key: createCartIdempotencyKey(),
-          };
-        }
-        try {
-          await addItem({
-            productId: product.id,
-            skuId: resolvedSkuId,
-            quantity: qty,
-            _idempotencyKey: addIdempotencyRef.current.key,
-            meta: {
-              name: product.name,
-              variant: selectedLabel || 'Bản tiêu chuẩn',
-              price: activePrice,
-              image: product.images?.[0] || product.image || '',
-              shopId: product.shop?.id || '',
-              shopName: product.shop?.name || 'Gian hàng Taca',
-            },
-          });
-          addIdempotencyRef.current = { fingerprint: '', key: '' };
+    if (addingToCartRef.current) return;
+    addingToCartRef.current = true;
+    const fingerprint = `${product.id}|${resolvedSkuId}|${qty}`;
+    if (addIdempotencyRef.current.fingerprint !== fingerprint || !addIdempotencyRef.current.key) {
+      addIdempotencyRef.current = {
+        fingerprint,
+        key: createCartIdempotencyKey(),
+      };
+    }
 
-          if (mode === 'buy') {
-            router.push('/(tabs)/cart');
-            return;
-          }
+    try {
+      await addItem({
+        productId: product.id,
+        skuId: resolvedSkuId,
+        quantity: qty,
+        _idempotencyKey: addIdempotencyRef.current.key,
+        meta: {
+          name: product.name,
+          variant: selectedLabel || 'Bản tiêu chuẩn',
+          price: activePrice,
+          image: product.images?.[0] || product.image || '',
+          shopId: product.shop?.id || '',
+          shopName: product.shop?.name || 'Gian hàng Taca',
+        },
+      });
+      addIdempotencyRef.current = { fingerprint: '', key: '' };
 
-          setActionToast({
-            type: 'success',
-            text: `Đã thêm ${qty}× ${product.name}${variantDesc} vào giỏ hàng.`,
-            showCartLink: true,
+      if (mode === 'buy') {
+        if (!isAuthenticated) {
+          requireAuth(() => router.push('/(tabs)/cart'), {
+            heading: 'Đăng nhập để tiến hành mua ngay',
+            title: product.name,
+            subtitle: `${qty} sản phẩm${variantDesc} · ${formatPriceVnd(activePrice * qty)}`,
           });
-        } catch (err) {
-          const status = Number(err?.response?.status || err?.status || 0);
-          if (status >= 400 && status < 500 && status !== 429) {
-            addIdempotencyRef.current = { fingerprint: '', key: '' };
-          }
-          setActionToast({
-            type: 'error',
-            text: getSafeErrorMessage(
-              err,
-              'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'
-            ),
-            showCartLink: false,
-          });
-        } finally {
-          addingToCartRef.current = false;
+          return;
         }
-      },
-      {
-        heading:
-          mode === 'buy'
-            ? 'Đăng nhập để tiến hành mua ngay'
-            : 'Đăng nhập để thêm vào giỏ hàng',
-        title: product.name,
-        subtitle: `${qty} sản phẩm${variantDesc} · ${formatPriceVnd(activePrice * qty)}`,
+        router.push('/(tabs)/cart');
+        return;
       }
-    );
+
+      setActionToast({
+        type: 'success',
+        text: `Đã thêm ${qty}× ${product.name}${variantDesc} vào giỏ hàng.`,
+        showCartLink: true,
+      });
+    } catch (err) {
+      const status = Number(err?.response?.status || err?.status || 0);
+      if (status >= 400 && status < 500 && status !== 429) {
+        addIdempotencyRef.current = { fingerprint: '', key: '' };
+      }
+      setActionToast({
+        type: 'error',
+        text: getSafeErrorMessage(
+          err,
+          'Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.'
+        ),
+        showCartLink: false,
+      });
+    } finally {
+      addingToCartRef.current = false;
+    }
   };
 
   const isLiked = product ? checkIsLiked(product.id) : false;

@@ -32,7 +32,7 @@ import {
 import { useCart } from '../../src/features/cart/hooks/useCart';
 import { calculateSelectedTotals } from '../../src/features/cart/services/cart-mapper';
 import { getSafeErrorMessage } from '../../src/lib/api';
-import { formatPriceVnd } from '../../src/lib/format';
+import { formatCurrencyVnd, formatPriceVnd } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 function Checkbox({ checked, disabled, onPress, label }) {
@@ -40,7 +40,7 @@ function Checkbox({ checked, disabled, onPress, label }) {
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={10}
+      hitSlop={12}
       accessibilityRole="checkbox"
       accessibilityState={{ checked, disabled }}
       accessibilityLabel={label}
@@ -57,7 +57,7 @@ function Checkbox({ checked, disabled, onPress, label }) {
 
 export default function CartScreen() {
   const router = useRouter();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, requireAuth } = useAuth();
   const userScopeKey = String(user?.id || user?.user_id || user?.email || 'anon');
   const {
     items,
@@ -68,6 +68,9 @@ export default function CartScreen() {
     isError,
     error,
     refetch,
+    syncNotice,
+    isSyncingGuestCart,
+    retryGuestSync,
     updateQuantity,
     removeItem,
   } = useCart();
@@ -239,28 +242,22 @@ export default function CartScreen() {
       });
       return;
     }
+    if (!isAuthenticated) {
+      requireAuth(
+        () => router.push('/(tabs)/cart'),
+        {
+          heading: 'Đăng nhập để đồng bộ giỏ hàng & thanh toán',
+          title: `${totals.selectedCount} sản phẩm đã chọn`,
+          subtitle: `Tạm tính ${formatCurrencyVnd(totals.subtotal)}`,
+        }
+      );
+      return;
+    }
     router.push({
       pathname: '/checkout',
       params: { itemIds: Array.from(selectedIds).join(',') },
     });
   };
-
-  if (!isAuthenticated) {
-    return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
-        <View className="border-b border-taca-border bg-white px-4 py-3.5">
-          <Text className="text-lg font-bold text-taca-text-main">Giỏ hàng</Text>
-        </View>
-        <EmptyState
-          icon={<LogIn size={26} color="#0068A0" />}
-          title="Đăng nhập để xem giỏ hàng"
-          description="Giỏ hàng của bạn được đồng bộ tự động giữa ứng dụng di động và website Taca."
-          actionLabel="Đăng nhập ngay"
-          onAction={() => router.push('/(auth)/login')}
-        />
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -272,7 +269,53 @@ export default function CartScreen() {
             <Badge label={`${totalBadgeCount} món`} variant="info" />
           ) : null}
         </View>
+        {!isAuthenticated ? (
+          <Pressable
+            onPress={() => router.push('/(auth)/login')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng nhập để đồng bộ giỏ hàng"
+            className="flex-row items-center gap-1 rounded-pill bg-taca-buyer-light px-3 py-1.5"
+          >
+            <LogIn size={13} color="#0068A0" />
+            <Text className="text-xs font-bold text-taca-buyer">Đăng nhập</Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      {!isAuthenticated && items.length > 0 ? (
+        <View className="flex-row items-center justify-between gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2.5">
+          <Text className="flex-1 text-xs leading-4 text-taca-buyer">
+            Giỏ hàng tạm sẽ tự động đồng bộ vào tài khoản khi bạn đăng nhập.
+          </Text>
+          <Pressable
+            onPress={() => router.push('/(auth)/login')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng nhập ngay"
+          >
+            <Text className="text-xs font-bold text-taca-buyer underline">Đăng nhập</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {syncNotice ? (
+        <View className="flex-row items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5">
+          <Text className="flex-1 text-xs leading-4 text-amber-800">{syncNotice}</Text>
+          <Pressable
+            onPress={() => retryGuestSync()}
+            disabled={isSyncingGuestCart}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Thử đồng bộ lại giỏ hàng"
+            className="rounded-control bg-amber-600 px-2.5 py-1"
+          >
+            <Text className="text-[11px] font-bold text-white">
+              {isSyncingGuestCart ? 'Đang đồng bộ...' : 'Thử lại'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {isLoading ? (
         <LoadingState message="Đang đồng bộ giỏ hàng của bạn..." />
@@ -463,7 +506,7 @@ export default function CartScreen() {
 
                             <View className="mt-2.5 flex-row items-center justify-between">
                               <Text className="text-sm font-bold text-taca-sale">
-                                {formatPriceVnd(item.price)}
+                                {formatCurrencyVnd(item.price)}
                               </Text>
 
                               {/* Quantity Stepper */}

@@ -38,7 +38,7 @@ import {
 } from '../src/features/account/services/account-mapper';
 import { formatCheckoutWarning } from '../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../src/lib/api';
-import { formatCurrencyVnd, formatPriceVnd } from '../src/lib/format';
+import { formatCurrencyVnd } from '../src/lib/format';
 import { useAuth } from '../src/providers/AuthProvider';
 
 export default function CheckoutScreen() {
@@ -405,7 +405,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                     </Text>
                     <View className="mt-1.5 flex-row items-center justify-between">
                       <Text className="text-xs font-bold text-taca-sale">
-                        {formatPriceVnd(item.price)}
+                        {formatCurrencyVnd(item.price)}
                       </Text>
                       <Text className="text-xs font-semibold text-taca-text-muted">
                         ×{item.quantity}
@@ -706,13 +706,21 @@ function CheckoutScreenContent({ userScopeKey }) {
               </View>
               <Pressable
                 onPress={() => setVoucherModalVisible(false)}
-                hitSlop={8}
+                hitSlop={12}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
               >
                 <X size={20} color="#475569" />
               </Pressable>
             </View>
+
+            {availableVouchers?.degradedFreeshipFallback ? (
+              <View className="border-b border-amber-200 bg-amber-50 px-4 py-2">
+                <Text className="text-[11px] leading-4 text-amber-800">
+                  Danh sách mã miễn phí vận chuyển đang tạm bảo trì. Bạn vẫn có thể áp dụng Voucher Sàn và Voucher Shop bình thường.
+                </Text>
+              </View>
+            ) : null}
 
             <View className="border-b border-taca-border px-4 py-3">
               <View className="flex-row items-center gap-2">
