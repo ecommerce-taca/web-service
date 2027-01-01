@@ -48,6 +48,12 @@ const RecommendedProducts = () => {
   const [activeTab, setActiveTab] = useState('all');
 
   useEffect(() => {
+    const handlePrefsUpdated = () => setRetryCount((v) => v + 1);
+    window.addEventListener('taca:preferences-updated', handlePrefsUpdated);
+    return () => window.removeEventListener('taca:preferences-updated', handlePrefsUpdated);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const controller = new AbortController();
 

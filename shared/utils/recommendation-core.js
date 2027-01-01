@@ -90,3 +90,34 @@ export async function stitchIdentityCore(client) {
     return { ok: false, unavailable: true };
   }
 }
+
+export async function fetchOnboardingPreferencesCore(client) {
+  try {
+    const res = await client.get('/telemetry/preferences', {
+      timeout: 3000,
+      headers: { 'X-Device-ID': getOrCreateDeviceId() },
+    });
+    return { ok: true, data: res?.data ?? res ?? {} };
+  } catch {
+    return { ok: false, data: { should_prompt: false }, unavailable: true };
+  }
+}
+
+export async function saveOnboardingPreferencesCore(client, { categoryIds = [], skipped = false } = {}) {
+  try {
+    const res = await client.post(
+      '/telemetry/preferences',
+      {
+        category_ids: Array.isArray(categoryIds) ? categoryIds : [],
+        skipped: Boolean(skipped),
+      },
+      {
+        timeout: 3000,
+        headers: { 'X-Device-ID': getOrCreateDeviceId() },
+      }
+    );
+    return { ok: true, data: res?.data ?? res ?? {} };
+  } catch {
+    return { ok: false, unavailable: true };
+  }
+}

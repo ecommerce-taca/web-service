@@ -5,6 +5,7 @@ import FlashSaleSection from '../components/FlashSaleSection';
 import FeaturedCategories from '../components/FeaturedCategories';
 import OfficialShops from '../components/OfficialShops';
 import RecommendedProducts from '../components/RecommendedProducts';
+import InterestOnboardingModal from '../../recommendations/components/InterestOnboardingModal';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const HomePage = () => {
@@ -53,6 +54,9 @@ const HomePage = () => {
 
       {/* Taca Mall Official Verified Brands */}
       <OfficialShops />
+
+      {/* First-login interest onboarding popup for brand-new accounts */}
+      <InterestOnboardingModal />
 
       {/* Unified Personalized Recommendations Grid (graceful fallback to catalog) */}
       <RecommendedProducts />

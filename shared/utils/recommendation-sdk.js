@@ -3,6 +3,8 @@ import {
   fetchRecommendationsCore,
   trackTelemetryEventCore,
   stitchIdentityCore,
+  fetchOnboardingPreferencesCore,
+  saveOnboardingPreferencesCore,
 } from './recommendation-core.js';
 
 export const fetchRecommendations = (opts = {}) =>
@@ -13,6 +15,12 @@ export const trackTelemetryEvent = (opts = {}) =>
 
 export const stitchIdentity = (opts = {}) =>
   stitchIdentityCore(opts.client || apiClient);
+
+export const fetchOnboardingPreferences = (opts = {}) =>
+  fetchOnboardingPreferencesCore(opts.client || apiClient);
+
+export const saveOnboardingPreferences = (opts = {}) =>
+  saveOnboardingPreferencesCore(opts.client || apiClient, opts);
 
 export const adminRecommendationApi = {
   listModels: (client = apiClient) => client.get('/admin/recommendations/models'),
