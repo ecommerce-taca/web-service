@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { AuthContext } from './AuthContext';
 import { authApi } from '../services/auth.api';
 import { broadcastAuthLogout, isMockMode } from '../../../../../../shared/utils/api-client';
+import { stitchIdentity } from '../../../../../../shared/utils/recommendation-sdk';
 
 const getInitialUser = () => {
   try {
@@ -102,6 +103,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback((userData, tokens) => {
     dispatch({ type: 'LOGIN', payload: { user: userData, tokens } });
+    Promise.resolve().then(() => stitchIdentity());
   }, []);
 
   const updateUser = useCallback((userData) => {

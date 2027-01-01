@@ -8,8 +8,8 @@ import {
 import { useAuth } from '../../auth/hooks/useAuth';
 
 const PLACEMENT_TITLES = {
-  HOME: 'Gợi ý AI dành riêng cho bạn',
-  PDP: 'Sản phẩm tương tự được AI đề xuất',
+  HOME: 'Gợi ý hôm nay dành cho bạn',
+  PDP: 'Sản phẩm tương tự dành cho bạn',
   CART: 'Thường được mua cùng giỏ hàng của bạn',
 };
 
@@ -60,7 +60,7 @@ const RecommendationShelf = ({
     return null;
   }
 
-  const heading = title || PLACEMENT_TITLES[placement] || 'Gợi ý AI cho bạn';
+  const heading = title || PLACEMENT_TITLES[placement] || 'Gợi ý dành cho bạn';
   const hasPersonalized = items.some((it) => it.reason_code && it.reason_code !== 'TRENDING_NOW');
 
   return (
@@ -84,14 +84,7 @@ const RecommendationShelf = ({
               Đã cá nhân hóa theo hành vi của bạn
             </span>
           )}
-          {meta?.model_version && (
-            <span
-              data-testid="recommendation-model-badge"
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100"
-            >
-              AI Ranker: {meta.model_version}
-            </span>
-          )}
+
         </div>
       </div>
 

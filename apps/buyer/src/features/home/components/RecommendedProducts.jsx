@@ -6,6 +6,11 @@ import ProductCard from '../../products/components/ProductCard';
 import productApi from '../../products/services/product.api';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import {
+  fetchRecommendations,
+  trackTelemetryEvent,
+} from '../../../../../../shared/utils/recommendation-sdk';
+import { useAuth } from '../../auth/hooks/useAuth';
 
 const TABS = [
   { id: 'all', label: 'Tất cả', icon: null },
@@ -14,34 +19,83 @@ const TABS = [
   { id: 'official', label: 'Chính hãng', icon: ShieldCheck },
 ];
 
+const mapRecommendationToProduct = (item) => ({
+  id: item.product_id || item.sku_id,
+  product_id: item.product_id || item.sku_id,
+  sku_id: item.sku_id || item.product_id,
+  category_id: item.category_id || null,
+  title: item.title || 'Sản phẩm',
+  name: item.title || 'Sản phẩm',
+  coverImage: item.image_url || '',
+  image: item.image_url || '',
+  price: Number(item.price_vnd || 0),
+  rating: item.rating_avg || null,
+  soldCount: Number(item.sold_count || 0),
+  discount: Number(item.discount_percent || 0),
+  isOfficial: Boolean(item.is_official),
+  reason_code: item.reason_code || null,
+  reason_label: item.reason_label || null,
+});
+
 const RecommendedProducts = () => {
+  const { user } = useAuth();
+  const authKey = user?.id || user?.user_id || user?.email || 'guest';
   const [products, setProducts] = useState([]);
+  const [recMeta, setRecMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const [activeTab, setActiveTab] = useState('all');
 
   useEffect(() => {
+    let active = true;
     const controller = new AbortController();
-    productApi.getProducts({ size: 15 }, { signal: controller.signal })
-      .then((res) => {
+
+    const loadProducts = async () => {
+      setLoading(true);
+      setError('');
+
+      // Ưu tiên lấy gợi ý cá nhân hóa từ recommendation-service (gộp thành 1 khu vực duy nhất)
+      const recRes = await fetchRecommendations({
+        placement: 'HOME',
+        limit: 15,
+      });
+
+      if (!active) return;
+
+      if (!recRes.unavailable && Array.isArray(recRes.items) && recRes.items.length > 0) {
+        setProducts(recRes.items.map(mapRecommendationToProduct));
+        setRecMeta(recRes.meta || {});
+        setLoading(false);
+        return;
+      }
+
+      // Fallback an toàn về Product Catalog khi dịch vụ gợi ý không khả dụng
+      try {
+        const res = await productApi.getProducts({ size: 15 }, { signal: controller.signal });
+        if (!active) return;
         const items = res?.data?.items || res?.data || [];
         setProducts(normalizeProductList(Array.isArray(items) ? items : []));
+        setRecMeta({});
         setError('');
-      })
-      .catch((err) => {
-        if (isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
+      } catch (err) {
+        if (!active || isCancellation(err) || err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
+          return;
+        }
         console.error('Error loading home products:', err);
         setProducts([]);
         setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm gợi ý.'));
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadProducts();
     return () => {
+      active = false;
       controller.abort();
     };
-  }, [retryCount]);
+  }, [retryCount, authKey]);
 
   const filteredProducts = useMemo(() => {
     if (activeTab === 'bestseller') {
@@ -57,7 +111,10 @@ const RecommendedProducts = () => {
   }, [products, activeTab]);
 
   return (
-    <section className="relative rounded-panel border border-taca-border bg-white p-4 shadow-brand sm:p-6">
+    <section
+      data-testid="recommendation-shelf-home"
+      className="relative rounded-panel border border-taca-border bg-white p-4 shadow-brand sm:p-6"
+    >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div className="flex items-center gap-2.5">
@@ -131,8 +188,26 @@ const RecommendedProducts = () => {
         </div>
       ) : filteredProducts.length > 0 ? (
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
-          {filteredProducts.slice(0, 10).map((product) => (
-            <ProductCard key={product.id || product.product_id} product={product} />
+          {filteredProducts.slice(0, 10).map((product, idx) => (
+            <div
+              key={product.id || product.product_id || idx}
+              data-testid="recommendation-card"
+              onClick={() => {
+                if (product.sku_id) {
+                  trackTelemetryEvent({
+                    eventType: 'CLICK',
+                    skuId: product.sku_id,
+                    productId: product.product_id || product.id,
+                    categoryId: product.category_id,
+                    placement: 'HOME',
+                    position: idx + 1,
+                    requestId: recMeta?.request_id || null,
+                  });
+                }
+              }}
+            >
+              <ProductCard product={product} />
+            </div>
           ))}
         </div>
       ) : (

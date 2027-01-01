@@ -5,7 +5,6 @@ import FlashSaleSection from '../components/FlashSaleSection';
 import FeaturedCategories from '../components/FeaturedCategories';
 import OfficialShops from '../components/OfficialShops';
 import RecommendedProducts from '../components/RecommendedProducts';
-import RecommendationShelf from '../../recommendations/components/RecommendationShelf';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 
 const HomePage = () => {
@@ -55,10 +54,7 @@ const HomePage = () => {
       {/* Taca Mall Official Verified Brands */}
       <OfficialShops />
 
-      {/* AI Personalized Recommendations (graceful fallback when service offline) */}
-      <RecommendationShelf placement="HOME" limit={6} />
-
-      {/* Recommended For You Product Catalog Grid */}
+      {/* Unified Personalized Recommendations Grid (graceful fallback to catalog) */}
       <RecommendedProducts />
     </div>
   );
