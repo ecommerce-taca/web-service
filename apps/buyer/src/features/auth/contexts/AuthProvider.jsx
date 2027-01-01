@@ -103,12 +103,17 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback((userData, tokens) => {
     dispatch({ type: 'LOGIN', payload: { user: userData, tokens } });
-    Promise.resolve().then(() => stitchIdentity());
   }, []);
 
   const updateUser = useCallback((userData) => {
     dispatch({ type: 'UPDATE_USER', payload: userData });
   }, []);
+
+  useEffect(() => {
+    if (state.isAuthenticated && localStorage.getItem('taca_access_token')) {
+      stitchIdentity();
+    }
+  }, [state.isAuthenticated]);
 
   const logout = useCallback(async () => {
     try {
