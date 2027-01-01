@@ -15,6 +15,7 @@ import {
   Users,
   ScrollText,
   Database,
+  Sparkles,
   Bell,
   X,
   KeyRound,
@@ -77,6 +78,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
       items: [
         { label: 'Người dùng & Quyền', path: `${basePath}/users/roles`, icon: Users },
         { label: 'Đồng bộ tìm kiếm', path: `${basePath}/search-index`, icon: Database },
+        { label: 'Gợi ý sản phẩm', path: `${basePath}/recommendations`, icon: Sparkles },
         { label: 'Lịch sử thông báo', path: `${basePath}/notifications`, icon: Bell },
         { label: 'Nhật ký kiểm toán', path: `${basePath}/audit-logs`, icon: ScrollText },
       ],

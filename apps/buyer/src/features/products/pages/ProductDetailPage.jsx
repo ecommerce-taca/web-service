@@ -4,6 +4,8 @@ import ProductPurchase from '../components/ProductPurchase';
 import ProductShopCard from '../components/ProductShopCard';
 import ProductContentTabs from '../components/ProductContentTabs';
 import ProductReviews from '../components/ProductReviews';
+import RecommendationSection from '../../recommendations/components/RecommendationSection';
+import { trackProductView } from '../../recommendations/utils/telemetryTracker';
 import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
@@ -91,6 +93,26 @@ const ProductDetailPage = () => {
     };
   }, [id, fetchProduct]);
 
+  const primarySkuId = String(
+    product?.skus?.[0]?.sku_id || product?.skus?.[0]?.id || product?.id || ''
+  ).trim();
+  const productCategoryId = String(
+    product?.primary_category_id || product?.category_id || ''
+  ).trim();
+  const productShopId = String(
+    product?.shop_id || product?.shop?.shop_id || product?.shop?.id || ''
+  ).trim();
+
+  useEffect(() => {
+    if (!product?.id) return;
+    trackProductView({
+      skuId: primarySkuId || product.id,
+      productId: String(product.id),
+      categoryId: productCategoryId,
+      shopId: productShopId,
+    });
+  }, [product?.id, primarySkuId, productCategoryId, productShopId]);
+
   if (loading) {
     return (
       <div className="py-6 sm:py-8 animate-pulse" aria-label="Đang tải thông tin sản phẩm">
@@ -171,6 +193,17 @@ const ProductDetailPage = () => {
           productId={product.id || id}
           rating={product.rating} 
           reviewCount={product.reviewCount} 
+        />
+
+        {/* Related Recommendations (PDP) */}
+        <RecommendationSection
+          placement="PDP"
+          title="Có thể bạn sẽ thích"
+          subtitle="Gợi ý sản phẩm liên quan dựa trên sản phẩm bạn đang xem"
+          seedSku={primarySkuId}
+          excludeProductIds={[String(product.id || id)]}
+          excludeSkuIds={(product.skus || []).map((s) => String(s?.sku_id || s?.id || '')).filter(Boolean)}
+          limit={10}
         />
       </div>
     </div>

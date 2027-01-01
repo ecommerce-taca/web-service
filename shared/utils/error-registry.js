@@ -1391,6 +1391,41 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'server',
     retryable: true,
   }),
+
+  // RECOMMENDATION (recommendation-service app/errors.py & app/api/v1/*)
+  RECOMMENDATION_INVALID_PLACEMENT: createEntry('Vị trí hiển thị gợi ý không hợp lệ (chỉ hỗ trợ HOME, PDP, CART).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  RECOMMENDATION_MISSING_SEED_SKU: createEntry('Thiếu mã SKU sản phẩm gốc để tạo gợi ý liên quan.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  RECOMMENDATION_INVALID_TELEMETRY_BATCH: createEntry('Dữ liệu sự kiện tương tác không hợp lệ (1–50 sự kiện mỗi lượt).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  RECOMMENDATION_RATE_LIMITED: createEntry('Gửi sự kiện tương tác quá nhanh. Vui lòng thử lại sau.', {
+    category: 'rate_limit',
+    retryable: true,
+  }),
+  RECOMMENDATION_UNAUTHORIZED: createEntry('Vui lòng đăng nhập để truy cập chức năng quản trị gợi ý.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  RECOMMENDATION_FORBIDDEN: createEntry('Tài khoản của bạn không có quyền thực hiện thao tác quản trị gợi ý này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  RECOMMENDATION_MODEL_NOT_FOUND: createEntry('Không tìm thấy mô hình hoặc thử nghiệm gợi ý tương ứng.', {
+    category: 'business',
+    retryable: false,
+  }),
+  RECOMMENDATION_EXPERIMENT_CONFLICT: createEntry('Đã tồn tại một thử nghiệm đang chạy trên vị trí hiển thị này.', {
+    category: 'conflict',
+    retryable: false,
+  }),
 });
 
 /**

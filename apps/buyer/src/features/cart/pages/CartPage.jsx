@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ShoppingCart,
@@ -18,6 +18,7 @@ import {
   CHECKOUT_INTENT_MODES,
   saveCheckoutIntent,
 } from '../../checkout/utils/checkoutIntent';
+import RecommendationSection from '../../recommendations/components/RecommendationSection';
 
 const formatCurrency = formatCurrencyVnd;
 
@@ -83,10 +84,49 @@ export default function CartPage() {
     toggleSelectItem,
     selectAll,
     deselectAll,
+    addToCart,
   } = useCart();
 
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  const cartSkuIds = useMemo(
+    () => Array.from(new Set(items.map((item) => String(item.skuId || item.sku || '')).filter(Boolean))),
+    [items]
+  );
+  const cartProductIds = useMemo(
+    () => Array.from(new Set(items.map((item) => String(item.productId || '')).filter(Boolean))),
+    [items]
+  );
+
+  const handleQuickAddRecommended = useCallback(
+    async (product, sku) => {
+      const targetSkuId = String(sku?.sku_id || sku?.id || '').trim();
+      if (!targetSkuId) return false;
+      const skuPrice =
+        typeof sku?.price === 'number' && Number.isFinite(sku.price) && sku.price > 0
+          ? sku.price
+          : product.price;
+      return addToCart(
+        {
+          ...product,
+          product_id: product.product_id || product.id,
+          sku_id: targetSkuId,
+          sku: sku.sku_code || targetSkuId,
+          price: skuPrice,
+          shop_id: product.shop?.shop_id || product.shop?.id || product.shop_id || '',
+          category_id: product.primary_category_id || product.category_id || '',
+        },
+        1,
+        {
+          sku_id: targetSkuId,
+          sku: sku.sku_code || targetSkuId,
+          selectedAttributes: sku.attributes || {},
+        }
+      );
+    },
+    [addToCart]
+  );
 
   const selectableItems = items.filter((item) => item.available !== false);
   const isAllSelected =
@@ -468,6 +508,21 @@ export default function CartPage() {
         cancelText="Giữ lại"
         confirmVariant="danger"
       />
+
+      {cartSkuIds.length > 0 && (
+        <div className="mt-8">
+          <RecommendationSection
+            placement="CART"
+            title="Sản phẩm thường mua cùng"
+            subtitle="Gợi ý bổ sung phù hợp với các sản phẩm trong giỏ hàng của bạn"
+            cartSkus={cartSkuIds}
+            excludeProductIds={cartProductIds}
+            excludeSkuIds={cartSkuIds}
+            limit={10}
+            onQuickAddToCart={handleQuickAddRecommended}
+          />
+        </div>
+      )}
     </div>
   );
 }

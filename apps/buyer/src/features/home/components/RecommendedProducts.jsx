@@ -8,6 +8,8 @@ import { useFavorites } from '../../products/hooks/useFavorites';
 import { getProductStatusState } from '../../products/utils/productSelection';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { useRecommendations } from '../../recommendations/hooks/useRecommendations';
+import { TrackedRecommendationCard } from '../../recommendations/components/RecommendationSection';
 
 const TABS = [
   { id: 'all', label: 'Tất cả', icon: null },
@@ -24,8 +26,24 @@ const RecommendedProducts = () => {
   const [activeTab, setActiveTab] = useState('all');
   const { isFavorite, toggleFavorite } = useFavorites();
 
+  const {
+    items: recProducts,
+    loading: recLoading,
+    error: recError,
+    meta: recMeta,
+    retry: retryRecommendations,
+  } = useRecommendations({
+    placement: 'HOME',
+    limit: 15,
+  });
+
+  const usingRecommendations = !recLoading && !recError && recProducts.length > 0;
+  const shouldLoadCatalogFallback = !recLoading && (Boolean(recError) || recProducts.length === 0);
+
   useEffect(() => {
+    if (!shouldLoadCatalogFallback) return undefined;
     const controller = new AbortController();
+    setLoading(true);
     productApi.getProducts({ size: 15 }, { signal: controller.signal })
       .then((res) => {
         const items = res?.data?.items || res?.data || [];
@@ -48,14 +66,17 @@ const RecommendedProducts = () => {
     return () => {
       controller.abort();
     };
-  }, [retryCount]);
+  }, [shouldLoadCatalogFallback, retryCount]);
+
+  const effectiveProducts = usingRecommendations ? recProducts : products;
+  const isSectionLoading = recLoading || (shouldLoadCatalogFallback && loading);
 
   const filteredProducts = useMemo(() => {
     if (activeTab === 'bestseller') {
-      return [...products].sort((a, b) => (b.soldCount || 0) - (a.soldCount || 0));
+      return [...effectiveProducts].sort((a, b) => (b.soldCount || 0) - (a.soldCount || 0));
     }
     if (activeTab === 'deals') {
-      return products.filter((p) => {
+      return effectiveProducts.filter((p) => {
         const computedDiscount =
           p.originalPrice > p.price && p.price > 0
             ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
@@ -64,10 +85,10 @@ const RecommendedProducts = () => {
       });
     }
     if (activeTab === 'official') {
-      return products.filter((p) => p.isOfficial || p.shop_projection?.is_official);
+      return effectiveProducts.filter((p) => p.isOfficial || p.shop_projection?.is_official);
     }
-    return products;
-  }, [products, activeTab]);
+    return effectiveProducts;
+  }, [effectiveProducts, activeTab]);
 
   return (
     <section className="relative rounded-panel border border-taca-border bg-white p-4 shadow-brand sm:p-6">
@@ -79,10 +100,12 @@ const RecommendedProducts = () => {
           </span>
           <div>
             <h2 className="text-[18px] font-black text-slate-900 uppercase tracking-tight m-0">
-              GỢI Ý HÔM NAY DÀNH CHO BẠN
+              {usingRecommendations ? 'DÀNH RIÊNG CHO BẠN' : 'GỢI Ý HÔM NAY DÀNH CHO BẠN'}
             </h2>
             <p className="text-[11px] text-slate-500 m-0 font-medium">
-              Sản phẩm được chọn lọc dựa trên sở thích và xu hướng mua sắm
+              {usingRecommendations
+                ? 'Sản phẩm được đề xuất dựa trên xu hướng và mức độ phù hợp với bạn'
+                : 'Sản phẩm nổi bật từ danh mục Taca'}
             </p>
           </div>
         </div>
@@ -114,13 +137,13 @@ const RecommendedProducts = () => {
       </div>
 
       {/* Products Grid */}
-      {loading ? (
+      {isSectionLoading ? (
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
           {[...Array(10)].map((_, i) => (
             <div key={i} className="h-64 animate-pulse rounded-panel border border-taca-border bg-taca-surface" />
           ))}
         </div>
-      ) : error ? (
+      ) : !usingRecommendations && error ? (
         <div className="mt-5">
           <AlertBanner
             variant="error"
@@ -134,6 +157,7 @@ const RecommendedProducts = () => {
                 onClick={() => {
                   setLoading(true);
                   setError('');
+                  retryRecommendations();
                   setRetryCount((v) => v + 1);
                 }}
               >
@@ -146,6 +170,18 @@ const RecommendedProducts = () => {
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
           {filteredProducts.slice(0, 10).map((product) => {
             const productId = product.id || product.product_id;
+            if (usingRecommendations) {
+              return (
+                <TrackedRecommendationCard
+                  key={productId}
+                  product={product}
+                  placement="HOME"
+                  requestId={recMeta.requestId}
+                  isFavorite={isFavorite(productId)}
+                  onToggleFavorite={() => toggleFavorite(product)}
+                />
+              );
+            }
             return (
               <ProductCard
                 key={productId}
