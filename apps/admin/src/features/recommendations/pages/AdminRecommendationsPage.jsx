@@ -255,6 +255,12 @@ export default function AdminRecommendationsPage() {
     }
   };
 
+  const formatModelRef = (modelId) => {
+    if (!modelId) return '—';
+    const found = models.find((m) => m.model_id === modelId);
+    return found ? `${found.model_name} (${found.version})` : String(modelId);
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -427,6 +433,7 @@ export default function AdminRecommendationsPage() {
                 <tr>
                   <th className="px-4 py-3 font-bold">Tên thử nghiệm</th>
                   <th className="px-4 py-3 font-bold">Vị trí</th>
+                  <th className="px-4 py-3 font-bold">Control / Treatment</th>
                   <th className="px-4 py-3 font-bold">Chia tải nhánh B</th>
                   <th className="px-4 py-3 font-bold">Trạng thái</th>
                   <th className="px-4 py-3 font-bold">Bắt đầu</th>
@@ -436,7 +443,7 @@ export default function AdminRecommendationsPage() {
               <tbody className="divide-y divide-slate-100">
                 {experiments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                       Chưa có thử nghiệm nào được tạo.
                     </td>
                   </tr>
@@ -445,6 +452,10 @@ export default function AdminRecommendationsPage() {
                     <tr key={exp.experiment_id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 font-semibold text-slate-900">{exp.name}</td>
                       <td className="px-4 py-3 text-slate-700">{exp.placement}</td>
+                      <td className="px-4 py-3 text-[12px] text-slate-600">
+                        <div>A: {formatModelRef(exp.control_model_id)}</div>
+                        <div>B: {formatModelRef(exp.treatment_model_id)}</div>
+                      </td>
                       <td className="px-4 py-3 font-bold text-slate-800">{exp.traffic_split_pct}%</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 rounded-md border text-[11px] font-bold ${statusBadgeClass(exp.status)}`}>

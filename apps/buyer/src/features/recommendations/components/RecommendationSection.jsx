@@ -40,7 +40,8 @@ export function TrackedRecommendationCard({
   const singleSku = onQuickAddToCart ? resolveSinglePurchasableSku(product) : null;
 
   const handleCardClickCapture = (e) => {
-    // Only record navigation clicks, not favorite or quick-add button clicks.
+    // Only record navigation clicks, not favorite or quick-add button clicks nested inside <Link>.
+    if (e.target?.closest?.('button')) return;
     const anchor = e.target?.closest?.('a');
     if (!anchor) return;
     trackRecommendationClick({

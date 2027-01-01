@@ -178,6 +178,11 @@ test('telemetry deduper prevents duplicate impressions and StrictMode double VIE
     trackRecommendationClick({ skuId: 's1', productId: 'p1', placement: 'HOME', requestId: 'req-1', rankPosition: 1 }),
     true
   );
+  // Rapid duplicate click within 1s window must be deduplicated
+  assert.equal(
+    trackRecommendationClick({ skuId: 's1', productId: 'p1', placement: 'HOME', requestId: 'req-1', rankPosition: 1 }),
+    false
+  );
   resetTelemetryState();
 });
 
@@ -225,6 +230,10 @@ test('Wiring & security guardrails: no forged headers, no stitch endpoint, no fa
   assert.match(pdpSrc, /RecommendationSection/);
   assert.match(pdpSrc, /trackProductView/);
   assert.match(pdpSrc, /placement="PDP"/);
+  assert.match(pdpSrc, /resolveActiveSku/);
+
+  const recSectionSrc = readRepoFile('apps/buyer/src/features/recommendations/components/RecommendationSection.jsx');
+  assert.match(recSectionSrc, /closest\?\.\('button'\)/);
 
   const cartSrc = readRepoFile('apps/buyer/src/features/cart/pages/CartPage.jsx');
   assert.match(cartSrc, /RecommendationSection/);

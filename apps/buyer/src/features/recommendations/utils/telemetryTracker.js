@@ -7,9 +7,11 @@ import {
 const FLUSH_DELAY_MS = 1200;
 const AUTO_FLUSH_THRESHOLD = 20;
 const VIEW_DEDUP_WINDOW_MS = 5000;
+const CLICK_DEDUP_WINDOW_MS = 1000;
 
 const impressionDeduper = createTelemetryDeduper(800);
 const recentViewTimestamps = new Map();
+const recentClickTimestamps = new Map();
 let eventQueue = [];
 let flushTimer = null;
 let listenersAttached = false;
@@ -98,8 +100,19 @@ export const trackRecommendationClick = ({
   placement,
   requestId,
   rankPosition,
-}) =>
-  enqueueEvent({
+}) => {
+  const dedupKey = `CLK:${placement || ''}:${requestId || 'none'}:${skuId || productId || ''}`;
+  const now = Date.now();
+  const lastAt = recentClickTimestamps.get(dedupKey) || 0;
+  // Prevents accidental double-click telemetry inflation on the same recommendation card.
+  if (now - lastAt < CLICK_DEDUP_WINDOW_MS) return false;
+  if (recentClickTimestamps.size > 300) {
+    const oldestKey = recentClickTimestamps.keys().next().value;
+    if (oldestKey !== undefined) recentClickTimestamps.delete(oldestKey);
+  }
+  recentClickTimestamps.set(dedupKey, now);
+
+  return enqueueEvent({
     event_type: 'CLICK',
     sku_id: skuId || productId,
     product_id: productId,
@@ -109,6 +122,7 @@ export const trackRecommendationClick = ({
     request_id: requestId,
     rank_position: rankPosition,
   });
+};
 
 export const trackProductView = ({ skuId, productId, categoryId, shopId }) => {
   const targetKey = `${productId || ''}:${skuId || ''}`;
@@ -163,4 +177,5 @@ export const resetTelemetryState = () => {
   eventQueue = [];
   impressionDeduper.clear();
   recentViewTimestamps.clear();
+  recentClickTimestamps.clear();
 };

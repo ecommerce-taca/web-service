@@ -8,6 +8,7 @@ import RecommendationSection from '../../recommendations/components/Recommendati
 import { trackProductView } from '../../recommendations/utils/telemetryTracker';
 import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
+import { resolveActiveSku } from '../utils/productSelection';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
 import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
@@ -93,8 +94,11 @@ const ProductDetailPage = () => {
     };
   }, [id, fetchProduct]);
 
+  const defaultActiveSku = product?.skus?.length
+    ? resolveActiveSku(product.skus, {}, [], product)
+    : null;
   const primarySkuId = String(
-    product?.skus?.[0]?.sku_id || product?.skus?.[0]?.id || product?.id || ''
+    defaultActiveSku?.sku_id || defaultActiveSku?.id || product?.id || ''
   ).trim();
   const productCategoryId = String(
     product?.primary_category_id || product?.category_id || ''
