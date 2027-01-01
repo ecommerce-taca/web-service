@@ -108,7 +108,7 @@ const ProductCard = ({
         {/* Badges Overlay */}
         <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
           {actualIsOfficial && <Badge variant="official">Official</Badge>}
-          {actualDiscount && actualDiscount > 0 && <Badge variant="sale">-{actualDiscount}%</Badge>}
+          {Number(actualDiscount) > 0 && <Badge variant="sale">-{actualDiscount}%</Badge>}
           {isLowStock && (
             <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-500/95 text-white text-[10px] font-bold shadow-2xs">
               Sắp hết hàng
@@ -160,18 +160,18 @@ const ProductCard = ({
         </div>
         
         {/* Rating and Tags */}
-        {(actualRating || actualSoldCount || (tags && tags.length > 0)) && (
+        {(Number(actualRating) > 0 || Number(actualSoldCount) > 0 || (tags && tags.length > 0)) && (
           <div className="flex flex-col gap-1 mt-1">
-            {(actualRating || actualSoldCount) && (
+            {(Number(actualRating) > 0 || Number(actualSoldCount) > 0) && (
               <div className="flex items-center text-[11px] text-taca-text-muted">
-                {actualRating && (
+                {Number(actualRating) > 0 && (
                   <span className="flex items-center text-amber-500 mr-2 font-semibold">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400 mr-1" />
                     <span className="text-slate-700 font-bold">{actualRating}</span>
                   </span>
                 )}
-                {actualRating && actualSoldCount && <span>·</span>}
-                {actualSoldCount && <span className="ml-2">Đã bán {actualSoldCount}</span>}
+                {Number(actualRating) > 0 && Number(actualSoldCount) > 0 && <span>·</span>}
+                {Number(actualSoldCount) > 0 && <span className="ml-2">Đã bán {actualSoldCount}</span>}
               </div>
             )}
             {tags && tags.length > 0 && (
