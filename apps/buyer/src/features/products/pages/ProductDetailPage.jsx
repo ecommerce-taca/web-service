@@ -5,6 +5,7 @@ import ProductShopCard from '../components/ProductShopCard';
 import ProductContentTabs from '../components/ProductContentTabs';
 import ProductReviews from '../components/ProductReviews';
 import RecommendationShelf from '../../recommendations/components/RecommendationShelf';
+import { trackTelemetryEvent } from '../../../../../../shared/utils/recommendation-sdk';
 import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
@@ -57,6 +58,17 @@ const ProductDetailPage = () => {
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    if (!product?.id) return;
+    trackTelemetryEvent({
+      eventType: 'VIEW_PDP',
+      skuId: product.default_sku_id || product.sku_id || `sku-${product.id}`,
+      productId: product.id,
+      categoryId: product.primary_category_id || product.category_id || null,
+      placement: 'PDP',
+    });
+  }, [product?.id, product?.default_sku_id, product?.sku_id, product?.primary_category_id, product?.category_id]);
 
   useEffect(() => {
     isMountedRef.current = true;
