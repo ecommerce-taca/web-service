@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { normalizeError } from './error-normalizer.js';
+import { getOrCreateDeviceId } from './device-id.js';
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 15000;
 
@@ -315,6 +316,13 @@ export function createApiClient({
         setAuthHeader(config, token);
       } else if (!config?._preserveAuthHeader) {
         clearAuthHeader(config);
+      }
+      if (typeof window !== 'undefined' && config.headers) {
+        if (typeof config.headers.set === 'function') {
+          if (!config.headers.get('X-Device-ID')) config.headers.set('X-Device-ID', getOrCreateDeviceId());
+        } else if (!config.headers['X-Device-ID']) {
+          config.headers['X-Device-ID'] = getOrCreateDeviceId();
+        }
       }
       return config;
     },

@@ -21,6 +21,7 @@ const AdminInventoryReconciliationPage = lazy(() =>
 const AdminCategoriesPage = lazy(() => import('../features/categories/pages/AdminCategoriesPage'));
 const AdminVouchersPage = lazy(() => import('../features/vouchers/pages/AdminVouchersPage'));
 const AdminSearchIndexPage = lazy(() => import('../features/search/pages/AdminSearchIndexPage'));
+const AdminRecommendationsPage = lazy(() => import('../features/recommendations/pages/AdminRecommendationsPage'));
 const AdminNotificationDeliveriesPage = lazy(() =>
   import('../features/notifications/pages/AdminNotificationDeliveriesPage')
 );
@@ -68,6 +69,7 @@ function AppRoutes() {
           <Route path="fees" element={<AdminFeesTaxesPage />} />
           <Route path="vouchers" element={<AdminVouchersPage />} />
           <Route path="search-index" element={<AdminSearchIndexPage />} />
+          <Route path="recommendations" element={<AdminRecommendationsPage />} />
           <Route path="notifications" element={<AdminNotificationDeliveriesPage />} />
           <Route path="*" element={<SafeAdminFallback />} />
         </Route>
