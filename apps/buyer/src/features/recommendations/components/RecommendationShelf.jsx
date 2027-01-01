@@ -5,6 +5,7 @@ import {
   fetchRecommendations,
   trackTelemetryEvent,
 } from '../../../../../../shared/utils/recommendation-sdk';
+import { useAuth } from '../../auth/hooks/useAuth';
 
 const PLACEMENT_TITLES = {
   HOME: 'Gợi ý AI dành riêng cho bạn',
@@ -25,6 +26,8 @@ const RecommendationShelf = ({
   limit = 6,
   title = null,
 }) => {
+  const { user } = useAuth();
+  const authKey = user?.id || user?.user_id || user?.email || 'guest';
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({});
   const [loaded, setLoaded] = useState(false);
@@ -50,7 +53,7 @@ const RecommendationShelf = ({
     return () => {
       active = false;
     };
-  }, [placement, seedSku, cartKey, categoryId, limit]);
+  }, [placement, seedSku, cartKey, categoryId, limit, authKey]);
 
   // Graceful degradation: render nothing when recommendation-service is offline or empty
   if (!loaded || items.length === 0) {
