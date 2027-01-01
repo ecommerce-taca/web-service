@@ -5,6 +5,7 @@ import { Star, Zap, Check, MessageCircle, Package, RefreshCw, Minus, Plus, Alert
 import { Button } from '@taca/ui-components';
 import { useCart } from '../../cart/hooks/useCart';
 import { useBuyerChat } from '../../chat/hooks/useBuyerChat';
+import { trackAddToCart } from '../../recommendations/utils/telemetryTracker';
 import FavoriteButton from './FavoriteButton';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 import {
@@ -153,6 +154,13 @@ const ProductPurchase = ({
     try {
       const ok = await addToCart(snapshot.payloadProduct, snapshot.qty, snapshot.options);
       if (ok !== false) {
+        trackAddToCart({
+          skuId: snapshot.options.sku_id || snapshot.payloadProduct.product_id,
+          productId: snapshot.payloadProduct.product_id,
+          categoryId: snapshot.payloadProduct.category_id,
+          shopId: snapshot.payloadProduct.shop_id,
+          placement: 'PDP',
+        });
         setAddedToast(true);
         setTimeout(() => setAddedToast(false), 2500);
       } else {
@@ -179,6 +187,13 @@ const ProductPurchase = ({
         buyNow: true,
       });
       if (ok !== false) {
+        trackAddToCart({
+          skuId: snapshot.options.sku_id || snapshot.payloadProduct.product_id,
+          productId: snapshot.payloadProduct.product_id,
+          categoryId: snapshot.payloadProduct.category_id,
+          shopId: snapshot.payloadProduct.shop_id,
+          placement: 'PDP',
+        });
         navigate('/checkout');
       } else {
         setCartFeedbackError('Không thể tiến hành mua ngay. Vui lòng thử lại.');
