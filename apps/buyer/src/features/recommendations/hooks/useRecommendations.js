@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
+import { AuthContext } from '../../auth/contexts/AuthContext';
 import { productApi } from '../../products/services/product.api';
 import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
@@ -39,6 +40,9 @@ export function useRecommendations({
   const [fallbackUsed, setFallbackUsed] = useState(false);
   const [meta, setMeta] = useState(EMPTY_META);
   const [reloadTick, setReloadTick] = useState(0);
+  const authContext = useContext(AuthContext);
+  const authUserId = String(authContext?.user?.id || authContext?.user?.user_id || '');
+  const isAuthenticated = Boolean(authContext?.isAuthenticated);
 
   const cartSkusKey = serializeIdList(cartSkus);
   const excludeProductsKey = serializeIdList(excludeProductIds);
@@ -170,6 +174,8 @@ export function useRecommendations({
     limit,
     offset,
     reloadTick,
+    authUserId,
+    isAuthenticated,
   ]);
 
   return {
