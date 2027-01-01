@@ -7,6 +7,7 @@ import { ErrorBoundary, ToastProvider, NotFoundPage } from '@taca/ui-components'
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardPage'));
 const ProductsPage = lazy(() => import('../features/products/pages/ProductsPage'));
 const InventoryPage = lazy(() => import('../features/inventory/pages/InventoryPage'));
+const ForecastPage = lazy(() => import('../features/forecast/pages/ForecastPage'));
 const OrdersPage = lazy(() => import('../features/orders/pages/OrdersPage'));
 const VouchersPage = lazy(() => import('../features/vouchers/pages/VouchersPage'));
 const FinancePage = lazy(() => import('../features/finance/pages/FinancePage'));
@@ -44,6 +45,7 @@ function AppRoutes() {
           <Route index element={<DashboardPage />} />
           <Route path="products" element={<ProductsPage />} />
           <Route path="inventory" element={<InventoryPage />} />
+          <Route path="inventory-forecast" element={<ForecastPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="vouchers" element={<VouchersPage />} />
           <Route path="finance" element={<FinancePage />} />

@@ -26,6 +26,9 @@ export default function AdminLayout() {
 
   const headerInfo = useMemo(() => {
     const path = location.pathname;
+    if (path.includes('/forecast-models')) {
+      return { title: 'Mô hình dự báo', subtitle: 'Theo dõi chất lượng và phiên bản mô hình dự báo tồn kho.' };
+    }
     if (path.includes('/dashboard')) {
       return {
         title: 'Tổng quan hệ thống',

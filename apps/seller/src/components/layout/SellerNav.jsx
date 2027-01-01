@@ -11,6 +11,7 @@ export default function SellerNav({ kycStatus = 'APPROVED' }) {
     { label: 'Tổng quan', path: `${basePath}/`, exact: true },
     { label: 'Sản phẩm', path: `${basePath}/products` },
     { label: 'Kho hàng', path: `${basePath}/inventory` },
+    { label: 'Dự báo kho', path: `${basePath}/inventory-forecast` },
     { label: 'Đơn hàng', path: `${basePath}/orders` },
     { label: 'Tin nhắn', path: `${basePath}/messages` },
     { label: 'Voucher', path: `${basePath}/vouchers` },
