@@ -1,4 +1,5 @@
 import { recommendationApi } from '../services/recommendation.api';
+import { scheduleHomeRecommendationsPrefetch } from './recommendationCache';
 import {
   createTelemetryDeduper,
   sanitizeTelemetryEvent,
@@ -8,6 +9,7 @@ const FLUSH_DELAY_MS = 1200;
 const AUTO_FLUSH_THRESHOLD = 20;
 const VIEW_DEDUP_WINDOW_MS = 5000;
 const CLICK_DEDUP_WINDOW_MS = 1000;
+const IMMEDIATE_INTENT_EVENTS = new Set(['CLICK', 'VIEW_PDP', 'ADD_TO_CART']);
 
 const impressionDeduper = createTelemetryDeduper(800);
 const recentViewTimestamps = new Map();
@@ -60,7 +62,11 @@ const enqueueEvent = (rawEvent) => {
   if (!sanitized) return false;
 
   eventQueue.push(sanitized);
-  if (eventQueue.length >= AUTO_FLUSH_THRESHOLD) {
+  if (IMMEDIATE_INTENT_EVENTS.has(sanitized.event_type)) {
+    void flushTelemetry({ keepalive: true }).then(() => {
+      scheduleHomeRecommendationsPrefetch();
+    });
+  } else if (eventQueue.length >= AUTO_FLUSH_THRESHOLD) {
     void flushTelemetry();
   } else {
     scheduleFlush();

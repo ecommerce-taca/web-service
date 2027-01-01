@@ -29,6 +29,7 @@ const RecommendedProducts = () => {
   const {
     items: recProducts,
     loading: recLoading,
+    isRefreshing: recRefreshing,
     error: recError,
     meta: recMeta,
     retry: retryRecommendations,
@@ -37,7 +38,7 @@ const RecommendedProducts = () => {
     limit: 15,
   });
 
-  const usingRecommendations = !recLoading && !recError && recProducts.length > 0;
+  const usingRecommendations = !recError && recProducts.length > 0;
   const shouldLoadCatalogFallback = !recLoading && (Boolean(recError) || recProducts.length === 0);
 
   useEffect(() => {
@@ -69,7 +70,7 @@ const RecommendedProducts = () => {
   }, [shouldLoadCatalogFallback, retryCount]);
 
   const effectiveProducts = usingRecommendations ? recProducts : products;
-  const isSectionLoading = recLoading || (shouldLoadCatalogFallback && loading);
+  const isSectionLoading = (recLoading && recProducts.length === 0) || (shouldLoadCatalogFallback && loading);
 
   const filteredProducts = useMemo(() => {
     if (activeTab === 'bestseller') {
@@ -99,9 +100,17 @@ const RecommendedProducts = () => {
             <Sparkles className="w-4 h-4" />
           </span>
           <div>
-            <h2 className="text-[18px] font-black text-slate-900 uppercase tracking-tight m-0">
-              {usingRecommendations ? 'DÀNH RIÊNG CHO BẠN' : 'GỢI Ý HÔM NAY DÀNH CHO BẠN'}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[18px] font-black text-slate-900 uppercase tracking-tight m-0">
+                {usingRecommendations ? 'DÀNH RIÊNG CHO BẠN' : 'GỢI Ý HÔM NAY DÀNH CHO BẠN'}
+              </h2>
+              {recRefreshing && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-taca-primary-light px-2.5 py-0.5 text-[11px] font-semibold text-taca-primary">
+                  <span className="h-1.5 w-1.5 rounded-full bg-taca-primary animate-pulse" />
+                  Đang cập nhật
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500 m-0 font-medium">
               {usingRecommendations
                 ? 'Sản phẩm được đề xuất dựa trên xu hướng và mức độ phù hợp với bạn'
@@ -138,7 +147,7 @@ const RecommendedProducts = () => {
 
       {/* Products Grid */}
       {isSectionLoading ? (
-        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
+        <div className={`mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 transition-opacity duration-200 ${recRefreshing ? "opacity-80" : "opacity-100"}`}>
           {[...Array(10)].map((_, i) => (
             <div key={i} className="h-64 animate-pulse rounded-panel border border-taca-border bg-taca-surface" />
           ))}

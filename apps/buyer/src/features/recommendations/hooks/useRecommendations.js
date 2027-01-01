@@ -1,28 +1,15 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
+import { useState, useEffect, useCallback, useContext, useRef } from 'react';
 import { AuthContext } from '../../auth/contexts/AuthContext';
-import { productApi } from '../../products/services/product.api';
-import { normalizeProductList } from '../../../../../../shared/utils/adapters/product.adapter';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { recommendationApi } from '../services/recommendation.api';
-import { mergeHydratedRecommendations } from '../utils/recommendationHelpers';
+import {
+  EMPTY_RECOMMENDATION_META,
+  serializeIdList,
+  getCurrentRecommendationIdentityKey,
+  buildRecommendationCacheKey,
+  getCachedRecommendation,
+  fetchAndHydrateRecommendations,
+} from '../utils/recommendationCache';
 
-const EMPTY_META = Object.freeze({
-  experimentId: null,
-  variant: 'A',
-  modelVersion: '',
-  requestId: '',
-});
-
-const serializeIdList = (ids) =>
-  Array.isArray(ids)
-    ? ids.map((id) => String(id ?? '').trim()).filter(Boolean).sort().join(',')
-    : '';
-
-/**
- * Fetches recommendations from Recommendation Service and batch-hydrates them
- * against authoritative Product Catalog data via GET /api/v1/products?product_ids=...
- * Never fabricates fallback products or overwrites authoritative pricing/stock.
- */
 export function useRecommendations({
   placement,
   seedSku = null,
@@ -34,139 +21,129 @@ export function useRecommendations({
   offset = 0,
   enabled = true,
 } = {}) {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(Boolean(enabled));
-  const [error, setError] = useState('');
-  const [fallbackUsed, setFallbackUsed] = useState(false);
-  const [meta, setMeta] = useState(EMPTY_META);
-  const [reloadTick, setReloadTick] = useState(0);
   const authContext = useContext(AuthContext);
   const authUserId = String(authContext?.user?.id || authContext?.user?.user_id || '');
   const isAuthenticated = Boolean(authContext?.isAuthenticated);
+  const identityKey = getCurrentRecommendationIdentityKey(authUserId);
 
+  const cleanSeed = seedSku ? String(seedSku).trim() : '';
   const cartSkusKey = serializeIdList(cartSkus);
   const excludeProductsKey = serializeIdList(excludeProductIds);
   const excludeSkusKey = serializeIdList(excludeSkuIds);
+
+  const cacheKey = buildRecommendationCacheKey({
+    identityKey,
+    placement,
+    seedSku: cleanSeed,
+    categoryId: categoryId || '',
+    cartSkusKey,
+    excludeProductsKey,
+    excludeSkusKey,
+    limit,
+    offset,
+  });
+
+  const initialCached = enabled ? getCachedRecommendation(cacheKey) : null;
+
+  const [items, setItems] = useState(() => initialCached?.items || []);
+  const [loading, setLoading] = useState(() => Boolean(enabled) && !initialCached);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [fallbackUsed, setFallbackUsed] = useState(() => Boolean(initialCached?.fallbackUsed));
+  const [meta, setMeta] = useState(() => initialCached?.meta || EMPTY_RECOMMENDATION_META);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const hasItemsRef = useRef(Boolean(initialCached?.items?.length));
+  hasItemsRef.current = items.length > 0;
 
   const retry = useCallback(() => {
     setReloadTick((v) => v + 1);
   }, []);
 
   useEffect(() => {
-    const cleanSeed = seedSku ? String(seedSku).trim() : '';
     const canFetch = Boolean(enabled) && Boolean(placement) && (placement !== 'PDP' || Boolean(cleanSeed));
     if (!canFetch) {
       setItems([]);
       setLoading(false);
+      setIsRefreshing(false);
       setError('');
       setFallbackUsed(false);
-      setMeta(EMPTY_META);
+      setMeta(EMPTY_RECOMMENDATION_META);
       return undefined;
     }
 
-    const controller = new AbortController();
     let active = true;
+    const cached = reloadTick === 0 ? getCachedRecommendation(cacheKey) : null;
 
-    setLoading(true);
+    if (cached) {
+      setItems(cached.items);
+      setMeta(cached.meta);
+      setFallbackUsed(cached.fallbackUsed);
+      setError('');
+      setLoading(false);
+
+      if (cached.isFreshPrefetch) {
+        setIsRefreshing(false);
+        return () => {
+          active = false;
+        };
+      }
+      setIsRefreshing(true);
+    } else if (hasItemsRef.current) {
+      setLoading(false);
+      setIsRefreshing(true);
+    } else {
+      setLoading(true);
+      setIsRefreshing(false);
+    }
     setError('');
 
     const parsedCartSkus = cartSkusKey ? cartSkusKey.split(',') : [];
     const parsedExcludeProducts = excludeProductsKey ? excludeProductsKey.split(',') : [];
     const parsedExcludeSkus = excludeSkusKey ? excludeSkusKey.split(',') : [];
 
-    recommendationApi
-      .getRecommendations(
-        {
-          placement,
-          seedSku: cleanSeed || null,
-          cartSkus: parsedCartSkus,
-          categoryId: categoryId || null,
-          limit: Math.min(50, Math.max(limit, Math.min(limit + 8, 50))),
-          offset,
-        },
-        { signal: controller.signal }
-      )
-      .then(async (recRes) => {
-        if (!active || controller.signal.aborted) return;
-
-        const recItems = Array.isArray(recRes?.items) ? recRes.items : [];
-        const nextMeta = recRes?.meta || EMPTY_META;
-        const nextFallbackUsed = Boolean(recRes?.fallbackUsed);
-
-        if (recItems.length === 0) {
-          setItems([]);
-          setMeta(nextMeta);
-          setFallbackUsed(nextFallbackUsed);
-          setError('');
-          setLoading(false);
-          return;
-        }
-
-        const uniqueProductIds = Array.from(
-          new Set(
-            recItems
-              .map((r) => String(r?.product_id ?? '').trim())
-              .filter(Boolean)
-              .filter((pid) => !parsedExcludeProducts.includes(pid))
-          )
-        ).slice(0, 100);
-
-        if (uniqueProductIds.length === 0) {
-          setItems([]);
-          setMeta(nextMeta);
-          setFallbackUsed(nextFallbackUsed);
-          setError('');
-          setLoading(false);
-          return;
-        }
-
-        const catalogRes = await productApi.getProducts(
-          {
-            product_ids: uniqueProductIds,
-            size: Math.min(100, uniqueProductIds.length),
-          },
-          { signal: controller.signal }
-        );
-        if (!active || controller.signal.aborted) return;
-
-        const rawCatalogItems = catalogRes?.data?.items || catalogRes?.data || [];
-        const normalizedCatalog = normalizeProductList(
-          Array.isArray(rawCatalogItems) ? rawCatalogItems : []
-        );
-
-        const hydrated = mergeHydratedRecommendations({
-          recItems,
-          catalogProducts: normalizedCatalog,
-          excludeProductIds: parsedExcludeProducts,
-          excludeSkuIds: parsedExcludeSkus,
-          limit,
-        });
-
-        setItems(hydrated);
-        setMeta(nextMeta);
-        setFallbackUsed(nextFallbackUsed);
+    fetchAndHydrateRecommendations({
+      cacheKey,
+      placement,
+      seedSku: cleanSeed || null,
+      cartSkus: parsedCartSkus,
+      categoryId: categoryId || null,
+      excludeProductIds: parsedExcludeProducts,
+      excludeSkuIds: parsedExcludeSkus,
+      limit,
+      offset,
+      forceRefresh: reloadTick > 0,
+    })
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setMeta(res.meta);
+        setFallbackUsed(res.fallbackUsed);
         setError('');
         setLoading(false);
+        setIsRefreshing(false);
       })
       .catch((err) => {
-        if (!active || controller.signal.aborted || isCancellation(err) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        if (!active || isCancellation(err) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
           return;
         }
-        setItems([]);
-        setMeta(EMPTY_META);
-        setFallbackUsed(true);
-        setError(getSafeErrorMessage(err, 'Không thể tải danh sách gợi ý lúc này.'));
+        if (!hasItemsRef.current) {
+          setItems([]);
+          setMeta(EMPTY_RECOMMENDATION_META);
+          setFallbackUsed(true);
+          setError(getSafeErrorMessage(err, 'Không thể tải danh sách gợi ý lúc này.'));
+        }
         setLoading(false);
+        setIsRefreshing(false);
       });
 
     return () => {
       active = false;
-      controller.abort();
     };
   }, [
     enabled,
     placement,
-    seedSku,
+    cleanSeed,
     categoryId,
     cartSkusKey,
     excludeProductsKey,
@@ -174,6 +151,7 @@ export function useRecommendations({
     limit,
     offset,
     reloadTick,
+    cacheKey,
     authUserId,
     isAuthenticated,
   ]);
@@ -181,6 +159,7 @@ export function useRecommendations({
   return {
     items,
     loading,
+    isRefreshing,
     error,
     fallbackUsed,
     meta,
