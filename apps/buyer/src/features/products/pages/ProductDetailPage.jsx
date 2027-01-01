@@ -4,6 +4,7 @@ import ProductPurchase from '../components/ProductPurchase';
 import ProductShopCard from '../components/ProductShopCard';
 import ProductContentTabs from '../components/ProductContentTabs';
 import ProductReviews from '../components/ProductReviews';
+import RecommendationShelf from '../../recommendations/components/RecommendationShelf';
 import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
@@ -163,6 +164,13 @@ const ProductDetailPage = () => {
           reviewCount={product.reviewCount}
           brand={product.brand}
           attributes={product.attributes?.length ? product.attributes : product.attribute_definitions}
+        />
+
+        {/* AI Similar Products (PDP) */}
+        <RecommendationShelf
+          placement="PDP"
+          seedSku={product.default_sku_id || product.sku_id || `sku-${product.id || id}`}
+          limit={6}
         />
 
         {/* Ratings & Comments */}

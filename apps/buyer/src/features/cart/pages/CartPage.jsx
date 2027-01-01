@@ -14,6 +14,7 @@ import { useCart } from '../hooks/useCart';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { Button, ConfirmDialog } from '@taca/ui-components';
 import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
+import RecommendationShelf from '../../recommendations/components/RecommendationShelf';
 import {
   CHECKOUT_INTENT_MODES,
   saveCheckoutIntent,
@@ -447,6 +448,14 @@ export default function CartPage() {
             </p>
           </div>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <RecommendationShelf
+          placement="CART"
+          cartSkus={((selectedItems) || []).map((it) => it.sku_id || it.skuId || `sku-${it.productId || it.id}`)}
+          limit={6}
+        />
       </div>
 
       <ConfirmDialog
