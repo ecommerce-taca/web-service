@@ -58,6 +58,7 @@ const RecommendationShelf = ({
   }
 
   const heading = title || PLACEMENT_TITLES[placement] || 'Gợi ý AI cho bạn';
+  const hasPersonalized = items.some((it) => it.reason_code && it.reason_code !== 'TRENDING_NOW');
 
   return (
     <section
@@ -71,14 +72,24 @@ const RecommendationShelf = ({
           </span>
           <h2 className="text-[16px] sm:text-[18px] font-bold text-taca-text-main">{heading}</h2>
         </div>
-        {meta?.model_version && (
-          <span
-            data-testid="recommendation-model-badge"
-            className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100"
-          >
-            AI Ranker: {meta.model_version}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {hasPersonalized && (
+            <span
+              data-testid="recommendation-personalized-badge"
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
+            >
+              Đã cá nhân hóa theo hành vi của bạn
+            </span>
+          )}
+          {meta?.model_version && (
+            <span
+              data-testid="recommendation-model-badge"
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100"
+            >
+              AI Ranker: {meta.model_version}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -115,7 +126,14 @@ const RecommendationShelf = ({
                 </div>
               )}
               {item.reason_label && (
-                <span className="absolute top-1.5 left-1.5 text-[10px] font-semibold px-2 py-0.5 rounded bg-black/70 text-white backdrop-blur-sm">
+                <span
+                  data-testid="recommendation-reason-badge"
+                  className={`absolute top-1.5 left-1.5 text-[10px] font-semibold px-2 py-0.5 rounded text-white backdrop-blur-sm ${
+                    item.reason_code && item.reason_code !== 'TRENDING_NOW'
+                      ? 'bg-indigo-600/90'
+                      : 'bg-black/70'
+                  }`}
+                >
                   {item.reason_label}
                 </span>
               )}
