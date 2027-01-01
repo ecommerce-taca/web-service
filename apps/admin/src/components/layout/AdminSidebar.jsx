@@ -20,6 +20,7 @@ import {
   KeyRound,
   LogOut,
   ShieldCheck,
+  Activity,
 } from 'lucide-react';
 import { BrandLogo } from '@taca/ui-components';
 
@@ -57,6 +58,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
         { label: 'Danh mục & VAT', path: `${basePath}/categories`, icon: Layers },
         { label: 'Kiểm duyệt sản phẩm', path: `${basePath}/products`, icon: Package },
         { label: 'Đối soát tồn kho', path: `${basePath}/inventory`, icon: Boxes },
+        { label: 'Mô hình dự báo', path: `${basePath}/forecast-models`, icon: Activity },
       ],
     },
     {

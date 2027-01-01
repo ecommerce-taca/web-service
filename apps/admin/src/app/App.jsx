@@ -18,6 +18,7 @@ const AdminProductsPage = lazy(() => import('../features/products/pages/AdminPro
 const AdminInventoryReconciliationPage = lazy(() =>
   import('../features/inventory/pages/AdminInventoryReconciliationPage')
 );
+const AdminForecastPage = lazy(() => import('../features/forecast/pages/AdminForecastPage'));
 const AdminCategoriesPage = lazy(() => import('../features/categories/pages/AdminCategoriesPage'));
 const AdminVouchersPage = lazy(() => import('../features/vouchers/pages/AdminVouchersPage'));
 const AdminSearchIndexPage = lazy(() => import('../features/search/pages/AdminSearchIndexPage'));
@@ -61,6 +62,7 @@ function AppRoutes() {
           <Route path="shipments" element={<AdminShipmentsPage />} />
           <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="inventory" element={<AdminInventoryReconciliationPage />} />
+          <Route path="forecast-models" element={<AdminForecastPage />} />
           <Route path="categories" element={<AdminCategoriesPage />} />
           <Route path="users/roles" element={<AdminUsersRolesPage />} />
           <Route path="audit-logs" element={<AdminAuditLogsPage />} />

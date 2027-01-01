@@ -11,7 +11,7 @@ export default defineConfig([
     files: ['**/*.{js,jsx}'],
     extends: [
       js.configs.recommended,
-      reactHooks.configs.flat.recommended,
+      { plugins: { 'react-hooks': reactHooks }, rules: reactHooks.configs.recommended.rules },
       reactRefresh.configs.vite,
     ],
     languageOptions: {
