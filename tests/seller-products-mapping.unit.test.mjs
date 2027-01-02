@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aggregateInventoryByProduct,
+  evaluateSellerProductUnpublishEligibility,
+  partitionBulkUnpublishSelection,
   resolveSellerProductMediaUrl,
   resolveSellerProductPrice,
   resolveSellerProductSoldCount,
@@ -171,4 +173,53 @@ test('returns null for missing sold_count and resolves cover_media URL or null',
     resolveSellerProductMediaUrl(SAMPLE_8_PRODUCTS[1]),
     'https://cdn.example.com/galaxy-14.webp'
   );
+});
+
+test('evaluateSellerProductUnpublishEligibility only allows ACTIVE products', () => {
+  assert.deepEqual(evaluateSellerProductUnpublishEligibility({ status: 'ACTIVE' }), {
+    eligible: true,
+    code: null,
+    reason: null,
+  });
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'INACTIVE' }).eligible, false);
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'INACTIVE' }).code, 'ALREADY_INACTIVE');
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'DRAFT' }).eligible, false);
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'DRAFT' }).code, 'PRODUCT_DRAFT');
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'BLOCKED' }).eligible, false);
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'BLOCKED' }).code, 'PRODUCT_BLOCKED');
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'ARCHIVED' }).eligible, false);
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'ARCHIVED' }).code, 'PRODUCT_ARCHIVED');
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'UNKNOWN' }).eligible, false);
+  assert.equal(evaluateSellerProductUnpublishEligibility({ status: 'UNKNOWN' }).code, 'PRODUCT_STATE_INVALID');
+});
+
+test('partitionBulkUnpublishSelection separates ACTIVE items, skips ineligible, and deduplicates by product_id', () => {
+  const selection = [...SAMPLE_8_PRODUCTS, SAMPLE_8_PRODUCTS[0], SAMPLE_8_PRODUCTS[6]];
+  const { eligibleItems, ineligibleItems } = partitionBulkUnpublishSelection(selection);
+
+  // SAMPLE_8_PRODUCTS has 4 ACTIVE products (indices 0, 1, 2, 4) and 4 ineligible (3, 5, 6, 7)
+  assert.equal(eligibleItems.length, 4);
+  assert.equal(ineligibleItems.length, 4);
+  assert.deepEqual(
+    eligibleItems.map((p) => p.product_id),
+    [
+      SAMPLE_8_PRODUCTS[0].product_id,
+      SAMPLE_8_PRODUCTS[1].product_id,
+      SAMPLE_8_PRODUCTS[2].product_id,
+      SAMPLE_8_PRODUCTS[4].product_id,
+    ]
+  );
+  assert.deepEqual(
+    ineligibleItems.map((item) => item.code),
+    ['PRODUCT_DRAFT', 'PRODUCT_DRAFT', 'ALREADY_INACTIVE', 'PRODUCT_ARCHIVED']
+  );
+
+  // When all selected items are ineligible, eligibleItems is empty
+  const noneEligible = partitionBulkUnpublishSelection([
+    SAMPLE_8_PRODUCTS[3],
+    SAMPLE_8_PRODUCTS[6],
+    SAMPLE_8_PRODUCTS[7],
+  ]);
+  assert.equal(noneEligible.eligibleItems.length, 0);
+  assert.equal(noneEligible.ineligibleItems.length, 3);
 });

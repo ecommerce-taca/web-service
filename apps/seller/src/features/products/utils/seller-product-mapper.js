@@ -305,6 +305,83 @@ export const partitionBulkPublishSelection = (products = []) => {
 };
 
 /**
+ * Evaluate client-side unpublish eligibility for a Seller product row.
+ * Matches Backend POST /seller/products/:productId/unpublish precondition:
+ * only ACTIVE products can transition to INACTIVE.
+ */
+export const evaluateSellerProductUnpublishEligibility = (spu = {}) => {
+  const status = String(spu?.status || '').trim().toUpperCase();
+  if (status === 'ACTIVE') {
+    return { eligible: true, code: null, reason: null };
+  }
+  if (status === 'INACTIVE') {
+    return {
+      eligible: false,
+      code: 'ALREADY_INACTIVE',
+      reason: 'Sản phẩm đang ở trạng thái tạm ẩn.',
+    };
+  }
+  if (status === 'DRAFT') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_DRAFT',
+      reason: 'Sản phẩm đang là bản nháp, chưa được đăng bán.',
+    };
+  }
+  if (status === 'BLOCKED') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_BLOCKED',
+      reason: 'Sản phẩm đang bị khóa bởi quản trị viên nên không thể tạm ẩn.',
+    };
+  }
+  if (status === 'ARCHIVED') {
+    return {
+      eligible: false,
+      code: 'PRODUCT_ARCHIVED',
+      reason: 'Sản phẩm đã lưu trữ vĩnh viễn và không thể tạm ẩn.',
+    };
+  }
+  return {
+    eligible: false,
+    code: 'PRODUCT_STATE_INVALID',
+    reason: 'Trạng thái sản phẩm hiện tại không cho phép tạm ẩn.',
+  };
+};
+
+/**
+ * Split selected products into eligible and ineligible lists for bulk unpublishing.
+ */
+export const partitionBulkUnpublishSelection = (products = []) => {
+  const eligibleItems = [];
+  const ineligibleItems = [];
+  const seen = new Set();
+
+  for (const product of Array.isArray(products) ? products : []) {
+    const productId = getSellerProductId(product);
+    if (!productId || seen.has(productId)) continue;
+    seen.add(productId);
+
+    const eligibility = evaluateSellerProductUnpublishEligibility(product);
+    const title = String(product?.title || product?.name || productId).trim();
+
+    if (eligibility.eligible) {
+      eligibleItems.push(product);
+    } else {
+      ineligibleItems.push({
+        product,
+        productId,
+        title,
+        code: eligibility.code,
+        reason: eligibility.reason,
+      });
+    }
+  }
+
+  return { eligibleItems, ineligibleItems };
+};
+
+/**
  * Resolve sold count for a product. Returns null if no real sold count data is available.
  */
 export const resolveSellerProductSoldCount = (spu = {}) => {
