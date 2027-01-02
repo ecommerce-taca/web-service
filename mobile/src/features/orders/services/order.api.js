@@ -821,12 +821,16 @@ export const orderApi = {
     const data = unwrapApiResponse(response) || {};
     const candidates = Array.isArray(data.candidates)
       ? data.candidates
-          .map((raw) => ({
-            ...normalizeVoucher(raw),
-            code: raw?.code || cleanCode,
-            shopId: raw?.shop_id ? String(raw.shop_id) : null,
-            title: raw?.title || cleanCode,
-          }))
+          .map((raw) => {
+            const normalized = normalizeVoucher(raw);
+            if (!normalized) return null;
+            return {
+              ...normalized,
+              code: raw?.code || cleanCode,
+              shopId: raw?.shop_id ? String(raw.shop_id) : null,
+              title: raw?.title || normalized.title || cleanCode,
+            };
+          })
           .filter(Boolean)
       : [];
     const voucher = data.voucher

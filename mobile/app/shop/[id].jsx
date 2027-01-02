@@ -168,13 +168,13 @@ export default function ShopScreen() {
   );
 
   const shopCategories = useMemo(() => {
-    const cachedAllEntries = resolvedShopId
+    const cachedShopEntries = resolvedShopId
       ? queryClient.getQueriesData({
-          queryKey: ['shop', 'products', resolvedShopId, 'ALL'],
+          queryKey: ['shop', 'products', resolvedShopId],
         })
       : [];
     const knownCategoryIds = new Set();
-    for (const [, cached] of cachedAllEntries) {
+    for (const [, cached] of cachedShopEntries) {
       const pages = cached?.pages || [];
       for (const page of pages) {
         for (const item of page?.items || []) {

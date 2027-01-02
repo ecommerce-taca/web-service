@@ -99,34 +99,64 @@ export const findMatchingSku = (skus = [], selectedAttrs = {}) => {
 };
 
 /**
- * Kiểm tra một giá trị thuộc tính có còn hàng trong tổ hợp SKU tương thích không
+ * Kiểm tra một giá trị thuộc tính có còn ít nhất 1 SKU còn hàng trên toàn bộ ma trận không
+ * (tránh deadlock 2D khi người dùng đang chọn tổ hợp khác không tương thích).
  */
-const isOptionInStock = (skus, attrName, value, selectedAttrs) => {
+export const isOptionEverInStock = (skus, attrName, value) => {
   if (!Array.isArray(skus) || skus.length === 0) return true;
-  const attrLower = String(attrName || '').toLowerCase();
   const targetVal = normalizeAttrVal(value);
-  const matchingWithOtherSelected = skus.filter((sku) => {
-    const attrs = sku.attributes || {};
-    if (normalizeAttrVal(getAttrValueCaseInsensitive(attrs, attrName)) !== targetVal) {
-      return false;
-    }
-    return Object.entries(selectedAttrs).every(([k, v]) => {
-      if (String(k).toLowerCase() === attrLower || !v) return true;
-      return (
-        normalizeAttrVal(getAttrValueCaseInsensitive(attrs, k)) === normalizeAttrVal(v)
-      );
-    });
-  });
-
-  if (matchingWithOtherSelected.length > 0) {
-    return matchingWithOtherSelected.some((sku) => !isStockUnavailable(sku));
-  }
-
   return skus.some(
     (sku) =>
       normalizeAttrVal(getAttrValueCaseInsensitive(sku.attributes, attrName)) ===
         targetVal && !isStockUnavailable(sku)
   );
+};
+
+/**
+ * Khi người dùng chọn một giá trị thuộc tính còn hàng ở tổ hợp khác, tự động điều chỉnh
+ * các thuộc tính còn lại sang SKU còn hàng tương thích đầu tiên thay vì khóa chọn.
+ */
+export const resolveNextVariantSelection = (skus, selectedAttrs, groupName, value) => {
+  const current = selectedAttrs[groupName];
+  if (current === value) {
+    return { ...selectedAttrs, [groupName]: '' };
+  }
+  const candidate = { ...selectedAttrs, [groupName]: value };
+  if (!Array.isArray(skus) || skus.length === 0) return candidate;
+
+  const exactMatch = findMatchingSku(skus, candidate);
+  if (exactMatch && !isStockUnavailable(exactMatch)) {
+    return candidate;
+  }
+
+  // Kiểm tra xem tổ hợp hiện tại còn mở rộng ra SKU còn hàng nào không
+  const targetVal = normalizeAttrVal(value);
+  const partialInStock = skus.some((sku) => {
+    if (isStockUnavailable(sku)) return false;
+    const attrs = sku.attributes || {};
+    return Object.entries(candidate).every(([k, v]) => {
+      if (!v) return true;
+      return normalizeAttrVal(getAttrValueCaseInsensitive(attrs, k)) === normalizeAttrVal(v);
+    });
+  });
+  if (partialInStock) {
+    return candidate;
+  }
+
+  // Không có SKU còn hàng cho tổ hợp hiện tại → tự chuyển sang SKU còn hàng đầu tiên khớp giá trị mới chọn
+  const fallbackSku = skus.find(
+    (sku) =>
+      !isStockUnavailable(sku) &&
+      normalizeAttrVal(getAttrValueCaseInsensitive(sku.attributes, groupName)) === targetVal
+  );
+  if (fallbackSku && fallbackSku.attributes && typeof fallbackSku.attributes === 'object') {
+    const switched = {};
+    for (const [k, v] of Object.entries(fallbackSku.attributes)) {
+      switched[k] = String(v);
+    }
+    return switched;
+  }
+  return candidate;
 };
 
 export function SkuBottomSheet({
@@ -193,11 +223,12 @@ export function SkuBottomSheet({
   const handleSelectOption = (groupName, value) => {
     setMissingGroup('');
     setStockNotice('');
-    const current = selectedAttrs[groupName];
-    const nextAttrs = {
-      ...selectedAttrs,
-      [groupName]: current === value ? '' : value,
-    };
+    const nextAttrs = resolveNextVariantSelection(
+      skus,
+      selectedAttrs,
+      groupName,
+      value
+    );
     onChangeAttrs(nextAttrs);
 
     const nextSku = findMatchingSku(skus, nextAttrs);
@@ -384,12 +415,7 @@ export function SkuBottomSheet({
                   <View className="flex-row flex-wrap gap-2">
                     {(group.values || []).map((val) => {
                       const active = selectedAttrs[attrKey] === val;
-                      const inStock = isOptionInStock(
-                        skus,
-                        attrKey,
-                        val,
-                        selectedAttrs
-                      );
+                      const inStock = isOptionEverInStock(skus, attrKey, val);
                       const swatchHex =
                         group.value_meta?.[val]?.swatch_hex || null;
 

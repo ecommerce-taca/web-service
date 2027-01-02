@@ -326,7 +326,7 @@ test('message-service [P0-02/P0-03/P1-01/P1-06..09]: source invariants across We
   assert.match(sellerPageSrc, /<textarea/);
   assert.match(mobileRoomSrc, /formatMessageTime/);
   assert.match(mobileRoomSrc, /formatMessageDateSeparator/);
-  assert.match(mobileRoomSrc, /behavior=\{Platform\.OS === 'ios' \? 'padding' : 'height'\}/);
+  assert.match(mobileRoomSrc, /behavior=\{Platform\.OS === 'ios' \? 'padding' : undefined\}/);
 });
 
 test('message-service [P2/UX]: shared formatters map Vietnamese labels, read-only states, attachment sizes and date separators', () => {

@@ -1,10 +1,8 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
-import {
-  sanitizeCatalogQueryParams,
-  sanitizeMediaUrl,
-} from '../../home/services/catalog-mapper';
+import { sanitizeMediaUrl } from '../../../../../shared/utils/adapters/product.adapter';
+import { sanitizeCatalogQueryParams } from '../../home/services/catalog-mapper';
 import {
   buildAddCartItemBody,
   buildUpdateCartItemBody,
@@ -22,10 +20,11 @@ const saveItemMeta = async (skuId, productId, meta = {}) => {
   if (!skuId && !productId) return;
   const cache = await readMetaCache();
   const entry = {
-    image: meta.image || '',
-    shopName: meta.shopName || '',
-    variant: meta.variant || '',
+    ...(meta.image ? { image: meta.image } : {}),
+    ...(meta.shopName ? { shopName: meta.shopName } : {}),
+    ...(meta.variant ? { variant: meta.variant } : {}),
   };
+  if (Object.keys(entry).length === 0) return;
   if (skuId) {
     cache[String(skuId)] = { ...(cache[String(skuId)] || {}), ...entry };
   }

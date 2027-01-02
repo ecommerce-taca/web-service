@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -28,6 +27,7 @@ import {
 } from '../../src/components/ui';
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { showAlert } from '../../src/lib/alert';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCompactNumber, formatDateVi } from '../../src/lib/format';
 import { safeGoBack } from '../../src/lib/navigation';
@@ -67,7 +67,7 @@ export default function FollowingShopsScreen() {
       }
     },
     onError: (err) => {
-      Alert.alert(
+      showAlert(
         'Không thể bỏ theo dõi',
         getSafeErrorMessage(err, 'Không thể bỏ theo dõi cửa hàng lúc này. Vui lòng thử lại.')
       );

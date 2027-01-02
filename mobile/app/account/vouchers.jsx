@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import {
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -27,6 +26,7 @@ import {
   VOUCHER_INELIGIBLE_LABELS,
 } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { showAlert } from '../../src/lib/alert';
 import { formatCurrencyVnd, formatDateVi } from '../../src/lib/format';
 import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -82,7 +82,8 @@ export default function MyVouchersScreen() {
       } else if (res?.valid && res?.voucher) {
         const v = res.voucher;
         const isFreeshipUnquoted =
-          v.scope === 'FREESHIP' && v.serverDiscountAmount === null;
+          v.scope === 'FREESHIP' &&
+          (v.serverDiscountAmount === null || v.serverDiscountAmount === 0);
         const summaryText = isFreeshipUnquoted
           ? 'Mã vận chuyển hợp lệ — mức giảm sẽ được tính theo phí ship ở bước Thanh toán'
           : `Mã hợp lệ: Giảm ${
@@ -125,7 +126,7 @@ export default function MyVouchersScreen() {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedCode(''), 2000);
     } catch {
-      Alert.alert('Mã giảm giá', clean);
+      showAlert('Mã giảm giá', clean);
     }
   };
 

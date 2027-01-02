@@ -392,7 +392,6 @@ export const formatCheckoutWarning = (warning, context = {}) => {
 const BLOCKING_PREVIEW_WARNING_CODES = new Set([
   'PARCEL_DATA_MISSING',
   'ITEM_UNAVAILABLE',
-  'STOCK_LOW',
   'INSUFFICIENT_STOCK',
   'SHOP_WAREHOUSE_MISSING',
 ]);
@@ -400,7 +399,32 @@ const BLOCKING_PREVIEW_WARNING_CODES = new Set([
 export const isBlockingCheckoutWarning = (warning) => {
   if (!warning || typeof warning !== 'object') return false;
   const code = String(warning.type || warning.code || '').trim().toUpperCase();
-  return BLOCKING_PREVIEW_WARNING_CODES.has(code);
+  if (BLOCKING_PREVIEW_WARNING_CODES.has(code)) return true;
+  if (code === 'STOCK_LOW') {
+    const avail = warning.available_qty ?? warning.availableQty ?? warning.available;
+    const req = warning.requested_qty ?? warning.requestedQty ?? warning.requested;
+    const numAvail = avail !== undefined && avail !== null ? Number(avail) : NaN;
+    const numReq = req !== undefined && req !== null ? Number(req) : NaN;
+    if (Number.isFinite(numAvail) && numAvail <= 0) return true;
+    if (Number.isFinite(numAvail) && Number.isFinite(numReq) && numAvail < numReq) return true;
+    return false;
+  }
+  return false;
+};
+
+/**
+ * Chỉ chấp nhận liên kết cổng thanh toán HTTPS hợp lệ (chặn http:, javascript:, custom scheme từ deep-link).
+ */
+export const sanitizeVnpayGatewayUrl = (rawUrl) => {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
 };
 
 const SAFE_ITEM_TOKEN_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;

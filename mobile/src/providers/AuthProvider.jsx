@@ -12,6 +12,7 @@ import { BrandLogo } from '../components/ui/BrandLogo';
 import { authApi } from '../features/auth/services/auth.api';
 import { AuthGateModal } from '../features/auth/components/AuthGateModal';
 import { setMobileMessageCurrentUserId } from '../features/messages/services/message.api';
+import { resetMobileTelemetryState } from '../features/recommendations/services/telemetry';
 import { registerAuthLogoutListener } from '../lib/api';
 import { queryClient } from '../lib/query-client';
 import { appStorage, STORAGE_KEYS, tokenStorage } from '../lib/storage';
@@ -74,6 +75,7 @@ export function AuthProvider({ children }) {
 
     const unsubscribe = registerAuthLogoutListener(() => {
       authApi.clearPendingVerification();
+      resetMobileTelemetryState();
       pendingActionRef.current = null;
       userRef.current = null;
       setMobileMessageCurrentUserId(null);
@@ -106,6 +108,10 @@ export function AuthProvider({ children }) {
       });
 
     if (resolvedUser) {
+      const nextScopeKey = getUserScopeKey(resolvedUser);
+      if (previousScopeKey && nextScopeKey && previousScopeKey !== nextScopeKey) {
+        resetMobileTelemetryState();
+      }
       userRef.current = resolvedUser;
       setMobileMessageCurrentUserId(resolvedUser?.id || resolvedUser?.user_id || null);
       setUser(resolvedUser);
@@ -171,11 +177,18 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const clearPendingAuthActionIfGuest = useCallback(() => {
+    if (!userRef.current) {
+      clearPendingAuthAction();
+    }
+  }, [clearPendingAuthAction]);
+
   const logout = useCallback(async () => {
     if (loggingOutRef.current) return;
     loggingOutRef.current = true;
     setIsLoggingOut(true);
     authApi.clearPendingVerification();
+    resetMobileTelemetryState();
     clearPendingAuthAction();
     userRef.current = null;
     setMobileMessageCurrentUserId(null);
@@ -244,6 +257,7 @@ export function AuthProvider({ children }) {
       logout,
       clearLastAccount,
       clearPendingAuthAction,
+      clearPendingAuthActionIfGuest,
       updateUser,
       requireAuth,
     }),
@@ -259,6 +273,7 @@ export function AuthProvider({ children }) {
       logout,
       clearLastAccount,
       clearPendingAuthAction,
+      clearPendingAuthActionIfGuest,
       updateUser,
       requireAuth,
     ]

@@ -7,13 +7,18 @@ const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 409, 422]);
 export const setupQueryLifecycle = () => {
   if (Platform.OS === 'web') return () => {};
 
-  const unsubscribeNetInfo = onlineManager.setEventListener((setOnline) => {
-    return NetInfo.addEventListener((state) => {
+  let unsubscribeNetInfo = null;
+  onlineManager.setEventListener((setOnline) => {
+    unsubscribeNetInfo = NetInfo.addEventListener((state) => {
       const isOnline = Boolean(
         state.isConnected && state.isInternetReachable !== false
       );
       setOnline(isOnline);
     });
+    return () => {
+      unsubscribeNetInfo?.();
+      unsubscribeNetInfo = null;
+    };
   });
 
   const appStateSub = AppState.addEventListener('change', (status) => {
@@ -23,6 +28,7 @@ export const setupQueryLifecycle = () => {
   return () => {
     if (typeof unsubscribeNetInfo === 'function') {
       unsubscribeNetInfo();
+      unsubscribeNetInfo = null;
     }
     appStateSub.remove();
   };

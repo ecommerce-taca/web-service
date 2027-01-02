@@ -11,6 +11,8 @@ import { EMPTY_FILTERS } from '../components/FilterBottomSheet';
 import { recentSearchStorage } from '../../../lib/storage';
 
 const PAGE_SIZE = 12;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function useMobileSearch() {
   const router = useRouter();
@@ -51,7 +53,7 @@ export function useMobileSearch() {
     return () => clearTimeout(timer);
   }, [keyword]);
 
-  const { data: categories = [] } = useQuery({
+  const { data: categories = [], isLoading: isCategoriesLoading } = useQuery({
     queryKey: ['catalog', 'categories'],
     queryFn: () => catalogApi.getCategories(),
   });
@@ -65,6 +67,16 @@ export function useMobileSearch() {
     () => resolveCategoryIdFromTree(categories, filters.category),
     [categories, filters.category]
   );
+
+  const hasUnresolvedCategorySlug = Boolean(
+    filters.category && !UUID_RE.test(String(filters.category).trim())
+  );
+  const safeSearchCategoryId =
+    resolvedCategoryId && UUID_RE.test(String(resolvedCategoryId).trim())
+      ? String(resolvedCategoryId).trim()
+      : undefined;
+  const isWaitingForCategoryTree =
+    hasUnresolvedCategorySlug && !safeSearchCategoryId && isCategoriesLoading;
 
   const {
     data: suggestions,
@@ -83,7 +95,7 @@ export function useMobileSearch() {
 
   const {
     data: infiniteResult,
-    isLoading: isSearching,
+    isLoading: isSearchingRaw,
     isRefetching,
     isFetchingNextPage,
     hasNextPage,
@@ -92,13 +104,13 @@ export function useMobileSearch() {
     error,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ['search', 'products', submittedQuery, effectiveSort, filters, resolvedCategoryId],
+    queryKey: ['search', 'products', submittedQuery, effectiveSort, filters, safeSearchCategoryId],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
       catalogApi.searchProducts(
         {
           q: submittedQuery,
-          category: resolvedCategoryId,
+          category: safeSearchCategoryId,
           shopId: filters.shopId || undefined,
           brand: filters.brand || undefined,
           minPrice: filters.minPrice || undefined,
@@ -120,8 +132,9 @@ export function useMobileSearch() {
       }
       return nextPage;
     },
-    enabled: isShowingResults,
+    enabled: isShowingResults && !isWaitingForCategoryTree,
   });
+  const isSearching = isSearchingRaw || isWaitingForCategoryTree;
 
   const setPage = useCallback(() => {
     // Kept for backwards compatibility; useInfiniteQuery resets automatically on queryKey change.
@@ -154,7 +167,7 @@ export function useMobileSearch() {
     if (!firstPage) return undefined;
     return {
       ...lastPage,
-      facets: lastPage?.facets ?? firstPage?.facets ?? null,
+      facets: firstPage?.facets ?? lastPage?.facets ?? null,
       items: products,
       total: lastPage?.total ?? firstPage?.total ?? products.length,
     };
@@ -174,8 +187,14 @@ export function useMobileSearch() {
 
   const executeSearch = async (nextQuery, nextFilters = filters) => {
     const clean = String(nextQuery || '').trim();
+    const hadQuery = Boolean(submittedQuery.trim());
     setKeyword(clean);
     setSubmittedQuery(clean);
+    if (clean && !hadQuery && sort === 'newest') {
+      setSort('relevance');
+    } else if (!clean && sort === 'relevance') {
+      setSort('newest');
+    }
     setFilters(nextFilters);
     setPage(1);
     setIsShowingResults(true);
@@ -238,7 +257,8 @@ export function useMobileSearch() {
     setSubmittedQuery,
     isShowingResults,
     setIsShowingResults,
-    sort,
+    sort: effectiveSort,
+    rawSort: sort,
     setPage,
     filters,
     setFilters,

@@ -6,6 +6,7 @@ import { cartApi } from '../services/cart.api';
 import { groupCartItemsByShop } from '../services/cart-mapper';
 import {
   addGuestCartItem,
+  getPendingGuestCartSync,
   mapGuestCartItems,
   readGuestCart,
   removeGuestCartItem,
@@ -15,13 +16,20 @@ import {
 
 export const CART_QUERY_KEY = ['cart'];
 
-// Chia sẻ thông báo đồng bộ giỏ tạm giữa các instance useCart() (VD: (tabs)/_layout và cart.jsx)
+// Chia sẻ trạng thái đồng bộ giỏ tạm giữa mọi instance useCart() (Tabs, Cart, Checkout)
 let sharedSyncNotice = { scope: '', message: '', canRetry: false };
 const syncNoticeListeners = new Set();
+let sharedSyncingScope = '';
+const syncingScopeListeners = new Set();
 
 const publishSyncNotice = (next) => {
   sharedSyncNotice = next;
   syncNoticeListeners.forEach((listener) => listener(next));
+};
+
+const publishSyncingScope = (nextScope) => {
+  sharedSyncingScope = nextScope;
+  syncingScopeListeners.forEach((listener) => listener(nextScope));
 };
 
 export function useCart() {
@@ -33,13 +41,19 @@ export function useCart() {
     [isAuthenticated, userScopeKey]
   );
   const [noticeState, setNoticeState] = useState(() => sharedSyncNotice);
-  const [isSyncingGuestCart, setIsSyncingGuestCart] = useState(false);
+  const [syncingScope, setSyncingScope] = useState(() => sharedSyncingScope);
+  const isSyncingGuestCart = Boolean(
+    isAuthenticated && syncingScope && syncingScope === userScopeKey
+  );
 
   useEffect(() => {
     const listener = (next) => setNoticeState(next);
+    const syncingListener = (nextScope) => setSyncingScope(nextScope);
     syncNoticeListeners.add(listener);
+    syncingScopeListeners.add(syncingListener);
     return () => {
       syncNoticeListeners.delete(listener);
+      syncingScopeListeners.delete(syncingListener);
     };
   }, []);
 
@@ -49,6 +63,17 @@ export function useCart() {
 
   const runGuestSync = useCallback(async () => {
     if (!isAuthenticated || userScopeKey === 'anon') return null;
+    const activeSync = getPendingGuestCartSync(userScopeKey);
+    if (activeSync) {
+      publishSyncingScope(userScopeKey);
+      try {
+        return await activeSync;
+      } finally {
+        if (sharedSyncingScope === userScopeKey) {
+          publishSyncingScope('');
+        }
+      }
+    }
     const pendingItems = await readGuestCart(appStorage);
     if (!pendingItems.length) {
       if (sharedSyncNotice.scope === userScopeKey && sharedSyncNotice.canRetry) {
@@ -56,32 +81,40 @@ export function useCart() {
       }
       return null;
     }
-    setIsSyncingGuestCart(true);
+    publishSyncingScope(userScopeKey);
     try {
       const outcome = await syncGuestCartToServer({
         storage: appStorage,
         ownerKey: userScopeKey,
         addItemApi: cartApi.addItem,
+        getCartApi: cartApi.getCart,
       });
       if (outcome.syncedCount > 0) {
-        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+        await queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
       }
       if (outcome.failedItems.length > 0) {
         const retryableCount = outcome.failedItems.filter((f) => !f.permanent).length;
+        const hasLimitError = outcome.failedItems.some(
+          (f) => f.code === 'CART_TOO_MANY_ITEMS' || f.code === 'CART_MAX_QUANTITY'
+        );
         publishSyncNotice({
           scope: userScopeKey,
           canRetry: retryableCount > 0,
           message:
             retryableCount > 0
               ? `Có ${retryableCount} sản phẩm trong giỏ hàng tạm chưa thể đồng bộ do lỗi mạng. Bạn có thể bấm thử lại.`
-              : `Một số sản phẩm trong giỏ hàng tạm đã hết hàng hoặc ngừng kinh doanh nên không thể thêm vào giỏ.`,
+              : hasLimitError
+                ? 'Một số sản phẩm trong giỏ hàng tạm vượt giới hạn số lượng giỏ hàng nên không thể đồng bộ thêm.'
+                : 'Một số sản phẩm trong giỏ hàng tạm đã hết hàng hoặc ngừng kinh doanh nên không thể thêm vào giỏ.',
         });
       } else {
         publishSyncNotice({ scope: '', message: '', canRetry: false });
       }
       return outcome;
     } finally {
-      setIsSyncingGuestCart(false);
+      if (sharedSyncingScope === userScopeKey) {
+        publishSyncingScope('');
+      }
     }
   }, [isAuthenticated, userScopeKey, queryClient]);
 
@@ -114,6 +147,15 @@ export function useCart() {
           isGuestCart: true,
         };
       }
+      const inflightSync = getPendingGuestCartSync(userScopeKey);
+      if (inflightSync) {
+        await inflightSync.catch(() => {});
+      } else {
+        const pendingGuest = await readGuestCart(appStorage);
+        if (pendingGuest.length > 0) {
+          await runGuestSync().catch(() => {});
+        }
+      }
       return cartApi.getCart({ signal });
     },
     staleTime: 30 * 1000,
@@ -139,9 +181,7 @@ export function useCart() {
       }
       return cartApi.addItem(body, { idempotencyKey: _idempotencyKey });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY }),
     onError: (err) => {
       if (err?.code === 'CART_VERSION_CONFLICT' || err?.status === 409) {
         queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });

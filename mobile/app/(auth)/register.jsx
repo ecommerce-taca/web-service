@@ -277,6 +277,9 @@ export default function RegisterScreen() {
               setAgreedTerms((prev) => !prev);
               if (fieldErrors.terms) setFieldErrors((p) => ({ ...p, terms: '' }));
             }}
+            accessibilityRole="checkbox"
+            accessibilityLabel="Đồng ý với Điều khoản sử dụng và Chính sách bảo mật"
+            accessibilityState={{ checked: agreedTerms }}
             className="mt-4 flex-row items-start gap-2.5"
           >
             <View
