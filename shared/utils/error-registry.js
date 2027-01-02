@@ -484,7 +484,7 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
   CHECKOUT_GROUP_NOT_FOUND: createEntry(
     'Không tìm thấy phiên thanh toán này. Vui lòng kiểm tra lại trong mục Đơn hàng của tôi.',
     {
-      category: 'not_found',
+      category: 'business',
       retryable: false,
     }
   ),
@@ -1324,7 +1324,7 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
   SHIPMENT_CARRIER_TIMEOUT: createEntry(
     'Đơn vị vận chuyển phản hồi quá thời gian quy định. Vui lòng kiểm tra trạng thái đơn trước khi thử lại.',
     {
-      category: 'network',
+      category: 'timeout',
       retryable: true,
     }
   ),

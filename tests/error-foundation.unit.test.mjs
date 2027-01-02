@@ -1,5 +1,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import axios, { AxiosError } from 'axios';
 import { setupBrowserMocks } from './test-env.mjs';
 
@@ -47,6 +50,52 @@ describe('Business Error Registry', () => {
 
     assert.equal(lookupBusinessError('NON_EXISTENT_FAKE_CODE_123'), null);
     assert.ok(Object.isFrozen(BUSINESS_ERROR_REGISTRY));
+  });
+
+  it('validates schema integrity across all BUSINESS_ERROR_REGISTRY entries', () => {
+    const validCategories = new Set(Object.values(ERROR_CATEGORIES));
+    const entries = Object.entries(BUSINESS_ERROR_REGISTRY);
+    assert.ok(entries.length > 0, 'Registry must not be empty');
+    assert.ok(Object.isFrozen(BUSINESS_ERROR_REGISTRY), 'Registry must be frozen');
+
+    for (const [code, entry] of entries) {
+      assert.ok(entry && typeof entry === 'object', `Invalid entry object for ${code}`);
+      assert.ok(Object.isFrozen(entry), `Entry for ${code} must be frozen`);
+      assert.ok(
+        typeof entry.message === 'string' && entry.message.trim().length > 0,
+        `Empty or invalid message for ${code}`
+      );
+      assert.ok(
+        validCategories.has(entry.category),
+        `Invalid category "${entry.category}" for ${code}`
+      );
+      assert.equal(
+        typeof entry.retryable,
+        'boolean',
+        `retryable must be boolean for ${code}`
+      );
+    }
+
+    // JS object literals silently overwrite duplicate keys at runtime; check source keys too
+    const registryPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../shared/utils/error-registry.js'
+    );
+    const source = fs.readFileSync(registryPath, 'utf8');
+    const declaredKeys = [...source.matchAll(/^\s{2}([A-Z0-9_]+)\s*:/gm)].map((m) => m[1]);
+    const seen = new Set();
+    const duplicates = [];
+    for (const key of declaredKeys) {
+      if (seen.has(key)) duplicates.push(key);
+      seen.add(key);
+    }
+    assert.deepEqual(duplicates, [], `Duplicate error codes in error-registry.js: ${duplicates.join(', ')}`);
+    assert.equal(declaredKeys.length, entries.length, 'Declared key count must match runtime registry size');
+
+    assert.equal(BUSINESS_ERROR_REGISTRY.CHECKOUT_GROUP_NOT_FOUND.category, ERROR_CATEGORIES.BUSINESS);
+    assert.equal(BUSINESS_ERROR_REGISTRY.CHECKOUT_GROUP_NOT_FOUND.retryable, false);
+    assert.equal(BUSINESS_ERROR_REGISTRY.SHIPMENT_CARRIER_TIMEOUT.category, ERROR_CATEGORIES.TIMEOUT);
+    assert.equal(BUSINESS_ERROR_REGISTRY.SHIPMENT_CARRIER_TIMEOUT.retryable, true);
   });
 });
 
