@@ -54,7 +54,10 @@ export function useRecommendations({
   const [reloadTick, setReloadTick] = useState(0);
 
   const hasItemsRef = useRef(Boolean(initialCached?.items?.length));
-  hasItemsRef.current = items.length > 0;
+
+  useEffect(() => {
+    hasItemsRef.current = items.length > 0;
+  }, [items]);
 
   const retry = useCallback(() => {
     setReloadTick((v) => v + 1);
