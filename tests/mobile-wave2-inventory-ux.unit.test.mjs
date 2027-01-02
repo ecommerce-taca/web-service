@@ -130,7 +130,7 @@ test('[P1-05, P1-07, P1-16, P2] Structural checks for PDP sync, Search facets, D
   assert.match(pdpHook, /allGroupsSelected\s*&&\s*!matchedSku/);
 
   const searchHook = read('mobile/src/features/search/hooks/useMobileSearch.js');
-  assert.match(searchHook, /facets:\s*lastPage\?\.facets \?\? firstPage\?\.facets \?\? null/);
+  assert.match(searchHook, /facets:\s*firstPage\?\.facets \?\? lastPage\?\.facets \?\? null/);
 
   const dealsSrc = read('mobile/app/(tabs)/deals.jsx');
   assert.match(dealsSrc, /dataUpdatedAt/);

@@ -129,6 +129,7 @@ function FilterBottomSheetContent({
 
       <ScrollView
         className="px-5"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingVertical: 16, gap: 20 }}
         showsVerticalScrollIndicator={false}
       >

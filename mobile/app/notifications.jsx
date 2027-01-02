@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -43,6 +42,7 @@ import {
 } from '../src/features/account/services/account-mapper';
 import { NOTIFICATIONS_UNREAD_KEY } from '../src/features/notifications/hooks/useNotifications';
 import { notificationApi } from '../src/features/notifications/services/notification.api';
+import { showAlert } from '../src/lib/alert';
 import { safeGoBack } from '../src/lib/navigation';
 import { getSafeErrorMessage } from '../src/lib/api';
 import { isCancellation } from '../../shared/utils/error-normalizer';
@@ -190,12 +190,10 @@ export default function NotificationsScreen() {
     activeScopeRef.current = userScopeKey;
   }, [userScopeKey]);
 
-  const runScopedMutation = async (fn, { abortOnUnmount = false } = {}) => {
+  const runScopedMutation = async (fn) => {
     const scopeAtStart = activeScopeRef.current;
     const controller = new AbortController();
-    if (abortOnUnmount) {
-      mutationControllersRef.current.add(controller);
-    }
+    mutationControllersRef.current.add(controller);
     try {
       const result = await fn(controller.signal);
       return { result, scopeAtStart };
@@ -206,9 +204,7 @@ export default function NotificationsScreen() {
 
   const markReadMutation = useMutation({
     mutationFn: (id) =>
-      runScopedMutation((signal) => notificationApi.markRead(id, { signal }), {
-        abortOnUnmount: false,
-      }),
+      runScopedMutation((signal) => notificationApi.markRead(id, { signal })),
     onSuccess: ({ scopeAtStart } = {}) => {
       if (scopeAtStart !== activeScopeRef.current) return;
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -216,7 +212,7 @@ export default function NotificationsScreen() {
     },
     onError: (err) => {
       if (isCancellation(err)) return;
-      Alert.alert(
+      showAlert(
         'Thông báo',
         getSafeErrorMessage(err, 'Không thể đánh dấu đã đọc lúc này.')
       );
@@ -233,7 +229,7 @@ export default function NotificationsScreen() {
     },
     onError: (err) => {
       if (isCancellation(err)) return;
-      Alert.alert(
+      showAlert(
         'Thông báo',
         getSafeErrorMessage(err, 'Không thể đánh dấu đọc tất cả lúc này.')
       );
@@ -249,7 +245,7 @@ export default function NotificationsScreen() {
     },
     onError: (err) => {
       if (isCancellation(err)) return;
-      Alert.alert(
+      showAlert(
         'Cài đặt thông báo',
         getSafeErrorMessage(err, 'Không thể cập nhật cài đặt thông báo lúc này.')
       );

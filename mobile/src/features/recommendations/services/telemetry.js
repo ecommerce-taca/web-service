@@ -11,7 +11,7 @@ const VIEW_DEDUP_WINDOW_MS = 5000;
 const CLICK_DEDUP_WINDOW_MS = 1000;
 const IMMEDIATE_INTENT_EVENTS = new Set(['CLICK', 'VIEW_PDP', 'ADD_TO_CART']);
 
-const impressionDeduper = createTelemetryDeduper(800);
+let impressionDeduper = createTelemetryDeduper(800);
 const recentViewTimestamps = new Map();
 const recentClickTimestamps = new Map();
 let eventQueue = [];
@@ -35,6 +35,17 @@ export const flushMobileTelemetry = async () => {
   const batch = eventQueue;
   eventQueue = [];
   return mobileRecommendationApi.postTelemetryEvents(batch);
+};
+
+export const resetMobileTelemetryState = () => {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  eventQueue = [];
+  impressionDeduper = createTelemetryDeduper(800);
+  recentViewTimestamps.clear();
+  recentClickTimestamps.clear();
 };
 
 const attachAppStateListener = () => {

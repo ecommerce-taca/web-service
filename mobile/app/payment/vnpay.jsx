@@ -4,7 +4,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { AppState, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -18,6 +19,7 @@ import {
 import { Badge, Button, ErrorState, LoadingState } from '../../src/components/ui';
 import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrders';
 import { orderApi } from '../../src/features/orders/services/order.api';
+import { sanitizeVnpayGatewayUrl } from '../../src/features/orders/services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatCurrencyVnd } from '../../src/lib/format';
 import { appStorage, STORAGE_KEYS } from '../../src/lib/storage';
@@ -77,8 +79,18 @@ export default function VnpayPaymentScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [browserError, setBrowserError] = useState('');
   const [copiedQr, setCopiedQr] = useState(false);
+  const copiedQrTimerRef = useRef(null);
   const navigatedRef = useRef(false);
   const pollAttemptsRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      if (copiedQrTimerRef.current) {
+        clearTimeout(copiedQrTimerRef.current);
+      }
+    },
+    []
+  );
 
   const {
     data: payment,
@@ -202,12 +214,13 @@ export default function VnpayPaymentScreen() {
     return result;
   })();
   const effectiveQrPayload = payment?.qrPayload || initialQrPayload || '';
+  const isImageQrPayload = /^data:image\/|^https:\/\/.+\.(png|jpg|jpeg|svg|webp)(\?|$)/i.test(
+    String(effectiveQrPayload).trim()
+  );
   const effectivePaymentUrl =
-    payment?.paymentUrl ||
-    initialPaymentUrl ||
-    (effectiveQrPayload && /^https?:\/\//i.test(effectiveQrPayload)
-      ? effectiveQrPayload
-      : '');
+    sanitizeVnpayGatewayUrl(payment?.paymentUrl) ||
+    sanitizeVnpayGatewayUrl(initialPaymentUrl) ||
+    (!isImageQrPayload ? sanitizeVnpayGatewayUrl(effectiveQrPayload) : '');
   const isServerTerminal = Boolean(payment?.status && payment.status !== 'PENDING');
 
   useEffect(() => {
@@ -224,12 +237,20 @@ export default function VnpayPaymentScreen() {
   const handleOpenVnpayGateway = async () => {
     setBrowserError('');
     if (!effectivePaymentUrl) {
-      setBrowserError('Đường dẫn cổng VNPAY chưa sẵn sàng từ máy chủ. Bạn có thể bấm "Kiểm tra trạng thái thanh toán".');
+      setBrowserError('Đường dẫn cổng VNPAY chưa sẵn sàng hoặc không hợp lệ (yêu cầu HTTPS). Bạn có thể bấm "Kiểm tra trạng thái thanh toán".');
       return;
     }
     try {
-      const returnUrl = Linking.createURL('payment/vnpay-return');
-      await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
+      if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(effectivePaymentUrl, '_blank', 'noopener,noreferrer');
+        } else {
+          await Linking.openURL(effectivePaymentUrl);
+        }
+      } else {
+        const returnUrl = Linking.createURL('payment/vnpay-return');
+        await WebBrowser.openAuthSessionAsync(effectivePaymentUrl, returnUrl);
+      }
       // Luôn xác minh trạng thái giao dịch thật từ BE (GET /payments/{paymentId}), không tin query param deep link
       pollAttemptsRef.current = 0;
       queryClient.invalidateQueries({ queryKey: ['orders'] });
@@ -391,14 +412,25 @@ export default function VnpayPaymentScreen() {
                   Phiên thanh toán VNPAY đã hết hạn hiệu lực. Vui lòng quay lại chi tiết đơn hàng để hủy đơn và đặt lại nếu cần.
                 </Text>
               </View>
-            ) : effectiveQrPayload ? (
+            ) : effectiveQrPayload && authoritativeAmount !== null ? (
               <View className="gap-2.5 rounded-card border border-taca-buyer-border bg-taca-buyer-light p-3.5">
                 <Text className="text-xs font-semibold leading-5 text-taca-buyer">
                   Mã thanh toán VNPAY QR đã sẵn sàng
                 </Text>
-                <Text className="text-xs leading-5 text-slate-700" numberOfLines={2}>
-                  {effectiveQrPayload}
-                </Text>
+                {isImageQrPayload ? (
+                  <View className="items-center rounded-card bg-white p-3">
+                    <Image
+                      source={{ uri: effectiveQrPayload }}
+                      style={{ width: 192, height: 192 }}
+                      contentFit="contain"
+                      accessibilityLabel="Mã QR thanh toán VNPAY"
+                    />
+                  </View>
+                ) : (
+                  <Text className="text-xs leading-5 text-slate-700" numberOfLines={2}>
+                    {effectiveQrPayload}
+                  </Text>
+                )}
                 <Button
                   title={copiedQr ? 'Đã sao chép mã QR thanh toán' : 'Sao chép mã QR thanh toán'}
                   size="sm"
@@ -406,6 +438,8 @@ export default function VnpayPaymentScreen() {
                   onPress={async () => {
                     await Clipboard.setStringAsync(effectiveQrPayload).catch(() => {});
                     setCopiedQr(true);
+                    if (copiedQrTimerRef.current) clearTimeout(copiedQrTimerRef.current);
+                    copiedQrTimerRef.current = setTimeout(() => setCopiedQr(false), 2000);
                   }}
                 />
               </View>

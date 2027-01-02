@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { BrandLogo, Button, GoogleLogo, Input } from '../../src/components/ui';
+import { formatPhoneDisplay } from '../../../shared/utils/phone';
 import {
   isGoogleSignInConfigured,
   requestGoogleIdToken,
@@ -56,8 +57,11 @@ export default function LoginScreen() {
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const showGoogleSignIn = isGoogleSignInConfigured();
 
-  const [useSavedAccount, setUseSavedAccount] = useState(Boolean(lastAccount?.email || lastAccount?.phone));
-  const [identifier, setIdentifier] = useState(lastAccount?.email || lastAccount?.phone || '');
+  const savedDisplayIdentifier =
+    lastAccount?.email ||
+    (lastAccount?.phone ? formatPhoneDisplay(lastAccount.phone) : '');
+  const [useSavedAccount, setUseSavedAccount] = useState(Boolean(savedDisplayIdentifier));
+  const [identifier, setIdentifier] = useState(savedDisplayIdentifier);
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -230,7 +234,7 @@ export default function LoginScreen() {
                       {lastAccount?.full_name || 'Tài khoản Taca'}
                     </Text>
                     <Text numberOfLines={1} className="mt-0.5 text-xs text-taca-text-muted">
-                      {maskEmail(lastAccount?.email || lastAccount?.phone)}
+                      {maskEmail(savedDisplayIdentifier)}
                     </Text>
                   </View>
                 </View>
@@ -280,6 +284,9 @@ export default function LoginScreen() {
             <Pressable
               onPress={() => setRememberMe((prev) => !prev)}
               hitSlop={8}
+              accessibilityRole="checkbox"
+              accessibilityLabel="Duy trì đăng nhập"
+              accessibilityState={{ checked: rememberMe }}
               className="flex-row items-center gap-2"
             >
               <View

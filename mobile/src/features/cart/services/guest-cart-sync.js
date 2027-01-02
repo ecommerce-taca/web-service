@@ -155,11 +155,17 @@ export const removeGuestCartItem = async (storage, itemId) => {
   };
 };
 
+export const getPendingGuestCartSync = (ownerKey) => {
+  const safeOwner = String(ownerKey || '').trim();
+  if (!safeOwner || safeOwner === 'anon') return null;
+  return pendingSyncByOwner.get(safeOwner) || null;
+};
+
 /**
  * Single-flight 2-phase sequential sync Guest Cart -> Server Cart sau khi đăng nhập.
  * Chống chạy trùng promise khi nhiều component cùng gọi useCart() sau đăng nhập.
  */
-export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
+export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi, getCartApi }) => {
   const safeOwner = String(ownerKey || '').trim();
   if (!safeOwner || safeOwner === 'anon' || typeof addItemApi !== 'function') {
     return Promise.resolve({ syncedCount: 0, failedItems: [], skipped: true });
@@ -185,6 +191,26 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
       return { syncedCount: 0, failedItems: [], skipped: false };
     }
 
+    // Lấy số lượng hiện có trong giỏ server (nếu có) để tránh vượt trần 999/SKU
+    const existingQtyBySku = new Map();
+    if (typeof getCartApi === 'function') {
+      try {
+        const serverCart = await getCartApi();
+        const serverItems = Array.isArray(serverCart?.items) ? serverCart.items : [];
+        for (const sItem of serverItems) {
+          const sid = String(sItem?.skuId || sItem?.sku_id || '').trim();
+          if (sid) {
+            existingQtyBySku.set(
+              sid,
+              (existingQtyBySku.get(sid) || 0) + (Number(sItem?.quantity) || 0)
+            );
+          }
+        }
+      } catch {
+        // Bỏ qua nếu không đọc được giỏ server trước đó — vẫn đồng bộ bình thường
+      }
+    }
+
     let remaining = snapshot.map((entry) => ({ ...entry, ownerKey: safeOwner }));
     await writeGuestCart(storage, remaining);
     let syncedCount = 0;
@@ -192,12 +218,27 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
 
     for (const item of remaining.slice()) {
       const idempotencyKey = item.syncIdempotencyKey || createCartIdempotencyKey();
+      const existingQty = existingQtyBySku.get(String(item.sku_id || '').trim()) || 0;
+      const remainingHeadroom = Math.max(0, 999 - existingQty);
+      if (remainingHeadroom <= 0) {
+        remaining = remaining.filter((entry) => entry.item_id !== item.item_id);
+        await writeGuestCart(storage, remaining);
+        failedItems.push({
+          itemId: item.item_id,
+          name: item.title_snapshot || 'Sản phẩm',
+          permanent: true,
+          code: 'CART_MAX_QUANTITY',
+          error: new Error('CART_MAX_QUANTITY'),
+        });
+        continue;
+      }
+      const allowedQty = Math.min(clampQty(item.quantity), remainingHeadroom);
       try {
         await addItemApi(
           {
             productId: item.product_id,
             skuId: item.sku_id,
-            quantity: clampQty(item.quantity),
+            quantity: allowedQty,
             meta: {
               name: item.title_snapshot || item.name,
               variant: item.sku_label_snapshot || item.variant,
@@ -208,6 +249,10 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
             },
           },
           { idempotencyKey }
+        );
+        existingQtyBySku.set(
+          String(item.sku_id || '').trim(),
+          existingQty + allowedQty
         );
         syncedCount += 1;
         remaining = remaining.filter((entry) => entry.item_id !== item.item_id);
@@ -241,6 +286,7 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
           itemId: item.item_id,
           name: item.title_snapshot || 'Sản phẩm',
           permanent: isPermanentDrop,
+          code,
           error: err,
         });
       }

@@ -690,8 +690,20 @@ export default function ProductDetailScreen() {
                 <View className="mt-3">
                   <EmptyState
                     icon={<Star size={22} color="#94A3B8" />}
-                    title="Chưa có đánh giá phù hợp"
-                    description="Thử chọn bộ lọc khác để xem tất cả nhận xét từ người mua."
+                    title={
+                      reviewFilter !== 'all'
+                        ? 'Chưa có đánh giá khớp bộ lọc'
+                        : 'Sản phẩm chưa có đánh giá'
+                    }
+                    description={
+                      reviewFilter !== 'all'
+                        ? 'Thử bỏ lọc để xem tất cả nhận xét từ người mua.'
+                        : 'Hãy là người đầu tiên chia sẻ cảm nhận sau khi mua hàng.'
+                    }
+                    actionLabel={reviewFilter !== 'all' ? 'Xem tất cả đánh giá' : undefined}
+                    onAction={
+                      reviewFilter !== 'all' ? () => setReviewFilter('all') : undefined
+                    }
                   />
                 </View>
               ) : (

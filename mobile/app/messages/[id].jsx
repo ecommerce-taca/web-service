@@ -59,6 +59,7 @@ import {
   uploadMobileAttachment,
 } from '../../src/features/messages/services/message.api';
 import { CHAT_UNREAD_COUNT_KEY } from '../../src/features/messages/hooks/useUnreadChatCount';
+import { showAlert } from '../../src/lib/alert';
 import { getSafeErrorMessage, isCancellation, isMockMode } from '../../src/lib/api';
 import { safeGoBack } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -118,6 +119,10 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [sending, setSending] = useState(false);
   const [editingMsg, setEditingMsg] = useState(null);
+  const editingMsgRef = useRef(null);
+  useEffect(() => {
+    editingMsgRef.current = editingMsg;
+  }, [editingMsg]);
   const [deletingMessageIds, setDeletingMessageIds] = useState({});
   const [otherTyping, setOtherTyping] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
@@ -317,14 +322,13 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
               : m
           )
         );
-        if (event === 'message.deleted' && data.message_id) {
-          setEditingMsg((prev) => {
-            if (prev?.message_id === data.message_id) {
-              setDraftText('');
-              return null;
-            }
-            return prev;
-          });
+        if (
+          event === 'message.deleted' &&
+          data.message_id &&
+          editingMsgRef.current?.message_id === data.message_id
+        ) {
+          setEditingMsg(null);
+          setDraftText('');
         }
       } else if (event === 'conversation.sync' && Array.isArray(data.messages)) {
         setMessages((prev) => mergeMessagesBySequence(prev, data.messages));
@@ -746,8 +750,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
       ) : (
         <KeyboardAvoidingView
           className="flex-1"
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <FlatList
             ref={flatListRef}
@@ -862,7 +865,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                                     onPress={() => {
                                       if (att.url && /^https?:\/\//i.test(String(att.url))) {
                                         Linking.openURL(att.url).catch(() => {
-                                          Alert.alert(
+                                          showAlert(
                                             'Không thể mở tệp đính kèm',
                                             'Thiết bị không có ứng dụng hỗ trợ mở liên kết tệp này.'
                                           );
@@ -1151,7 +1154,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
               <Pressable
                 onPress={() => {
                   Linking.openURL(lightboxImageUrl).catch(() => {
-                    Alert.alert(
+                    showAlert(
                       'Không thể mở hình ảnh',
                       'Thiết bị không mở được liên kết hình ảnh này.'
                     );

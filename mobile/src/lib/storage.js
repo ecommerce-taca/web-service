@@ -156,6 +156,7 @@ export const tokenStorage = {
       AsyncStorage.removeItem(STORAGE_KEYS.FOLLOWING_SHOPS).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.FAVORITES).catch(() => {}),
       AsyncStorage.removeItem(STORAGE_KEYS.SAVED_VOUCHERS).catch(() => {}),
+      AsyncStorage.removeItem(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {}),
     ]);
   },
   clearSession: async () => {

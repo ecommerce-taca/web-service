@@ -333,7 +333,8 @@ export const catalogApi = {
 
       const safePage = Math.max(1, Number(page) || 1);
       const safeSize = Math.max(1, Number(size) || 20);
-      const sliced = list.slice(0, safePage * safeSize);
+      const startIndex = (safePage - 1) * safeSize;
+      const sliced = list.slice(startIndex, startIndex + safeSize);
 
       return {
         items: sliced.map(mapMockProductCard),

@@ -363,7 +363,7 @@ export const authApi = {
    * Đổi mật khẩu tài khoản: POST /auth/password/change
    * Contract BE: { current_password, new_password } (12-72 ký tự)
    */
-  changePassword: async ({ currentPassword, newPassword, allSessions = false }) => {
+  changePassword: async ({ currentPassword, newPassword }) => {
     const cleanCurrent = String(currentPassword ?? '');
     const cleanNew = String(newPassword ?? '');
 
@@ -388,7 +388,6 @@ export const authApi = {
     const response = await apiClient.post('/auth/password/change', {
       current_password: cleanCurrent,
       new_password: cleanNew,
-      all_sessions: Boolean(allSessions),
     });
     const session = extractSessionFromResponse(response);
     const tokenUpdates = {};
