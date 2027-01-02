@@ -348,7 +348,7 @@ export default function AdminFeesTaxesPage() {
         >
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa được cấp quyền truy cập hoặc cập nhật cấu hình này.
+            Cấu hình Biểu phí &amp; Thuế yêu cầu vai trò <strong>SUPER_ADMIN</strong> hoặc <strong>FINANCE_OPS</strong>.
           </span>
         </div>
       )}

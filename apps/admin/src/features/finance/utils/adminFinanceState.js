@@ -3,7 +3,7 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 import { hasFinanceOpsRole } from '../../../services/admin-auth.api';
 
 export const FINANCE_OPS_FORBIDDEN_MESSAGE =
-  'Chức năng này yêu cầu vai trò Vận hành tài chính (FINANCE_OPS). Tài khoản hiện tại chưa được cấp quyền truy cập.';
+  'Chức năng này yêu cầu vai trò SUPER_ADMIN hoặc FINANCE_OPS.';
 
 export const SETTLEMENT_STATUS_META = {
   OPEN: { label: 'Đang mở kỳ', className: 'bg-sky-50 text-sky-700 border border-sky-200' },

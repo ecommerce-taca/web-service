@@ -51,16 +51,17 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     storage.clear();
   });
 
-  it('enforces exact FINANCE_OPS role matrix across helper and Finance/Fees routes', () => {
+  it('enforces Finance/Fees access for FINANCE_OPS and SUPER_ADMIN', () => {
     const cases = [
       { label: 'FINANCE_OPS only', user: { roles: ['FINANCE_OPS'] }, expected: true },
-      { label: 'SUPER_ADMIN only', user: { roles: ['SUPER_ADMIN'] }, expected: false },
+      { label: 'SUPER_ADMIN only', user: { roles: ['SUPER_ADMIN'] }, expected: true },
       { label: 'ADMIN only', user: { roles: ['ADMIN'] }, expected: false },
       { label: 'SUPER_ADMIN + FINANCE_OPS', user: { roles: ['SUPER_ADMIN', 'FINANCE_OPS'] }, expected: true },
       { label: 'ADMIN + FINANCE_OPS', user: { roles: ['ADMIN', 'FINANCE_OPS'] }, expected: true },
       { label: 'no roles', user: { roles: [] }, expected: false },
-      { label: 'SUPER_ADMIN with MFA verified', user: { roles: ['SUPER_ADMIN'], two_factor_enabled: true }, expected: false },
-      { label: 'SUPER_ADMIN with FINANCE_OPS in permissions only', user: { roles: ['SUPER_ADMIN'], permissions: ['FINANCE_OPS'] }, expected: false },
+      { label: 'SUPER_ADMIN with MFA verified', user: { roles: ['SUPER_ADMIN'], two_factor_enabled: true }, expected: true },
+      { label: 'ADMIN with FINANCE_OPS in permissions only', user: { roles: ['ADMIN'], permissions: ['FINANCE_OPS'] }, expected: false },
+      { label: 'object role shape SUPER_ADMIN', user: { roles: [{ role: 'SUPER_ADMIN' }] }, expected: true },
       { label: 'object role shape FINANCE_OPS', user: { roles: [{ role: 'FINANCE_OPS' }] }, expected: true },
       { label: 'null user', user: null, expected: false },
     ];
@@ -104,7 +105,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
       '/Finance/summary',
       '/FEES?view=tax',
     ]) {
-      assert.equal(canAccessAdminPath(superAdmin, p), false, `SUPER_ADMIN must be denied on ${p}`);
+      assert.equal(canAccessAdminPath(superAdmin, p), true, `SUPER_ADMIN must be allowed on ${p}`);
       assert.equal(canAccessAdminPath(admin, p), false, `ADMIN must be denied on ${p}`);
       assert.equal(canAccessAdminPath(financeOps, p), true, `FINANCE_OPS must be allowed on ${p}`);
       assert.equal(canAccessAdminPath(multiRole, p), true, `multi-role with FINANCE_OPS must be allowed on ${p}`);
@@ -174,7 +175,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
       null,
       { roles: [] },
       { roles: ['ADMIN'] },
-      { roles: ['SUPER_ADMIN'], two_factor_enabled: true },
+      { roles: ['SUPPORT_VIEWER'], two_factor_enabled: true },
     ]) {
       const result = await loadAdminFinanceBundle({ user, api: mockApi, reconPage: 1 });
       assert.equal(result.status, 'forbidden');
@@ -256,7 +257,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     const fetchCategories = async () => { calls += 1; return { data: [] }; };
 
     const denied = await loadAdminFeesAndTaxesBundle({
-      user: { roles: ['SUPER_ADMIN'] },
+      user: { roles: ['ADMIN'] },
       api: mockApi,
       fetchCategories,
     });
@@ -297,7 +298,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     let openedUrls = [];
     let downloadedBlobs = [];
     const forbidden = await runFinanceExport({
-      getCurrentUser: () => ({ roles: ['SUPER_ADMIN'] }),
+      getCurrentUser: () => ({ roles: ['ADMIN'] }),
       api: {
         exportFinanceSummary: async () => { exportCalls += 1; return { data: { download_url: '/api/v1/x' } }; },
         downloadFinanceExport: async () => { downloadCalls += 1; return { blob: {} }; },
@@ -389,7 +390,7 @@ describe('Batch 5E — Admin FinanceOps RBAC alignment (PR #169)', () => {
     // 1. Role revoked before callback -> 0 mutation calls
     let mutCalls = 0;
     const revoked = await runFinanceOpsMfaMutation({
-      getCurrentUser: () => ({ id: 'u-1', roles: ['SUPER_ADMIN'] }),
+      getCurrentUser: () => ({ id: 'u-1', roles: ['ADMIN'] }),
       initialSessionKey: getAdminSessionKey({ id: 'u-1', roles: ['FINANCE_OPS'] }),
       getSessionKey: getAdminSessionKey,
       execute: async () => { mutCalls += 1; return { ok: true }; },
