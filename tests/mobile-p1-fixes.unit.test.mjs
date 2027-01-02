@@ -90,9 +90,9 @@ test('[MOB-P1-09..16] Catalog, Search, PDP, Shop & Reviews P1 fixes', () => {
   assert.match(pdpSrc, /activeDiscountPercent/);
   assert.match(pdpSrc, /specAttributes\.length > 0/);
 
-  // P1-16: Reviews invalidate PDP caches & prune 404 ghost reviews
+  // P1-16: Reviews invalidate PDP caches and read the server-side account list
   const accListSrc = readRepoFile('mobile/src/features/account/services/account-lists.api.js');
-  assert.match(accListSrc, /errCode === 'REVIEW_NOT_FOUND'/);
+  assert.match(accListSrc, /apiClient\.get\('\/users\/me\/reviews'/);
   const revSrc = readRepoFile('mobile/app/account/reviews.jsx');
   assert.match(revSrc, /\['product', 'reviews'\]/);
 });

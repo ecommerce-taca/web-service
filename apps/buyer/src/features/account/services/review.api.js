@@ -218,28 +218,6 @@ export const reviewApi = {
     if (!isMockMode()) {
       try {
         const response = await apiClient.post(`/products/${productId}/reviews`, cleanPayload);
-        const created = response?.data || {};
-        const submittedRecord = {
-          review_id: created.review_id || `rv-${Date.now()}`,
-          user_id: currentUserId,
-          product_id: String(created.product_id || productId),
-          order_id: cleanPayload.order_id,
-          sku_id: String(created.sku_id || cleanPayload.sku_id),
-          rating: Number(created.rating ?? cleanPayload.rating),
-          comment: created.comment ?? cleanPayload.comment ?? '',
-          version: Number(created.version ?? 1),
-          status: created.status || 'PUBLISHED',
-          is_verified_purchase: Boolean(created.is_verified_purchase ?? true),
-          created_at: created.created_at || new Date().toISOString(),
-          edited_at: null,
-          variant_label: reviewData.variant_label || '',
-          product_name: reviewData.product_name || 'Sản phẩm đã mua',
-          product_image: reviewData.product_image || '',
-          shop_name: reviewData.shop_name || 'Gian hàng Taca',
-          author: { display_name: 'Tôi (Đã xác thực)', avatar_url: null },
-        };
-        const stored = getStoredSubmittedReviews();
-        saveStoredSubmittedReviews([submittedRecord, ...stored]);
         return response;
       } catch (err) {
         const errCode = String(err?.response?.data?.error?.code || err?.normalizedError?.code || '').toUpperCase();
@@ -297,19 +275,6 @@ export const reviewApi = {
 
     if (!isMockMode()) {
       const response = await apiClient.patch(`/reviews/${reviewId}`, cleanPayload);
-      const updated = response?.data || {};
-      const stored = getStoredSubmittedReviews().map((r) =>
-        r.review_id === reviewId
-          ? {
-              ...r,
-              rating: updated.rating ?? cleanPayload.rating ?? r.rating,
-              comment: updated.comment !== undefined ? updated.comment : (cleanPayload.comment ?? r.comment),
-              version: Number(updated.version ?? (r.version || 1) + 1),
-              edited_at: updated.edited_at || new Date().toISOString(),
-            }
-          : r
-      );
-      saveStoredSubmittedReviews(stored);
       return response;
     }
 
@@ -342,8 +307,6 @@ export const reviewApi = {
 
     if (!isMockMode()) {
       const response = await apiClient.delete(`/reviews/${reviewId}`, { data: cleanPayload });
-      const stored = getStoredSubmittedReviews().filter((r) => r.review_id !== reviewId);
-      saveStoredSubmittedReviews(stored);
       return response;
     }
 
@@ -353,11 +316,23 @@ export const reviewApi = {
     return { data: { review_id: reviewId, status: 'DELETED' }, meta: { request_id: `req-${Date.now()}` } };
   },
 
-  /**
-   * Lấy danh sách đánh giá của buyer lưu trữ local / client
-   */
-  getClientSubmittedReviews: () => {
-    return getStoredSubmittedReviews();
+  /** GET /users/me/reviews is the source of truth across devices. */
+  getMyReviews: async (options = {}) => {
+    if (isMockMode()) return getStoredSubmittedReviews();
+
+    const reviews = [];
+    for (let page = 1; ; page += 1) {
+      const response = await apiClient.get('/users/me/reviews', {
+        params: { page, size: 100 },
+        signal: options.signal,
+      });
+      const batch = response?.data?.reviews;
+      if (!Array.isArray(batch)) throw new Error('Dữ liệu danh sách đánh giá không hợp lệ.');
+      reviews.push(...batch);
+      const totalPages = Number(response?.meta?.total_pages) || 1;
+      if (page >= totalPages) break;
+    }
+    return reviews;
   }
 };
 

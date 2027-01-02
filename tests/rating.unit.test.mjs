@@ -138,7 +138,7 @@ describe('Rating & Comment API Integration (Real API Mode)', () => {
       sku_id: 'sku-1',
       rating: 5,
     });
-    assert.equal(reviewApi.getClientSubmittedReviews().length, 1);
+    assert.equal(storage.getItem('taca_buyer_submitted_reviews'), null);
   });
 
   it('POST /products/:id/reviews rejects missing order_id or sku_id (no DEFAULT fallback)', async () => {
@@ -152,12 +152,7 @@ describe('Rating & Comment API Integration (Real API Mode)', () => {
     );
   });
 
-  it('PATCH /reviews/:reviewId sends UpdateReviewDto with version and updates local version', async () => {
-    storage.setItem(
-      'taca_buyer_submitted_reviews',
-      JSON.stringify([{ review_id: 'rv-1', user_id: 'usr-101', rating: 4, comment: 'Old', version: 1 }])
-    );
-
+  it('PATCH /reviews/:reviewId sends UpdateReviewDto without writing local state', async () => {
     let capturedBody = null;
     let capturedConfig = null;
     apiClient.defaults.adapter = async (config) => {
@@ -195,18 +190,10 @@ describe('Rating & Comment API Integration (Real API Mode)', () => {
       comment: 'Updated comment',
     });
 
-    const stored = reviewApi.getClientSubmittedReviews();
-    assert.equal(stored[0].version, 2);
-    assert.equal(stored[0].rating, 5);
-    assert.equal(stored[0].comment, 'Updated comment');
+    assert.equal(storage.getItem('taca_buyer_submitted_reviews'), null);
   });
 
-  it('DELETE /reviews/:reviewId sends DeleteReviewDto in body and removes stored review', async () => {
-    storage.setItem(
-      'taca_buyer_submitted_reviews',
-      JSON.stringify([{ review_id: 'rv-1', user_id: 'usr-101', rating: 5, version: 2 }])
-    );
-
+  it('DELETE /reviews/:reviewId sends DeleteReviewDto without writing local state', async () => {
     let capturedConfig = null;
     apiClient.defaults.adapter = async (config) => {
       capturedConfig = config;
@@ -227,28 +214,38 @@ describe('Rating & Comment API Integration (Real API Mode)', () => {
       version: 2,
       reason: 'USER_REQUEST',
     });
-    assert.equal(reviewApi.getClientSubmittedReviews().length, 0);
+    assert.equal(storage.getItem('taca_buyer_submitted_reviews'), null);
   });
 
-  it('isolates stored reviews by user_id across accounts', () => {
+  it('GET /users/me/reviews reads all pages from the authenticated API and ignores local reviews', async () => {
     storage.setItem(
       'taca_buyer_submitted_reviews',
-      JSON.stringify([
-        { review_id: 'rv-user-a', user_id: 'usr-101', rating: 5 },
-        { review_id: 'rv-user-b', user_id: 'usr-202', rating: 3 },
-      ])
+      JSON.stringify([{ review_id: 'rv-local', user_id: 'usr-101', rating: 5 }])
     );
-
-    assert.deepEqual(
-      reviewApi.getClientSubmittedReviews().map((r) => r.review_id),
-      ['rv-user-a']
-    );
-
-    storage.setItem('taca_user', JSON.stringify({ id: 'usr-202' }));
-    assert.deepEqual(
-      reviewApi.getClientSubmittedReviews().map((r) => r.review_id),
-      ['rv-user-b']
-    );
+    const requests = [];
+    apiClient.defaults.adapter = async (config) => {
+      requests.push(config);
+      const page = config.params.page;
+      return {
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        data: {
+          data: { reviews: [{ review_id: `rv-server-${page}`, order_id: `ord-${page}` }] },
+          meta: { page, size: 100, total: 2, total_pages: 2 },
+        },
+      };
+    };
+    const controller = new AbortController();
+    const reviews = await reviewApi.getMyReviews({ signal: controller.signal });
+    assert.deepEqual(reviews.map((review) => review.review_id), ['rv-server-1', 'rv-server-2']);
+    assert.deepEqual(requests.map((request) => request.params), [
+      { page: 1, size: 100 },
+      { page: 2, size: 100 },
+    ]);
+    assert.ok(requests.every((request) => request.url === '/users/me/reviews'));
+    assert.ok(requests.every((request) => request.signal === controller.signal));
   });
 
   it('truncates overly long comments to REVIEW_COMMENT_MAX_LENGTH (5000)', async () => {

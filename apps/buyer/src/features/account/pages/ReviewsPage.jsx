@@ -96,7 +96,8 @@ const ReviewsPage = () => {
     setLoading(true);
     setError('');
     try {
-      const submittedReviews = reviewApi.getClientSubmittedReviews();
+      const submittedReviews = await reviewApi.getMyReviews({ signal: controller.signal });
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       if (tab === 'pending') {
         const ordersRes = await orderApi.getOrders(
