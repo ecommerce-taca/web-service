@@ -319,7 +319,7 @@ export default function ProductImportModal({ isOpen, onClose, onSuccess }) {
           <div className="p-4 bg-[#f8faff] border border-[#e0e7ff] rounded-xl flex items-center justify-between gap-3">
             <div className="text-[12px] text-slate-700">
               <span className="font-bold text-[#4F46E5] block mb-0.5">Chưa có file mẫu?</span>
-              Tải xuống template Excel chuẩn với định dạng cột SPU, SKU, giá và tồn kho.
+              Tải xuống template Excel chuẩn gồm thông tin SPU, SKU, giá bán, khối lượng đóng gói (g) và kích thước Dài × Rộng × Cao (mm) theo từng SKU.
             </div>
             <button
               type="button"

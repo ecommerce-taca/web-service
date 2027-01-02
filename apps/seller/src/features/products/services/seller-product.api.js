@@ -5,6 +5,7 @@ import { calculateFileSha256 } from '../../../../../../shared/utils/file-hash';
 import {
   getSellerProductId,
   partitionBulkPublishSelection,
+  partitionBulkUnpublishSelection,
 } from '../utils/seller-product-mapper';
 
 export { calculateFileSha256 };
@@ -481,6 +482,86 @@ export const sellerProductApi = {
       item.version = (item.version || 1) + 1;
     }
     return { data: { success: true, status: 'INACTIVE', version: (item?.version || 1) } };
+  },
+
+  /**
+   * 7c. Tạm ẩn hàng loạt ở phía FE bằng cách gọi endpoint đơn lẻ
+   * POST /seller/products/:productId/unpublish với giới hạn đồng thời an toàn.
+   * Backend hiện chưa có API bulk unpublish.
+   */
+  bulkUnpublishProducts: async (products = [], { concurrency = 3, reason = '' } = {}) => {
+    const { eligibleItems, ineligibleItems } = partitionBulkUnpublishSelection(products);
+    const skipped = ineligibleItems.map(({ productId, title, code, reason: skipReason }) => ({
+      productId,
+      title,
+      code,
+      reason: skipReason,
+    }));
+
+    if (eligibleItems.length === 0) {
+      return { succeeded: [], failed: [], skipped };
+    }
+
+    const limit = Math.max(1, Math.min(5, Number(concurrency) || 3));
+    const outcomes = new Array(eligibleItems.length);
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < eligibleItems.length) {
+        const index = cursor++;
+        const product = eligibleItems[index];
+        const productId = getSellerProductId(product);
+        const title = String(product?.title || product?.name || productId).trim();
+
+        try {
+          let currentVersion = Number(product?.version);
+          if (!Number.isFinite(currentVersion) || currentVersion < 1) {
+            const detailRes = await sellerProductApi.getProductEditorDetail(productId);
+            const detail = detailRes?.data || detailRes;
+            currentVersion = Number(detail?.version);
+            if (!Number.isFinite(currentVersion) || currentVersion < 1) {
+              throw new Error('Không thể xác định phiên bản sản phẩm hiện tại.');
+            }
+          }
+
+          const res = await sellerProductApi.unpublishProduct(productId, currentVersion, reason);
+          const data = res?.data || res;
+          outcomes[index] = {
+            ok: true,
+            value: {
+              productId,
+              title,
+              status: data?.status || 'INACTIVE',
+              version: data?.version ?? currentVersion + 1,
+            },
+          };
+        } catch (err) {
+          outcomes[index] = {
+            ok: false,
+            value: {
+              productId,
+              title,
+              code: err?.normalizedError?.code || err?.response?.data?.error?.code || null,
+              reason: getSafeErrorMessage(err, 'Không thể tạm ẩn sản phẩm. Vui lòng thử lại.'),
+              error: err,
+            },
+          };
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(limit, eligibleItems.length) }, () => worker())
+    );
+
+    const succeeded = [];
+    const failed = [];
+    for (const outcome of outcomes) {
+      if (outcome?.ok) succeeded.push(outcome.value);
+      else if (outcome) failed.push(outcome.value);
+    }
+
+    return { succeeded, failed, skipped };
   },
 
   archiveProduct: async (productId, version = 1, reason = '') => {

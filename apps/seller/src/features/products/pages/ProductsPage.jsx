@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@taca/ui-components';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { CheckCircle2, AlertTriangle, Plus, Send, X } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Plus, Send, EyeOff, X } from 'lucide-react';
 import MetricCard from '../../../components/common/MetricCard';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import ProductEditorModal from '../components/ProductEditorModal';
@@ -14,6 +14,7 @@ import { useSellerProducts } from '../hooks/useSellerProducts';
 import {
   getSellerProductId,
   partitionBulkPublishSelection,
+  partitionBulkUnpublishSelection,
   resolveSellerProductSoldCount,
   resolveSellerProductStock,
 } from '../utils/seller-product-mapper';
@@ -42,9 +43,12 @@ export default function ProductsPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkUnpublishConfirmOpen, setBulkUnpublishConfirmOpen] = useState(false);
+  const [bulkUnpublishing, setBulkUnpublishing] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
   const togglingIdsRef = useRef(new Set());
   const archivingRef = useRef(false);
+  const bulkUnpublishRef = useRef(false);
 
   const handleAuthRequired = useCallback(() => {
     setIsLoginModalOpen(true);
@@ -137,6 +141,11 @@ export default function ProductsPage() {
     ineligibleItems: ineligibleSelectedItems,
   } = useMemo(() => partitionBulkPublishSelection(selectedProducts), [selectedProducts]);
 
+  const {
+    eligibleItems: eligibleUnpublishItems,
+    ineligibleItems: ineligibleUnpublishItems,
+  } = useMemo(() => partitionBulkUnpublishSelection(selectedProducts), [selectedProducts]);
+
   const handleToggleSelect = useCallback((productId, checked) => {
     if (!productId) return;
     setSelectedIds((prev) => {
@@ -200,6 +209,66 @@ export default function ProductsPage() {
       });
     } finally {
       setBulkPublishing(false);
+    }
+  };
+
+  const handleOpenBulkUnpublishConfirm = () => {
+    if (bulkPublishing || bulkUnpublishing || selectedProducts.length === 0) return;
+    if (eligibleUnpublishItems.length === 0) {
+      toast.warning('Không có sản phẩm nào đang bán để tạm ẩn trong lựa chọn hiện tại.');
+      return;
+    }
+    setBulkUnpublishConfirmOpen(true);
+  };
+
+  const handleConfirmBulkUnpublish = async () => {
+    if (
+      bulkUnpublishRef.current ||
+      bulkPublishing ||
+      bulkUnpublishing ||
+      selectedProducts.length === 0 ||
+      eligibleUnpublishItems.length === 0
+    ) {
+      return;
+    }
+    bulkUnpublishRef.current = true;
+    setBulkUnpublishing(true);
+    setBulkResult(null);
+    setFeedback(null);
+    try {
+      const result = await sellerProductApi.bulkUnpublishProducts(selectedProducts, {
+        concurrency: 3,
+      });
+      const succeeded = Array.isArray(result?.succeeded) ? result.succeeded : [];
+      const failed = Array.isArray(result?.failed) ? result.failed : [];
+      const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
+
+      setBulkResult({ action: 'unpublish', succeeded, failed, skipped });
+      setBulkUnpublishConfirmOpen(false);
+      setSelectedIds([]);
+
+      if (failed.length === 0 && skipped.length === 0 && succeeded.length > 0) {
+        toast.success(`Đã tạm ẩn ${succeeded.length} sản phẩm.`);
+      } else if (succeeded.length > 0) {
+        const parts = [`Đã tạm ẩn ${succeeded.length} sản phẩm`];
+        if (failed.length > 0) parts.push(`${failed.length} thất bại`);
+        if (skipped.length > 0) parts.push(`${skipped.length} bỏ qua`);
+        toast.warning(`${parts.join(', ')}. Vui lòng xem chi tiết kết quả.`);
+      } else {
+        toast.error('Không thể tạm ẩn các sản phẩm đã chọn. Vui lòng xem chi tiết nguyên nhân.');
+      }
+
+      loadProducts();
+    } catch (err) {
+      if (isCancellation(err)) return;
+      setBulkUnpublishConfirmOpen(false);
+      setFeedback({
+        type: 'error',
+        message: getSafeErrorMessage(err, 'Không thể thực hiện tạm ẩn hàng loạt. Vui lòng thử lại.'),
+      });
+    } finally {
+      bulkUnpublishRef.current = false;
+      setBulkUnpublishing(false);
     }
   };
 
@@ -467,7 +536,10 @@ export default function ProductsPage() {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
               )}
               <span>
-                Kết quả đăng bán hàng loạt: {bulkResult.succeeded.length} thành công
+                {bulkResult.action === 'unpublish'
+                  ? 'Kết quả tạm ẩn hàng loạt: '
+                  : 'Kết quả đăng bán hàng loạt: '}
+                {bulkResult.succeeded.length} thành công
                 {bulkResult.failed.length > 0 ? ` · ${bulkResult.failed.length} thất bại` : ''}
                 {bulkResult.skipped.length > 0 ? ` · ${bulkResult.skipped.length} bỏ qua` : ''}
               </span>
@@ -540,7 +612,7 @@ export default function ProductsPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
-                disabled={bulkPublishing || eligibleSelectedItems.length === 0}
+                disabled={bulkPublishing || bulkUnpublishing || eligibleSelectedItems.length === 0}
                 onClick={handleOpenBulkPublishConfirm}
                 title={
                   eligibleSelectedItems.length === 0
@@ -560,7 +632,25 @@ export default function ProductsPage() {
               </button>
               <button
                 type="button"
-                disabled={bulkPublishing}
+                disabled={bulkUnpublishing || bulkPublishing || eligibleUnpublishItems.length === 0}
+                onClick={handleOpenBulkUnpublishConfirm}
+                title={
+                  eligibleUnpublishItems.length === 0
+                    ? 'Không có sản phẩm nào đang bán để tạm ẩn'
+                    : 'Tạm ẩn các sản phẩm đang bán đã chọn'
+                }
+                className="px-4 py-1.5 bg-white hover:bg-amber-50 text-amber-700 border border-amber-300 rounded-lg font-bold text-[12px] shadow-sm transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {bulkUnpublishing
+                    ? 'Đang tạm ẩn...'
+                    : 'Tạm ẩn'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkPublishing || bulkUnpublishing}
                 onClick={clearSelection}
                 className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg font-semibold text-[12px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -613,7 +703,7 @@ export default function ProductsPage() {
         selectedIds={selectedIds}
         onToggleSelect={handleToggleSelect}
         onToggleSelectAll={handleToggleSelectAll}
-        selectionDisabled={bulkPublishing}
+        selectionDisabled={bulkPublishing || bulkUnpublishing}
         onOpenLogin={() => setIsLoginModalOpen(true)}
         onRetry={loadProducts}
         onOpenEdit={handleOpenEditModal}
@@ -670,6 +760,41 @@ export default function ProductsPage() {
         loading={bulkPublishing}
         onCancel={() => !bulkPublishing && setBulkConfirmOpen(false)}
         onConfirm={handleConfirmBulkPublish}
+      />
+
+      <ConfirmDialog
+        isOpen={bulkUnpublishConfirmOpen}
+        title="Tạm ẩn sản phẩm?"
+        tone="warning"
+        description={
+          <div className="space-y-2.5">
+            <p className="m-0">
+              Bạn có chắc chắn muốn tạm ẩn <strong>{eligibleUnpublishItems.length} sản phẩm</strong> đã chọn? Các sản phẩm này sẽ không còn hiển thị công khai trên gian hàng.
+            </p>
+            {ineligibleUnpublishItems.length > 0 && (
+              <div className="text-[12px] bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5 space-y-1">
+                <div className="font-semibold">
+                  Sẽ bỏ qua {ineligibleUnpublishItems.length} sản phẩm không đủ điều kiện:
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 m-0">
+                  {ineligibleUnpublishItems.slice(0, 5).map((item) => (
+                    <li key={item.productId}>
+                      <strong>{item.title}</strong>: {item.reason}
+                    </li>
+                  ))}
+                  {ineligibleUnpublishItems.length > 5 && (
+                    <li>và {ineligibleUnpublishItems.length - 5} sản phẩm khác.</li>
+                  )}
+                </ul>
+              </div>
+            )}
+          </div>
+        }
+        confirmText="Xác nhận tạm ẩn"
+        cancelText="Hủy"
+        loading={bulkUnpublishing}
+        onCancel={() => !bulkUnpublishing && setBulkUnpublishConfirmOpen(false)}
+        onConfirm={handleConfirmBulkUnpublish}
       />
 
       <ConfirmDialog
