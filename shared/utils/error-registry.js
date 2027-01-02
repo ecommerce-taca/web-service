@@ -144,7 +144,7 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
       retryable: false,
     }
   ),
-  AUTH_UNAUTHORIZED: createEntry('Phiên làm việc đã hết hạn hoặc bạn không có quyền truy cập.', {
+  AUTH_UNAUTHORIZED: createEntry('Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', {
     category: 'authentication',
     requiresAuth: true,
     retryable: false,
