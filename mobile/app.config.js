@@ -18,6 +18,10 @@ module.exports = ({ config = {} } = {}) => {
   const isProductionBuild =
     process.env.EAS_BUILD_PROFILE === 'production' ||
     process.env.APP_ENV === 'production';
+  const isExplicitDevBuild =
+    process.env.EAS_BUILD_PROFILE === 'development' ||
+    process.env.EXPO_PUBLIC_ALLOW_CLEARTEXT === 'true';
+  const allowCleartextTraffic = !isProductionBuild && isExplicitDevBuild;
 
   let hasBuildProperties = false;
   let hasGoogleSignin = false;
@@ -34,7 +38,7 @@ module.exports = ({ config = {} } = {}) => {
           android: {
             ...(existingOpts.android || {}),
             // Chỉ cho phép HTTP cleartext ở dev/preview; production bắt buộc HTTPS
-            usesCleartextTraffic: !isProductionBuild,
+            usesCleartextTraffic: allowCleartextTraffic,
           },
         },
       ];
@@ -53,7 +57,7 @@ module.exports = ({ config = {} } = {}) => {
       'expo-build-properties',
       {
         android: {
-          usesCleartextTraffic: !isProductionBuild,
+          usesCleartextTraffic: allowCleartextTraffic,
         },
       },
     ]);

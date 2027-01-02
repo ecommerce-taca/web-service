@@ -189,11 +189,22 @@ export const notificationApi = {
     if (isMockMode()) {
       await mockDelay(140);
       const list = await readMockPrefs();
-      const next = list.map((pref) =>
-        pref.channel === channel && pref.category === category
-          ? { ...pref, status }
-          : pref
-      );
+      let updated = false;
+      const next = list.map((pref) => {
+        if (pref.channel === channel && pref.category === category) {
+          updated = true;
+          return { ...pref, status };
+        }
+        return pref;
+      });
+      if (!updated) {
+        next.push({
+          category,
+          channel,
+          status,
+          locked: category === 'SECURITY',
+        });
+      }
       await appStorage.setJSON(STORAGE_KEYS.MOCK_NOTIFICATION_PREFS, next);
       return { channel, category, status };
     }

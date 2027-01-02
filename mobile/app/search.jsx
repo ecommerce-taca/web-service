@@ -1,6 +1,8 @@
 import { Image } from 'expo-image';
 import {
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -152,6 +154,8 @@ export default function SearchScreen() {
             <Pressable
               onPress={() => executeSearch(keyword)}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Tìm kiếm sản phẩm"
               className="h-11 items-center justify-center rounded-control bg-taca-buyer px-3.5"
             >
               <Text className="text-xs font-bold text-white">Tìm</Text>
@@ -186,11 +190,16 @@ export default function SearchScreen() {
 
       {/* VIEW 1: TYPEAHEAD & DISCOVERY */}
       {!isShowingResults ? (
-        <ScrollView
+        <KeyboardAvoidingView
           className="flex-1 bg-white"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
+          <ScrollView
+            className="flex-1 bg-white"
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+          >
           {debouncedKeyword.length >= 2 && isSuggestionsLoading ? (
             <LoadingState message="Đang tải gợi ý tìm kiếm..." />
           ) : debouncedKeyword.length >= 2 && isSuggestionsError ? (
@@ -453,24 +462,37 @@ export default function SearchScreen() {
               </View>
             </View>
           )}
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       ) : (
         /* VIEW 2: SEARCH RESULTS + SORT + FILTER CHIPS */
         <View className="flex-1">
           {/* Sort Bar */}
-          <View className="flex-row border-b border-taca-border bg-white px-2">
+          <View
+            accessibilityRole="tablist"
+            className="flex-row border-b border-taca-border bg-white px-2"
+          >
             {SORT_TABS.map((tab) => {
               const isPriceTab = tab.id === 'price';
+              const isDisabledRelevance =
+                tab.id === 'relevance' && !submittedQuery.trim();
               const isActive = isPriceTab
                 ? sort === 'price_asc' || sort === 'price_desc'
                 : sort === tab.id;
               return (
                 <Pressable
                   key={tab.id}
+                  disabled={isDisabledRelevance}
                   onPress={() => handleSortPress(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={tab.label}
+                  accessibilityState={{
+                    selected: isActive,
+                    disabled: isDisabledRelevance,
+                  }}
                   className={`flex-1 flex-row items-center justify-center gap-1 border-b-2 py-3 ${
                     isActive ? 'border-taca-buyer' : 'border-transparent'
-                  }`}
+                  } ${isDisabledRelevance ? 'opacity-40' : ''}`}
                 >
                   <Text
                     className={`text-xs font-bold ${

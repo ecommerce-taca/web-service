@@ -1,22 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function AuthLayout() {
-  const { isAuthenticated, clearPendingAuthAction } = useAuth();
-  const isAuthRef = useRef(isAuthenticated);
-
-  useEffect(() => {
-    isAuthRef.current = isAuthenticated;
-  }, [isAuthenticated]);
+  const { clearPendingAuthActionIfGuest } = useAuth();
 
   useEffect(
     () => () => {
-      if (!isAuthRef.current) {
-        clearPendingAuthAction();
-      }
+      clearPendingAuthActionIfGuest();
     },
-    [clearPendingAuthAction]
+    [clearPendingAuthActionIfGuest]
   );
 
   return (

@@ -30,12 +30,12 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     cartId,
     items: cartItems,
     isLoading: isLoadingCartRaw,
+    isRefetching: isRefetchingCart,
     isSyncingGuestCart,
     isError: isCartError,
     error: cartErrorObj,
     refetch: refetchCart,
   } = useCart();
-  const isLoadingCart = isLoadingCartRaw || Boolean(isSyncingGuestCart);
 
   const requestedIds = useMemo(() => {
     const raw = typeof params.itemIds === 'string' ? params.itemIds : '';
@@ -64,6 +64,11 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     const set = new Set(requestedIds);
     return available.filter((item) => set.has(item.id) || set.has(item.itemId));
   }, [cartItems, requestedIds, buyNowProductId, buyNowSkuId]);
+
+  const isLoadingCart =
+    isLoadingCartRaw ||
+    Boolean(isSyncingGuestCart) ||
+    (Boolean(buyNowSkuId) && checkoutItems.length === 0 && Boolean(isRefetchingCart));
 
   const shopGroups = useMemo(
     () => groupCartItemsByShop(checkoutItems),

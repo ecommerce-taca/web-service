@@ -43,6 +43,7 @@ import {
   VN_PHONE_ERROR_MESSAGE,
 } from '../../../shared/utils/phone';
 import { formatAddressSummary } from '../../src/features/account/services/account-mapper';
+import { showAlert } from '../../src/lib/alert';
 import { safeGoBack } from '../../src/lib/navigation';
 import { addressApi } from '../../src/features/account/services/address.api';
 import { getSafeErrorMessage } from '../../src/lib/api';
@@ -134,7 +135,7 @@ export default function AddressesScreen() {
       queryClient.invalidateQueries({ queryKey: ['account', 'addresses'] });
     },
     onError: (err) => {
-      Alert.alert(
+      showAlert(
         'Không thể xóa địa chỉ',
         getSafeErrorMessage(err, 'Không thể xóa địa chỉ này. Vui lòng thử lại.')
       );
@@ -143,7 +144,7 @@ export default function AddressesScreen() {
 
   const openCreateForm = () => {
     if (addresses.length >= 20) {
-      Alert.alert(
+      showAlert(
         'Đã đạt giới hạn địa chỉ',
         'Tài khoản chỉ lưu tối đa 20 địa chỉ nhận hàng. Vui lòng xóa bớt địa chỉ cũ trước khi thêm mới.'
       );

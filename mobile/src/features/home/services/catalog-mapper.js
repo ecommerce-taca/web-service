@@ -8,6 +8,8 @@
 
 import { sanitizeMediaUrl } from '../../../../../shared/utils/adapters/product.adapter';
 
+export { sanitizeMediaUrl };
+
 export const CATALOG_SORT_MAP = Object.freeze({
   newest: 'newest',
   price_asc: 'price_asc',
@@ -372,7 +374,7 @@ export const normalizeRemoteProductDetail = (raw) => {
   });
 
   const skus = Array.isArray(raw.skus)
-    ? raw.skus.map((sku, idx) => {
+    ? raw.skus.map((sku) => {
         const skuPrices = extractPricePair(sku);
         const parsedStockInfo = parseStockDisplay(sku.stock_display, sku.stock);
         const normalizedAttrs = {};
@@ -382,7 +384,7 @@ export const normalizeRemoteProductDetail = (raw) => {
           }
         }
         return {
-          id: String(sku.sku_id || sku.id || `sku-${idx}`),
+          id: String(sku.sku_id || sku.id || ''),
           sku_code: sku.seller_sku || sku.sku_code || '',
           status: String(sku.status || 'ACTIVE').trim().toUpperCase(),
           attributes: normalizedAttrs,
@@ -397,13 +399,15 @@ export const normalizeRemoteProductDetail = (raw) => {
   let totalStock = null;
   let productStockStatus = 'UNKNOWN';
   if (skus.length > 0) {
-    const knownQtySkus = skus.filter((s) => s.stock !== null && s.stock !== undefined);
     const availableSkus = skus.filter((s) => !isStockUnavailable(s));
+    const knownQtyAvailableSkus = availableSkus.filter(
+      (s) => s.stock !== null && s.stock !== undefined
+    );
     if (availableSkus.length === 0) {
       totalStock = 0;
       productStockStatus = 'OUT_OF_STOCK';
-    } else if (knownQtySkus.length > 0) {
-      totalStock = knownQtySkus.reduce(
+    } else if (knownQtyAvailableSkus.length === availableSkus.length) {
+      totalStock = knownQtyAvailableSkus.reduce(
         (sum, s) => sum + Math.max(0, Number(s.stock || 0)),
         0
       );

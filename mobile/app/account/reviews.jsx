@@ -33,6 +33,7 @@ import {
 import { accountListsApi } from '../../src/features/account/services/account-lists.api';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { isWithinReviewEditWindow } from '../../src/features/account/services/account-mapper';
+import { showAlert } from '../../src/lib/alert';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatDateVi } from '../../src/lib/format';
 import { safeGoBack } from '../../src/lib/navigation';
@@ -149,9 +150,18 @@ export default function MyReviewsScreen() {
       if (status === 404 || errCode === 'REVIEW_NOT_FOUND') {
         queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
         setEditingReview(null);
-        Alert.alert(
+        showAlert(
           'Đánh giá không còn tồn tại',
           'Đánh giá này đã bị xóa trước đó nên đã được gỡ khỏi danh sách.'
+        );
+        return;
+      }
+      if (errCode === 'REVIEW_EDIT_EXPIRED') {
+        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+        setEditingReview(null);
+        showAlert(
+          'Đã quá hạn chỉnh sửa',
+          'Đánh giá này đã quá thời hạn chỉnh sửa 30 ngày.'
         );
         return;
       }
@@ -160,6 +170,7 @@ export default function MyReviewsScreen() {
           .fetchQuery({
             queryKey: ['account', 'my-reviews', userScopeKey],
             queryFn: () => accountListsApi.getMyReviews(),
+            staleTime: 0,
           })
           .then((freshList) => {
             if (!Array.isArray(freshList)) return;
@@ -205,7 +216,7 @@ export default function MyReviewsScreen() {
       ) {
         queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
       }
-      Alert.alert(
+      showAlert(
         'Không thể xóa đánh giá',
         getSafeErrorMessage(err, 'Không thể xóa đánh giá lúc này. Vui lòng thử lại.')
       );

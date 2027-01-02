@@ -58,26 +58,32 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       (typeof params.vnp_TxnRef === 'string' && params.vnp_TxnRef)
   );
   const hasVnpayReturnParams = Boolean(paymentIdParam || hasRawVnpayParams);
+  const method = String(
+    params.method || (hasVnpayReturnParams ? 'VNPAY' : 'COD')
+  ).toUpperCase();
+  const rawStatusParam =
+    typeof params.status === 'string' ? params.status.trim().toUpperCase() : '';
+  // Chống giả mạo kết quả thành công qua deep-link taca://payment/result?status=SUCCESS&method=VNPAY:
+  // mọi trạng thái VNPAY SUCCESS ở Live mode bắt buộc xác minh lại qua GET /payments/{paymentId}
+  const requiresServerVerifyForVnpaySuccess =
+    !isMockMode() && method === 'VNPAY' && rawStatusParam === 'SUCCESS';
   // Tuyệt đối không tin tham số `status` trên deep-link trả về từ bên ngoài (taca:// hoặc VNPAY return)
   const hasExplicitStatus =
     !forceVerifyFromServer &&
     !hasRawVnpayParams &&
-    typeof params.status === 'string' &&
-    params.status.trim().length > 0;
+    !requiresServerVerifyForVnpaySuccess &&
+    rawStatusParam.length > 0;
   const shouldVerifyPaymentOnMount = Boolean(paymentIdParam) && !hasExplicitStatus;
   const checkoutGroupId =
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
 
   const status = hasExplicitStatus
-    ? String(params.status).toUpperCase()
+    ? rawStatusParam
     : shouldVerifyPaymentOnMount
       ? 'LOADING'
-      : checkoutGroupId
+      : checkoutGroupId && !requiresServerVerifyForVnpaySuccess
         ? 'PENDING'
         : 'UNVERIFIABLE';
-  const method = String(
-    params.method || (hasVnpayReturnParams ? 'VNPAY' : 'COD')
-  ).toUpperCase();
   const initialOrderId =
     (typeof params.orderId === 'string' && params.orderId) ||
     (typeof params.order_id === 'string' && params.order_id) ||
@@ -353,7 +359,14 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
   });
 
   useEffect(() => {
-    if (isMockMode() || effectiveStatus !== 'PENDING' || !checkoutGroupId) {
+    // Chỉ tự poll checkoutGroupId khi phiên thanh toán VNPAY CHƯA được khởi tạo (chưa có paymentIdParam);
+    // tránh vòng lặp đẩy người dùng quay lại /payment/vnpay sau khi họ bấm X đóng màn hình VNPAY.
+    if (
+      isMockMode() ||
+      effectiveStatus !== 'PENDING' ||
+      !checkoutGroupId ||
+      Boolean(paymentIdParam)
+    ) {
       return undefined;
     }
     let cancelled = false;
@@ -390,7 +403,7 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       if (timerId) clearTimeout(timerId);
       controller.abort();
     };
-  }, [effectiveStatus, reason, checkoutGroupId]);
+  }, [effectiveStatus, reason, checkoutGroupId, paymentIdParam]);
 
   const normalizedStatus = String(effectiveStatus || '').toUpperCase();
   const isLoading = normalizedStatus === 'LOADING';

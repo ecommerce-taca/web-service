@@ -21,6 +21,7 @@ import {
   isDeliveredStatus,
   resolveCancelOrderReason,
 } from '../services/order-mapper';
+import { showAlert } from '../../../lib/alert';
 import { getSafeErrorMessage } from '../../../lib/api';
 import { useAuth } from '../../../providers/AuthProvider';
 import { getUserScopeKey } from '../../../providers/auth-session';
@@ -372,10 +373,12 @@ export function useMobileOrderDetail({ orderId } = {}) {
     },
     onSuccess: ({ addedCount, failedCount, totalCount }) => {
       if (failedCount > 0) {
+        const partialMsg = `Đã thêm ${addedCount}/${totalCount} sản phẩm vào giỏ hàng (${failedCount} sản phẩm hiện hết hàng hoặc không khả dụng).`;
         setActionNotice({
           type: 'error',
-          text: `Đã thêm ${addedCount}/${totalCount} sản phẩm vào giỏ hàng (${failedCount} sản phẩm hiện hết hàng hoặc không khả dụng).`,
+          text: partialMsg,
         });
+        showAlert('Mua lại một phần thành công', partialMsg);
       }
       router.push('/(tabs)/cart');
     },
