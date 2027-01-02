@@ -101,6 +101,7 @@ function CheckoutScreenContent({ userScopeKey }) {
     router,
     checkoutItems,
     subOrderGroups,
+    itemWarningsById,
     hasBlockingPreviewWarnings,
     pendingRecovery,
     dismissRecovery,
@@ -338,7 +339,7 @@ function CheckoutScreenContent({ userScopeKey }) {
             </View>
           ) : null}
 
-          {!isMockMode() && !isPreviewing && !isPreviewError && preview && (isQuoteExpired || (!preview.quoteToken && !hasBlockingPreviewWarnings)) ? (
+          {!isMockMode() && !isPreviewing && !isPreviewError && preview && !preview.blocked && (isQuoteExpired || (!preview.quoteToken && !hasBlockingPreviewWarnings)) ? (
             <View className="flex-row items-center justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
               <Text className="flex-1 text-xs leading-4 text-amber-800">
                 {isQuoteExpired
@@ -474,7 +475,13 @@ function CheckoutScreenContent({ userScopeKey }) {
                 ) : null}
               </View>
 
-              {group.items.map((item, idx) => (
+              {group.items.map((item, idx) => {
+                const lineItemId = String(item.itemId || item.id || '').trim();
+                const lineWarnings =
+                  lineItemId && itemWarningsById instanceof Map
+                    ? itemWarningsById.get(lineItemId) || []
+                    : [];
+                return (
                 <View
                   key={item.id}
                   className={`flex-row items-center gap-3 px-4 py-3 ${
@@ -502,6 +509,17 @@ function CheckoutScreenContent({ userScopeKey }) {
                     <Text className="mt-0.5 text-[11px] text-taca-text-muted">
                       {item.variant}
                     </Text>
+                    {lineWarnings.length > 0 ? (
+                      <View className="mt-1 flex-row flex-wrap gap-1">
+                        {lineWarnings.map((warning) => (
+                          <Badge
+                            key={`${lineItemId}-${warning.code}`}
+                            label={warning.label}
+                            variant={warning.severity === 'danger' ? 'danger' : 'warning'}
+                          />
+                        ))}
+                      </View>
+                    ) : null}
                     <View className="mt-1.5 flex-row items-center justify-between">
                       <Text className="text-xs font-bold text-taca-sale">
                         {formatCurrencyVnd(item.price)}
@@ -512,7 +530,8 @@ function CheckoutScreenContent({ userScopeKey }) {
                     </View>
                   </View>
                 </View>
-              ))}
+                );
+              })}
 
               {hasValidPreview && (group.hasServerShippingFee || group.grandTotal !== null) ? (
                 <View className="gap-1.5 border-t border-slate-100 bg-taca-surface/70 px-4 py-2.5">
@@ -803,7 +822,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                 {!isMockMode() && !hasValidPreview
                   ? isPreviewing
                     ? 'Đang tạm tính...'
-                    : 'Chưa tạm tính'
+                    : 'Chưa xác định'
                   : formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
@@ -826,7 +845,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                 {!isMockMode() && !hasValidPreview
                   ? isPreviewing
                     ? 'Đang tạm tính...'
-                    : 'Chưa tạm tính'
+                    : 'Chưa xác định'
                   : formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>

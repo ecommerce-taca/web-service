@@ -12,8 +12,9 @@ import {
   createCheckoutIdempotencyKey,
   evaluateVoucherSelection,
   formatCheckoutSubmitError,
-  isBlockingCheckoutWarning,
+  mapMobilePreviewWarningsByItemId,
   resolveCheckoutNextRoute,
+  resolveMobileCheckoutPreviewState,
   shouldPreserveCheckoutIdempotencyKey,
 } from '../services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../../../lib/api';
@@ -336,38 +337,33 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     Number.isFinite(parsedPreviewExpiresAt) &&
     parsedPreviewExpiresAt <= quoteNowMs;
 
-  const hasValidPreview = isMockMode() || (Boolean(preview) && !isPreviewError);
+  const {
+    hasBlockingPreviewWarnings,
+    hasValidQuote,
+    hasValidPreview,
+    displayTotals,
+  } = useMemo(
+    () =>
+      resolveMobileCheckoutPreviewState({
+        preview,
+        isPreviewing,
+        isPreviewError,
+        isQuoteExpired,
+        mockMode: isMockMode(),
+        voucherEval,
+      }),
+    [preview, isPreviewing, isPreviewError, isQuoteExpired, voucherEval]
+  );
 
-  const hasValidQuote =
-    isMockMode() || (Boolean(preview?.quoteToken) && !isQuoteExpired);
+  const itemWarningsById = useMemo(
+    () => mapMobilePreviewWarningsByItemId(preview?.warnings),
+    [preview?.warnings]
+  );
 
   const subOrderGroups = useMemo(
     () => groupCheckoutItemsBySubOrder(checkoutItems, preview?.shops),
     [checkoutItems, preview?.shops]
   );
-
-  const hasBlockingPreviewWarnings =
-    Array.isArray(preview?.warnings) &&
-    preview.warnings.some((w) => isBlockingCheckoutWarning(w));
-
-  const displayTotals = preview || {
-    subtotal: voucherEval.subtotal,
-    shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
-    grossShippingFee: isMockMode() ? voucherEval.shippingFee : 0,
-    netShippingFee: isMockMode()
-      ? Math.max(0, voucherEval.shippingFee - voucherEval.freeshipDiscount)
-      : 0,
-    shopDiscount: voucherEval.shopDiscount,
-    platformDiscount: voucherEval.platformDiscount,
-    freeshipDiscount: voucherEval.freeshipDiscount,
-    goodsDiscount: voucherEval.voucherDiscount,
-    voucherDiscount: voucherEval.voucherDiscount,
-    discount: voucherEval.totalSavings,
-    tax: 0,
-    totalSavings: voucherEval.totalSavings,
-    grandTotal: isMockMode() ? voucherEval.grandTotal : voucherEval.subtotal,
-    warnings: [],
-  };
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
@@ -593,7 +589,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       );
       return;
     }
-    if (!isMockMode() && (isPreviewing || isPreviewError || !preview)) {
+    if (!isMockMode() && (isPreviewing || isPreviewError || !preview || preview.blocked === true)) {
       setSubmitError('Vui lòng chờ hoặc tải lại tạm tính từ máy chủ trước khi đặt hàng.');
       return;
     }
@@ -640,6 +636,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     checkoutItems,
     shopGroups,
     subOrderGroups,
+    itemWarningsById,
     hasBlockingPreviewWarnings,
     pendingRecovery,
     dismissRecovery,
