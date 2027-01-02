@@ -102,10 +102,25 @@ export const accountListsApi = {
         byId.set(String(normalized.id), normalized);
       }
     }
-    const orderedItems = favoriteIds
-      .slice(0, 1000)
-      .map((id) => byId.get(String(id)))
-      .filter(Boolean);
+    const orderedItems = favoriteIds.slice(0, 1000).map((id) => {
+      const key = String(id);
+      const hydrated = byId.get(key);
+      if (hydrated) return hydrated;
+      return {
+        id: key,
+        name: `Sản phẩm #${key.slice(0, 8)} (không còn khả dụng)`,
+        price: 0,
+        originalPrice: null,
+        discountPercent: 0,
+        rating: 0,
+        soldCount: 0,
+        image: '',
+        shopName: '',
+        tag: '',
+        unavailable: true,
+        status: 'UNAVAILABLE',
+      };
+    });
     const truncated = Boolean(favResult.truncated || favoriteIds.length > 1000);
     return {
       items: orderedItems,
@@ -145,7 +160,7 @@ export const accountListsApi = {
 
     do {
       const response = await apiClient.get('/users/me/following', {
-        params: { page, size: 100 },
+        params: { page, size: 100, sort: 'created_at,desc' },
       });
       const payload = unwrapApiResponse(response);
       const list = Array.isArray(payload)

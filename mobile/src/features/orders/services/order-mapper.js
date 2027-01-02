@@ -7,6 +7,7 @@
 
 import { formatPhoneDisplay } from '../../../../../shared/utils/phone';
 import { lookupBusinessError } from '../../../../../shared/utils/error-registry';
+import { parseOptionalFiniteNumber } from '../../../../../shared/utils/format';
 import { sortShipmentTimelineDesc } from '../../../../../shared/utils/shipment';
 import {
   isPendingPaymentStatus,
@@ -215,7 +216,20 @@ export const buildCheckoutSubmitBody = ({
  * - COD -> /payment/result (status=SUCCESS, method=COD)
  */
 export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallbackAmount = 0) => {
-  const firstOrder = Array.isArray(result?.orders) ? result.orders[0] : null;
+  const ordersList = Array.isArray(result?.orders) ? result.orders : [];
+  const firstOrder = ordersList[0] || null;
+  const serializedOrders = ordersList
+    .map((o) => {
+      const id = String(o?.id || o?.order_id || '').trim();
+      if (!id) return null;
+      return {
+        id,
+        label: String(o?.orderNumber || o?.order_number || id.slice(0, 8)),
+      };
+    })
+    .filter(Boolean);
+  const ordersJson = serializedOrders.length > 1 ? JSON.stringify(serializedOrders) : '';
+
   const paymentAction = result?.payment_next_action || {};
   const actionType = String(paymentAction.type || '').trim().toUpperCase();
   const normalizedMethod =
@@ -225,6 +239,16 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
     firstOrder?.payment?.paymentId ||
     firstOrder?.payment_id ||
     null;
+
+  // Khớp order-service PR #17 & web-service PR #173: ưu tiên payment_next_action.amount (> 0) cho VNPAY
+  const parsedActionAmount = parseOptionalFiniteNumber(paymentAction.amount);
+  const parsedFallbackAmount = parseOptionalFiniteNumber(fallbackAmount);
+  const vnpayAmount =
+    parsedActionAmount !== null && parsedActionAmount > 0
+      ? parsedActionAmount
+      : serializedOrders.length <= 1 && parsedFallbackAmount !== null && parsedFallbackAmount > 0
+        ? parsedFallbackAmount
+        : null;
 
   if (actionType === 'RETRY_LATER') {
     return {
@@ -236,7 +260,8 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
         checkoutGroupId: String(result?.checkout_group_id || ''),
         orderId: String(firstOrder?.id || ''),
         orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
-        amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+        ...(ordersJson ? { ordersJson } : {}),
+        amount: String(vnpayAmount ?? parsedFallbackAmount ?? firstOrder?.amounts?.grandTotal ?? 0),
         expiresAt: String(result?.reservation_expires_at || ''),
       },
     };
@@ -248,10 +273,14 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
         pathname: '/payment/vnpay',
         params: {
           paymentId: String(paymentId),
+          checkoutGroupId: String(result?.checkout_group_id || ''),
           orderId: String(firstOrder?.id || ''),
-          amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+          orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
+          ...(ordersJson ? { ordersJson } : {}),
+          amount: vnpayAmount !== null ? String(vnpayAmount) : '',
           paymentUrl: String(paymentAction.payment_url || ''),
-          expiresAt: String(result?.reservation_expires_at || ''),
+          qrPayload: String(paymentAction.qr_payload || ''),
+          expiresAt: String(paymentAction.expires_at || result?.reservation_expires_at || ''),
         },
       };
     }
@@ -265,7 +294,8 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
         checkoutGroupId: String(result?.checkout_group_id || ''),
         orderId: String(firstOrder?.id || ''),
         orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
-        amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+        ...(ordersJson ? { ordersJson } : {}),
+        amount: String(vnpayAmount ?? parsedFallbackAmount ?? firstOrder?.amounts?.grandTotal ?? 0),
         expiresAt: String(result?.reservation_expires_at || ''),
       },
     };
@@ -278,7 +308,8 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
       method: 'COD',
       orderId: String(firstOrder?.id || ''),
       orderNumber: String(firstOrder?.orderNumber || firstOrder?.id || ''),
-      amount: String(fallbackAmount || firstOrder?.amounts?.grandTotal || 0),
+      ...(ordersJson ? { ordersJson } : {}),
+      amount: String(parsedFallbackAmount ?? firstOrder?.amounts?.grandTotal ?? 0),
     },
   };
 };
@@ -327,13 +358,44 @@ export const formatCheckoutWarning = (warning, context = {}) => {
       return itemLabel
         ? `Sản phẩm${itemLabel} hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.`
         : 'Có sản phẩm trong đơn hiện không còn khả dụng. Vui lòng quay lại giỏ hàng để cập nhật.';
+    case 'PARCEL_DATA_MISSING': {
+      const rawFields = Array.isArray(warning.missing_fields)
+        ? warning.missing_fields.map((f) => String(f || '').trim().toUpperCase())
+        : [];
+      const needsWeight = rawFields.includes('WEIGHT');
+      const needsDims = rawFields.includes('DIMENSIONS');
+      const fieldText =
+        needsWeight && needsDims
+          ? 'khối lượng và kích thước đóng gói ước tính'
+          : needsWeight
+            ? 'khối lượng đóng gói ước tính'
+            : needsDims
+              ? 'kích thước đóng gói ước tính'
+              : 'khối lượng hoặc kích thước đóng gói ước tính';
+      return itemLabel
+        ? `Sản phẩm${itemLabel} chưa có thông tin ${fieldText} để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm này hoặc liên hệ cửa hàng.`
+        : `Một gian hàng có sản phẩm chưa khai báo ${fieldText} để tính phí vận chuyển.`;
+    }
     case 'VOUCHER_NOT_APPLICABLE':
       return warning.voucher_code
         ? `Mã giảm giá ${warning.voucher_code} không đủ điều kiện áp dụng cho đơn hàng này.`
         : 'Một mã giảm giá đã chọn không đủ điều kiện áp dụng cho đơn hàng này.';
     default:
-      return warning.message || code || 'Vui lòng kiểm tra lại thông tin đơn hàng.';
+      return warning.message || 'Vui lòng kiểm tra lại thông tin đơn hàng trước khi đặt.';
   }
+};
+
+const BLOCKING_PREVIEW_WARNING_CODES = new Set([
+  'PARCEL_DATA_MISSING',
+  'ITEM_UNAVAILABLE',
+  'STOCK_LOW',
+  'INSUFFICIENT_STOCK',
+]);
+
+export const isBlockingCheckoutWarning = (warning) => {
+  if (!warning || typeof warning !== 'object') return false;
+  const code = String(warning.code || '').trim().toUpperCase();
+  return BLOCKING_PREVIEW_WARNING_CODES.has(code);
 };
 
 /**
@@ -361,6 +423,11 @@ export const formatCheckoutSubmitError = (err, fallback = 'Không thể đặt h
     case 'INVENTORY_SKU_DISABLED':
     case 'INVENTORY_SKU_NOT_FOUND':
       return 'Phân loại sản phẩm hiện đã ngừng kinh doanh. Vui lòng bỏ chọn sản phẩm này trong giỏ hàng.';
+    case 'CHECKOUT_PARCEL_DATA_MISSING':
+    case 'PARCEL_DATA_MISSING':
+      return 'Sản phẩm chưa có thông tin khối lượng hoặc kích thước đóng gói để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm này hoặc liên hệ cửa hàng.';
+    case 'CHECKOUT_QUOTE_EXPIRED':
+      return 'Báo giá vận chuyển đã hết hạn. Hệ thống sẽ cập nhật lại báo giá mới để bạn xác nhận.';
     default: {
       const verifiedEntry = code ? lookupBusinessError(code) : null;
       if (verifiedEntry?.message) {
@@ -754,26 +821,96 @@ export const normalizeOrder = (raw = {}) => {
     status: String(paymentObj.status || raw.payment_status || '').trim().toUpperCase(),
     paymentId: paymentObj.payment_id || raw.payment_id || null,
     paidAt: paymentObj.paid_at || raw.paid_at || null,
+    amount: parseOptionalFiniteNumber(
+      paymentObj.amount ?? paymentObj.total_amount ?? raw.payment_amount
+    ),
   };
 
+  const rawShipment = raw.shipment && typeof raw.shipment === 'object' ? raw.shipment : null;
+  const shipment = rawShipment
+    ? {
+        shipmentId: String(rawShipment.shipment_id || rawShipment.id || ''),
+        status: String(rawShipment.status || '').trim().toUpperCase(),
+        carrier: rawShipment.carrier || '',
+        trackingCode: rawShipment.tracking_code || rawShipment.trackingCode || '',
+        deliveredAt: rawShipment.delivered_at || rawShipment.deliveredAt || null,
+      }
+    : null;
+
   const amountsObj = raw.amounts && typeof raw.amounts === 'object' ? raw.amounts : {};
-  const subtotal = toFiniteNumber(
-    amountsObj.subtotal ?? raw.subtotal ?? items.reduce((s, i) => s + i.lineTotal, 0),
+  const parsedSubtotal = parseOptionalFiniteNumber(
+    amountsObj.subtotal ?? raw.subtotal ?? (items.length > 0 ? items.reduce((s, i) => s + i.lineTotal, 0) : null)
+  );
+  const parsedGrossShipping = parseOptionalFiniteNumber(
+    amountsObj.gross_shipping_fee ??
+      amountsObj.shipping_fee ??
+      amountsObj.shippingFee ??
+      raw.gross_shipping_fee ??
+      raw.shipping_fee ??
+      raw.shippingFee
+  );
+  const parsedNetShipping = parseOptionalFiniteNumber(
+    amountsObj.net_shipping_fee ??
+      amountsObj.netShippingFee ??
+      raw.net_shipping_fee ??
+      raw.netShippingFee
+  );
+  const hasSubtotal = parsedSubtotal !== null;
+  const hasShippingFee = parsedGrossShipping !== null || parsedNetShipping !== null;
+  const subtotal = parsedSubtotal ?? 0;
+  const freeshipDiscount = toFiniteNumber(
+    amountsObj.freeship_discount ?? amountsObj.freeshipDiscount ?? raw.freeship_discount,
     0
   );
-  const shippingFee = toFiniteNumber(amountsObj.shipping_fee ?? raw.shipping_fee, 0);
-  const freeshipDiscount = toFiniteNumber(amountsObj.freeship_discount, 0);
-  const shopDiscount = toFiniteNumber(amountsObj.shop_discount, 0);
-  const platformDiscount = toFiniteNumber(amountsObj.platform_discount, 0);
-  const discount = toFiniteNumber(
-    amountsObj.discount ?? raw.discount_amount,
-    shopDiscount + platformDiscount
+  const shippingFee = parsedGrossShipping ?? parsedNetShipping ?? 0;
+  const netShippingFee =
+    parsedNetShipping !== null
+      ? parsedNetShipping
+      : hasShippingFee
+        ? Math.max(0, shippingFee - freeshipDiscount)
+        : 0;
+  const shopDiscount = toFiniteNumber(
+    amountsObj.shop_discount ?? amountsObj.shopDiscount,
+    0
   );
+  const platformDiscount = toFiniteNumber(
+    amountsObj.platform_discount ?? amountsObj.platformDiscount,
+    0
+  );
+  const parsedGoodsDiscount = parseOptionalFiniteNumber(
+    amountsObj.goods_discount ?? amountsObj.goodsDiscount ?? raw.goods_discount
+  );
+  const parsedTotalDiscount = parseOptionalFiniteNumber(
+    amountsObj.total_discount ?? amountsObj.totalDiscount ?? raw.total_discount
+  );
+  const discount = toFiniteNumber(
+    amountsObj.discount ?? raw.discount ?? raw.discount_amount,
+    parsedGoodsDiscount ?? shopDiscount + platformDiscount
+  );
+  // Khớp Web PR #172 orderAdapter.js: tránh trừ trùng freeshipDiscount khi discount đã gộp cả freeship
+  const goodsDiscount =
+    parsedGoodsDiscount !== null
+      ? parsedGoodsDiscount
+      : freeshipDiscount > 0 &&
+          discount >= freeshipDiscount &&
+          discount === shopDiscount + platformDiscount + freeshipDiscount
+        ? shopDiscount + platformDiscount
+        : freeshipDiscount > 0 &&
+            shopDiscount === 0 &&
+            platformDiscount === 0 &&
+            discount >= freeshipDiscount
+          ? Math.max(0, discount - freeshipDiscount)
+          : discount;
+  const totalDiscount =
+    parsedTotalDiscount !== null ? parsedTotalDiscount : goodsDiscount + freeshipDiscount;
   // Theo order.md §3.1: `tax` là VAT đã bao gồm trong `subtotal`, TUYỆT ĐỐI không cộng thêm vào `grand_total`
   const tax = Math.max(0, toFiniteNumber(amountsObj.tax ?? raw.tax, 0));
+  const fallbackGrandTotal = hasSubtotal
+    ? Math.max(0, subtotal + shippingFee - freeshipDiscount - goodsDiscount)
+    : 0;
   const grandTotal = toFiniteNumber(
     amountsObj.grand_total ?? raw.grand_total ?? raw.total_amount,
-    Math.max(0, subtotal + shippingFee - freeshipDiscount - discount)
+    fallbackGrandTotal
   );
 
   const appliedVouchers = Array.isArray(raw.applied_vouchers)
@@ -797,6 +934,7 @@ export const normalizeOrder = (raw = {}) => {
   return {
     id,
     orderNumber,
+    checkoutGroupId: String(raw.checkout_group_id || raw.checkoutGroupId || ''),
     status,
     version:
       raw.version === undefined || raw.version === null
@@ -806,15 +944,32 @@ export const normalizeOrder = (raw = {}) => {
     isSummaryOnly,
     shopId: String(raw.shop?.shop_id || raw.shop_id || ''),
     shopName: rawShopName || 'Gian hàng Taca',
+    shopOwnerUserId: String(
+      raw.shop?.owner_user_id ||
+        raw.shop?.ownerUserId ||
+        raw.shop?.seller_user_id ||
+        raw.shop?.sellerUserId ||
+        raw.owner_user_id ||
+        raw.seller_user_id ||
+        ''
+    ),
     items,
     address,
     payment,
+    shipment,
+    deliveredAt: raw.delivered_at || raw.deliveredAt || null,
     amounts: {
       subtotal,
+      hasSubtotal,
       shippingFee,
+      grossShippingFee: shippingFee,
+      hasShippingFee,
+      netShippingFee,
       freeshipDiscount,
       shopDiscount,
       platformDiscount,
+      goodsDiscount,
+      totalDiscount,
       discount,
       tax,
       grandTotal,
@@ -823,6 +978,21 @@ export const normalizeOrder = (raw = {}) => {
     createdAt: raw.placed_at || raw.created_at || raw.createdAt || '',
     expiresAt: raw.reservation_expires_at || raw.expires_at || null,
   };
+};
+
+/**
+ * Kiểm tra điều kiện hiển thị nút "Đã nhận được hàng" (order-service PR #15):
+ * Order đang SHIPPED và hãng vận chuyển đã báo DELIVERED (shipment.status === 'DELIVERED' hoặc shipment.deliveredAt).
+ */
+export const canBuyerConfirmDelivery = (order, shipmentDetail = null) => {
+  if (!order || String(order.status || '').toUpperCase() !== 'SHIPPED') return false;
+  const orderShipStatus = String(order.shipment?.status || '').toUpperCase();
+  const detailShipStatus = String(shipmentDetail?.status || '').toUpperCase();
+  return (
+    orderShipStatus === 'DELIVERED' ||
+    detailShipStatus === 'DELIVERED' ||
+    Boolean(order.shipment?.deliveredAt)
+  );
 };
 
 export const hasValidReorderItems = (items = []) =>
@@ -880,6 +1050,9 @@ export const normalizePaymentStatus = (raw = {}) => {
     paymentId: String(raw.payment_id || raw.id || ''),
     checkoutGroupId: String(raw.checkout_group_id || ''),
     orderId: String(primaryOrderId),
+    orderNumber: String(
+      raw.order_number || raw.orderNumber || orders[0]?.order_number || ''
+    ),
     orders,
     method: String(raw.method || 'VNPAY').toUpperCase(),
     amount: toFiniteNumber(raw.amount, 0),

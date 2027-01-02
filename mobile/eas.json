@@ -18,7 +18,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://taca-api.thanhtanengineer.id.vn/api/v1",
-        "EXPO_PUBLIC_USE_MOCK": "false"
+        "EXPO_PUBLIC_USE_MOCK": "false",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "744689192683-5l2hqhhti2tjaj1b3l96pl0l384sjiuu.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -28,7 +29,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://taca-api.thanhtanengineer.id.vn/api/v1",
-        "EXPO_PUBLIC_USE_MOCK": "false"
+        "EXPO_PUBLIC_USE_MOCK": "false",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "744689192683-5l2hqhhti2tjaj1b3l96pl0l384sjiuu.apps.googleusercontent.com"
       }
     }
   }

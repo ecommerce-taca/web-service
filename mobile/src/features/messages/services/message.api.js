@@ -1,4 +1,6 @@
 import { Platform } from 'react-native';
+import { File as ExpoFile } from 'expo-file-system';
+import { sha256Bytes } from '../../../../../shared/utils/file-hash';
 import {
   MESSAGE_ALLOWED_MIME_TYPES,
   MESSAGE_MAX_ATTACHMENTS,
@@ -118,8 +120,37 @@ export const uploadMobileAttachment = async (conversationId, asset, { signal } =
   if (!fileRes.ok) {
     throw new Error('Không thể đọc dữ liệu tệp từ thiết bị.');
   }
+
+  // Trên React Native (iOS/Android), Blob.arrayBuffer() & FileReader.readAsArrayBuffer chưa được hỗ trợ;
+  // đọc bytes trực tiếp qua expo-file-system để tính SHA-256 chuẩn FIPS 180-4 trước khi upload.
+  let computedSha256 = '';
+  let byteLength = 0;
+  if (Platform.OS !== 'web') {
+    try {
+      const nativeFile = new ExpoFile(asset.uri);
+      const bytes = await nativeFile.bytes();
+      if (bytes && bytes.length > 0) {
+        byteLength = bytes.length;
+        computedSha256 = sha256Bytes(bytes);
+      }
+    } catch {
+      // Fallback sang Response.arrayBuffer() nếu runtime hỗ trợ
+    }
+  }
+  if (!computedSha256 && typeof fileRes.clone === 'function') {
+    try {
+      const buf = await fileRes.clone().arrayBuffer();
+      if (buf && buf.byteLength > 0) {
+        byteLength = buf.byteLength;
+        computedSha256 = sha256Bytes(new Uint8Array(buf));
+      }
+    } catch {
+      // Để uploadAttachmentFlow dùng fallback mặc định trên Web
+    }
+  }
+
   const blob = await fileRes.blob();
-  const resolvedSize = Number(blob.size || asset.fileSize || asset.size || 0);
+  const resolvedSize = Number(byteLength || blob.size || asset.fileSize || asset.size || 0);
 
   let uploaded;
   try {
@@ -127,6 +158,7 @@ export const uploadMobileAttachment = async (conversationId, asset, { signal } =
       file: blob,
       contentType,
       sizeBytes: resolvedSize,
+      ...(computedSha256 ? { sha256: computedSha256 } : {}),
       signal,
     });
   } finally {

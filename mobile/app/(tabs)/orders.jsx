@@ -296,74 +296,106 @@ export default function OrdersScreen() {
                 ) : null}
 
                 {/* Footer Total & Actions */}
-                <View className="mt-3 flex-row flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-                  <View className="flex-1">
-                    <Text
-                      numberOfLines={1}
-                      className="text-[11px] text-taca-text-muted"
-                    >
-                      Đặt ngày {formatDateVi(order.createdAt)}
-                    </Text>
-                    <Text className="mt-0.5 text-sm font-bold text-taca-sale">
-                      {formatCurrencyVnd(order.amounts.grandTotal)}
-                    </Text>
-                  </View>
-
-                  <View className="flex-row items-center gap-2">
-                    {showPayVnpay ? (
-                      <Button
-                        title="Thanh toán"
-                        size="sm"
-                        icon={<CreditCard size={13} color="#FFFFFF" />}
-                        onPress={() => {
-                          if (order.payment?.paymentId) {
-                            router.push({
-                              pathname: '/payment/vnpay',
-                              params: {
-                                paymentId: order.payment.paymentId,
-                                orderId: order.id,
-                                orderNumber: order.orderNumber || '',
-                                amount: String(order.amounts.grandTotal),
-                              },
-                            });
-                          } else {
-                            router.push(`/account/order/${order.id}`);
-                          }
-                        }}
-                      />
-                    ) : showReview ? (
-                      <Button
-                        title="Đánh giá"
-                        size="sm"
-                        variant="outline"
-                        icon={<Star size={13} color="#D97706" />}
-                        onPress={() => {
-                          if (firstItem?.productId && firstItem?.skuId) {
-                            router.push({
-                              pathname: '/account/write-review',
-                              params: {
-                                orderId: order.id,
-                                orderNumber: order.orderNumber || '',
-                                productId: firstItem.productId,
-                                skuId: firstItem.skuId,
-                                productName: firstItem.name,
-                                variantLabel: firstItem.variant,
-                                shopName: order.shopName,
-                              },
-                            });
-                          } else {
-                            router.push(`/account/order/${order.id}`);
-                          }
-                        }}
-                      />
-                    ) : (
-                      <View className="flex-row items-center gap-0.5">
-                        <Text className="text-xs font-semibold text-taca-buyer">
-                          Chi tiết
+                <View className="mt-3 gap-2 border-t border-slate-100 pt-2.5">
+                  {order.amounts?.hasSubtotal || order.amounts?.hasShippingFee ? (
+                    <View className="flex-row flex-wrap items-center gap-x-3 gap-y-0.5">
+                      {order.amounts?.hasSubtotal ? (
+                        <Text className="text-[11px] text-taca-text-muted">
+                          Tiền hàng: {formatCurrencyVnd(order.amounts.subtotal)}
                         </Text>
-                        <ChevronRight size={15} color="#0068A0" />
-                      </View>
-                    )}
+                      ) : null}
+                      {order.amounts?.hasShippingFee ? (
+                        <Text className="text-[11px] text-taca-text-muted">
+                          Ship:{' '}
+                          <Text
+                            className={
+                              order.amounts.netShippingFee === 0
+                                ? 'font-semibold text-emerald-600'
+                                : 'font-semibold text-taca-text-main'
+                            }
+                          >
+                            {order.amounts.netShippingFee === 0
+                              ? 'Miễn phí'
+                              : formatCurrencyVnd(order.amounts.netShippingFee)}
+                          </Text>
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <View className="flex-1">
+                      <Text
+                        numberOfLines={1}
+                        className="text-[11px] text-taca-text-muted"
+                      >
+                        Đặt ngày {formatDateVi(order.createdAt)}
+                      </Text>
+                      <Text className="mt-0.5 text-sm font-bold text-taca-sale">
+                        {formatCurrencyVnd(order.amounts.grandTotal)}
+                      </Text>
+                    </View>
+
+                    <View className="flex-row items-center gap-2">
+                      {showPayVnpay ? (
+                        <Button
+                          title="Thanh toán"
+                          size="sm"
+                          icon={<CreditCard size={13} color="#FFFFFF" />}
+                          onPress={() => {
+                            if (order.payment?.paymentId) {
+                              router.push({
+                                pathname: '/payment/vnpay',
+                                params: {
+                                  paymentId: order.payment.paymentId,
+                                  orderId: order.id,
+                                  orderNumber: order.orderNumber || '',
+                                  amount:
+                                    order.payment?.amount !== null &&
+                                    order.payment?.amount > 0
+                                      ? String(order.payment.amount)
+                                      : '',
+                                },
+                              });
+                            } else {
+                              router.push(`/account/order/${order.id}`);
+                            }
+                          }}
+                        />
+                      ) : showReview ? (
+                        <Button
+                          title="Đánh giá"
+                          size="sm"
+                          variant="outline"
+                          icon={<Star size={13} color="#D97706" />}
+                          onPress={() => {
+                            if (firstItem?.productId && firstItem?.skuId) {
+                              router.push({
+                                pathname: '/account/write-review',
+                                params: {
+                                  orderId: order.id,
+                                  orderNumber: order.orderNumber || '',
+                                  productId: firstItem.productId,
+                                  skuId: firstItem.skuId,
+                                  productName: firstItem.name,
+                                  variantLabel: firstItem.variant,
+                                  shopName: order.shopName,
+                                },
+                              });
+                            } else {
+                              router.push(`/account/order/${order.id}`);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <View className="flex-row items-center gap-0.5">
+                          <Text className="text-xs font-semibold text-taca-buyer">
+                            Chi tiết
+                          </Text>
+                          <ChevronRight size={15} color="#0068A0" />
+                        </View>
+                      )}
+                    </View>
                   </View>
                 </View>
               </Pressable>

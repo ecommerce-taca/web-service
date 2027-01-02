@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -16,6 +16,7 @@ import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrd
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatPriceVnd } from '../../src/lib/format';
+import { appStorage, STORAGE_KEYS } from '../../src/lib/storage';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_PAYMENT_POLL_ATTEMPTS = 5;
@@ -92,10 +93,21 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
   const reason = typeof params.reason === 'string' ? params.reason.toUpperCase() : '';
   const initialExpiresAt =
     typeof params.expiresAt === 'string' ? params.expiresAt : '';
+  const initialOrders = (() => {
+    if (typeof params.ordersJson !== 'string' || !params.ordersJson.trim()) return [];
+    try {
+      const parsed = JSON.parse(params.ordersJson);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [resolvedStatusOverride, setResolvedStatusOverride] = useState(null);
   const [resolvedPaymentDetails, setResolvedPaymentDetails] = useState(null);
+  const [resolvedOrders, setResolvedOrders] = useState(initialOrders);
+  const [pollExhausted, setPollExhausted] = useState(false);
   const [verifyRetryToken, setVerifyRetryToken] = useState(0);
   const isMountedRef = useRef(true);
 
@@ -124,7 +136,10 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
     const verifyPaymentStatus = async () => {
       if (isMountedRef.current && !cancelled) {
         setCheckingStatus(true);
-        if (attempts === 0) setStatusNotice('');
+        if (attempts === 0) {
+          setStatusNotice('');
+          setPollExhausted(false);
+        }
       }
       try {
         const verified = await orderApi.getPaymentStatus(paymentIdParam, {
@@ -139,14 +154,32 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
           amount: Number(verified?.amount || 0),
           providerRef: verified?.providerRefMasked || '',
         });
+        if (Array.isArray(verified?.orders) && verified.orders.length > 0) {
+          const seen = new Set();
+          const deduped = [];
+          for (const item of verified.orders) {
+            const oid = String(item?.order_id || item?.orderId || item?.id || '').trim();
+            if (!oid || seen.has(oid)) continue;
+            seen.add(oid);
+            deduped.push({
+              id: oid,
+              label: String(item?.order_number || item?.orderNumber || oid.slice(0, 8)),
+            });
+          }
+          if (deduped.length > 0) setResolvedOrders(deduped);
+        }
         setResolvedStatusOverride(nextStatus);
         setStatusNotice('');
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
 
-        if (!TERMINAL_PAYMENT_STATUSES.has(nextStatus) && attempts < MAX_PAYMENT_POLL_ATTEMPTS) {
+        if (TERMINAL_PAYMENT_STATUSES.has(nextStatus)) {
+          appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
+        } else if (attempts < MAX_PAYMENT_POLL_ATTEMPTS) {
           attempts += 1;
           timerId = setTimeout(verifyPaymentStatus, PAYMENT_POLL_INTERVAL_MS);
+        } else {
+          setPollExhausted(true);
         }
       } catch (err) {
         if (cancelled || !isMountedRef.current || controller.signal.aborted) return;
@@ -188,8 +221,10 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
         nextAction.payment_id || data?.orders?.[0]?.payment_id || '';
 
       if (checkoutStatus === 'FAILED' || checkoutStatus === 'COMPENSATED') {
+        appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+        setPollExhausted(false);
         setResolvedStatusOverride('FAILED');
         setStatusNotice(
           'Đơn hàng đã tự động hủy do sản phẩm hết hàng hoặc lỗi thanh toán. Vui lòng quay lại giỏ hàng để đặt lại.'
@@ -200,13 +235,30 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       if (nextPaymentId) {
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+        const polledOrders = Array.isArray(data?.orders)
+          ? data.orders
+              .map((o) => {
+                const oid = String(o?.order_id || o?.id || '').trim();
+                if (!oid) return null;
+                return {
+                  id: oid,
+                  label: String(o?.order_number || o?.orderNumber || oid.slice(0, 8)),
+                };
+              })
+              .filter(Boolean)
+          : resolvedOrders;
+        const polledAmount = Number(nextAction.amount) > 0 ? String(Number(nextAction.amount)) : '';
         router.replace({
           pathname: '/payment/vnpay',
           params: {
             paymentId: String(nextPaymentId),
+            checkoutGroupId: String(checkoutGroupId),
             orderId: String(orderId || data?.orders?.[0]?.order_id || ''),
-            amount: String(amount || 0),
+            orderNumber: String(orderNumber || data?.orders?.[0]?.order_number || ''),
+            ...(polledOrders.length > 1 ? { ordersJson: JSON.stringify(polledOrders) } : {}),
+            amount: polledAmount,
             paymentUrl: String(nextAction.payment_url || ''),
+            qrPayload: String(nextAction.qr_payload || ''),
             expiresAt: String(
               nextAction.expires_at || data?.reservation_expires_at || initialExpiresAt || ''
             ),
@@ -216,8 +268,10 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       }
 
       if (checkoutStatus === 'ORDERS_CREATED' && nextAction.type === 'NONE') {
+        appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+        setPollExhausted(false);
         setResolvedStatusOverride('SUCCESS');
         setStatusNotice('Đơn hàng đã được khởi tạo thành công.');
         return 'TERMINAL';
@@ -278,7 +332,11 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
     const controller = new AbortController();
 
     const schedulePoll = () => {
-      if (cancelled || attempts >= 5) return;
+      if (cancelled) return;
+      if (attempts >= 5) {
+        setPollExhausted(true);
+        return;
+      }
       timerId = setTimeout(async () => {
         if (cancelled) return;
         attempts += 1;
@@ -286,8 +344,12 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
           silent: true,
           signal: controller.signal,
         });
-        if (!cancelled && outcome === 'PENDING' && attempts < 5) {
-          schedulePoll();
+        if (!cancelled && outcome === 'PENDING') {
+          if (attempts < 5) {
+            schedulePoll();
+          } else {
+            setPollExhausted(true);
+          }
         }
       }, 4000);
     };
@@ -394,12 +456,15 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
               Icon: Clock,
               iconColor: '#D97706',
               bg: 'bg-amber-50',
-              title: 'Đơn hàng đang chờ thanh toán',
-              subtitle:
-                reason === 'RETRY_LATER'
-                  ? 'Đơn hàng đã được tạo và giữ chỗ, nhưng cổng VNPAY tạm thời bận. Bạn có thể mở Chi tiết đơn hàng để thanh toán lại sau ít phút.'
+              title: pollExhausted
+                ? 'Chưa nhận được kết quả cuối cùng'
+                : 'Đơn hàng đang chờ thanh toán',
+              subtitle: pollExhausted
+                ? 'Giao dịch vẫn đang được cổng thanh toán đối chiếu. Vui lòng bấm "Kiểm tra lại trạng thái thanh toán" hoặc xem trong Đơn hàng của tôi.'
+                : reason === 'RETRY_LATER'
+                  ? 'Đơn hàng đã được tạo và giữ chỗ, nhưng cổng VNPAY tạm thời bận. Bạn có thể kiểm tra lại sau ít phút hoặc mở Đơn hàng của tôi.'
                   : 'Đơn hàng đã được giữ chỗ. Bạn có thể mở chi tiết đơn để thanh toán lại VNPAY trước khi hết hạn.',
-              badge: 'Chờ thanh toán',
+              badge: pollExhausted ? 'Tạm dừng tự kiểm tra' : 'Chờ thanh toán',
               badgeVariant: 'warning',
             }
           : isCancelled
@@ -492,6 +557,27 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
             </View>
           ) : null}
         </View>
+
+        {resolvedOrders.length > 1 ? (
+          <View className="mt-3 w-full gap-2 rounded-card border border-taca-border bg-taca-surface p-3.5">
+            <Text className="text-xs font-bold text-taca-text-main">
+              Các đơn hàng thuộc giao dịch ({resolvedOrders.length})
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {resolvedOrders.map((ord) => (
+                <Pressable
+                  key={ord.id}
+                  onPress={() => router.replace(`/account/order/${ord.id}`)}
+                  className="rounded-control border border-taca-border bg-white px-2.5 py-1.5"
+                >
+                  <Text className="text-xs font-semibold text-taca-buyer">
+                    #{ord.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
       </View>
 
       <View className="gap-2.5">
@@ -506,7 +592,10 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
             variant="secondary"
             loading={checkingStatus}
             icon={<RefreshCw size={15} color="#0068A0" />}
-            onPress={() => setVerifyRetryToken((v) => v + 1)}
+            onPress={() => {
+              setPollExhausted(false);
+              setVerifyRetryToken((v) => v + 1);
+            }}
           />
         ) : null}
         {isPending && checkoutGroupId ? (
@@ -515,10 +604,13 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
             variant="secondary"
             loading={checkingStatus}
             icon={<RefreshCw size={15} color="#0068A0" />}
-            onPress={() => handleCheckCheckoutStatus()}
+            onPress={() => {
+              setPollExhausted(false);
+              handleCheckCheckoutStatus();
+            }}
           />
         ) : null}
-        {orderId ? (
+        {orderId && resolvedOrders.length <= 1 ? (
           <Button
             title="Xem chi tiết đơn hàng"
             icon={<Package size={16} color="#FFFFFF" />}

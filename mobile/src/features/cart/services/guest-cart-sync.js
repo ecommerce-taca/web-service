@@ -222,7 +222,8 @@ export const syncGuestCartToServer = ({ storage, ownerKey, addItemApi }) => {
           status === 404 ||
           status === 422 ||
           code === 'CART_PRODUCT_UNAVAILABLE' ||
-          code === 'CART_INVALID_INPUT';
+          code === 'CART_INVALID_INPUT' ||
+          code === 'CART_TOO_MANY_ITEMS';
 
         if (isPermanentDrop) {
           remaining = remaining.filter((entry) => entry.item_id !== item.item_id);

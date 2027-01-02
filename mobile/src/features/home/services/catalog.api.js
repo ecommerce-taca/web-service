@@ -365,7 +365,11 @@ export const catalogApi = {
         hasPrice ||
         hasAttributes ||
         sort === 'rating_desc' ||
-        sort === 'relevance'
+        sort === 'relevance' ||
+        sort === 'newest' ||
+        sort === 'price_asc' ||
+        sort === 'price_desc' ||
+        !trimmedQ
     );
 
     if (useSearchService) {
@@ -490,7 +494,7 @@ export const catalogApi = {
     { rating, withMedia = false, sort, page = 1, size = 10, signal } = {}
   ) => {
     const safePage = Math.max(1, Math.trunc(Number(page) || 1));
-    const safeSize = Math.max(1, Math.min(50, Math.trunc(Number(size) || 10)));
+    const safeSize = Math.max(1, Math.min(100, Math.trunc(Number(size) || 10)));
     if (isMockMode()) {
       await mockDelay(180);
       const exactMatches = MOCK_REVIEWS.filter(
@@ -557,11 +561,16 @@ export const catalogApi = {
         : Array.isArray(r.images)
           ? r.images.map((m) => sanitizeMediaUrl(m || '')).filter(Boolean)
           : [],
-      is_verified_purchase: Boolean(r.is_verified_purchase ?? true),
+      is_verified_purchase: Boolean(r.is_verified_purchase),
       seller_reply:
         r.seller_reply?.content ||
         r.sellerReply?.reply ||
         (typeof r.seller_reply === 'string' ? r.seller_reply : null),
+      seller_reply_at:
+        r.seller_reply?.replied_at ||
+        r.seller_reply?.created_at ||
+        r.sellerReply?.repliedAt ||
+        '',
       created_at: r.created_at || r.createdAt || '',
     }));
 
@@ -602,23 +611,50 @@ export const catalogApi = {
       };
     }
 
-    const response = await apiClient.get(`/shops/${encodeURIComponent(shopId)}`);
+    let targetShopId = String(shopId || '').trim();
+    let response;
+    try {
+      response = await apiClient.get(`/shops/${encodeURIComponent(targetShopId)}`);
+    } catch (err) {
+      const status = Number(err?.response?.status ?? err?.status ?? 0);
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetShopId);
+      if (!isUuid && (status === 400 || status === 404)) {
+        // Giải mã slug -> UUID shop qua Product Catalog khi deep link truyền slug
+        const scanRes = await apiClient.get('/products', {
+          params: sanitizeCatalogQueryParams({ page: 1, size: 50 }),
+        });
+        const scanList = unwrapApiResponse(scanRes);
+        const candidates = Array.isArray(scanList)
+          ? scanList
+          : Array.isArray(scanList?.items)
+            ? scanList.items
+            : [];
+        const matched = candidates.find(
+          (item) =>
+            String(item?.shop?.slug || '').toLowerCase() === targetShopId.toLowerCase() &&
+            (item?.shop?.shop_id || item?.shop?.id)
+        );
+        const resolvedFromSlug = matched?.shop?.shop_id || matched?.shop?.id;
+        if (!resolvedFromSlug) throw err;
+        targetShopId = String(resolvedFromSlug);
+        response = await apiClient.get(`/shops/${encodeURIComponent(targetShopId)}`);
+      } else {
+        throw err;
+      }
+    }
     const payload = unwrapApiResponse(response) || {};
-    const resolvedShopUuid = String(payload.id || shopId);
-    const needsFollowerCount =
-      payload.follower_count === undefined && payload.followers_count === undefined;
+    const resolvedShopUuid = String(payload.id || payload.shop_id || targetShopId);
     const needsFollowCheck = payload.is_following === undefined;
 
-    const [fallbackFollowers, isFollowing] = await Promise.all([
-      needsFollowerCount
-        ? apiClient
-            .get(`/shops/${encodeURIComponent(resolvedShopUuid)}/followers/count`)
-            .then((countRes) => {
-              const countPayload = unwrapApiResponse(countRes);
-              return Number(countPayload?.follower_count ?? countPayload?.followers_count ?? 0);
-            })
-            .catch(() => 0)
-        : Promise.resolve(0),
+    const [liveFollowersCount, isFollowing] = await Promise.all([
+      apiClient
+        .get(`/shops/${encodeURIComponent(resolvedShopUuid)}/followers/count`)
+        .then((countRes) => {
+          const countPayload = unwrapApiResponse(countRes);
+          const n = Number(countPayload?.follower_count ?? countPayload?.followers_count);
+          return Number.isFinite(n) && n >= 0 ? n : null;
+        })
+        .catch(() => null),
       needsFollowCheck
         ? tokenStorage
             .getAccessToken()
@@ -655,9 +691,14 @@ export const catalogApi = {
         : Promise.resolve(Boolean(payload.is_following)),
     ]);
 
+    const resolvedFollowerPayload =
+      liveFollowersCount !== null
+        ? { ...payload, follower_count: liveFollowersCount }
+        : payload;
+
     return normalizePublicShop(
-      { ...payload, id: payload.id || shopId },
-      { fallbackFollowers, isFollowing }
+      { ...resolvedFollowerPayload, id: resolvedShopUuid },
+      { fallbackFollowers: liveFollowersCount ?? 0, isFollowing }
     );
   },
 

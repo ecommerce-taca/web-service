@@ -154,6 +154,7 @@ const extractPricePair = (raw = {}) => {
     priceObj?.amount ??
     summaryObj?.sale_price ??
     raw?.sale_price ??
+    raw?.price_min ??
     (typeof raw?.price === 'number' || typeof raw?.price === 'string'
       ? raw.price
       : undefined) ??
@@ -164,6 +165,7 @@ const extractPricePair = (raw = {}) => {
     summaryObj?.base_price ??
     raw?.original_price ??
     raw?.originalPrice ??
+    raw?.price_max ??
     saleCandidate;
 
   const sale = Number(saleCandidate);
@@ -220,6 +222,8 @@ export const normalizeCatalogCard = (raw = {}) => {
     soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
     stock: Number.isNaN(numericStock) ? -1 : numericStock,
     stockStatus,
+    status: raw.status ? String(raw.status).trim().toUpperCase() : undefined,
+    categoryId: String(raw.primary_category_id || raw.category_id || ''),
     image,
     shopId: String(raw.shop?.shop_id || raw.shop?.id || raw.shop_id || ''),
     shopName: raw.shop?.name || raw.shop_name || '',
@@ -324,6 +328,15 @@ export const normalizeRemoteProductDetail = (raw) => {
   const shopRaw = raw.shop || raw.shop_projection || {};
   const shopName = shopRaw.name || raw.shop_name || 'Gian hàng Taca';
   const shopId = String(shopRaw.shop_id || shopRaw.id || raw.shop_id || '');
+  const resolvedOwnerUserId = String(
+    shopRaw.owner_user_id ||
+      shopRaw.ownerUserId ||
+      shopRaw.seller_user_id ||
+      shopRaw.sellerUserId ||
+      raw.owner_user_id ||
+      raw.seller_user_id ||
+      ''
+  );
   const shop = shopId
     ? {
         id: shopId,
@@ -336,6 +349,8 @@ export const normalizeRemoteProductDetail = (raw) => {
         response_rate: shopRaw.response_rate || '',
         response_time: shopRaw.response_time || '',
         is_official: Boolean(shopRaw.is_verified ?? shopRaw.is_official ?? raw.is_official),
+        owner_user_id: resolvedOwnerUserId,
+        seller_user_id: resolvedOwnerUserId,
       }
     : null;
 
@@ -417,6 +432,8 @@ export const normalizeRemoteProductDetail = (raw) => {
     name: raw.title || raw.name || 'Sản phẩm',
     slug: raw.slug || '',
     brand: raw.brand || '',
+    status: raw.status ? String(raw.status).trim().toUpperCase() : undefined,
+    categoryId: String(raw.primary_category_id || raw.category_id || ''),
     price,
     originalPrice,
     discountPercent,
@@ -456,6 +473,19 @@ export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
       ? Math.round(((originalPrice - price) / originalPrice) * 100)
       : 0;
 
+  let stock = null;
+  let stockStatus = 'UNKNOWN';
+  if (raw?.in_stock === false) {
+    stock = 0;
+    stockStatus = 'OUT_OF_STOCK';
+  } else if (raw?.stock_display || raw?.stock !== undefined) {
+    const parsed = parseStockDisplay(raw?.stock_display, raw?.stock);
+    stock = parsed.stock;
+    stockStatus = parsed.stockStatus;
+  } else if (raw?.in_stock === true) {
+    stockStatus = 'IN_STOCK';
+  }
+
   return {
     id,
     name: raw?.title || raw?.name || 'Sản phẩm',
@@ -465,9 +495,16 @@ export const normalizeSearchItem = (raw, hydratedUrlById = new Map()) => {
     originalPrice,
     discountPercent,
     rating: Number(raw?.rating_avg ?? raw?.rating ?? 0),
-    soldCount: Number(raw?.sold_count ?? raw?.salesCount ?? 0),
+    reviewCount: Number(raw?.rating_count ?? raw?.review_count ?? 0),
+    soldCount: Number(raw?.sales_count ?? raw?.sold_count ?? raw?.salesCount ?? 0),
+    stock,
+    stockStatus,
+    status: raw?.status ? String(raw.status).trim().toUpperCase() : undefined,
+    isOfficial: Boolean(raw?.is_official ?? raw?.shop?.is_verified ?? raw?.shop?.is_official),
+    shopId: String(raw?.shop_id || raw?.shop?.shop_id || raw?.shop?.id || ''),
+    categoryId: String(raw?.category_id || raw?.primary_category_id || ''),
     image: resolvedUrl || fallbackUrl,
-    shopName: raw?.shop?.name || '',
+    shopName: raw?.shop?.name || raw?.shop_name || '',
     tag: discountPercent > 0 ? `-${discountPercent}%` : null,
   };
 };
@@ -527,6 +564,13 @@ export const normalizePublicShop = (
   const rawFollowers =
     payload.follower_count ?? payload.followers_count ?? fallbackFollowers;
   const followersCount = Number(rawFollowers);
+  const resolvedPublicOwnerId = String(
+    payload.owner_user_id ||
+      payload.ownerUserId ||
+      payload.seller_user_id ||
+      payload.sellerUserId ||
+      ''
+  );
   return {
     id: String(payload.id || payload.shop_id || ''),
     name,
@@ -544,6 +588,8 @@ export const normalizePublicShop = (
     is_official: Boolean(payload.is_verified ?? payload.is_official),
     is_following: Boolean(payload.is_following ?? isFollowing),
     location: payload.location || '',
+    owner_user_id: resolvedPublicOwnerId,
+    seller_user_id: resolvedPublicOwnerId,
     vouchers: Array.isArray(payload.vouchers) ? payload.vouchers : [],
   };
 };

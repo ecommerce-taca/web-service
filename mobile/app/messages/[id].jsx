@@ -572,7 +572,18 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
         });
         if (deleted) {
           setMessages((prev) =>
-            prev.map((m) => (m.message_id === deleted.message_id ? { ...m, ...deleted } : m))
+            prev.map((m) =>
+              m.message_id === (deleted.message_id || msgId)
+                ? {
+                    ...m,
+                    ...deleted,
+                    deleted: true,
+                    status: 'DELETED',
+                    body: null,
+                    attachments: [],
+                  }
+                : m
+            )
           );
         }
       } catch (err) {

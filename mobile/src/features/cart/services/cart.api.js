@@ -1,7 +1,10 @@
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
-import { sanitizeCatalogQueryParams } from '../../home/services/catalog-mapper';
+import {
+  sanitizeCatalogQueryParams,
+  sanitizeMediaUrl,
+} from '../../home/services/catalog-mapper';
 import {
   buildAddCartItemBody,
   buildUpdateCartItemBody,
@@ -73,17 +76,37 @@ const hydrateMissingProductMeta = async (rawItems, metaCache, options = {}) => {
       }),
       ...(options?.signal ? { signal: options.signal } : {}),
     });
-    const list = unwrapApiResponse(res);
-    if (Array.isArray(list)) {
-      for (const product of list) {
-        const pid = String(product?.product_id ?? product?.id ?? '');
-        if (!pid) continue;
-        map.set(pid, {
-          image: product?.cover_media?.url || product?.image_url || '',
-          shopName: product?.shop?.name || product?.shop_name || '',
-          name: product?.title || product?.name || '',
-        });
+    const payload = unwrapApiResponse(res);
+    const list = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+    const nextMeta = { ...metaCache };
+    let cacheUpdated = false;
+    for (const product of list) {
+      const pid = String(product?.product_id ?? product?.id ?? '');
+      if (!pid) continue;
+      const rawImg =
+        product?.cover_media?.url ||
+        product?.coverImage ||
+        product?.thumbnail_url ||
+        product?.image_url ||
+        (Array.isArray(product?.media) ? product.media[0]?.url : '') ||
+        '';
+      const entry = {
+        image: sanitizeMediaUrl(rawImg),
+        shopName: product?.shop?.name || product?.shop_name || '',
+        name: product?.title || product?.name || '',
+      };
+      map.set(pid, entry);
+      if (entry.image || entry.shopName || entry.name) {
+        nextMeta[pid] = { ...(nextMeta[pid] || {}), ...entry };
+        cacheUpdated = true;
       }
+    }
+    if (cacheUpdated) {
+      await appStorage.setJSON(STORAGE_KEYS.CART_ITEM_META, nextMeta);
     }
   } catch {
     // Không chặn hiển thị giỏ hàng nếu hydrate ảnh tạm thời thất bại

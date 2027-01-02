@@ -608,6 +608,13 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'business',
     retryable: false,
   }),
+  ORDER_DELIVERY_NOT_READY: createEntry(
+    'Hãng vận chuyển chưa xác nhận giao hàng thành công cho đơn này.',
+    {
+      category: 'conflict',
+      retryable: false,
+    }
+  ),
   ORDER_STATE_INVALID: createEntry('Trạng thái hiện tại của đơn hàng không hợp lệ cho thao tác này.', {
     category: 'business',
     retryable: false,

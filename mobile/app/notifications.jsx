@@ -159,7 +159,23 @@ export default function NotificationsScreen() {
   const totalNotifications = Number(
     data?.pages?.[data.pages.length - 1]?.total ?? items.length
   );
-  const unreadCount = Number(data?.pages?.[0]?.unreadCount || 0);
+  const { data: liveUnreadCount } = useQuery({
+    queryKey: ['notifications', 'unread-count', userScopeKey],
+    queryFn: ({ signal }) => notificationApi.getUnreadCount({ signal }),
+    enabled: Boolean(user),
+    staleTime: 10000,
+  });
+
+  const unreadCount = useMemo(() => {
+    const pageUnread = data?.pages?.[0]?.unreadCount;
+    if (typeof pageUnread === 'number' && Number.isFinite(pageUnread)) {
+      return pageUnread;
+    }
+    if (typeof liveUnreadCount === 'number' && Number.isFinite(liveUnreadCount)) {
+      return liveUnreadCount;
+    }
+    return items.filter((item) => !item.read).length;
+  }, [data, liveUnreadCount, items]);
   const activeScopeRef = useRef(userScopeKey);
   const mutationControllersRef = useRef(new Set());
 

@@ -149,8 +149,7 @@ export const authApi = {
     const session = extractSessionFromResponse(response);
     if (
       requestEpoch === pendingVerificationEpoch &&
-      session.user &&
-      session.user.email_verified === false &&
+      session.user?.email_verified !== true &&
       session.accessToken
     ) {
       // Giữ access_token tạm trong RAM để người dùng bấm "Gửi lại email xác minh" không bị 401
@@ -167,6 +166,7 @@ export const authApi = {
    */
   signInWithGoogle: async (idToken) => {
     clearPendingVerification();
+    const cleanToken = String(idToken || '').trim();
     if (isMockMode()) {
       await mockDelay(400);
       return {
@@ -176,10 +176,17 @@ export const authApi = {
         raw: { user: MOCK_BUYER_USER },
       };
     }
+    if (!cleanToken) {
+      throw new Error('Không lấy được mã xác thực hợp lệ từ Google. Vui lòng thử lại.');
+    }
     const response = await apiClient.post('/auth/google', {
-      id_token: String(idToken || '').trim(),
+      id_token: cleanToken,
     });
-    return extractSessionFromResponse(response);
+    const session = extractSessionFromResponse(response);
+    if (!session.accessToken) {
+      throw new Error('Phản hồi đăng nhập Google không chứa mã phiên hợp lệ.');
+    }
+    return session;
   },
 
   /**
