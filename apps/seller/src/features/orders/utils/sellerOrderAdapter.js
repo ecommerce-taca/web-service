@@ -321,6 +321,10 @@ export const normalizeSellerOrder = (raw = {}) => {
   const addressText = composeAddressText(addrObj || raw.shipping_address || raw.address);
 
   const amountsRaw = raw.amounts && typeof raw.amounts === 'object' ? raw.amounts : {};
+  const hasRawShippingFee =
+    amountsRaw.shipping_fee !== undefined && amountsRaw.shipping_fee !== null
+      ? true
+      : raw.shipping_fee !== undefined && raw.shipping_fee !== null;
   const grandTotal = toFiniteNumber(
     amountsRaw.grand_total ?? raw.grand_total ?? parseLegacyMoney(raw.cod_amount ?? raw.amount),
     0
@@ -328,8 +332,13 @@ export const normalizeSellerOrder = (raw = {}) => {
   const subtotal = toFiniteNumber(amountsRaw.subtotal ?? raw.subtotal, grandTotal);
   const shopDiscount = toFiniteNumber(amountsRaw.shop_discount, 0);
   const platformDiscount = toFiniteNumber(amountsRaw.platform_discount, 0);
-  const shippingFee = toFiniteNumber(amountsRaw.shipping_fee, 0);
-  const freeshipDiscount = toFiniteNumber(amountsRaw.freeship_discount, 0);
+  const shippingFee = toFiniteNumber(amountsRaw.shipping_fee ?? raw.shipping_fee, 0);
+  const freeshipDiscount = toFiniteNumber(amountsRaw.freeship_discount ?? raw.freeship_discount, 0);
+  const rawNetShipping = amountsRaw.net_shipping_fee ?? raw.net_shipping_fee;
+  const netShippingFee =
+    rawNetShipping !== undefined && rawNetShipping !== null
+      ? toFiniteNumber(rawNetShipping, Math.max(0, shippingFee - freeshipDiscount))
+      : Math.max(0, shippingFee - freeshipDiscount);
   const discount = toFiniteNumber(amountsRaw.discount ?? raw.discount, shopDiscount + platformDiscount);
   const tax = toFiniteNumber(amountsRaw.tax, 0);
 
@@ -389,6 +398,8 @@ export const normalizeSellerOrder = (raw = {}) => {
       shopDiscount,
       platformDiscount,
       shippingFee,
+      hasShippingFee: hasRawShippingFee,
+      netShippingFee,
       freeshipDiscount,
       discount,
       tax,

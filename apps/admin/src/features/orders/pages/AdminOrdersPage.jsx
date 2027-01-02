@@ -3,6 +3,8 @@ import { Search, RefreshCw, AlertCircle, ShoppingBag, ChevronLeft, ChevronRight,
 import { Modal } from '@taca/ui-components';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { formatCurrencyVnd, parseOptionalFiniteNumber } from '../../../../../../shared/utils/format';
+import { getShipmentStatusInfo } from '../../../../../../shared/utils/shipment';
 
 const ORDER_STATUS_OPTIONS = [
   'ALL',
@@ -55,9 +57,13 @@ const SHIPMENT_STATUS_LABELS = {
 
 const formatOrderStatus = (s) => ORDER_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
 const formatPaymentStatus = (s) => PAYMENT_STATUS_LABELS[String(s || '').toUpperCase()] || s || '—';
-const formatShipmentStatus = (s) => SHIPMENT_STATUS_LABELS[String(s || '').toUpperCase()] || s || 'Chưa tạo vận đơn';
+const formatShipmentStatus = (s) =>
+  SHIPMENT_STATUS_LABELS[String(s || '').toUpperCase()] || getShipmentStatusInfo(s).label || 'Chưa tạo vận đơn';
 
-const formatVnd = (v) => (typeof v === 'number' ? `${v.toLocaleString('vi-VN')} ₫` : '—');
+const formatVnd = (v) => {
+  const num = parseOptionalFiniteNumber(v);
+  return num === null ? '—' : formatCurrencyVnd(num);
+};
 
 export default function AdminOrdersPage() {
   const [items, setItems] = useState([]);
@@ -271,7 +277,14 @@ export default function AdminOrdersPage() {
                     <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{formatOrderStatus(o.status)}</span></td>
                     <td className="py-3 px-4 text-[12px] text-slate-600">{o.payment?.method || '—'} · {formatPaymentStatus(o.payment?.status)}</td>
                     <td className="py-3 px-4 text-[12px] text-slate-600">{formatShipmentStatus(o.shipment?.status || 'NOT_CREATED')} {o.shipment?.tracking_code ? `(${o.shipment.tracking_code})` : ''}</td>
-                    <td className="py-3 px-4 text-right font-bold tabular-nums">{formatVnd(o.grand_total)}</td>
+                    <td className="py-3 px-4 text-right tabular-nums">
+                      <div className="font-bold text-slate-900">{formatVnd(o.grand_total)}</div>
+                      {parseOptionalFiniteNumber(o.shipping_fee) !== null && (
+                        <div className="text-[11px] text-slate-500">
+                          Ship: {parseOptionalFiniteNumber(o.shipping_fee) === 0 ? 'Miễn phí' : formatVnd(o.net_shipping_fee ?? o.shipping_fee)}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <button type="button" onClick={() => openDetail(o.order_id)} className="text-[12px] font-bold text-[#0A68FF] hover:underline cursor-pointer">
                         Xem
@@ -340,20 +353,47 @@ export default function AdminOrdersPage() {
               </div>
             )}
 
-            {detail.amounts && (
-              <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
-                <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
-                <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
-                <div className="flex justify-between text-slate-600"><span>Phí vận chuyển</span><span className="tabular-nums">{formatVnd(detail.amounts.shipping_fee)}</span></div>
-                {typeof detail.amounts.discount === 'number' && detail.amounts.discount > 0 && (
-                  <div className="flex justify-between text-emerald-700"><span>Giảm giá</span><span className="tabular-nums">-{formatVnd(detail.amounts.discount)}</span></div>
-                )}
-                {typeof detail.amounts.tax === 'number' && (
-                  <div className="flex justify-between text-slate-500 text-[12px]"><span>Thuế GTGT (đã bao gồm)</span><span className="tabular-nums">{formatVnd(detail.amounts.tax)}</span></div>
-                )}
-                <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-1.5"><span>Tổng cộng</span><span className="tabular-nums">{formatVnd(detail.amounts.grand_total)}</span></div>
-              </div>
-            )}
+            {detail.amounts && (() => {
+              const shippingFee = parseOptionalFiniteNumber(detail.amounts.shipping_fee);
+              const freeshipDiscount = parseOptionalFiniteNumber(detail.amounts.freeship_discount);
+              const shopDiscount = parseOptionalFiniteNumber(detail.amounts.shop_discount);
+              const platformDiscount = parseOptionalFiniteNumber(detail.amounts.platform_discount);
+              const discount = parseOptionalFiniteNumber(detail.amounts.discount);
+              const tax = parseOptionalFiniteNumber(detail.amounts.tax);
+              const absorbed = parseOptionalFiniteNumber(detail.amounts.absorbed_amount);
+              return (
+                <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">
+                  <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
+                  <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Phí vận chuyển (gốc)</span>
+                    <span className="tabular-nums">{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
+                  </div>
+                  {freeshipDiscount !== null && freeshipDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-700"><span>Hỗ trợ vận chuyển (Freeship)</span><span className="tabular-nums">-{formatVnd(freeshipDiscount)}</span></div>
+                  )}
+                  {(shopDiscount !== null && shopDiscount > 0) || (platformDiscount !== null && platformDiscount > 0) ? (
+                    <>
+                      {shopDiscount !== null && shopDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700"><span>Voucher cửa hàng</span><span className="tabular-nums">-{formatVnd(shopDiscount)}</span></div>
+                      )}
+                      {platformDiscount !== null && platformDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700"><span>Voucher toàn sàn</span><span className="tabular-nums">-{formatVnd(platformDiscount)}</span></div>
+                      )}
+                    </>
+                  ) : discount !== null && discount > 0 && (
+                    <div className="flex justify-between text-emerald-700"><span>Giảm giá</span><span className="tabular-nums">-{formatVnd(discount)}</span></div>
+                  )}
+                  {tax !== null && (
+                    <div className="flex justify-between text-slate-500 text-[12px]"><span>Thuế GTGT (đã bao gồm)</span><span className="tabular-nums">{formatVnd(tax)}</span></div>
+                  )}
+                  {absorbed !== null && absorbed > 0 && (
+                    <div className="flex justify-between text-amber-700 text-[12px]"><span>Phần chênh lệch voucher (sàn chịu)</span><span className="tabular-nums">{formatVnd(absorbed)}</span></div>
+                  )}
+                  <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-1.5"><span>Tổng cộng</span><span className="tabular-nums">{formatVnd(detail.amounts.grand_total)}</span></div>
+                </div>
+              );
+            })()}
 
             {Array.isArray(detail.applied_vouchers) && detail.applied_vouchers.length > 0 && (
               <div className="p-3 rounded-xl border border-slate-100 space-y-1.5">

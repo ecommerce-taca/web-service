@@ -76,7 +76,39 @@ export const normalizePreviewSummary = (previewData) => {
       typeof previewData.quote_token === 'string' && previewData.quote_token.trim()
         ? previewData.quote_token.trim()
         : null,
-    shops: Array.isArray(previewData.shops) ? previewData.shops : null,
+    shops: Array.isArray(previewData.shops)
+      ? previewData.shops.map((shop) => {
+          if (!shop || typeof shop !== 'object') return shop;
+          const grossShipping = parseFiniteMoney(
+            shop.gross_shipping_fee ?? shop.shipping_fee ?? shop.shippingFee
+          );
+          const freeship = parseFiniteMoney(shop.freeship_discount ?? shop.freeshipDiscount);
+          const explicitNet = parseFiniteMoney(shop.net_shipping_fee ?? shop.netShippingFee);
+          const netShipping =
+            explicitNet !== null
+              ? explicitNet
+              : grossShipping !== null
+                ? Math.max(0, grossShipping - (freeship ?? 0))
+                : null;
+          return {
+            ...shop,
+            shop_id: shop.shop_id ?? shop.shopId ?? null,
+            shop_name: shop.shop_name ?? shop.shopName ?? null,
+            subtotal: parseFiniteMoney(shop.subtotal),
+            shipping_fee: grossShipping,
+            gross_shipping_fee: grossShipping,
+            net_shipping_fee: netShipping,
+            freeship_discount: freeship,
+            shop_discount: parseFiniteMoney(shop.shop_discount ?? shop.shopDiscount),
+            platform_discount: parseFiniteMoney(shop.platform_discount ?? shop.platformDiscount),
+            discount: parseFiniteMoney(shop.discount ?? shop.discount_amount),
+            tax: parseFiniteMoney(shop.tax),
+            grand_total: parseFiniteMoney(shop.grand_total ?? shop.shop_total ?? shop.total),
+            carrier: shop.carrier ?? shop.shipping_method ?? null,
+            estimate: shop.estimate && typeof shop.estimate === 'object' ? shop.estimate : null,
+          };
+        })
+      : null,
   };
 };
 
@@ -139,6 +171,7 @@ export const resolveCheckoutBreakdown = ({
       grandTotal: normalizedSummary.grand_total,
       currency: normalizedSummary.currency,
       expiresAt: normalizedSummary.expires_at,
+      shops: normalizedSummary.shops,
     };
   }
 
@@ -157,6 +190,7 @@ export const resolveCheckoutBreakdown = ({
     grandTotal: null,
     currency: 'VND',
     expiresAt: null,
+    shops: null,
   };
 };
 

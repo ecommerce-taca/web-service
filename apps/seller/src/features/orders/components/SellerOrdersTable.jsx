@@ -141,8 +141,18 @@ export default function SellerOrdersTable({
                           </span>
                         </div>
                       </td>
-                      <td className="py-4 px-4 font-extrabold text-slate-900 whitespace-nowrap">
-                        {(order.grandTotal || 0).toLocaleString('vi-VN')} ₫
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <div className="font-extrabold text-slate-900 tabular-nums">
+                          {(order.grandTotal || 0).toLocaleString('vi-VN')} ₫
+                        </div>
+                        {order.amounts?.hasShippingFee && (
+                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                            Ship:{' '}
+                            {order.amounts.shippingFee === 0
+                              ? 'Miễn phí'
+                              : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                          </div>
+                        )}
                       </td>
                       <td className="py-4 px-4">
                         <StatusBadge

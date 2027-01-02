@@ -122,12 +122,30 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
  */
 const normalizeOrderAmounts = (rawOrder = {}) => {
   const amounts = rawOrder.amounts && typeof rawOrder.amounts === 'object' ? rawOrder.amounts : {};
+  const hasRawShippingFee =
+    amounts.shipping_fee !== undefined && amounts.shipping_fee !== null
+      ? true
+      : amounts.shippingFee !== undefined && amounts.shippingFee !== null
+        ? true
+        : rawOrder.shipping_fee !== undefined && rawOrder.shipping_fee !== null;
+  const hasRawSubtotal =
+    amounts.subtotal !== undefined && amounts.subtotal !== null
+      ? true
+      : rawOrder.subtotal !== undefined && rawOrder.subtotal !== null;
   const shopDiscount = toFiniteNumber(amounts.shop_discount ?? amounts.shopDiscount, 0);
   const platformDiscount = toFiniteNumber(amounts.platform_discount ?? amounts.platformDiscount, 0);
-  const freeshipDiscount = toFiniteNumber(amounts.freeship_discount ?? amounts.freeshipDiscount, 0);
+  const freeshipDiscount = toFiniteNumber(
+    amounts.freeship_discount ?? amounts.freeshipDiscount ?? rawOrder.freeship_discount,
+    0
+  );
   const shippingFee = toFiniteNumber(amounts.shipping_fee ?? amounts.shippingFee ?? rawOrder.shipping_fee, 0);
+  const rawNetShipping = amounts.net_shipping_fee ?? amounts.netShippingFee ?? rawOrder.net_shipping_fee;
+  const netShippingFee =
+    rawNetShipping !== undefined && rawNetShipping !== null
+      ? toFiniteNumber(rawNetShipping, Math.max(0, shippingFee - freeshipDiscount))
+      : Math.max(0, shippingFee - freeshipDiscount);
   const discount = toFiniteNumber(
-    amounts.discount ?? rawOrder.discount_amount,
+    amounts.discount ?? rawOrder.discount ?? rawOrder.discount_amount,
     shopDiscount + platformDiscount
   );
   const subtotal = toFiniteNumber(
@@ -135,7 +153,12 @@ const normalizeOrderAmounts = (rawOrder = {}) => {
     0
   );
   const tax = toFiniteNumber(amounts.tax, 0);
-  const fallbackTotal = Math.max(0, subtotal + shippingFee - freeshipDiscount - discount);
+  // Avoid subtracting freeshipDiscount twice when fallback discount already bundled it
+  const effectiveProductDiscount =
+    freeshipDiscount > 0 && discount === shopDiscount + platformDiscount + freeshipDiscount
+      ? shopDiscount + platformDiscount
+      : discount;
+  const fallbackTotal = Math.max(0, subtotal + shippingFee - freeshipDiscount - effectiveProductDiscount);
   const grandTotal = toFiniteNumber(
     amounts.grand_total ?? amounts.grandTotal ?? rawOrder.grand_total ?? rawOrder.totalPrice ?? rawOrder.total_amount,
     fallbackTotal
@@ -143,7 +166,10 @@ const normalizeOrderAmounts = (rawOrder = {}) => {
 
   return {
     subtotal,
+    hasSubtotal: hasRawSubtotal,
     shippingFee,
+    hasShippingFee: hasRawShippingFee,
+    netShippingFee,
     freeshipDiscount,
     shopDiscount,
     platformDiscount,

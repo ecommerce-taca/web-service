@@ -477,6 +477,21 @@ const OrderDetailPage = () => {
                           Dự kiến giao: {formatEstimatedDeliveryRange(shipment.estimated_delivery)}
                         </p>
                       )}
+                      {order.amounts?.hasShippingFee && (
+                        <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[12px] text-slate-600">
+                          <span>Phí vận chuyển của đơn này</span>
+                          <strong className={order.amounts.shippingFee === 0 ? 'text-emerald-600' : 'text-slate-900 tabular-nums'}>
+                            {order.amounts.shippingFee === 0
+                              ? 'Miễn phí'
+                              : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                            {order.amounts.freeshipDiscount > 0 && (
+                              <span className="text-slate-400 font-normal ml-1">
+                                (gốc {order.amounts.shippingFee.toLocaleString('vi-VN')} ₫)
+                              </span>
+                            )}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     {/* Timeline các mốc vận chuyển (sắp xếp mới nhất lên đầu) */}
@@ -580,10 +595,25 @@ const OrderDetailPage = () => {
                     {shippingFee === 0 ? 'Miễn phí' : `${shippingFee.toLocaleString('vi-VN')} ₫`}
                   </span>
                 </div>
-                {discountAmount > 0 && (
+                {(order.amounts?.shopDiscount > 0 || order.amounts?.platformDiscount > 0) ? (
+                  <>
+                    {order.amounts.shopDiscount > 0 && (
+                      <div className="flex justify-between items-center text-emerald-600 font-medium">
+                        <span>Voucher cửa hàng</span>
+                        <span className="whitespace-nowrap tabular-nums">-{order.amounts.shopDiscount.toLocaleString('vi-VN')} ₫</span>
+                      </div>
+                    )}
+                    {order.amounts.platformDiscount > 0 && (
+                      <div className="flex justify-between items-center text-emerald-600 font-medium">
+                        <span>Voucher toàn sàn</span>
+                        <span className="whitespace-nowrap tabular-nums">-{order.amounts.platformDiscount.toLocaleString('vi-VN')} ₫</span>
+                      </div>
+                    )}
+                  </>
+                ) : discountAmount > 0 && (
                   <div className="flex justify-between items-center text-emerald-600 font-medium">
                     <span>Voucher giảm giá</span>
-                    <span className="whitespace-nowrap">-{discountAmount.toLocaleString('vi-VN')} ₫</span>
+                    <span className="whitespace-nowrap tabular-nums">-{discountAmount.toLocaleString('vi-VN')} ₫</span>
                   </div>
                 )}
                 {freeshipDiscount > 0 && (
