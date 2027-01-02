@@ -104,6 +104,8 @@ export default function BasicInfoStep({
   setSingleSkuCode,
   singleSkuPrice,
   setSingleSkuPrice,
+  singleSku = null,
+  onUpdateSkuShipping,
 }) {
   const [categorySearch, setCategorySearch] = useState('');
   const [brokenImageUrls, setBrokenImageUrls] = useState(() => new Set());
@@ -428,6 +430,74 @@ export default function BasicInfoStep({
                 Sau khi lưu sản phẩm, hệ thống sẽ tạo phân loại và bạn có thể nhập số lượng tồn kho tại mục <strong>Kho hàng</strong>.
               </div>
             </div>
+            <div className="sm:col-span-3 pt-2 border-t border-slate-200">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-bold text-slate-700 uppercase">
+                  Khối lượng &amp; kích thước đóng gói ước tính / 1 đơn vị
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  Số liệu bao gồm bao bì dự kiến, dùng để ước tính phí vận chuyển. Để trống là chưa khai báo (khác với 0g).
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label className="block">
+                  <span className="block text-[10px] font-semibold text-slate-600 mb-0.5">Khối lượng (g)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    step="1"
+                    value={singleSku?.weight_gram ?? ''}
+                    onChange={(e) => singleSku?.id && onUpdateSkuShipping?.(singleSku.id, 'weight_gram', e.target.value)}
+                    placeholder="—"
+                    aria-label="Khối lượng đóng gói ước tính (gram)"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-900 focus:outline-none focus:border-[#4F46E5] tabular-nums"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[10px] font-semibold text-slate-600 mb-0.5">Dài (mm)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    value={singleSku?.length_mm ?? ''}
+                    onChange={(e) => singleSku?.id && onUpdateSkuShipping?.(singleSku.id, 'length_mm', e.target.value)}
+                    placeholder="—"
+                    aria-label="Chiều dài đóng gói ước tính (mm)"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-900 focus:outline-none focus:border-[#4F46E5] tabular-nums"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[10px] font-semibold text-slate-600 mb-0.5">Rộng (mm)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    value={singleSku?.width_mm ?? ''}
+                    onChange={(e) => singleSku?.id && onUpdateSkuShipping?.(singleSku.id, 'width_mm', e.target.value)}
+                    placeholder="—"
+                    aria-label="Chiều rộng đóng gói ước tính (mm)"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-900 focus:outline-none focus:border-[#4F46E5] tabular-nums"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[10px] font-semibold text-slate-600 mb-0.5">Cao (mm)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    value={singleSku?.height_mm ?? ''}
+                    onChange={(e) => singleSku?.id && onUpdateSkuShipping?.(singleSku.id, 'height_mm', e.target.value)}
+                    placeholder="—"
+                    aria-label="Chiều cao đóng gói ước tính (mm)"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-900 focus:outline-none focus:border-[#4F46E5] tabular-nums"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -589,4 +659,12 @@ BasicInfoStep.propTypes = {
   setSingleSkuCode: PropTypes.func.isRequired,
   singleSkuPrice: PropTypes.string.isRequired,
   setSingleSkuPrice: PropTypes.func.isRequired,
+  singleSku: PropTypes.shape({
+    id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    weight_gram: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    length_mm: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    width_mm: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    height_mm: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  }),
+  onUpdateSkuShipping: PropTypes.func,
 };

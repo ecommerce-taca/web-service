@@ -32,7 +32,7 @@ export default function SkuMatrixStep({
             BẢNG GIÁ THEO PHÂN LOẠI HÀNG
           </span>
           <p className="text-[12px] text-slate-500">
-            Thiết lập mã SKU và giá bán cho từng biến thể. Số lượng tồn kho được quản lý tập trung tại mục Kho hàng. Tiền tố: <span className="font-mono font-bold text-[#4F46E5]">{skuPrefix || 'SKU'}</span>
+            Thiết lập mã SKU, giá bán và khối lượng/kích thước đóng gói ước tính cho từng biến thể. Số liệu bao gồm bao bì dự kiến, dùng để ước tính phí vận chuyển; để trống nghĩa là chưa khai báo (khác với 0g). Tiền tố: <span className="font-mono font-bold text-[#4F46E5]">{skuPrefix || 'SKU'}</span>
           </p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -157,7 +157,12 @@ export default function SkuMatrixStep({
                       </span>
                     </th>
                 <th className="py-2.5 px-4 bg-slate-50">GIÁ BÁN (₫)</th>
-                <th className="py-2.5 px-3 bg-slate-50">ĐÓNG GÓI (g / mm)</th>
+                <th className="py-2.5 px-3 bg-slate-50">
+                  <span className="block">Khối lượng &amp; kích thước đóng gói ước tính / 1 đơn vị</span>
+                  <span className="block text-[9px] font-normal normal-case tracking-normal text-slate-400">
+                    g / D×R×C (mm) · Để trống ≠ 0g
+                  </span>
+                </th>
                 <th className="py-2.5 px-4 bg-slate-50">TỒN KHO</th>
                 <th className="py-2.5 px-4 text-center bg-slate-50">HIỂN THỊ</th>
               </tr>

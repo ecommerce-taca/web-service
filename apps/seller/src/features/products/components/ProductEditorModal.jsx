@@ -176,6 +176,8 @@ function ProductEditorForm({ product, onClose, onSave }) {
             setSingleSkuCode={setSingleSkuCode}
             singleSkuPrice={singleSkuPrice}
             setSingleSkuPrice={setSingleSkuPrice}
+            singleSku={skus[0] || null}
+            onUpdateSkuShipping={handleUpdateSkuShipping}
           />
         )}
 
