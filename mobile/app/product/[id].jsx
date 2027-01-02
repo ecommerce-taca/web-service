@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -26,6 +27,7 @@ import {
   Star,
   Store,
   Truck,
+  X,
 } from 'lucide-react-native';
 import {
   Badge,
@@ -69,11 +71,11 @@ export default function ProductDetailScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { requireAuth } = useAuth();
   const [openingChat, setOpeningChat] = useState(false);
+  const [previewReviewImage, setPreviewReviewImage] = useState('');
   const [failedImages, setFailedImages] = useState({});
   const {
     product,
     defaultSku,
-    matchedSku,
     isLoading,
     isRefetching,
     isError,
@@ -116,6 +118,14 @@ export default function ProductDetailScreen() {
     handleToggleWishlist,
     gallery,
   } = useMobileProductDetail();
+
+  useEffect(() => {
+    if (!actionToast?.text) return undefined;
+    const timer = setTimeout(() => {
+      setActionToast({ type: 'success', text: '', showCartLink: false });
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [actionToast?.text, setActionToast]);
 
   return (
     <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
@@ -206,7 +216,10 @@ export default function ProductDetailScreen() {
                 {actionToast.showCartLink ? (
                   <Pressable
                     onPress={() => router.push('/(tabs)/cart')}
-                    className="mt-1 self-start"
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem giỏ hàng ngay"
+                    className="mt-1 self-start active:opacity-70"
                   >
                     <Text className="text-xs font-bold text-taca-buyer underline">
                       Xem giỏ hàng ngay
@@ -218,7 +231,10 @@ export default function ProductDetailScreen() {
                 onPress={() =>
                   setActionToast({ type: 'success', text: '', showCartLink: false })
                 }
-                hitSlop={8}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng thông báo"
+                className="active:opacity-70"
               >
                 <Text
                   className={`text-xs font-bold ${
@@ -255,6 +271,15 @@ export default function ProductDetailScreen() {
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
+                scrollEventThrottle={16}
+                onScroll={(event) => {
+                  const idx = Math.round(
+                    event.nativeEvent.contentOffset.x / Math.max(screenWidth, 1)
+                  );
+                  if (idx !== activeImageIndex && idx >= 0 && idx < gallery.length) {
+                    setActiveImageIndex(idx);
+                  }
+                }}
                 onMomentumScrollEnd={(event) => {
                   const idx = Math.round(
                     event.nativeEvent.contentOffset.x / Math.max(screenWidth, 1)
@@ -330,7 +355,8 @@ export default function ProductDetailScreen() {
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel={isLiked ? 'Bỏ yêu thích' : 'Lưu yêu thích'}
-                  className="h-10 w-10 items-center justify-center rounded-full bg-taca-surface"
+                  accessibilityState={{ selected: isLiked }}
+                  className="h-10 w-10 items-center justify-center rounded-full bg-taca-surface active:opacity-75"
                 >
                   <Heart
                     size={20}
@@ -352,9 +378,6 @@ export default function ProductDetailScreen() {
                     label={`Đã gồm VAT ${Number((product.taxRateBps / 100).toFixed(1))}%`}
                     variant="info"
                   />
-                ) : null}
-                {matchedSku?.sku_code ? (
-                  <Badge label={`SKU: ${matchedSku.sku_code}`} variant="neutral" />
                 ) : null}
               </View>
 
@@ -583,7 +606,10 @@ export default function ProductDetailScreen() {
 
                   <Pressable
                     onPress={() => router.push(`/shop/${product.shop.id}`)}
-                    className="flex-row items-center gap-1 rounded-control border border-taca-buyer px-3 py-2"
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem gian hàng ${product.shop.name || ''}`}
+                    className="min-h-[38px] flex-row items-center gap-1 rounded-control border border-taca-buyer px-3 py-2 active:opacity-75"
                   >
                     <Store size={14} color="#0068A0" />
                     <Text className="text-xs font-bold text-taca-buyer">
@@ -595,6 +621,7 @@ export default function ProductDetailScreen() {
             ) : null}
 
             {/* Description & Highlights */}
+            {product.description || product.highlights?.length > 0 ? (
             <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
               <Text className="text-sm font-bold text-taca-text-main">
                 Mô tả sản phẩm
@@ -621,6 +648,7 @@ export default function ProductDetailScreen() {
                 </View>
               ) : null}
             </View>
+            ) : null}
 
             {/* Reviews Section */}
             <View className="mt-2.5 border-y border-taca-border bg-white px-4 py-4">
@@ -751,20 +779,28 @@ export default function ProductDetailScreen() {
                       </Text>
 
                       {Array.isArray(rv.media) && rv.media.length > 0 ? (
-                        <View className="mt-2 flex-row gap-2">
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          className="mt-2"
+                          contentContainerStyle={{ gap: 8 }}
+                        >
                           {rv.media.map((uri, idx) => (
-                            <View
+                            <Pressable
                               key={`${uri}-${idx}`}
-                              className="h-16 w-16 overflow-hidden rounded-control bg-slate-100"
+                              onPress={() => setPreviewReviewImage(String(uri))}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Xem ảnh đánh giá ${idx + 1}`}
+                              className="h-16 w-16 overflow-hidden rounded-control bg-slate-100 active:opacity-80"
                             >
                               <Image
                                 source={{ uri }}
                                 style={{ width: '100%', height: '100%' }}
                                 contentFit="cover"
                               />
-                            </View>
+                            </Pressable>
                           ))}
-                        </View>
+                        </ScrollView>
                       ) : null}
 
                       {rv.seller_reply ? (
@@ -826,9 +862,9 @@ export default function ProductDetailScreen() {
           {/* Sticky Bottom Buy Bar (PDP-01 synced price & stock) */}
           <SafeAreaView
             edges={['bottom']}
-            className="border-t border-taca-border bg-white px-4 py-2.5"
+            className="border-t border-taca-border bg-white px-3 py-2.5"
           >
-            <View className="flex-row items-center gap-2.5">
+            <View className="flex-row items-center gap-2">
               {product.shop?.id ? (
                 <>
                   <Pressable
@@ -836,7 +872,7 @@ export default function ProductDetailScreen() {
                     hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel="Xem gian hàng"
-                    className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                    className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface active:opacity-75"
                   >
                     <Store size={19} color="#0068A0" />
                   </Pressable>
@@ -901,7 +937,7 @@ export default function ProductDetailScreen() {
                     hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel="Chat với gian hàng"
-                    className="h-12 w-12 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                    className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface active:opacity-75"
                   >
                     {openingChat ? (
                       <ActivityIndicator size="small" color="#0068A0" />
@@ -917,19 +953,51 @@ export default function ProductDetailScreen() {
                   title="Thêm giỏ"
                   variant="outline"
                   disabled={isOutOfStock}
+                  className="px-2"
                   onPress={() => openSkuSheet('cart')}
                 />
               </View>
 
-              <View className="flex-[1.2]">
+              <View className="flex-[1.15]">
                 <Button
                   title={isOutOfStock ? 'Hết hàng' : 'Mua ngay'}
                   disabled={isOutOfStock}
+                  className="px-2"
                   onPress={() => openSkuSheet('buy')}
                 />
               </View>
             </View>
           </SafeAreaView>
+
+          <Modal
+            visible={Boolean(previewReviewImage)}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setPreviewReviewImage('')}
+          >
+            <View className="flex-1 items-center justify-center bg-black/90 px-4 py-8">
+              <SafeAreaView className="w-full flex-row justify-end" edges={['top']}>
+                <Pressable
+                  onPress={() => setPreviewReviewImage('')}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng ảnh đánh giá"
+                  className="h-11 w-11 items-center justify-center rounded-full bg-white/15"
+                >
+                  <X size={22} color="#FFFFFF" />
+                </Pressable>
+              </SafeAreaView>
+              <View className="w-full flex-1 items-center justify-center">
+                {previewReviewImage ? (
+                  <Image
+                    source={{ uri: previewReviewImage }}
+                    style={{ width: '100%', height: '80%' }}
+                    contentFit="contain"
+                  />
+                ) : null}
+              </View>
+            </View>
+          </Modal>
 
           <SkuBottomSheet
             visible={skuSheetState.visible}

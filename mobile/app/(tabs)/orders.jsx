@@ -217,7 +217,9 @@ export default function OrdersScreen() {
             return (
               <Pressable
                 onPress={() => router.push(`/account/order/${order.id}`)}
-                className="overflow-hidden rounded-card border border-taca-border bg-white p-4"
+                accessibilityRole="button"
+                accessibilityLabel={`Xem chi tiết ${orderDisplayTitle}, trạng thái ${statusMeta.label}`}
+                className="overflow-hidden rounded-card border border-taca-border bg-white p-4 active:opacity-90"
               >
                 {/* Top Header + Status */}
                 <View className="flex-row items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
@@ -306,7 +308,7 @@ export default function OrdersScreen() {
                       ) : null}
                       {order.amounts?.hasShippingFee ? (
                         <Text className="text-[11px] text-taca-text-muted">
-                          Ship:{' '}
+                          Phí vận chuyển:{' '}
                           <Text
                             className={
                               order.amounts.netShippingFee === 0

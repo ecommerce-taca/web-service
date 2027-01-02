@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Keyboard } from 'react-native';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { catalogApi } from '../../home/services/catalog.api';
@@ -186,6 +187,7 @@ export function useMobileSearch() {
   }, [filters]);
 
   const executeSearch = async (nextQuery, nextFilters = filters) => {
+    Keyboard.dismiss();
     const clean = String(nextQuery || '').trim();
     const hadQuery = Boolean(submittedQuery.trim());
     setKeyword(clean);
@@ -205,6 +207,7 @@ export function useMobileSearch() {
   };
 
   const handleSelectCategory = (catId) => {
+    Keyboard.dismiss();
     const nextFilters = { ...filters, category: catId };
     setFilters(nextFilters);
     setPage(1);

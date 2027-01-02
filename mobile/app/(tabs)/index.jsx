@@ -203,7 +203,10 @@ export default function HomeScreen() {
             className="h-full flex-1 flex-row items-center gap-2"
           >
             <Search size={17} color="#0068A0" />
-            <Text className="text-sm text-taca-text-muted">
+            <Text
+              numberOfLines={1}
+              className="flex-1 text-sm text-taca-text-muted"
+            >
               Tìm sản phẩm, thương hiệu, cửa hàng...
             </Text>
           </Pressable>
@@ -329,9 +332,17 @@ export default function HomeScreen() {
           <Text className="text-base font-bold text-taca-text-main">
             Gợi ý hôm nay
           </Text>
-          <Text className="text-xs font-semibold text-taca-buyer">
-            Kéo xuống để làm mới
-          </Text>
+          <Pressable
+            onPress={() => router.push('/search')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Xem tất cả sản phẩm"
+            className="active:opacity-70"
+          >
+            <Text className="text-xs font-semibold text-taca-buyer">
+              Xem tất cả
+            </Text>
+          </Pressable>
         </View>
 
         {isLoading ? (

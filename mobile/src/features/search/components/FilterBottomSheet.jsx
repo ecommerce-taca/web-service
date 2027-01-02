@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -18,6 +18,7 @@ import {
   resolveCategoryIdFromTree,
 } from '../../home/services/catalog-mapper';
 import { isMockMode } from '../../../lib/api';
+import { formatPriceVnd } from '../../../lib/format';
 import { MOCK_BRANDS } from '../../../lib/mock-data';
 
 const MAX_SEARCH_PRICE = 1_000_000_000_000;
@@ -54,6 +55,7 @@ function FilterBottomSheetContent({
   onApply,
 }) {
   const isMock = isMockMode();
+  const maxPriceRef = useRef(null);
   const [draft, setDraft] = useState(() => ({
     ...EMPTY_FILTERS,
     ...initialFilters,
@@ -130,6 +132,7 @@ function FilterBottomSheetContent({
       <ScrollView
         className="px-5"
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingVertical: 16, gap: 20 }}
         showsVerticalScrollIndicator={false}
       >
@@ -193,7 +196,7 @@ function FilterBottomSheetContent({
           <Text className="mb-2.5 text-sm font-bold text-taca-text-main">
             Khoảng giá (đ)
           </Text>
-          <View className="mb-3 flex-row items-center gap-2.5">
+          <View className="mb-1.5 flex-row items-center gap-2.5">
             <TextInput
               value={String(draft.minPrice || '')}
               onChangeText={(val) => {
@@ -206,10 +209,14 @@ function FilterBottomSheetContent({
               placeholder="Từ (VD: 500000)"
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
+              returnKeyType="next"
+              onSubmitEditing={() => maxPriceRef.current?.focus()}
+              accessibilityLabel="Giá tối thiểu"
               className="h-11 flex-1 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-medium text-taca-text-main"
             />
             <Text className="text-slate-400">–</Text>
             <TextInput
+              ref={maxPriceRef}
               value={String(draft.maxPrice || '')}
               onChangeText={(val) => {
                 setPriceError('');
@@ -221,9 +228,20 @@ function FilterBottomSheetContent({
               placeholder="Đến (VD: 5000000)"
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
+              returnKeyType="done"
+              accessibilityLabel="Giá tối đa"
               className="h-11 flex-1 rounded-control border border-taca-border bg-taca-surface px-3 text-xs font-medium text-taca-text-main"
             />
           </View>
+          {draft.minPrice || draft.maxPrice ? (
+            <Text className="mb-2 text-[11px] font-medium text-taca-buyer">
+              {draft.minPrice ? `Từ ${formatPriceVnd(Number(draft.minPrice))}` : 'Từ 0đ'}
+              {' – '}
+              {draft.maxPrice ? formatPriceVnd(Number(draft.maxPrice)) : 'Không giới hạn'}
+            </Text>
+          ) : (
+            <View className="mb-2" />
+          )}
           {priceError ? (
             <Text className="mb-2.5 text-xs font-medium text-rose-600">
               {priceError}

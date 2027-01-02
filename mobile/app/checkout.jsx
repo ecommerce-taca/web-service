@@ -682,7 +682,10 @@ function CheckoutScreenContent({ userScopeKey }) {
                   onPress={() => {
                     if (!isDisabled) setPaymentMethod(opt.id);
                   }}
-                  className={`flex-row items-center gap-3 rounded-control border p-3 ${
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${opt.title}${isDisabled ? ', không khả dụng' : ''}`}
+                  accessibilityState={{ checked: selected, disabled: isDisabled }}
+                  className={`flex-row items-center gap-3 rounded-control border p-3 active:opacity-85 ${
                     isDisabled
                       ? 'border-slate-200 bg-slate-100 opacity-60'
                       : selected
@@ -849,7 +852,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                   : formatCurrencyVnd(displayTotals.grandTotal)}
               </Text>
             </View>
-            <View className="w-40">
+            <View className="min-w-[164px] shrink-0">
               <Button
                 title={
                   isPreviewing && !isMockMode()
@@ -857,7 +860,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                     : isQuoteExpired
                       ? 'Báo giá hết hạn'
                       : paymentMethod === 'VNPAY'
-                        ? 'Thanh toán VNPAY'
+                        ? 'Đặt hàng VNPAY'
                         : 'Đặt hàng'
                 }
                 loading={checkoutMutation.isPending}
@@ -866,6 +869,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                   hasBlockingPreviewWarnings ||
                   (!isMockMode() && (isPreviewing || isPreviewError || !hasValidQuote))
                 }
+                className="px-3"
                 onPress={handlePlaceOrder}
               />
             </View>
@@ -1114,17 +1118,17 @@ function CheckoutScreenContent({ userScopeKey }) {
             </ScrollView>
 
             <View className="border-t border-taca-border px-4 pt-3">
-              {draftVoucherEval.totalSavings <= 0 ? (
+              {draftVoucherEval.totalSavings > 0 ? (
+                <Text className="mb-2 text-center text-xs font-semibold text-emerald-700">
+                  Tiết kiệm ước tính: {formatCurrencyVnd(draftVoucherEval.totalSavings)}
+                </Text>
+              ) : (
                 <Text className="mb-2 text-center text-[11px] text-taca-text-muted">
                   Mức giảm chính thức sẽ được máy chủ tạm tính ở bước Thanh toán
                 </Text>
-              ) : null}
+              )}
               <Button
-                title={
-                  draftVoucherEval.totalSavings > 0
-                    ? `Xác nhận (Tiết kiệm ước tính ${formatCurrencyVnd(draftVoucherEval.totalSavings)})`
-                    : 'Xác nhận'
-                }
+                title="Xác nhận"
                 onPress={() => {
                   setSelectedVoucherIds(draftVoucherEval.appliedVoucherIds);
                   setVoucherModalVisible(false);

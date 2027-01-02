@@ -172,9 +172,13 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
             const oid = String(item?.order_id || item?.orderId || item?.id || '').trim();
             if (!oid || seen.has(oid)) continue;
             seen.add(oid);
+            const rawOrdLabel = String(item?.order_number || item?.orderNumber || '').trim();
             deduped.push({
               id: oid,
-              label: String(item?.order_number || item?.orderNumber || oid.slice(0, 8)),
+              label:
+                rawOrdLabel && !UUID_REGEX.test(rawOrdLabel)
+                  ? rawOrdLabel
+                  : `Đơn hàng ${deduped.length + 1}`,
             });
           }
           if (deduped.length > 0) setResolvedOrders(deduped);
@@ -608,14 +612,17 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
               Các đơn hàng thuộc giao dịch ({resolvedOrders.length})
             </Text>
             <View className="flex-row flex-wrap gap-2">
-              {resolvedOrders.map((ord) => (
+              {resolvedOrders.map((ord, idx) => (
                 <Pressable
                   key={ord.id}
                   onPress={() => router.replace(`/account/order/${ord.id}`)}
-                  className="rounded-control border border-taca-border bg-white px-2.5 py-1.5"
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xem chi tiết ${ord.label.startsWith('Đơn hàng') ? ord.label : `Đơn hàng ${ord.label || idx + 1}`}`}
+                  className="min-h-[36px] justify-center rounded-control border border-taca-border bg-white px-3 py-1.5 active:opacity-75"
                 >
                   <Text className="text-xs font-semibold text-taca-buyer">
-                    #{ord.label}
+                    {ord.label.startsWith('Đơn hàng') ? ord.label : `#${ord.label}`}
                   </Text>
                 </Pressable>
               ))}

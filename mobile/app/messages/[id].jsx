@@ -9,6 +9,7 @@ import {
   Alert,
   AppState,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -19,7 +20,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Check,
   CheckCheck,
@@ -104,7 +105,24 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const currentUserId = user?.id || user?.user_id || null;
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardVisible(false)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -756,6 +774,8 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
             ref={flatListRef}
             data={messages}
             keyExtractor={(item) => item.message_id || item.client_message_id}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 14, gap: 10 }}
             scrollEventThrottle={100}
             onScroll={(e) => {
@@ -926,15 +946,17 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                     </View>
 
                     {!isReadOnly && isMine && !item.deleted ? (
-                      <View className="mt-1 flex-row items-center gap-3 px-1">
+                      <View className="mt-1 flex-row items-center gap-5 px-1">
                         {editable ? (
                           <Pressable
                             onPress={() => {
                               setEditingMsg(item);
                               setDraftText(item.body || '');
                             }}
-                            hitSlop={8}
-                            className="flex-row items-center gap-1 rounded px-1.5 py-1"
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel="Chỉnh sửa tin nhắn"
+                            className="flex-row items-center gap-1 rounded px-1.5 py-1 active:opacity-70"
                           >
                             <Edit3 size={12} color="#64748B" />
                             <Text className="text-[11px] font-medium text-slate-500">Sửa</Text>
@@ -943,7 +965,9 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                         <Pressable
                           onPress={() => handleDeleteMessage(item)}
                           disabled={Boolean(deletingMessageIds[item.message_id])}
-                          hitSlop={8}
+                          hitSlop={4}
+                          accessibilityRole="button"
+                          accessibilityLabel="Thu hồi tin nhắn"
                           className={`flex-row items-center gap-1 rounded px-1.5 py-1 ${
                             deletingMessageIds[item.message_id] ? 'opacity-40' : ''
                           }`}
@@ -1051,11 +1075,13 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
               </Text>
             </SafeAreaView>
           ) : (
-            <SafeAreaView
-              edges={['bottom']}
-              className="border-t border-taca-border bg-white px-3 py-2"
+            <View
+              style={{
+                paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8),
+              }}
+              className="border-t border-taca-border bg-white px-3 pt-2"
             >
-              <View className="flex-row items-center gap-1.5">
+              <View className="flex-row items-end gap-1.5">
                 {!editingMsg ? (
                   <>
                     <Pressable
@@ -1066,7 +1092,12 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Chọn hình ảnh đính kèm"
-                      className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                      className={`h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface ${
+                        uploadingAttachment ||
+                        pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS
+                          ? 'opacity-40'
+                          : 'active:opacity-75'
+                      }`}
                     >
                       {uploadingAttachment ? (
                         <ActivityIndicator size="small" color="#0068A0" />
@@ -1082,7 +1113,12 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Đính kèm tệp PDF hoặc văn bản"
-                      className="h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface"
+                      className={`h-11 w-11 items-center justify-center rounded-control border border-taca-border bg-taca-surface ${
+                        uploadingAttachment ||
+                        pendingAttachments.length >= MESSAGE_MAX_ATTACHMENTS
+                          ? 'opacity-40'
+                          : 'active:opacity-75'
+                      }`}
                     >
                       <Paperclip size={18} color="#475569" />
                     </Pressable>
@@ -1108,10 +1144,13 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                       stopSelfTyping(conversationId);
                     }, TYPING_AUTO_STOP_MS);
                   }}
+                  multiline
+                  textAlignVertical="center"
+                  accessibilityLabel="Nhập tin nhắn"
                   placeholder="Nhập tin nhắn..."
                   placeholderTextColor="#94A3B8"
                   maxLength={MESSAGE_MAX_BODY_LENGTH}
-                  className="h-11 flex-1 rounded-control border border-taca-border bg-taca-surface px-3.5 text-sm text-taca-text-main"
+                  className="max-h-[110px] min-h-[44px] flex-1 rounded-control border border-taca-border bg-taca-surface px-3.5 py-2.5 text-sm text-taca-text-main"
                 />
                 <Pressable
                   onPress={handleSendOrEdit}
@@ -1124,6 +1163,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                   }
                   accessibilityRole="button"
                   accessibilityLabel="Gửi tin nhắn"
+                  accessibilityState={{ busy: sending }}
                   className={`h-11 w-11 items-center justify-center rounded-control ${
                     sending ||
                     uploadingAttachment ||
@@ -1131,13 +1171,17 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                       ? !draftText.trim()
                       : !draftText.trim() && pendingAttachments.length === 0)
                       ? 'bg-slate-200'
-                      : 'bg-taca-buyer'
+                      : 'bg-taca-buyer active:opacity-80'
                   }`}
                 >
-                  <Send size={18} color="#FFFFFF" />
+                  {sending ? (
+                    <ActivityIndicator size="small" color="#0068A0" />
+                  ) : (
+                    <Send size={18} color="#FFFFFF" />
+                  )}
                 </Pressable>
               </View>
-            </SafeAreaView>
+            </View>
           )}
         </KeyboardAvoidingView>
       )}

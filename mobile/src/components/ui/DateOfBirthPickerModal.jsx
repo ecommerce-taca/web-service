@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, X } from 'lucide-react-native';
@@ -60,13 +60,18 @@ function PickerColumn({ label, options, selectedValue, onSelect, scrollRef }) {
       >
         {options.map((opt) => {
           const active = opt.value === selectedValue;
+          const spokenLabel =
+            label === 'Tháng'
+              ? `Tháng ${opt.value}`
+              : `${label} ${opt.label}`;
           return (
             <Pressable
               key={opt.value}
               onPress={() => onSelect(opt.value)}
               accessibilityRole="button"
+              accessibilityLabel={spokenLabel}
               accessibilityState={{ selected: active }}
-              className={`h-11 flex-row items-center justify-center rounded-lg px-1.5 ${
+              className={`h-11 flex-row items-center justify-center rounded-lg px-1.5 active:opacity-75 ${
                 active ? 'bg-taca-buyer' : 'bg-transparent'
               }`}
             >
@@ -125,7 +130,22 @@ export function DateOfBirthPickerModal({
     setWasVisible(false);
   }
 
+  const dayScrollRef = useRef(null);
+  const monthScrollRef = useRef(null);
   const yearScrollRef = useRef(null);
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const timer = setTimeout(() => {
+      const dayIdx = Math.max(0, selectedDay - 1);
+      const monthIdx = Math.max(0, selectedMonth - 1);
+      const yearIdx = Math.max(0, maxYear - selectedYear);
+      dayScrollRef.current?.scrollTo({ y: Math.max(0, (dayIdx - 1) * ITEM_HEIGHT), animated: false });
+      monthScrollRef.current?.scrollTo({ y: Math.max(0, (monthIdx - 1) * ITEM_HEIGHT), animated: false });
+      yearScrollRef.current?.scrollTo({ y: Math.max(0, (yearIdx - 1) * ITEM_HEIGHT), animated: false });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [visible, selectedDay, selectedMonth, selectedYear, maxYear]);
 
   const yearOptions = useMemo(() => {
     const list = [];
@@ -269,12 +289,14 @@ export function DateOfBirthPickerModal({
               options={dayOptions}
               selectedValue={effectiveDay}
               onSelect={setSelectedDay}
+              scrollRef={dayScrollRef}
             />
             <PickerColumn
               label="Tháng"
               options={monthOptions}
               selectedValue={effectiveMonth}
               onSelect={setSelectedMonth}
+              scrollRef={monthScrollRef}
             />
             <PickerColumn
               label="Năm"

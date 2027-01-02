@@ -520,7 +520,8 @@ export default function CartScreen() {
                                 hitSlop={10}
                                 accessibilityRole="button"
                                 accessibilityLabel={`Xóa ${item.name}`}
-                                className="h-8 w-8 items-center justify-center rounded-control"
+                                accessibilityState={{ disabled: isBusy, busy: isBusy }}
+                                className={`h-8 w-8 items-center justify-center rounded-control ${isBusy ? 'opacity-40' : 'active:opacity-70'}`}
                               >
                                 <Trash2 size={16} color="#94A3B8" />
                               </Pressable>
@@ -562,10 +563,17 @@ export default function CartScreen() {
                                   hitSlop={6}
                                   accessibilityRole="button"
                                   accessibilityLabel="Giảm số lượng"
+                                  accessibilityState={{
+                                    disabled:
+                                      isBusy ||
+                                      item.availabilityStatus === 'PRODUCT_UNAVAILABLE',
+                                    busy: isBusy,
+                                  }}
                                   className={`h-8 w-8 items-center justify-center ${
+                                    isBusy ||
                                     item.availabilityStatus === 'PRODUCT_UNAVAILABLE'
                                       ? 'opacity-30'
-                                      : ''
+                                      : 'active:opacity-70'
                                   }`}
                                 >
                                   <Minus size={14} color="#0F172A" />
@@ -583,8 +591,14 @@ export default function CartScreen() {
                                   hitSlop={6}
                                   accessibilityRole="button"
                                   accessibilityLabel="Tăng số lượng"
+                                  accessibilityState={{
+                                    disabled: isBusy || !item.available || item.quantity >= 999,
+                                    busy: isBusy,
+                                  }}
                                   className={`h-8 w-8 items-center justify-center ${
-                                    !item.available ? 'opacity-30' : ''
+                                    isBusy || !item.available || item.quantity >= 999
+                                      ? 'opacity-30'
+                                      : 'active:opacity-70'
                                   }`}
                                 >
                                   <Plus size={14} color="#0F172A" />
@@ -615,15 +629,27 @@ export default function CartScreen() {
             <View className="flex-row items-center justify-between gap-3">
               <Pressable
                 onPress={toggleAll}
+                disabled={selectableItems.length === 0}
                 hitSlop={8}
-                className="flex-row items-center gap-2"
+                accessibilityRole="checkbox"
+                accessibilityLabel="Chọn tất cả sản phẩm"
+                accessibilityState={{
+                  checked: allSelected,
+                  disabled: selectableItems.length === 0,
+                }}
+                className="min-h-[40px] flex-row items-center gap-2 active:opacity-75"
               >
-                <Checkbox
-                  checked={allSelected}
-                  disabled={selectableItems.length === 0}
-                  onPress={toggleAll}
-                  label="Chọn tất cả sản phẩm"
-                />
+                <View
+                  className={`h-5 w-5 items-center justify-center rounded-md border ${
+                    selectableItems.length === 0
+                      ? 'border-slate-200 bg-slate-100'
+                      : allSelected
+                        ? 'border-taca-buyer bg-taca-buyer'
+                        : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  {allSelected ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
+                </View>
                 <Text className="text-xs font-semibold text-taca-text-main">
                   Tất cả
                 </Text>
@@ -631,7 +657,11 @@ export default function CartScreen() {
 
               <View className="flex-1 items-end">
                 <Text className="text-[11px] text-taca-text-muted">Tạm tính</Text>
-                <Text className="text-base font-bold text-taca-sale">
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  className="text-base font-bold text-taca-sale"
+                >
                   {totals.subtotal > 0 ? formatPriceVnd(totals.subtotal) : '0đ'}
                 </Text>
               </View>

@@ -10,6 +10,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -529,14 +530,17 @@ export default function MyReviewsScreen() {
             accessibilityLabel="Đóng hộp chỉnh sửa đánh giá"
             onPress={() => setEditingReview(null)}
           />
-          <SafeAreaView edges={['bottom']} className="rounded-t-2xl bg-white px-4 pb-6 pt-4">
+          <SafeAreaView
+            edges={['bottom']}
+            className="max-h-[85%] rounded-t-2xl bg-white px-4 pb-6 pt-4"
+          >
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Chỉnh sửa đánh giá
               </Text>
               <Pressable
                 onPress={() => setEditingReview(null)}
-                hitSlop={8}
+                hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
                 className="h-9 w-9 items-center justify-center rounded-control bg-taca-surface"
@@ -545,58 +549,68 @@ export default function MyReviewsScreen() {
               </Pressable>
             </View>
 
-            {editError ? (
-              <View className="mt-3 flex-row items-start gap-2 rounded-card border border-rose-200 bg-rose-50 p-3">
-                <AlertCircle size={17} color="#E11D48" />
-                <Text className="flex-1 text-xs leading-5 text-taca-sale">
-                  {editError}
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 8 }}
+            >
+              {editError ? (
+                <View className="mt-3 flex-row items-start gap-2 rounded-card border border-rose-200 bg-rose-50 p-3">
+                  <AlertCircle size={17} color="#E11D48" />
+                  <Text className="flex-1 text-xs leading-5 text-taca-sale">
+                    {editError}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Text className="mt-4 text-xs font-semibold text-taca-text-main">
+                Mức độ hài lòng
+              </Text>
+              <View className="mt-2 flex-row items-center gap-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable
+                    key={star}
+                    onPress={() => setEditRating(star)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Chọn ${star} sao`}
+                    accessibilityState={{ selected: star <= editRating }}
+                    className="p-1 active:opacity-75"
+                  >
+                    <Star
+                      size={28}
+                      color={star <= editRating ? '#F59E0B' : '#CBD5E1'}
+                      fill={star <= editRating ? '#F59E0B' : 'transparent'}
+                    />
+                  </Pressable>
+                ))}
+              </View>
+
+              <View className="mt-4 flex-row items-center justify-between">
+                <Text className="text-xs font-semibold text-taca-text-main">
+                  Nhận xét của bạn
+                </Text>
+                <Text className="text-[11px] text-taca-text-muted">
+                  {editComment.length}/5000
                 </Text>
               </View>
-            ) : null}
+              <TextInput
+                value={editComment}
+                onChangeText={setEditComment}
+                multiline
+                maxLength={5000}
+                numberOfLines={4}
+                textAlignVertical="top"
+                placeholder="Chia sẻ trải nghiệm thực tế về sản phẩm..."
+                placeholderTextColor="#94A3B8"
+                accessibilityLabel="Nhận xét sản phẩm"
+                className="mt-1.5 max-h-[160px] min-h-[100px] rounded-control border border-taca-border bg-taca-surface p-3 text-sm text-taca-text-main"
+              />
+            </ScrollView>
 
-            <Text className="mt-4 text-xs font-semibold text-taca-text-main">
-              Mức độ hài lòng
-            </Text>
-            <View className="mt-2 flex-row items-center gap-2">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <Pressable
-                  key={star}
-                  onPress={() => setEditRating(star)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Chọn ${star} sao`}
-                  className="p-1"
-                >
-                  <Star
-                    size={28}
-                    color={star <= editRating ? '#F59E0B' : '#CBD5E1'}
-                    fill={star <= editRating ? '#F59E0B' : 'transparent'}
-                  />
-                </Pressable>
-              ))}
-            </View>
-
-            <View className="mt-4 flex-row items-center justify-between">
-              <Text className="text-xs font-semibold text-taca-text-main">
-                Nhận xét của bạn
-              </Text>
-              <Text className="text-[11px] text-taca-text-muted">
-                {editComment.length}/5000
-              </Text>
-            </View>
-            <TextInput
-              value={editComment}
-              onChangeText={setEditComment}
-              multiline
-              maxLength={5000}
-              numberOfLines={4}
-              textAlignVertical="top"
-              placeholder="Chia sẻ trải nghiệm thực tế về sản phẩm..."
-              placeholderTextColor="#94A3B8"
-              className="mt-1.5 min-h-[100px] rounded-control border border-taca-border bg-taca-surface p-3 text-sm text-taca-text-main"
-            />
-
-            <View className="mt-5">
+            <View className="mt-3 border-t border-slate-100 pt-3">
               <Button
                 title="Lưu chỉnh sửa"
                 loading={updateMutation.isPending}

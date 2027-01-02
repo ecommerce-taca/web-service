@@ -115,6 +115,13 @@ function OrderDetailContent({ orderId }) {
   const [openingChat, setOpeningChat] = useState(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
   const trackingCopiedTimerRef = useRef(null);
+  const scrollViewRef = useRef(null);
+
+  useEffect(() => {
+    if (actionNotice?.text) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [actionNotice?.text]);
 
   useEffect(
     () => () => {
@@ -195,6 +202,7 @@ function OrderDetailContent({ orderId }) {
         />
       ) : (
         <ScrollView
+          ref={scrollViewRef}
           className="flex-1"
           contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 32 }}
           refreshControl={
@@ -268,7 +276,7 @@ function OrderDetailContent({ orderId }) {
                     </Text>
                     {entry.occurredAt ? (
                       <Text className="text-[11px] text-taca-text-muted">
-                        {formatDateVi(entry.occurredAt)}
+                        {formatDateTimeVi(entry.occurredAt)}
                       </Text>
                     ) : null}
                   </View>
@@ -924,7 +932,10 @@ function OrderDetailContent({ orderId }) {
             accessibilityLabel="Đóng hộp chọn lý do hủy đơn"
             onPress={() => setCancelModalVisible(false)}
           />
-          <SafeAreaView edges={['bottom']} className="rounded-t-2xl bg-white px-4 pb-6 pt-4">
+          <SafeAreaView
+            edges={['bottom']}
+            className="max-h-[85%] rounded-t-2xl bg-white px-4 pb-6 pt-4"
+          >
             <View className="flex-row items-center justify-between border-b border-taca-border pb-3">
               <Text className="text-base font-bold text-taca-text-main">
                 Chọn lý do hủy đơn
@@ -939,52 +950,64 @@ function OrderDetailContent({ orderId }) {
               </Pressable>
             </View>
 
-            <View className="mt-3 gap-2">
-              {CANCEL_ORDER_REASONS.map((r) => {
-                const active = selectedReason === r.code;
-                return (
-                  <Pressable
-                    key={r.code}
-                    onPress={() => {
-                      setSelectedReason(r.code);
-                    }}
-                    className={`flex-row items-center justify-between rounded-control border p-3 ${
-                      active
-                        ? 'border-taca-buyer bg-taca-buyer-light/40'
-                        : 'border-taca-border bg-white'
-                    }`}
-                  >
-                    <Text className="text-xs font-medium text-taca-text-main">
-                      {r.label}
-                    </Text>
-                    {active ? <Check size={16} color="#0068A0" /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {selectedReason === 'OTHER' ? (
-              <View className="mt-3">
-                <Text className="mb-1 text-xs font-semibold text-taca-text-main">
-                  Nhập lý do cụ thể (tùy chọn)
-                </Text>
-                <TextInput
-                  value={customCancelReason}
-                  onChangeText={(text) => {
-                    setCustomCancelReason(text);
-                  }}
-                  multiline
-                  maxLength={500}
-                  numberOfLines={3}
-                  textAlignVertical="top"
-                  placeholder="Mô tả lý do bạn muốn hủy đơn hàng..."
-                  placeholderTextColor="#94A3B8"
-                  className="min-h-[76px] rounded-control border border-taca-border bg-taca-surface p-3 text-xs text-taca-text-main"
-                />
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingTop: 12, paddingBottom: 8 }}
+            >
+              <View className="gap-2">
+                {CANCEL_ORDER_REASONS.map((r) => {
+                  const active = selectedReason === r.code;
+                  return (
+                    <Pressable
+                      key={r.code}
+                      onPress={() => {
+                        setSelectedReason(r.code);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityLabel={r.label}
+                      accessibilityState={{ checked: active }}
+                      className={`min-h-[44px] flex-row items-center justify-between rounded-control border p-3 active:opacity-80 ${
+                        active
+                          ? 'border-taca-buyer bg-taca-buyer-light/40'
+                          : 'border-taca-border bg-white'
+                      }`}
+                    >
+                      <Text className="flex-1 pr-2 text-xs font-medium text-taca-text-main">
+                        {r.label}
+                      </Text>
+                      {active ? <Check size={16} color="#0068A0" /> : null}
+                    </Pressable>
+                  );
+                })}
               </View>
-            ) : null}
 
-            <View className="mt-5">
+              {selectedReason === 'OTHER' ? (
+                <View className="mt-3">
+                  <Text className="mb-1 text-xs font-semibold text-taca-text-main">
+                    Nhập lý do cụ thể (tùy chọn)
+                  </Text>
+                  <TextInput
+                    value={customCancelReason}
+                    onChangeText={(text) => {
+                      setCustomCancelReason(text);
+                    }}
+                    multiline
+                    maxLength={500}
+                    numberOfLines={3}
+                    textAlignVertical="top"
+                    placeholder="Mô tả lý do bạn muốn hủy đơn hàng..."
+                    placeholderTextColor="#94A3B8"
+                    accessibilityLabel="Nhập lý do hủy đơn cụ thể"
+                    className="max-h-[140px] min-h-[76px] rounded-control border border-taca-border bg-taca-surface p-3 text-xs text-taca-text-main"
+                  />
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View className="mt-3 border-t border-slate-100 pt-3">
               <Button
                 title="Xác nhận hủy đơn"
                 loading={cancelMutation.isPending}
