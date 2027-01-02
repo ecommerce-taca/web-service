@@ -890,7 +890,7 @@ export const executeCheckoutSubmit = async ({
         orderId,
         orderNumber,
         orders: createdOrders,
-        amount: total,
+        amount: Number(nextAction?.amount) > 0 ? Number(nextAction.amount) : null,
         expiresAt,
         qrPayload,
         paymentUrl,

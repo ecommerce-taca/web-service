@@ -91,7 +91,7 @@ export default function VnpayQrModal({
 
     setIsVerifying(false);
     setVerifyMessage('');
-  }, [isOpen, expiresAt, paymentId, qrPayload, paymentUrl]);
+  }, [isOpen, expiresAt, paymentId, qrPayload, paymentUrl, amount]);
 
   // Bộ đếm ngược thời gian hiệu lực
   useEffect(() => {
@@ -262,10 +262,10 @@ export default function VnpayQrModal({
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
   const parsedPropAmount =
-    amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
+    amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount)) && Number(amount) > 0
       ? Number(amount)
       : null;
-  const authoritativeAmount = serverAmount !== null ? serverAmount : parsedPropAmount;
+  const authoritativeAmount = serverAmount !== null && serverAmount > 0 ? serverAmount : parsedPropAmount;
   const rawOrders = serverOrders.length > 0 ? serverOrders : Array.isArray(orders) ? orders : [];
   const seenOrderKeys = new Set();
   const displayOrders = [];
@@ -398,7 +398,7 @@ export default function VnpayQrModal({
           )}
         </div>
 
-        {activeUrl && paymentStatus === 'PENDING' && (
+        {activeUrl && authoritativeAmount !== null && paymentStatus === 'PENDING' && (
           <a
             href={activeUrl}
             target="_blank"
