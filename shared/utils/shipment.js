@@ -4,6 +4,7 @@
  */
 
 import { getSafeErrorMessage, isCancellation } from './error-normalizer';
+import { lookupBusinessError } from './error-registry';
 
 export const SHIPMENT_STATUS_META = {
   NOT_CREATED: {
@@ -144,42 +145,35 @@ export const formatEstimatedDeliveryRange = (estimatedDelivery) => {
   return minText || maxText || '';
 };
 
-export const SHIPMENT_ERROR_MESSAGES = {
-  SHIPMENT_INVALID_INPUT: 'Thông tin vận chuyển không hợp lệ.',
-  SHIPMENT_CURRENCY_MISMATCH: 'Đơn vị tiền tệ vận chuyển không khớp với đơn hàng.',
-  SHIPMENT_CARRIER_UNAVAILABLE_FOR_ORDER:
-    'Đơn vị vận chuyển đã chọn hiện không khả dụng cho đơn hàng này. Vui lòng chọn hãng khác.',
-  SHIPMENT_WEBHOOK_INVALID: 'Tín hiệu cập nhật từ hãng vận chuyển không hợp lệ.',
-  SHIPMENT_UNAUTHENTICATED: 'Vui lòng đăng nhập để xem thông tin vận chuyển.',
-  SHIPMENT_FORBIDDEN: 'Bạn không có quyền xem thông tin vận đơn này.',
-  SHIPMENT_NOT_FOUND: 'Đơn hàng chưa có thông tin vận đơn.',
-  SHIPMENT_STATE_INVALID: 'Trạng thái vận đơn không hợp lệ cho thao tác này.',
-  SHIPMENT_ALREADY_EXISTS:
-    'Đơn hàng này đã có vận đơn. Vui lòng tải lại để xem mã vận đơn mới nhất.',
-  SHIPMENT_TRACKING_CONFLICT:
-    'Mã vận đơn bị xung đột trên hệ thống. Vui lòng tải lại hoặc liên hệ hỗ trợ.',
-  SHIPMENT_IDEMPOTENCY_CONFLICT:
-    'Yêu cầu tạo vận đơn bị xung đột dữ liệu. Vui lòng kiểm tra lại và thực hiện lại.',
-  SHIPMENT_CARRIER_INVALID_QUOTE:
-    'Báo giá vận chuyển không hợp lệ. Vui lòng tải lại biểu phí hãng vận chuyển.',
-  SHIPMENT_CARRIER_MISMATCH:
-    'Hãng vận chuyển không khớp với báo giá đã chọn. Vui lòng tải lại biểu phí.',
-  SHIPMENT_CARRIER_QUOTE_EXPIRED:
-    'Báo giá hãng vận chuyển đã hết hạn. Vui lòng tải lại biểu phí mới nhất.',
-  SHIPMENT_CARRIER_UNAVAILABLE:
-    'Đơn vị vận chuyển đang tạm ngưng kết nối. Vui lòng chọn hãng khác hoặc thử lại sau.',
-  SHIPMENT_CARRIER_TIMEOUT:
-    'Đơn vị vận chuyển phản hồi quá thời gian quy định. Vui lòng kiểm tra trạng thái đơn trước khi thử lại.',
-  SHIPMENT_INTERNAL_ERROR: 'Hệ thống vận chuyển đang gặp sự cố. Vui lòng thử lại sau.',
-};
+const SHIPMENT_ERROR_CODES = [
+  'SHIPMENT_INVALID_INPUT',
+  'SHIPMENT_CURRENCY_MISMATCH',
+  'SHIPMENT_CARRIER_UNAVAILABLE_FOR_ORDER',
+  'SHIPMENT_WEBHOOK_INVALID',
+  'SHIPMENT_UNAUTHENTICATED',
+  'SHIPMENT_FORBIDDEN',
+  'SHIPMENT_NOT_FOUND',
+  'SHIPMENT_STATE_INVALID',
+  'SHIPMENT_ALREADY_EXISTS',
+  'SHIPMENT_TRACKING_CONFLICT',
+  'SHIPMENT_IDEMPOTENCY_CONFLICT',
+  'SHIPMENT_CARRIER_INVALID_QUOTE',
+  'SHIPMENT_CARRIER_MISMATCH',
+  'SHIPMENT_CARRIER_QUOTE_EXPIRED',
+  'SHIPMENT_CARRIER_UNAVAILABLE',
+  'SHIPMENT_CARRIER_TIMEOUT',
+  'SHIPMENT_INTERNAL_ERROR',
+];
+
+export const SHIPMENT_ERROR_MESSAGES = Object.freeze(
+  Object.fromEntries(
+    SHIPMENT_ERROR_CODES.map((code) => [code, lookupBusinessError(code)?.message || ''])
+  )
+);
 
 export const extractShipmentErrorMessage = (error) => {
   if (isCancellation(error)) {
     return '';
-  }
-  const errObj = error?.response?.data?.error;
-  if (errObj?.code && SHIPMENT_ERROR_MESSAGES[errObj.code]) {
-    return SHIPMENT_ERROR_MESSAGES[errObj.code];
   }
   return getSafeErrorMessage(error, 'Không thể tải thông tin vận chuyển.');
 };
