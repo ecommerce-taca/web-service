@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Download,
   Check,
@@ -10,6 +11,7 @@ import {
   X,
   ArrowRight,
   ShieldAlert,
+  BarChart3,
 } from 'lucide-react';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { useAdminFinance } from '../hooks/useAdminFinance';
@@ -21,6 +23,8 @@ import CreateRefundModal from '../components/CreateRefundModal';
 import AdminPageGuide from '../../../components/common/AdminPageGuide';
 
 export default function AdminFinancePage() {
+  const location = useLocation();
+  const basePath = location.pathname.startsWith('/admin') ? '/admin' : '';
   const [notice, setNotice] = useState(null);
   const noticeTimerRef = useRef(null);
 
@@ -210,7 +214,16 @@ export default function AdminFinancePage() {
           </div>
         )}
 
-        <div className="flex items-center gap-2 self-start xl:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
+          {hasFinanceOpsRole && (
+            <Link
+              to={`${basePath}/finance/dashboard`}
+              className="px-3.5 py-2 bg-[#0F172A] hover:bg-slate-800 text-white rounded-xl font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+              <span>Dashboard Tài chính</span>
+            </Link>
+          )}
           {!isMockMode() && (
             <button
               type="button"

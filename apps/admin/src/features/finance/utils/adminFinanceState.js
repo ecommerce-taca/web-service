@@ -5,6 +5,47 @@ import { hasFinanceOpsRole } from '../../../services/admin-auth.api';
 export const FINANCE_OPS_FORBIDDEN_MESSAGE =
   'Chức năng này yêu cầu vai trò SUPER_ADMIN hoặc FINANCE_OPS.';
 
+export const SETTLEMENT_STATUS_META = {
+  OPEN: { label: 'Đang mở kỳ', className: 'bg-sky-50 text-sky-700 border border-sky-200' },
+  PROCESSING: { label: 'Đang xử lý', className: 'bg-blue-50 text-blue-700 border border-blue-200' },
+  PENDING_RECONCILIATION: {
+    label: 'Chờ đối soát',
+    className: 'bg-amber-50 text-amber-700 border border-amber-200',
+  },
+  COMPLETED: {
+    label: 'Đã quyết toán',
+    className: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  },
+  PARTIALLY_COMPLETED: {
+    label: 'Hoàn tất một phần',
+    className: 'bg-amber-50 text-amber-700 border border-amber-200',
+  },
+  FAILED: {
+    label: 'Thất bại',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200',
+  },
+};
+
+export const MOCK_FINANCE_CATEGORIES = [
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d901', name: 'Điện thoại & Máy tính bảng' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d902', name: 'Mỹ phẩm & Làm đẹp' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d903', name: 'Laptop & Thiết bị tin học' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d904', name: 'Nhà cửa & Đời sống' },
+  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d905', name: 'Thời trang & Phụ kiện' },
+];
+
+export const triggerBlobDownload = (downloaded, fallbackFilename) => {
+  if (!downloaded?.blob) return;
+  const blobUrl = URL.createObjectURL(downloaded.blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = downloaded.filename || fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+};
+
 export const DEFAULT_RECON_META = {
   page: 1,
   size: 20,

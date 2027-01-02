@@ -28,17 +28,10 @@ import {
 } from '../utils/feeTaxVersioning';
 import {
   FINANCE_OPS_FORBIDDEN_MESSAGE,
+  MOCK_FINANCE_CATEGORIES,
   deriveAdminFeesTaxesViewState,
   loadAdminFeesAndTaxesBundle,
 } from '../utils/adminFinanceState';
-
-const MOCK_CATEGORIES = [
-  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d901', name: 'Điện thoại & Máy tính bảng' },
-  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d902', name: 'Mỹ phẩm & Làm đẹp' },
-  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d903', name: 'Laptop & Thiết bị tin học' },
-  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d904', name: 'Nhà cửa & Đời sống' },
-  { id: '01912f20-7a1b-7c12-9c55-8b1c34a6d905', name: 'Thời trang & Phụ kiện' },
-];
 
 export default function AdminFeesTaxesPage() {
   const { toast } = useToast();
@@ -51,7 +44,7 @@ export default function AdminFeesTaxesPage() {
 
   const [feesState, setFees] = useState([]);
   const [taxesState, setTaxes] = useState([]);
-  const [categoriesState, setCategories] = useState(() => (mockMode ? MOCK_CATEGORIES : []));
+  const [categoriesState, setCategories] = useState(() => (mockMode ? MOCK_FINANCE_CATEGORIES : []));
   const [loadingState, setLoading] = useState(() => hasFinanceOpsRole);
   const [loadErrorState, setLoadError] = useState('');
 
@@ -70,7 +63,7 @@ export default function AdminFeesTaxesPage() {
   const clearFeesTaxesState = useCallback((nextError = '', nextDataSessionKey = '') => {
     setFees([]);
     setTaxes([]);
-    setCategories(mockMode ? MOCK_CATEGORIES : []);
+    setCategories(mockMode ? MOCK_FINANCE_CATEGORIES : []);
     setIsCreateModalOpen(false);
     setSelectedFeeTemplate(null);
     setIsTaxModalOpen(false);
@@ -137,7 +130,7 @@ export default function AdminFeesTaxesPage() {
         user: latestAdmin,
         api: adminFinanceApi,
         mockMode,
-        mockCategories: MOCK_CATEGORIES,
+        mockCategories: MOCK_FINANCE_CATEGORIES,
         fetchCategories: ({ signal }) => apiClient.get('/categories', { signal }),
         signal: controller.signal,
         isStale: () => !isMountedRef.current || reqEpoch !== sessionEpochRef.current,
@@ -221,7 +214,7 @@ export default function AdminFeesTaxesPage() {
         fees: feesState,
         taxes: taxesState,
         categories: categoriesState,
-        fallbackCategories: mockMode ? MOCK_CATEGORIES : [],
+        fallbackCategories: mockMode ? MOCK_FINANCE_CATEGORIES : [],
         isCreateModalOpen: isCreateModalOpenState,
         selectedFeeTemplate: selectedFeeTemplateState,
         isTaxModalOpen: isTaxModalOpenState,

@@ -13,6 +13,9 @@ const AdminReviewsPage = lazy(() => import('../features/reviews/pages/AdminRevie
 const AdminUsersRolesPage = lazy(() => import('../features/users/pages/AdminUsersRolesPage'));
 const AdminAuditLogsPage = lazy(() => import('../features/audit/pages/AdminAuditLogsPage'));
 const AdminFinancePage = lazy(() => import('../features/finance/pages/AdminFinancePage'));
+const AdminFinanceDashboardPage = lazy(() =>
+  import('../features/finance/pages/AdminFinanceDashboardPage')
+);
 const AdminFeesTaxesPage = lazy(() => import('../features/finance/pages/AdminFeesTaxesPage'));
 const AdminProductsPage = lazy(() => import('../features/products/pages/AdminProductsPage'));
 const AdminInventoryReconciliationPage = lazy(() =>
@@ -69,6 +72,7 @@ function AppRoutes() {
           <Route path="categories" element={<AdminCategoriesPage />} />
           <Route path="users/roles" element={<AdminUsersRolesPage />} />
           <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+          <Route path="finance/dashboard" element={<AdminFinanceDashboardPage />} />
           <Route path="finance" element={<AdminFinancePage />} />
           <Route path="fees" element={<AdminFeesTaxesPage />} />
           <Route path="vouchers" element={<AdminVouchersPage />} />

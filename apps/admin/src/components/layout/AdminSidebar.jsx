@@ -11,6 +11,7 @@ import {
   Star,
   Receipt,
   WalletCards,
+  BarChart3,
   Ticket,
   Users,
   ScrollText,
@@ -69,6 +70,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
         { label: 'Tra cứu vận đơn', path: `${basePath}/shipments`, icon: Truck },
         { label: 'Giám sát đánh giá', path: `${basePath}/reviews`, icon: Star },
         { label: 'Voucher sàn', path: `${basePath}/vouchers`, icon: Ticket },
+        { label: 'Dashboard Tài chính', path: `${basePath}/finance/dashboard`, icon: BarChart3 },
         { label: 'Phí sàn & Thuế', path: `${basePath}/fees`, icon: Receipt },
         { label: 'Tài chính & Quyết toán', path: `${basePath}/finance`, icon: WalletCards },
       ],
@@ -89,7 +91,7 @@ export default function AdminSidebar({ user, onSignOut, onOpen2FA, onClose }) {
     const candidates = Array.isArray(item.matchPaths) ? item.matchPaths : [item.path];
     if (candidates.some((candidate) => location.pathname === candidate)) return true;
     if (
-      item.path.endsWith('/dashboard') &&
+      item.path === `${basePath}/dashboard` &&
       (location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname === '/')
     ) {
       return true;

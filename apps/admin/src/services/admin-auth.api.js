@@ -41,6 +41,7 @@ const ADMIN_ROUTE_ROLE_MAP = [
   { match: '/inventory', roles: ['SUPER_ADMIN', 'ADMIN'] },
   { match: '/forecast-models', roles: ['SUPER_ADMIN', 'ADMIN'] },
   { match: '/fees', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
+  { match: '/finance/dashboard', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
   { match: '/finance', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
   { match: '/vouchers', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
   { match: '/search-index', roles: ['SUPER_ADMIN', 'SEARCH_ADMIN'] },

@@ -29,6 +29,13 @@ export default function AdminLayout() {
     if (path.includes('/forecast-models')) {
       return { title: 'Mô hình dự báo', subtitle: 'Theo dõi chất lượng và phiên bản mô hình dự báo tồn kho.' };
     }
+    if (path.includes('/finance/dashboard')) {
+      return {
+        title: 'Dashboard Tài chính',
+        subtitle:
+          'Thống kê toàn diện GMV, doanh thu hoa hồng, thuế GTGT khấu trừ, vị thế ví người bán, quyết toán và đối soát VNPAY.',
+      };
+    }
     if (path.includes('/dashboard')) {
       return {
         title: 'Tổng quan hệ thống',
