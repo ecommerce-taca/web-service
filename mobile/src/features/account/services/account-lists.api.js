@@ -8,7 +8,6 @@ import {
   appStorage,
   followingShopStorage,
   STORAGE_KEYS,
-  tokenStorage,
 } from '../../../lib/storage';
 import {
   normalizeCatalogCard,
@@ -36,38 +35,16 @@ const DEFAULT_MOCK_MY_REVIEWS = [
   },
 ];
 
-const getCurrentScopeUserId = async () => {
-  const user = await tokenStorage.getUser();
-  return String(user?.user_id || user?.id || user?.sub || '').trim();
-};
-
 const readStoredReviews = async () => {
   const stored = await appStorage.getJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, null);
-  if (isMockMode()) {
-    if (Array.isArray(stored)) return stored;
-    await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, DEFAULT_MOCK_MY_REVIEWS);
-    return DEFAULT_MOCK_MY_REVIEWS;
-  }
-  const currentUserId = await getCurrentScopeUserId();
-  if (!currentUserId || !Array.isArray(stored)) {
-    return [];
-  }
-  return stored.filter((item) => String(item?.user_id || '') === currentUserId);
+  if (Array.isArray(stored)) return stored;
+  await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, DEFAULT_MOCK_MY_REVIEWS);
+  return DEFAULT_MOCK_MY_REVIEWS;
 };
 
 const writeStoredReviews = async (list) => {
-  if (isMockMode()) {
-    await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, list);
-    return list;
-  }
-  const currentUserId = await getCurrentScopeUserId();
-  if (!currentUserId) {
-    await appStorage.remove(STORAGE_KEYS.SUBMITTED_REVIEWS);
-    return [];
-  }
-  const scoped = list.map((item) => ({ ...item, user_id: currentUserId }));
-  await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, scoped);
-  return scoped;
+  await appStorage.setJSON(STORAGE_KEYS.SUBMITTED_REVIEWS, list);
+  return list;
 };
 
 export const MAX_FOLLOWING_PAGES = 10;
@@ -234,13 +211,25 @@ export const accountListsApi = {
   },
 
   /**
-   * Danh sách đánh giá của tôi (đồng bộ từ client storage sau khi gửi; BE hiện hỗ trợ PATCH/DELETE theo review_id)
+   * Danh sách đánh giá của tài khoản từ GET /users/me/reviews.
    */
   getMyReviews: async () => {
     if (isMockMode()) {
       await mockDelay(160);
+      return readStoredReviews();
     }
-    return readStoredReviews();
+    const reviews = [];
+    for (let page = 1; ; page += 1) {
+      const response = await apiClient.get('/users/me/reviews', {
+        params: { page, size: 100 },
+      });
+      const batch = unwrapApiResponse(response)?.reviews;
+      if (!Array.isArray(batch)) throw new Error('Dữ liệu danh sách đánh giá không hợp lệ.');
+      reviews.push(...batch);
+      const totalPages = Number(response?.meta?.total_pages) || 1;
+      if (page >= totalPages) break;
+    }
+    return reviews;
   },
 
   updateReview: async (reviewId, { version, rating, comment }) => {
@@ -248,36 +237,8 @@ export const accountListsApi = {
     const nowIso = new Date().toISOString();
 
     if (!isMockMode()) {
-      try {
-        const response = await apiClient.patch(
-          `/reviews/${encodeURIComponent(reviewId)}`,
-          body
-        );
-        const updated = unwrapApiResponse(response) || {};
-        const current = await readStoredReviews();
-        const next = current.map((item) =>
-          String(item.review_id) === String(reviewId)
-            ? {
-                ...item,
-                rating: updated.rating ?? body.rating ?? item.rating,
-                comment: updated.comment ?? body.comment ?? item.comment,
-                version: Number(updated.version ?? body.version + 1),
-                edited_at: updated.edited_at || nowIso,
-              }
-            : item
-        );
-        await writeStoredReviews(next);
-        return updated;
-      } catch (err) {
-        const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-        if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
-          const current = await readStoredReviews();
-          await writeStoredReviews(
-            current.filter((item) => String(item.review_id) !== String(reviewId))
-          );
-        }
-        throw err;
-      }
+      const response = await apiClient.patch(`/reviews/${encodeURIComponent(reviewId)}`, body);
+      return unwrapApiResponse(response);
     }
 
     await mockDelay(220);
@@ -301,24 +262,11 @@ export const accountListsApi = {
     const body = buildDeleteReviewBody({ version, reason });
 
     if (!isMockMode()) {
-      try {
-        await apiClient.delete(`/reviews/${encodeURIComponent(reviewId)}`, {
-          data: body,
-        });
-      } catch (err) {
-        const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-        if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
-          const current = await readStoredReviews();
-          await writeStoredReviews(
-            current.filter((item) => String(item.review_id) !== String(reviewId))
-          );
-        }
-        throw err;
-      }
-    } else {
-      await mockDelay(200);
+      await apiClient.delete(`/reviews/${encodeURIComponent(reviewId)}`, { data: body });
+      return { success: true };
     }
 
+    await mockDelay(200);
     const current = await readStoredReviews();
     await writeStoredReviews(
       current.filter((item) => String(item.review_id) !== String(reviewId))

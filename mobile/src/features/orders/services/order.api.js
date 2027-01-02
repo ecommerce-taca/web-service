@@ -888,16 +888,12 @@ export const orderApi = {
         `/products/${encodeURIComponent(productId)}/reviews`,
         body
       );
-      created = unwrapApiResponse(response) || {
-        review_id: `rv-${Date.now()}`,
-        product_id: String(productId),
-        ...body,
-        version: 1,
-        created_at: new Date().toISOString(),
-      };
+      created = unwrapApiResponse(response);
+      if (!created?.review_id) throw new Error('Phản hồi tạo đánh giá không hợp lệ.');
+      return created;
     }
 
-    // Lưu bản ghi cục bộ có gắn user_id để cô lập dữ liệu giữa các tài khoản trong "Đánh giá của tôi"
+    // Mock mode only; live reviews are read from GET /users/me/reviews.
     const currentUser = await tokenStorage.getUser();
     const currentUserId = String(
       currentUser?.user_id || currentUser?.id || currentUser?.sub || ''
