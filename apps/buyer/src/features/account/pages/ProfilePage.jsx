@@ -235,7 +235,7 @@ const ProfilePage = () => {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [linkingGoogle, setLinkingGoogle] = useState(false);
-  const [googleLinked, setGoogleLinked] = useState(false);
+  const googleLinked = Boolean(user?.google_linked);
 
   const [isPhoneModalOpen, setPhoneModalOpen] = useState(false);
   const [isNewPhoneVerified, setIsNewPhoneVerified] = useState(false);
@@ -312,7 +312,6 @@ const ProfilePage = () => {
       setFormData({ full_name: '', email: '', phone: '', date_of_birth: '' });
       setAddresses([]);
       setIsNewPhoneVerified(false);
-      setGoogleLinked(false);
       setMessage('');
       setError('');
       return;
@@ -331,7 +330,6 @@ const ProfilePage = () => {
       });
       setAddresses([]);
       setIsNewPhoneVerified(false);
-      setGoogleLinked(false);
       setMessage('');
       setError('');
     } else {
@@ -357,7 +355,7 @@ const ProfilePage = () => {
       setLinkingGoogle(true);
       try {
         await authApi.linkGoogleIdentity('mock-link');
-        setGoogleLinked(true);
+        updateUser?.({ google_linked: true });
         toast.success('Đã liên kết tài khoản Google thành công.');
       } catch (err) {
         toast.error(getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google.'));
@@ -386,7 +384,7 @@ const ProfilePage = () => {
           }
           try {
             await authApi.linkGoogleIdentity(idToken);
-            setGoogleLinked(true);
+            updateUser?.({ google_linked: true });
             toast.success('Đã liên kết tài khoản Google thành công.');
           } catch (err) {
             toast.error(getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google.'));

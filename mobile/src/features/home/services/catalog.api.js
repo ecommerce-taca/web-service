@@ -66,14 +66,14 @@ const mapMockProductDetail = (item) => {
 };
 
 export const catalogApi = {
-  getFeaturedProducts: async ({ limit = 12, page = 1 } = {}) => {
+  getFeaturedProducts: async ({ limit = 12, page = 1, discountedOnly = false } = {}) => {
     if (isMockMode()) {
       await mockDelay(250);
       return MOCK_PRODUCTS.slice(0, limit).map(mapMockProductCard);
     }
 
     const response = await apiClient.get('/products', {
-      params: sanitizeCatalogQueryParams({ size: limit, page }),
+      params: sanitizeCatalogQueryParams({ size: limit, page, discountedOnly }),
     });
     const payload = unwrapApiResponse(response);
     const items = Array.isArray(payload)
@@ -116,7 +116,7 @@ export const catalogApi = {
     }
 
     // Real Mode: chỉ hiển thị sản phẩm có giá giảm thật từ BE, không tự chế fixture
-    const products = await catalogApi.getFeaturedProducts({ limit: 24 });
+    const products = await catalogApi.getFeaturedProducts({ limit: 24, discountedOnly: true });
     const discounted = products
       .filter(
         (p) => Number(p.originalPrice) > Number(p.price) && Number(p.price) > 0

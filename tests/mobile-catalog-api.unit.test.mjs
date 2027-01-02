@@ -39,6 +39,15 @@ describe('Mobile API Contract Tests — Verified Against Real Backend DTOs', () 
     assert.equal('sort' in sanitized, false);
   });
 
+  it('QueryProductsDto: sends discounted_only only for discounted catalog requests', () => {
+    assert.deepEqual(sanitizeCatalogQueryParams({ size: 24, page: 1, discountedOnly: true }), {
+      page: 1,
+      size: 24,
+      discounted_only: true,
+    });
+    assert.equal('discounted_only' in sanitizeCatalogQueryParams({ discountedOnly: false }), false);
+  });
+
   it('ProductCardDto (Product-Catalog-Service): parses object price { base_price, sale_price } without NaN', () => {
     const card = normalizeCatalogCard({
       product_id: '01912f31-prd-1',
@@ -168,12 +177,16 @@ describe('Mobile API Contract Tests — Verified Against Real Backend DTOs', () 
         is_verified: true,
         status: 'ACTIVE',
         follower_count: 12450,
+        is_following: true,
       },
-      { isFollowing: true }
+      { isFollowing: false }
     );
     assert.equal(shop.is_official, true);
     assert.equal(shop.followers_count, 12450);
     assert.equal(shop.is_following, true);
+
+    const notFollowing = normalizePublicShop({ id: 'shop-uuid-2', is_following: false }, { isFollowing: true });
+    assert.equal(notFollowing.is_following, false);
 
     const favIds = normalizeContainsFavorites({
       'prd-1': true,

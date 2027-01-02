@@ -27,7 +27,7 @@ export const SEARCH_SORT_MAP = Object.freeze({
 });
 
 /**
- * Whitelist đúng 8 field của QueryProductsDto (Product-Catalog-Service)
+ * Whitelist đúng các field của QueryProductsDto (Product-Catalog-Service)
  */
 export const sanitizeCatalogQueryParams = (params = {}) => {
   const query = {};
@@ -55,6 +55,9 @@ export const sanitizeCatalogQueryParams = (params = {}) => {
   }
   if (params.sort && CATALOG_SORT_MAP[params.sort]) {
     query.sort = CATALOG_SORT_MAP[params.sort];
+  }
+  if (params.discountedOnly === true) {
+    query.discounted_only = true;
   }
   const rawProductIds = params.product_ids || params.productIds;
   if (Array.isArray(rawProductIds) && rawProductIds.length > 0) {
@@ -514,7 +517,7 @@ export const normalizeSuggestResponse = (unwrapped) => {
 
 /**
  * Chuẩn hóa GetPublicShopResponse từ user-auth-service
- * Fields BE: id, name, slug, logo_url, description, is_verified, status, follower_count, created_at
+ * Fields BE: id, name, slug, logo_url, description, is_verified, status, follower_count, is_following, created_at
  */
 export const normalizePublicShop = (
   payload = {},
