@@ -13,6 +13,7 @@ import {
   getStableAttributeKey,
   hasCombinationsChanged,
   initializeEditorSkuState,
+  validateSkuShippingFields,
 } from '../utils/skuGenerator';
 import { UUID_REGEX, generateSafeSlug, flattenCategoryTree } from '../utils/productEditorHelpers';
 
@@ -211,6 +212,10 @@ export function useProductEditorForm({ product, onClose, onSave }) {
 
   const handleUpdateSkuPrice = useCallback((skuId, val) => {
     setSkus(prev => prev.map(s => s.id === skuId ? { ...s, price: val } : s));
+  }, []);
+
+  const handleUpdateSkuShipping = useCallback((skuId, field, val) => {
+    setSkus(prev => prev.map(s => s.id === skuId ? { ...s, [field]: val } : s));
   }, []);
 
   const handleToggleSku = useCallback((skuId) => {
@@ -652,6 +657,13 @@ export function useProductEditorForm({ product, onClose, onSave }) {
       return;
     }
 
+    const shippingDraftError = validateSkuShippingFields(skus);
+    if (shippingDraftError) {
+      setFormError(shippingDraftError);
+      setStep(3);
+      return;
+    }
+
     try {
       setLoading(true);
       const activeProd = currentProduct || product;
@@ -823,6 +835,12 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     }
 
     const { attrDefs, formattedSkus } = buildSkuPayload();
+    const shippingError = validateSkuShippingFields(skus);
+    if (shippingError) {
+      setFormError(shippingError);
+      setStep(3);
+      return;
+    }
     const activePrices = formattedSkus
       .filter((s) => s.status === 'ACTIVE')
       .map((s) => Number(s.price_override) || 0)
@@ -1043,6 +1061,7 @@ export function useProductEditorForm({ product, onClose, onSave }) {
     notification,
     handleUpdateSkuCode,
     handleUpdateSkuPrice,
+    handleUpdateSkuShipping,
     handleToggleSku,
     handleRegenerateSkus,
     handleFormatAllSkuCodes,

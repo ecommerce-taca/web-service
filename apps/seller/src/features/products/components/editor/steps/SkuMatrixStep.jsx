@@ -20,6 +20,7 @@ export default function SkuMatrixStep({
   combosCount,
   onUpdateSkuCode,
   onUpdateSkuPrice,
+  onUpdateSkuShipping,
   onToggleSku
 }) {
   const activeCount = skus.filter(s => s.enabled).length;
@@ -156,6 +157,7 @@ export default function SkuMatrixStep({
                       </span>
                     </th>
                 <th className="py-2.5 px-4 bg-slate-50">GIÁ BÁN (₫)</th>
+                <th className="py-2.5 px-3 bg-slate-50">ĐÓNG GÓI (g / mm)</th>
                 <th className="py-2.5 px-4 bg-slate-50">TỒN KHO</th>
                 <th className="py-2.5 px-4 text-center bg-slate-50">HIỂN THỊ</th>
               </tr>
@@ -168,6 +170,7 @@ export default function SkuMatrixStep({
                   attrLabelMap={attrLabelMap}
                   onUpdateCode={onUpdateSkuCode}
                   onUpdatePrice={onUpdateSkuPrice}
+                  onUpdateShipping={onUpdateSkuShipping}
                   onToggle={onToggleSku}
                 />
               ))}
@@ -195,6 +198,7 @@ SkuMatrixStep.propTypes = {
   combosCount: PropTypes.number.isRequired,
   onUpdateSkuCode: PropTypes.func.isRequired,
   onUpdateSkuPrice: PropTypes.func.isRequired,
+  onUpdateSkuShipping: PropTypes.func,
   onToggleSku: PropTypes.func.isRequired,
 };
 

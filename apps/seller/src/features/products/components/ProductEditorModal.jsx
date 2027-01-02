@@ -61,6 +61,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
     notification,
     handleUpdateSkuCode,
     handleUpdateSkuPrice,
+    handleUpdateSkuShipping,
     handleToggleSku,
     handleRegenerateSkus,
     handleFormatAllSkuCodes,
@@ -207,6 +208,7 @@ function ProductEditorForm({ product, onClose, onSave }) {
             combosCount={generatedCombinations.length}
             onUpdateSkuCode={handleUpdateSkuCode}
             onUpdateSkuPrice={handleUpdateSkuPrice}
+            onUpdateSkuShipping={handleUpdateSkuShipping}
             onToggleSku={handleToggleSku}
           />
         )}
