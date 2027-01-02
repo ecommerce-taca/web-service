@@ -3,7 +3,7 @@ import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/ut
 import { hasFinanceOpsRole } from '../../../services/admin-auth.api';
 
 export const FINANCE_OPS_FORBIDDEN_MESSAGE =
-  'Chức năng này yêu cầu vai trò Vận hành tài chính (FINANCE_OPS). Tài khoản hiện tại chưa được cấp quyền truy cập.';
+  'Chức năng này yêu cầu vai trò SUPER_ADMIN hoặc FINANCE_OPS.';
 
 export const DEFAULT_RECON_META = {
   page: 1,

@@ -40,8 +40,8 @@ const ADMIN_ROUTE_ROLE_MAP = [
   { match: '/reviews', roles: ['SUPER_ADMIN', 'RISK_MANAGER', 'CATALOG_ADMIN', 'SUPPORT_VIEWER'] },
   { match: '/inventory', roles: ['SUPER_ADMIN', 'ADMIN'] },
   { match: '/forecast-models', roles: ['SUPER_ADMIN', 'ADMIN'] },
-  { match: '/fees', roles: ['FINANCE_OPS'] },
-  { match: '/finance', roles: ['FINANCE_OPS'] },
+  { match: '/fees', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
+  { match: '/finance', roles: ['SUPER_ADMIN', 'FINANCE_OPS'] },
   { match: '/vouchers', roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OPS', 'CATALOG_ADMIN'] },
   { match: '/search-index', roles: ['SUPER_ADMIN', 'SEARCH_ADMIN'] },
   { match: '/recommendations', roles: ['SUPER_ADMIN', 'CATALOG_ADMIN'] },
@@ -84,13 +84,11 @@ const extractRoleCode = (role) => {
 };
 
 /**
- * Chuẩn khớp FinanceOpsPolicy của payment-wallet-service (PR #169):
- * chỉ vai trò FINANCE_OPS mới được phép truy cập các chức năng FinanceOps.
- * SUPER_ADMIN, ADMIN, permissions hoặc xác thực MFA không thể thay thế FINANCE_OPS.
+ * SUPER_ADMIN kế thừa quyền FINANCE_OPS theo FinanceOpsPolicy của payment-wallet-service.
  */
 export const hasFinanceOpsRole = (user) => {
   if (!user || typeof user !== 'object' || !Array.isArray(user.roles)) return false;
-  return user.roles.some((role) => extractRoleCode(role) === 'FINANCE_OPS');
+  return user.roles.some((role) => ['FINANCE_OPS', 'SUPER_ADMIN'].includes(extractRoleCode(role)));
 };
 
 export const getAdminSessionKey = (user) => {
