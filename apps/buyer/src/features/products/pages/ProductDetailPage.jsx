@@ -10,7 +10,7 @@ import { productApi } from '../services/product.api';
 import { useFavorites } from '../hooks/useFavorites';
 import { resolveActiveSku } from '../utils/productSelection';
 import { normalizeProduct } from '../../../../../../shared/utils/adapters/product.adapter';
-import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const STOCK_REFETCH_THROTTLE_MS = 3000;
 
@@ -56,7 +56,7 @@ const ProductDetailPage = () => {
         }
         console.error('Failed to load product detail', err);
         setProduct(null);
-        setError('Không thể tải thông tin sản phẩm. Vui lòng thử lại!');
+        setError(getSafeErrorMessage(err, 'Không thể tải thông tin sản phẩm. Vui lòng thử lại!'));
         setLoading(false);
       });
   }, []);
