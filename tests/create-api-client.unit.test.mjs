@@ -6,6 +6,8 @@ import {
   shouldAttemptTokenRefreshOn401,
   unwrapApiResponse,
 } from '../shared/utils/create-api-client.js';
+import { BUSINESS_ERROR_REGISTRY } from '../shared/utils/error-registry.js';
+import { normalizeError } from '../shared/utils/error-normalizer.js';
 
 function make401(config, code = 'UNAUTHORIZED') {
   const err = new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config);
@@ -278,6 +280,160 @@ describe('createApiClient (platform-agnostic factory)', () => {
       assert.equal(adapterCalls, 2);
       assert.equal(store.get('access'), 'fresh-access');
       assert.equal(store.get('refresh'), 'fresh-refresh');
+    }
+  });
+
+  it('preserves AUTH_REFRESH_TOKEN_INVALID code and registry normalization when refresh response lacks access_token', async () => {
+    const store = new Map([
+      ['access', 'expired-token'],
+      ['refresh', 'valid-refresh'],
+    ]);
+    let logoutCalled = 0;
+
+    axios.post = async () => ({ data: { data: { tokens: {} } } });
+
+    const client = createApiClient({
+      baseURL: 'https://api.taca.test/api/v1',
+      getAccessToken: async () => store.get('access') || null,
+      getRefreshToken: async () => store.get('refresh') || null,
+      clearSession: async () => store.clear(),
+      onAuthLogout: () => {
+        logoutCalled += 1;
+      },
+    });
+
+    client.defaults.adapter = async (config) => {
+      throw make401(config, 'AUTH_TOKEN_EXPIRED');
+    };
+
+    let caught = null;
+    try {
+      await client.get('/orders');
+    } catch (err) {
+      caught = err;
+    }
+
+    assert.ok(caught);
+    assert.equal(caught.code, 'AUTH_REFRESH_TOKEN_INVALID');
+    assert.equal(caught.normalizedError?.code, 'AUTH_REFRESH_TOKEN_INVALID');
+    assert.equal(caught.normalizedError?.category, 'authentication');
+    assert.equal(caught.normalizedError?.requiresAuth, true);
+    assert.equal(caught.normalizedError?.userMessage, BUSINESS_ERROR_REGISTRY.AUTH_REFRESH_TOKEN_INVALID.message);
+
+    const reNormalized = normalizeError(caught);
+    assert.equal(reNormalized.code, 'AUTH_REFRESH_TOKEN_INVALID');
+    assert.equal(reNormalized.userMessage, BUSINESS_ERROR_REGISTRY.AUTH_REFRESH_TOKEN_INVALID.message);
+    assert.equal(store.size, 0);
+    assert.equal(logoutCalled, 1);
+  });
+
+  it('preserves AUTH_TOKEN_EXPIRED code and registry normalization in client.refreshAccessToken without refresh token', async () => {
+    const store = new Map([['access', 'expired-token']]);
+    let logoutCalled = 0;
+
+    const client = createApiClient({
+      baseURL: 'https://api.taca.test/api/v1',
+      getAccessToken: async () => store.get('access') || null,
+      getRefreshToken: async () => store.get('refresh') || null,
+      clearSession: async () => store.clear(),
+      onAuthLogout: () => {
+        logoutCalled += 1;
+      },
+    });
+
+    let caught = null;
+    try {
+      await client.refreshAccessToken();
+    } catch (err) {
+      caught = err;
+    }
+
+    assert.ok(caught);
+    assert.equal(caught.code, 'AUTH_TOKEN_EXPIRED');
+    assert.equal(caught.normalizedError?.code, 'AUTH_TOKEN_EXPIRED');
+    assert.equal(caught.normalizedError?.category, 'authentication');
+    assert.equal(caught.normalizedError?.requiresAuth, true);
+    assert.equal(caught.normalizedError?.userMessage, BUSINESS_ERROR_REGISTRY.AUTH_TOKEN_EXPIRED.message);
+
+    const reNormalized = normalizeError(caught);
+    assert.equal(reNormalized.code, 'AUTH_TOKEN_EXPIRED');
+    assert.equal(reNormalized.userMessage, BUSINESS_ERROR_REGISTRY.AUTH_TOKEN_EXPIRED.message);
+    assert.equal(store.size, 0);
+    assert.equal(logoutCalled, 1);
+  });
+
+  it('keeps substring fallback for legacy Error message containing AUTH_REFRESH_TOKEN_INVALID and preserves JWT sub guard', async () => {
+    // 1. Legacy plain Error without .code still triggers auth rejection (clearSession + logout)
+    {
+      const store = new Map([
+        ['access', 'expired-token'],
+        ['refresh', 'valid-refresh'],
+      ]);
+      let logoutCalled = 0;
+
+      axios.post = async () => {
+        throw new Error('AUTH_REFRESH_TOKEN_INVALID: legacy error without code');
+      };
+
+      const client = createApiClient({
+        baseURL: 'https://api.taca.test/api/v1',
+        getAccessToken: async () => store.get('access') || null,
+        getRefreshToken: async () => store.get('refresh') || null,
+        clearSession: async () => store.clear(),
+        onAuthLogout: () => {
+          logoutCalled += 1;
+        },
+      });
+
+      await assert.rejects(() => client.refreshAccessToken());
+      assert.equal(store.size, 0);
+      assert.equal(logoutCalled, 1);
+    }
+
+    // 2. JWT sub mismatch still rejects without clearing new user's session or calling /auth/refresh
+    {
+      const makeJwt = (sub) => {
+        const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+        return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub })}.sig`;
+      };
+      const tokenA = makeJwt('user-a');
+      const tokenB = makeJwt('user-b');
+      const store = new Map([
+        ['access', tokenB],
+        ['refresh', 'refresh-b'],
+      ]);
+      let refreshCalls = 0;
+      let logoutCalled = 0;
+
+      axios.post = async () => {
+        refreshCalls += 1;
+        throw new Error('Should not refresh on mismatched subject');
+      };
+
+      const client = createApiClient({
+        baseURL: 'https://api.taca.test/api/v1',
+        getAccessToken: async () => store.get('access') || null,
+        getRefreshToken: async () => store.get('refresh') || null,
+        clearSession: async () => store.clear(),
+        onAuthLogout: () => {
+          logoutCalled += 1;
+        },
+      });
+
+      let caught = null;
+      try {
+        await client.refreshAccessToken(tokenA);
+      } catch (err) {
+        caught = err;
+      }
+
+      assert.ok(caught);
+      assert.equal(caught.code, 'AUTH_TOKEN_EXPIRED');
+      assert.equal(caught.normalizedError?.code, 'AUTH_TOKEN_EXPIRED');
+      assert.equal(refreshCalls, 0);
+      assert.equal(logoutCalled, 0);
+      assert.equal(store.get('access'), tokenB);
+      assert.equal(store.get('refresh'), 'refresh-b');
     }
   });
 });

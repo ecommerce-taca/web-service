@@ -11,13 +11,9 @@
 
 import { getSafeErrorMessage } from '../../../../../shared/utils/error-normalizer';
 
+// Exact-match CART_* codes delegate directly to shared error-registry.js.
+// Retain only Mobile Cart-specific wording overrides here.
 const CART_ERROR_MESSAGES = Object.freeze({
-  CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
-  CART_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-  CART_FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này trên giỏ hàng.',
-  CART_ITEM_NOT_FOUND: 'Sản phẩm không còn tồn tại trong giỏ hàng.',
-  CART_PRODUCT_UNAVAILABLE: 'Sản phẩm hoặc phân loại này hiện không khả dụng.',
-  CART_TOO_MANY_ITEMS: 'Giỏ hàng đã đạt giới hạn tối đa 100 sản phẩm.',
   CART_VERSION_CONFLICT: 'Giỏ hàng vừa được cập nhật ở thiết bị khác, đang đồng bộ lại.',
   CART_IDEMPOTENCY_CONFLICT: 'Yêu cầu thêm sản phẩm bị trùng lặp, vui lòng thử lại.',
   CART_DEPENDENCY_UNAVAILABLE: 'Hệ thống kiểm tra sản phẩm/tồn kho tạm thời gián đoạn.',

@@ -4,15 +4,12 @@ import {
   isCancellation,
   resolveNormalizedError,
 } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
+// Exact-match CART_* codes delegate directly to shared error-registry.js.
+// Retain only Web Cart-specific wording overrides here.
 const ERROR_MESSAGES = {
-  CART_INVALID_INPUT: 'Dữ liệu giỏ hàng không hợp lệ (số lượng từ 1 đến 999).',
-  CART_UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-  CART_FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này trên giỏ hàng.',
-  CART_ITEM_NOT_FOUND: 'Sản phẩm không còn tồn tại trong giỏ hàng.',
-  CART_PRODUCT_UNAVAILABLE: 'Sản phẩm hoặc phân loại này hiện không khả dụng.',
-  CART_TOO_MANY_ITEMS: 'Giỏ hàng đã đạt giới hạn tối đa 100 sản phẩm.',
   CART_VERSION_CONFLICT: 'Giỏ hàng vừa được cập nhật, đang đồng bộ lại dữ liệu mới nhất.',
   CART_IDEMPOTENCY_CONFLICT: 'Thao tác bị xung đột yêu cầu, vui lòng thử lại.',
   CART_DEPENDENCY_UNAVAILABLE: 'Hệ thống kiểm tra sản phẩm/tồn kho tạm thời gián đoạn.',
@@ -162,6 +159,7 @@ export const normalizeCartError = (err) => {
     (status === 401 ? 'CART_UNAUTHENTICATED' : 'CART_INTERNAL_ERROR');
   const message =
     ERROR_MESSAGES[code] ||
+    (code !== baseNormalized.code ? lookupBusinessError(code)?.message : null) ||
     getSafeErrorMessage(
       err,
       baseNormalized.category === ERROR_CATEGORIES.UNKNOWN

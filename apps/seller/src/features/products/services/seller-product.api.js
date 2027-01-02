@@ -545,7 +545,9 @@ export const sellerProductApi = {
    */
   uploadProductMedia: async (productId, file, { is_cover = false, scope = 'SPU', sku_id = null } = {}) => {
     if (!file || !Number.isFinite(file.size) || file.size <= 0) {
-      throw new Error('Tệp ảnh không hợp lệ hoặc đang rỗng.');
+      const invalidFileErr = new Error('Tệp ảnh không hợp lệ hoặc đang rỗng.');
+      invalidFileErr.code = 'PRODUCT_MEDIA_INVALID';
+      throw invalidFileErr;
     }
     const fileHash = await calculateFileSha256(file);
     const contentType = file.type || 'image/jpeg';

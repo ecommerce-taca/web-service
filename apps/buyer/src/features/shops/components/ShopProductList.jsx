@@ -9,7 +9,7 @@ import {
   buildShopCategories,
   filterShopProductsByCategory,
 } from '../utils/shopCategories';
-import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const PAGE_SIZE = 20;
 
@@ -118,7 +118,7 @@ const ShopProductList = ({ shopId, profileLoading = false, profileError = false 
       })
       .catch((err) => {
         if (!isMounted || isCancellation(err)) return;
-        setError('Không thể tải danh sách sản phẩm gian hàng.');
+        setError(getSafeErrorMessage(err, 'Không thể tải danh sách sản phẩm gian hàng.'));
         setLoading(false);
       });
 

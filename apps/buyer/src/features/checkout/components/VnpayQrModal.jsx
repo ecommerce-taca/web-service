@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { Modal, Button } from '@taca/ui-components';
 import { paymentApi } from '../../payment/services/payment.api';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { isCancellation } from '../../../../../../shared/utils/error-normalizer';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { CheckCircle2, AlertCircle, Clock, Loader2, ExternalLink, QrCode, Copy, Check } from 'lucide-react';
 
 export default function VnpayQrModal({
@@ -173,7 +173,9 @@ export default function VnpayQrModal({
     } catch (err) {
       if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
       if (manual) {
-        setVerifyMessage('Không thể kết nối đến máy chủ thanh toán. Vui lòng thử lại.');
+        setVerifyMessage(
+          getSafeErrorMessage(err, 'Không thể kết nối đến máy chủ thanh toán. Vui lòng thử lại.')
+        );
       }
     } finally {
       if (manual && isMountedRef.current && abortControllerRef.current === controller) {

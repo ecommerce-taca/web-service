@@ -418,13 +418,22 @@ const isMockStorageUrl = (rawUrl) => {
   }
 };
 
+const createKycError = (message, code) => {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+};
+
 /**
  * Đóng gói trọn luồng tải tài liệu KYC: băm SHA-256 -> presign -> PUT MinIO/S3 -> complete -> refresh danh sách.
  * Giữ UI page không gọi trực tiếp fetch().
  */
 export const uploadKycDocumentFile = async (file, documentType, options = {}) => {
   if (!file || typeof file.size !== 'number' || file.size < 1) {
-    throw new Error('Tệp tài liệu không hợp lệ hoặc đang rỗng. Vui lòng chọn tệp khác.');
+    throw createKycError(
+      'Tệp tài liệu không hợp lệ hoặc đang rỗng. Vui lòng chọn tệp khác.',
+      'KYC_DOCUMENT_SIZE_INVALID'
+    );
   }
 
   const startGen = onboardingRequestGeneration;
@@ -457,19 +466,31 @@ export const uploadKycDocumentFile = async (file, documentType, options = {}) =>
     : presign?.object_key;
 
   if (!documentId || !objectKey) {
-    throw new Error('Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.');
+    throw createKycError(
+      'Không nhận được thông tin định danh tài liệu hợp lệ từ máy chủ.',
+      'KYC_STORAGE_UNAVAILABLE'
+    );
   }
 
   if (!isMockMode()) {
     const uploadUrl = typeof presign?.upload_url === 'string' ? presign.upload_url.trim() : '';
     if (!uploadUrl) {
-      throw new Error('Không nhận được đường dẫn tải tệp hợp lệ từ máy chủ.');
+      throw createKycError(
+        'Không nhận được đường dẫn tải tệp hợp lệ từ máy chủ.',
+        'KYC_STORAGE_UNAVAILABLE'
+      );
     }
     if (!isValidHttpUploadUrl(uploadUrl)) {
-      throw new Error('Đường dẫn tải tệp lên kho lưu trữ không hợp lệ.');
+      throw createKycError(
+        'Đường dẫn tải tệp lên kho lưu trữ không hợp lệ.',
+        'KYC_STORAGE_UNAVAILABLE'
+      );
     }
     if (isMockStorageUrl(uploadUrl)) {
-      throw new Error('Kho lưu trữ tài liệu chưa được cấu hình ở môi trường hiện tại.');
+      throw createKycError(
+        'Kho lưu trữ tài liệu chưa được cấu hình ở môi trường hiện tại.',
+        'KYC_STORAGE_UNAVAILABLE'
+      );
     }
 
     const uploadHeaders = {
@@ -482,7 +503,10 @@ export const uploadKycDocumentFile = async (file, documentType, options = {}) =>
       headers: uploadHeaders,
     });
     if (!s3Res || !s3Res.ok) {
-      throw new Error('Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.');
+      throw createKycError(
+        'Không thể tải tệp lên kho lưu trữ. Vui lòng thử lại.',
+        'KYC_STORAGE_UNAVAILABLE'
+      );
     }
   }
 

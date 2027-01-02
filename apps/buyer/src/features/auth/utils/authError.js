@@ -76,7 +76,7 @@ export const getAuthErrorMessage = (err, context = 'signin') => {
     if (context === 'verify') {
       return 'Đường dẫn xác thực không hợp lệ hoặc đã hết hạn.';
     }
-    return 'Phiên làm việc đã hết hạn hoặc bạn không có quyền truy cập.';
+    return 'Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.';
   }
 
   if (status === 404) {
