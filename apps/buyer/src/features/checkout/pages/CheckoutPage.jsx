@@ -511,11 +511,21 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       }
 
       if (nextAction?.type === 'VNPAY_QR' && nextAction?.payment_id) {
+        const polledOrders = Array.isArray(statusData?.orders) && statusData.orders.length > 0
+          ? statusData.orders.map((o) => ({
+              orderId: o?.order_id || o?.id || null,
+              orderNumber: o?.order_number || o?.orderNumber || o?.order_id || '',
+              shopId: o?.shop_id || null,
+              status: o?.status || null,
+            }))
+          : pendingPaymentNotice?.orders || [];
         setPendingPaymentNotice(null);
         setPendingPayment({
           paymentId: nextAction.payment_id,
-          orderId: pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id || null,
-          orderNumber: pendingPaymentNotice?.orderNumber || statusData?.orders?.[0]?.order_number || '',
+          checkoutGroupId: groupId,
+          orderId: pendingPaymentNotice?.orderId || polledOrders[0]?.orderId || null,
+          orderNumber: pendingPaymentNotice?.orderNumber || polledOrders[0]?.orderNumber || '',
+          orders: polledOrders,
           amount: breakdown.grandTotal ?? itemsSubtotal,
           expiresAt:
             nextAction?.expires_at ||
@@ -528,10 +538,15 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         setIsVnpayModalOpen(true);
         return 'TERMINAL';
       } else if (checkoutStatus === 'ORDERS_CREATED' && nextAction?.type === 'NONE') {
+        const createdOrders = pendingPaymentNotice?.orders || statusData?.orders || [];
         setPendingPaymentNotice(null);
-        toast.success('Đơn hàng đã được khởi tạo thành công.');
+        toast.success(
+          createdOrders.length > 1
+            ? `${createdOrders.length} đơn hàng con đã được khởi tạo thành công.`
+            : 'Đơn hàng đã được khởi tạo thành công.'
+        );
         const createdOrderId = pendingPaymentNotice?.orderId || statusData?.orders?.[0]?.order_id;
-        navigate(createdOrderId ? `/account/orders/${createdOrderId}` : '/account/orders');
+        navigate(createdOrders.length > 1 ? '/account/orders' : createdOrderId ? `/account/orders/${createdOrderId}` : '/account/orders');
         return 'TERMINAL';
       } else if (
         checkoutStatus === 'PENDING' ||
@@ -720,9 +735,11 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
             <AlertBanner
               variant="info"
               title={
-                pendingPaymentNotice.orderNumber
-                  ? `Đơn hàng #${pendingPaymentNotice.orderNumber} đang chờ thanh toán`
-                  : 'Đơn hàng đang chờ thanh toán'
+                Array.isArray(pendingPaymentNotice.orders) && pendingPaymentNotice.orders.length > 1
+                  ? `${pendingPaymentNotice.orders.length} đơn hàng con đang chờ thanh toán`
+                  : pendingPaymentNotice.orderNumber
+                    ? `Đơn hàng #${pendingPaymentNotice.orderNumber} đang chờ thanh toán`
+                    : 'Đơn hàng đang chờ thanh toán'
               }
               message={pendingPaymentNotice.message}
               action={(

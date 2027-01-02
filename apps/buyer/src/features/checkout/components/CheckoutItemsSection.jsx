@@ -107,8 +107,8 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
                       <span>
                         Phí vận chuyển
                         {group.carrier ? ` (${getCarrierDisplayName(group.carrier)})` : ''}
-                        {group.estimate?.min_days !== undefined && group.estimate?.max_days !== undefined
-                          ? ` · ${group.estimate.min_days}–${group.estimate.max_days} ngày`
+                        {group.estimate?.min_days != null && group.estimate?.max_days != null
+                          ? ` · Dự kiến ${group.estimate.min_days}–${group.estimate.max_days} ngày`
                           : ''}
                       </span>
                     </span>
@@ -117,7 +117,14 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
                         (group.netShippingFee ?? group.shippingFee) === 0 ? 'text-emerald-600' : 'text-slate-900'
                       }`}
                     >
-                      {group.shippingFee === 0 ? 'Miễn phí' : formatCurrency(group.shippingFee)}
+                      {(group.netShippingFee ?? group.shippingFee) === 0
+                        ? 'Miễn phí'
+                        : formatCurrency(group.netShippingFee ?? group.shippingFee)}
+                      {group.freeshipDiscount > 0 && group.shippingFee > 0 && (
+                        <span className="text-slate-400 font-normal line-through ml-1.5">
+                          {formatCurrency(group.shippingFee)}
+                        </span>
+                      )}
                     </span>
                   </div>
                 ) : hasMultipleSubOrders && breakdown?.hasValidPreview ? (
@@ -132,7 +139,7 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
 
                 {breakdown?.hasValidPreview && group.freeshipDiscount !== null && group.freeshipDiscount > 0 && (
                   <div className="flex items-center justify-between gap-2 text-emerald-600">
-                    <span>Hỗ trợ phí vận chuyển</span>
+                    <span>Hỗ trợ phí vận chuyển (gốc {formatCurrency(group.shippingFee ?? 0)})</span>
                     <span className="font-semibold tabular-nums">
                       - {formatCurrency(group.freeshipDiscount)}
                     </span>
@@ -144,6 +151,15 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
                     <span>Giảm giá cửa hàng</span>
                     <span className="font-semibold tabular-nums">
                       - {formatCurrency(group.shopDiscount)}
+                    </span>
+                  </div>
+                )}
+
+                {breakdown?.hasValidPreview && group.platformDiscount !== null && group.platformDiscount > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-emerald-600">
+                    <span>Voucher toàn sàn phân bổ</span>
+                    <span className="font-semibold tabular-nums">
+                      - {formatCurrency(group.platformDiscount)}
                     </span>
                   </div>
                 )}
@@ -178,8 +194,8 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
           ) : breakdown.shippingFee !== null ? (
             <span className="text-emerald-700">
               {anySubOrderHasServerShipping && hasMultipleSubOrders
-                ? `Tổng phí vận chuyển (${subOrders.length} đơn con): ${formatCurrency(breakdown.shippingFee)}`
-                : `Phí vận chuyển dự kiến: ${formatCurrency(breakdown.shippingFee)}`}
+                ? `Tổng phí vận chuyển dự kiến (${subOrders.length} đơn con): ${formatCurrency(breakdown.netShippingFee ?? breakdown.shippingFee)}`
+                : `Phí vận chuyển dự kiến: ${formatCurrency(breakdown.netShippingFee ?? breakdown.shippingFee)}`}
             </span>
           ) : (
             <span>Phí vận chuyển sẽ được xác nhận theo đơn vị vận chuyển.</span>

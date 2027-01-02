@@ -130,10 +130,18 @@ export default function OrderDetailModal({
   );
 
   useEffect(() => {
-    if (!isOpen || !orderId) return;
     const controller = new AbortController();
     Promise.resolve().then(() => {
-      if (!controller.signal.aborted) {
+      if (controller.signal.aborted) return;
+      setDetail(null);
+      setDetailError('');
+      setCoverMap({});
+      setBrokenThumbs(new Set());
+      setShipment(null);
+      setShipmentError('');
+      setInvoice(null);
+      setInvoiceNotice('');
+      if (isOpen && orderId) {
         fetchDetailAndShipment(controller.signal);
       }
     });
@@ -520,6 +528,12 @@ export default function OrderDetailModal({
                               <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.carrierActualFee)}</strong>
                             </div>
                           )}
+                          {feeInfo.shippingFee !== null && feeInfo.checkoutShippingFee === null && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Phí vận chuyển (legacy):</span>
+                              <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.shippingFee)}</strong>
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -584,20 +598,34 @@ export default function OrderDetailModal({
               <div className="flex justify-between text-slate-600">
                 <span>Tiền hàng</span>
                 <span className="font-semibold text-slate-900">
-                  {formatMoneyVnd(amounts.subtotal ?? viewOrder.grandTotal)}
+                  {amounts.hasSubtotal ? formatMoneyVnd(amounts.subtotal) : '—'}
                 </span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Phí vận chuyển</span>
-                <span className="font-semibold text-slate-900">
-                  {amounts.shippingFee === 0 ? 'Miễn phí' : formatMoneyVnd(amounts.shippingFee)}
+                <span>{amounts.freeshipDiscount > 0 ? 'Phí vận chuyển (gốc)' : 'Phí vận chuyển'}</span>
+                <span className={`font-semibold ${
+                  amounts.hasShippingFee && amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900'
+                }`}>
+                  {!amounts.hasShippingFee
+                    ? '—'
+                    : amounts.netShippingFee === 0 && amounts.freeshipDiscount === 0
+                      ? 'Miễn phí'
+                      : formatMoneyVnd(amounts.shippingFee)}
                 </span>
               </div>
-              {amounts.freeshipDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Hỗ trợ vận chuyển (Freeship)</span>
-                  <span className="font-semibold">−{formatMoneyVnd(amounts.freeshipDiscount)}</span>
-                </div>
+              {amounts.hasShippingFee && amounts.freeshipDiscount > 0 && (
+                <>
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Hỗ trợ vận chuyển (Freeship)</span>
+                    <span className="font-semibold">−{formatMoneyVnd(amounts.freeshipDiscount)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600 text-[12px]">
+                    <span>Phí vận chuyển thực trả</span>
+                    <span className={`font-semibold ${amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900'}`}>
+                      {amounts.netShippingFee === 0 ? 'Miễn phí' : formatMoneyVnd(amounts.netShippingFee)}
+                    </span>
+                  </div>
+                </>
               )}
               {amounts.shopDiscount > 0 && (
                 <div className="flex justify-between text-rose-600">

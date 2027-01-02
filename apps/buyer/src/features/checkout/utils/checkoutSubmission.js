@@ -49,7 +49,7 @@ export const normalizePreviewSummary = (previewData) => {
     return null;
   }
   const summarySource =
-    previewData.summary !== undefined ? previewData.summary : previewData;
+    previewData.summary !== undefined && previewData.summary !== null ? previewData.summary : previewData;
   if (!summarySource || typeof summarySource !== 'object' || Array.isArray(summarySource)) {
     return null;
   }
@@ -59,12 +59,29 @@ export const normalizePreviewSummary = (previewData) => {
     return null;
   }
 
+  const grossShipping = parseFiniteMoney(
+    summarySource.gross_shipping_fee ?? summarySource.shipping_fee ?? summarySource.shippingFee
+  );
+  const freeshipDiscount = parseFiniteMoney(summarySource.freeship_discount ?? summarySource.freeshipDiscount);
+  const explicitNetShipping = parseFiniteMoney(
+    summarySource.net_shipping_fee ?? summarySource.total_shipping_fee ?? summarySource.netShippingFee
+  );
+  const netShipping =
+    explicitNetShipping !== null
+      ? explicitNetShipping
+      : grossShipping !== null
+        ? Math.max(0, grossShipping - (freeshipDiscount ?? 0))
+        : null;
+
   return {
     subtotal: parseFiniteMoney(summarySource.subtotal),
-    shipping_fee: parseFiniteMoney(summarySource.shipping_fee ?? summarySource.shippingFee),
+    shipping_fee: grossShipping,
+    gross_shipping_fee: grossShipping,
+    net_shipping_fee: netShipping,
+    total_shipping_fee: netShipping,
     shop_discount: parseFiniteMoney(summarySource.shop_discount ?? summarySource.shopDiscount),
     platform_discount: parseFiniteMoney(summarySource.platform_discount ?? summarySource.platformDiscount),
-    freeship_discount: parseFiniteMoney(summarySource.freeship_discount ?? summarySource.freeshipDiscount),
+    freeship_discount: freeshipDiscount,
     discount: parseFiniteMoney(summarySource.discount ?? summarySource.discount_amount),
     tax: parseFiniteMoney(summarySource.tax),
     grand_total: grandTotal,
@@ -162,6 +179,8 @@ export const resolveCheckoutBreakdown = ({
       subtotal: normalizedSummary.subtotal !== null ? normalizedSummary.subtotal : itemsSubtotal,
       subtotalFromServer: normalizedSummary.subtotal !== null,
       shippingFee: hasPreviewShipping ? normalizedSummary.shipping_fee : quotedShipping,
+      grossShippingFee: hasPreviewShipping ? normalizedSummary.gross_shipping_fee : quotedShipping,
+      netShippingFee: hasPreviewShipping ? normalizedSummary.net_shipping_fee : quotedShipping,
       shippingFromServer: hasPreviewShipping,
       shopDiscount: normalizedSummary.shop_discount,
       platformDiscount: normalizedSummary.platform_discount,
@@ -765,8 +784,19 @@ export const executeCheckoutSubmit = async ({
     clearCheckoutIntent();
 
     const responseData = res?.data?.data || res?.data || {};
-    const orders = responseData?.orders || (responseData?.data ? [responseData.data] : []);
-    const primaryOrder = orders[0] || {};
+    const rawOrders = Array.isArray(responseData?.orders)
+      ? responseData.orders
+      : responseData?.data
+        ? [responseData.data]
+        : [];
+    const createdOrders = rawOrders.map((o) => ({
+      orderId: o?.order_id || o?.id || null,
+      orderNumber: o?.order_number || o?.orderNumber || o?.order_id || o?.id || '',
+      shopId: o?.shop_id || o?.shop?.shop_id || null,
+      status: o?.status || null,
+    }));
+    const checkoutGroupId = responseData?.checkout_group_id || null;
+    const primaryOrder = rawOrders[0] || {};
     const orderId = primaryOrder?.order_id || primaryOrder?.id || null;
     const orderNumber = primaryOrder?.order_number || orderId || '';
     const nextAction = responseData?.payment_next_action || null;
@@ -776,21 +806,24 @@ export const executeCheckoutSubmit = async ({
       if (typeof refreshCart === 'function') {
         refreshCart();
       }
-      notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'RETRY_LATER' });
+      notifyInventoryChanged('ORDER_CREATED', { orderId, checkoutGroupId, orders: createdOrders, status: 'RETRY_LATER' });
       setPendingPayment?.(null);
       setIsVnpayModalOpen?.(false);
       setPendingPaymentNotice?.({
-        checkoutGroupId: responseData?.checkout_group_id || null,
+        checkoutGroupId,
         orderId,
         orderNumber,
+        orders: createdOrders,
         expiresAt: responseData?.reservation_expires_at || null,
         message:
-          'Đơn hàng đã được tạo và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY. Vui lòng kiểm tra trạng thái thanh toán hoặc xem trong Chi tiết đơn hàng.',
+          createdOrders.length > 1
+            ? `Đã tạo ${createdOrders.length} đơn hàng con (${createdOrders.map((o) => `#${o.orderNumber}`).filter(Boolean).join(', ')}) và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY chung.`
+            : 'Đơn hàng đã được tạo và đang chờ hệ thống thanh toán khởi tạo giao dịch VNPAY. Vui lòng kiểm tra trạng thái thanh toán hoặc xem trong Chi tiết đơn hàng.',
       });
       toast?.warning?.(
         'Đơn hàng đã được tạo, thanh toán VNPAY đang tạm chờ. Vui lòng thử lại sau ít phút.'
       );
-      return { status: 'RETRY_LATER', orderId };
+      return { status: 'RETRY_LATER', checkoutGroupId, orderId, orders: createdOrders };
     }
 
     if (actionType === 'VNPAY_QR' || (standardPaymentMethod === 'VNPAY' && actionType !== 'NONE')) {
@@ -804,17 +837,21 @@ export const executeCheckoutSubmit = async ({
         if (typeof refreshCart === 'function') {
           refreshCart();
         }
-        notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'MISSING_PAYMENT_ID' });
+        notifyInventoryChanged('ORDER_CREATED', { orderId, checkoutGroupId, orders: createdOrders, status: 'MISSING_PAYMENT_ID' });
         setPendingPayment?.(null);
         setIsVnpayModalOpen?.(false);
         setPendingPaymentNotice?.({
+          checkoutGroupId,
           orderId,
           orderNumber,
+          orders: createdOrders,
           message:
-            'Đơn hàng đang ở trạng thái chờ thanh toán nhưng chưa nhận được mã giao dịch VNPAY. Vui lòng kiểm tra trạng thái trong Chi tiết đơn hàng.',
+            createdOrders.length > 1
+              ? `Đã tạo ${createdOrders.length} đơn hàng con (${createdOrders.map((o) => `#${o.orderNumber}`).filter(Boolean).join(', ')}) nhưng chưa nhận được mã giao dịch VNPAY. Vui lòng kiểm tra trong Đơn mua.`
+              : 'Đơn hàng đang ở trạng thái chờ thanh toán nhưng chưa nhận được mã giao dịch VNPAY. Vui lòng kiểm tra trạng thái trong Chi tiết đơn hàng.',
         });
         toast?.warning?.('Chưa nhận được mã giao dịch VNPAY. Vui lòng kiểm tra trong Đơn mua.');
-        return { status: 'MISSING_PAYMENT_ID', orderId };
+        return { status: 'MISSING_PAYMENT_ID', checkoutGroupId, orderId, orders: createdOrders };
       }
 
       const expiresAt = nextAction?.expires_at || responseData?.reservation_expires_at || null;
@@ -822,8 +859,10 @@ export const executeCheckoutSubmit = async ({
       const paymentUrl = nextAction?.payment_url || '';
       setPendingPayment?.({
         paymentId,
+        checkoutGroupId,
         orderId,
         orderNumber,
+        orders: createdOrders,
         amount: total,
         expiresAt,
         qrPayload,
@@ -832,17 +871,17 @@ export const executeCheckoutSubmit = async ({
       if (typeof refreshCart === 'function') {
         refreshCart();
       }
-      notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'VNPAY_QR' });
+      notifyInventoryChanged('ORDER_CREATED', { orderId, checkoutGroupId, orders: createdOrders, status: 'VNPAY_QR' });
       setIsVnpayModalOpen?.(true);
-      return { status: 'VNPAY_QR', orderId, paymentId };
+      return { status: 'VNPAY_QR', checkoutGroupId, orderId, orders: createdOrders, paymentId };
     }
 
     if (typeof refreshCart === 'function') {
       refreshCart();
     }
-    notifyInventoryChanged('ORDER_CREATED', { orderId, status: 'COD_CREATED' });
+    notifyInventoryChanged('ORDER_CREATED', { orderId, checkoutGroupId, orders: createdOrders, status: 'COD_CREATED' });
     navigate?.('/account/orders');
-    return { status: 'COD_CREATED', orderId };
+    return { status: 'COD_CREATED', checkoutGroupId, orderId, orders: createdOrders };
   } catch (e) {
     if (!checkAttemptValid()) {
       return { status: 'stale', stale: true };

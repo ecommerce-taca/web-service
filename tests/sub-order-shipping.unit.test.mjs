@@ -246,5 +246,79 @@ describe('Shipping Fee Per Sub-Order (Shared + Buyer + Seller)', () => {
     assert.deepEqual(groups[0].estimate, { min_days: 1, max_days: 2 });
     assert.equal(groups.reduce((s, g) => s + g.netShippingFee, 0), 33000);
     assert.equal(groups.reduce((s, g) => s + g.grandTotal, 0), breakdown.grandTotal);
+    assert.equal(normalizedPreview.gross_shipping_fee, 55000);
+    assert.equal(normalizedPreview.net_shipping_fee, 33000);
+    assert.equal(normalizedPreview.total_shipping_fee, 33000);
+    assert.equal(breakdown.netShippingFee, 33000);
+  });
+
+  it('Batch 1 F-06/F-07/F-08/F-12: empty string shipping_fee, missing subtotal, full freeship, and multi-order checkout submit', async () => {
+    const emptyFeeBuyer = normalizeOrder({ order_id: 'b-empty', shipping_fee: '', grand_total: 100000 });
+    assert.equal(emptyFeeBuyer.amounts.hasShippingFee, false);
+    assert.equal(emptyFeeBuyer.amounts.hasSubtotal, false);
+
+    const emptyFeeSeller = normalizeSellerOrder({ order_id: 's-empty', shipping_fee: '', grand_total: 100000 });
+    assert.equal(emptyFeeSeller.amounts.hasShippingFee, false);
+    assert.equal(emptyFeeSeller.amounts.hasSubtotal, false);
+
+    const fullFreeship = normalizeOrder({
+      order_id: 'b-full-fs',
+      subtotal: 200000,
+      shipping_fee: 25000,
+      freeship_discount: 25000,
+      grand_total: 200000,
+    });
+    assert.equal(fullFreeship.amounts.hasShippingFee, true);
+    assert.equal(fullFreeship.amounts.shippingFee, 25000);
+    assert.equal(fullFreeship.amounts.freeshipDiscount, 25000);
+    assert.equal(fullFreeship.amounts.netShippingFee, 0);
+
+    const { executeCheckoutSubmit } = await import(
+      '../apps/buyer/src/features/checkout/utils/checkoutSubmission.js'
+    );
+    const { createCheckoutAttemptTracker } = await import(
+      '../apps/buyer/src/features/checkout/utils/checkoutIdempotency.js'
+    );
+    let notice = null;
+    const result = await executeCheckoutSubmit({
+      submittingRef: { current: false },
+      items: [
+        { item_id: 'i1', price: 300000, quantity: 1 },
+        { item_id: 'i2', price: 200000, quantity: 1 },
+      ],
+      canFetchAccountData: true,
+      sessionId: 'buyer-1',
+      selectedAddress: { id: 'addr-1' },
+      isMockModeFn: () => false,
+      cartId: 'cart-1',
+      paymentMethod: 'VNPAY QR',
+      total: 530000,
+      effectiveShippingFee: 30000,
+      quoteToken: 'qt-valid',
+      quoteExpiresAt: '2099-01-01T00:00:00Z',
+      idempotencyTracker: createCheckoutAttemptTracker(),
+      setPendingPaymentNotice: (v) => { notice = v; },
+      setCheckoutError: () => {},
+      orderApi: {
+        createOrder: async () => ({
+          data: {
+            data: {
+              checkout_group_id: 'cg-multi-1',
+              orders: [
+                { order_id: 'ord-1', order_number: 'TC-1', shop_id: 's1', status: 'PENDING_PAYMENT' },
+                { order_id: 'ord-2', order_number: 'TC-2', shop_id: 's2', status: 'PENDING_PAYMENT' },
+              ],
+              payment_next_action: { type: 'RETRY_LATER' },
+            },
+          },
+        }),
+      },
+    });
+    assert.equal(result.status, 'RETRY_LATER');
+    assert.equal(result.checkoutGroupId, 'cg-multi-1');
+    assert.equal(result.orders.length, 2);
+    assert.equal(notice.orders.length, 2);
+    assert.match(notice.message, /TC-1/);
+    assert.match(notice.message, /TC-2/);
   });
 });

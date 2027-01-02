@@ -279,11 +279,20 @@ export default function AdminOrdersPage() {
                     <td className="py-3 px-4 text-[12px] text-slate-600">{formatShipmentStatus(o.shipment?.status || 'NOT_CREATED')} {o.shipment?.tracking_code ? `(${o.shipment.tracking_code})` : ''}</td>
                     <td className="py-3 px-4 text-right tabular-nums">
                       <div className="font-bold text-slate-900">{formatVnd(o.grand_total)}</div>
-                      {parseOptionalFiniteNumber(o.shipping_fee) !== null && (
-                        <div className="text-[11px] text-slate-500">
-                          Ship: {parseOptionalFiniteNumber(o.shipping_fee) === 0 ? 'Miễn phí' : formatVnd(o.net_shipping_fee ?? o.shipping_fee)}
-                        </div>
-                      )}
+                      {(() => {
+                        const gross = parseOptionalFiniteNumber(o.gross_shipping_fee ?? o.shipping_fee);
+                        const net = parseOptionalFiniteNumber(o.net_shipping_fee);
+                        const effective = net !== null ? net : gross;
+                        if (effective === null) return null;
+                        return (
+                          <div className="text-[11px] text-slate-500">
+                            Ship:{' '}
+                            <span className={effective === 0 ? 'text-emerald-600 font-semibold' : ''}>
+                              {effective === 0 ? 'Miễn phí' : formatVnd(effective)}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <button type="button" onClick={() => openDetail(o.order_id)} className="text-[12px] font-bold text-[#0A68FF] hover:underline cursor-pointer">
@@ -366,11 +375,27 @@ export default function AdminOrdersPage() {
                   <div className="font-bold text-slate-700">Chi tiết thanh toán</div>
                   <div className="flex justify-between text-slate-600"><span>Tạm tính</span><span className="tabular-nums">{formatVnd(detail.amounts.subtotal)}</span></div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Phí vận chuyển (gốc)</span>
-                    <span className="tabular-nums">{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
+                    <span>{freeshipDiscount !== null && freeshipDiscount > 0 ? 'Phí vận chuyển (gốc)' : 'Phí vận chuyển'}</span>
+                    <span className={`tabular-nums ${
+                      shippingFee === 0 ? 'text-emerald-600 font-semibold' : ''
+                    }`}>
+                      {shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}
+                    </span>
                   </div>
                   {freeshipDiscount !== null && freeshipDiscount > 0 && (
-                    <div className="flex justify-between text-emerald-700"><span>Hỗ trợ vận chuyển (Freeship)</span><span className="tabular-nums">-{formatVnd(freeshipDiscount)}</span></div>
+                    <>
+                      <div className="flex justify-between text-emerald-700"><span>Hỗ trợ vận chuyển (Freeship)</span><span className="tabular-nums">-{formatVnd(freeshipDiscount)}</span></div>
+                      {shippingFee !== null && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>Phí vận chuyển thực trả</span>
+                          <span className={`tabular-nums font-semibold ${Math.max(0, shippingFee - freeshipDiscount) === 0 ? 'text-emerald-600' : 'text-slate-900'}`}>
+                            {Math.max(0, shippingFee - freeshipDiscount) === 0
+                              ? 'Miễn phí'
+                              : formatVnd(Math.max(0, shippingFee - freeshipDiscount))}
+                          </span>
+                        </div>
+                      )}
+                    </>
                   )}
                   {(shopDiscount !== null && shopDiscount > 0) || (platformDiscount !== null && platformDiscount > 0) ? (
                     <>

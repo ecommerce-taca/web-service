@@ -148,9 +148,11 @@ export default function SellerOrdersTable({
                         {order.amounts?.hasShippingFee && (
                           <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                             Ship:{' '}
-                            {order.amounts.shippingFee === 0
-                              ? 'Miễn phí'
-                              : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                            <span className={order.amounts.netShippingFee === 0 ? 'text-emerald-600 font-semibold' : ''}>
+                              {order.amounts.netShippingFee === 0
+                                ? 'Miễn phí'
+                                : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                            </span>
                           </div>
                         )}
                       </td>

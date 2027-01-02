@@ -480,8 +480,8 @@ const OrderDetailPage = () => {
                       {order.amounts?.hasShippingFee && (
                         <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[12px] text-slate-600">
                           <span>Phí vận chuyển của đơn này</span>
-                          <strong className={order.amounts.shippingFee === 0 ? 'text-emerald-600' : 'text-slate-900 tabular-nums'}>
-                            {order.amounts.shippingFee === 0
+                          <strong className={order.amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900 tabular-nums'}>
+                            {order.amounts.netShippingFee === 0
                               ? 'Miễn phí'
                               : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
                             {order.amounts.freeshipDiscount > 0 && (
@@ -587,14 +587,38 @@ const OrderDetailPage = () => {
               <div className="space-y-3 text-[13px] text-slate-600 pt-1">
                 <div className="flex justify-between items-center">
                   <span>Tổng tiền hàng</span>
-                  <span className="font-semibold text-slate-900 whitespace-nowrap">{subtotal.toLocaleString('vi-VN')} ₫</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Phí vận chuyển</span>
-                  <span className="font-semibold text-slate-900 whitespace-nowrap">
-                    {shippingFee === 0 ? 'Miễn phí' : `${shippingFee.toLocaleString('vi-VN')} ₫`}
+                  <span className="font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                    {order.amounts?.hasSubtotal ? `${subtotal.toLocaleString('vi-VN')} ₫` : '—'}
                   </span>
                 </div>
+                <div className="flex justify-between items-center">
+                  <span>
+                    {order.amounts?.freeshipDiscount > 0 ? 'Phí vận chuyển (gốc)' : 'Phí vận chuyển'}
+                  </span>
+                  <span className={`font-semibold whitespace-nowrap tabular-nums ${
+                    order.amounts?.hasShippingFee && order.amounts.netShippingFee === 0
+                      ? 'text-emerald-600'
+                      : 'text-slate-900'
+                  }`}>
+                    {!order.amounts?.hasShippingFee
+                      ? '—'
+                      : order.amounts.netShippingFee === 0 && order.amounts.freeshipDiscount === 0
+                        ? 'Miễn phí'
+                        : `${shippingFee.toLocaleString('vi-VN')} ₫`}
+                  </span>
+                </div>
+                {order.amounts?.hasShippingFee && order.amounts.freeshipDiscount > 0 && (
+                  <div className="flex justify-between items-center text-[12px] text-slate-600">
+                    <span>Phí vận chuyển thực trả</span>
+                    <span className={`font-semibold whitespace-nowrap tabular-nums ${
+                      order.amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900'
+                    }`}>
+                      {order.amounts.netShippingFee === 0
+                        ? 'Miễn phí'
+                        : `${order.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                    </span>
+                  </div>
+                )}
                 {(order.amounts?.shopDiscount > 0 || order.amounts?.platformDiscount > 0) ? (
                   <>
                     {order.amounts.shopDiscount > 0 && (

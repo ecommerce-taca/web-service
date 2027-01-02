@@ -214,11 +214,16 @@ const OrderCard = ({ order }) => {
             {normalizedOrder.amounts?.hasShippingFee && (
               <span className="tabular-nums">
                 Phí vận chuyển:{' '}
-                <strong className={normalizedOrder.amounts.shippingFee === 0 ? 'text-emerald-600 font-semibold' : 'text-slate-700 font-semibold'}>
-                  {normalizedOrder.amounts.shippingFee === 0
+                <strong className={normalizedOrder.amounts.netShippingFee === 0 ? 'text-emerald-600 font-semibold' : 'text-slate-700 font-semibold'}>
+                  {normalizedOrder.amounts.netShippingFee === 0
                     ? 'Miễn phí'
-                    : `${normalizedOrder.amounts.shippingFee.toLocaleString('vi-VN')} ₫`}
+                    : `${normalizedOrder.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
                 </strong>
+                {normalizedOrder.amounts.freeshipDiscount > 0 && (
+                  <span className="text-slate-400 ml-1">
+                    (gốc {normalizedOrder.amounts.shippingFee.toLocaleString('vi-VN')} ₫)
+                  </span>
+                )}
               </span>
             )}
             {normalizedOrder.amounts?.freeshipDiscount > 0 && (
