@@ -105,6 +105,8 @@ export const normalizePreviewSummary = (previewData) => {
       typeof previewData.quote_token === 'string' && previewData.quote_token.trim()
         ? previewData.quote_token.trim()
         : null,
+    blocked: previewData.blocked === true,
+    warnings: Array.isArray(previewData.warnings) ? previewData.warnings : [],
     shops: Array.isArray(previewData.shops)
       ? previewData.shops.map((shop) => {
           if (!shop || typeof shop !== 'object') return shop;
@@ -181,6 +183,8 @@ export const resolveCheckoutBreakdown = ({
   previewLoading = false,
   previewError = '',
   shippingQuote = null,
+  mockMode,
+  quoteExpired = false,
 } = {}) => {
   const safeItems = Array.isArray(items) ? items : [];
   const itemsSubtotal = safeItems.reduce((sum, item) => {
@@ -194,11 +198,48 @@ export const resolveCheckoutBreakdown = ({
     !previewError && previewSummary ? normalizePreviewSummary(previewSummary) : null;
 
   if (normalizedSummary) {
+    const hasEmptyShops = Array.isArray(normalizedSummary.shops) && normalizedSummary.shops.length === 0;
+    const isLiveCheck = mockMode === false;
+    const isMockCheck = mockMode === true;
+    const isBlockedPreview =
+      normalizedSummary.blocked === true ||
+      (!isMockCheck && hasEmptyShops && !normalizedSummary.quote_token) ||
+      (isLiveCheck && (!normalizedSummary.quote_token || hasEmptyShops || Boolean(quoteExpired)));
+
+    if (isBlockedPreview) {
+      return {
+        source: quoteExpired ? 'expired' : 'blocked',
+        hasValidPreview: false,
+        hasValidShippingQuote: false,
+        isBlocked: true,
+        subtotal: itemsSubtotal,
+        subtotalFromServer: false,
+        shippingFee: null,
+        grossShippingFee: null,
+        netShippingFee: null,
+        shippingFromServer: false,
+        shopDiscount: null,
+        platformDiscount: null,
+        freeshipDiscount: null,
+        goodsDiscount: null,
+        totalDiscount: null,
+        discount: null,
+        tax: null,
+        grandTotal: null,
+        currency: normalizedSummary.currency,
+        expiresAt: normalizedSummary.expires_at,
+        shops: normalizedSummary.shops,
+        warnings: normalizedSummary.warnings || [],
+      };
+    }
+
     const hasPreviewShipping = normalizedSummary.shipping_fee !== null;
     const quotedShipping = parseFiniteMoney(shippingQuote?.shipping_fee);
     return {
       source: 'preview',
       hasValidPreview: true,
+      hasValidShippingQuote: hasPreviewShipping || quotedShipping !== null,
+      isBlocked: false,
       subtotal: normalizedSummary.subtotal !== null ? normalizedSummary.subtotal : itemsSubtotal,
       subtotalFromServer: normalizedSummary.subtotal !== null,
       shippingFee: hasPreviewShipping ? normalizedSummary.shipping_fee : quotedShipping,
@@ -216,12 +257,15 @@ export const resolveCheckoutBreakdown = ({
       currency: normalizedSummary.currency,
       expiresAt: normalizedSummary.expires_at,
       shops: normalizedSummary.shops,
+      warnings: normalizedSummary.warnings || [],
     };
   }
 
   return {
     source: previewError ? 'error' : previewLoading ? 'loading' : 'pending',
     hasValidPreview: false,
+    hasValidShippingQuote: false,
+    isBlocked: false,
     subtotal: itemsSubtotal,
     subtotalFromServer: false,
     shippingFee: parseFiniteMoney(shippingQuote?.shipping_fee),
@@ -237,6 +281,7 @@ export const resolveCheckoutBreakdown = ({
     currency: 'VND',
     expiresAt: null,
     shops: null,
+    warnings: [],
   };
 };
 
@@ -296,6 +341,7 @@ export const createCheckoutSessionController = ({ isMounted = () => true } = {})
       setCheckoutError,
       setPreviewSummary,
       setPreviewWarnings,
+      setPreviewRawWarnings,
       setPreviewLoading,
       setPreviewError,
       setSelectedShopVoucher,
@@ -324,6 +370,7 @@ export const createCheckoutSessionController = ({ isMounted = () => true } = {})
     setCheckoutError?.('');
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
+    setPreviewRawWarnings?.([]);
     setPreviewLoading?.(false);
     setPreviewError?.('');
     setSelectedShopVoucher?.(null);
@@ -472,6 +519,7 @@ export const executeCheckoutPreview = async ({
   formatCheckoutWarnings,
   setPreviewSummary,
   setPreviewWarnings,
+  setPreviewRawWarnings,
   setPreviewLoading,
   setPreviewError,
   isMockModeFn,
@@ -565,14 +613,16 @@ export const executeCheckoutPreview = async ({
       return { ok: false, invalid: true };
     }
 
+    const rawWarnings = Array.isArray(previewData?.warnings) ? previewData.warnings : [];
     setPreviewSummary?.(normalizedSummary);
     setPreviewError?.('');
-    if (Array.isArray(previewData?.warnings) && previewData.warnings.length > 0) {
-      setPreviewWarnings?.(formatCheckoutWarnings(previewData.warnings, { itemsById }));
+    setPreviewRawWarnings?.(rawWarnings);
+    if (rawWarnings.length > 0) {
+      setPreviewWarnings?.(formatCheckoutWarnings(rawWarnings, { itemsById }));
     } else {
       setPreviewWarnings?.([]);
     }
-    return { ok: true, summary: normalizedSummary };
+    return { ok: true, summary: normalizedSummary, rawWarnings };
   } catch (err) {
     if (!isStillValid() || isCancellation(err)) {
       return { canceled: true };
@@ -580,6 +630,7 @@ export const executeCheckoutPreview = async ({
     // Không ghi đè checkoutError của submit nếu preview thất bại, nhưng phải xóa preview cũ để tránh hiển thị số stale
     setPreviewSummary?.(null);
     setPreviewWarnings?.([]);
+    setPreviewRawWarnings?.([]);
     setPreviewError?.(
       getSafeErrorMessage(
         err,

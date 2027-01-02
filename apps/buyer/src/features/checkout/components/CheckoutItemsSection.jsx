@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Package, Store, Truck } from 'lucide-react';
+import { resolveCartLineItemId } from '../utils/checkoutSubmission';
 import {
   getCarrierDisplayName,
   groupCheckoutItemsBySubOrder,
@@ -28,7 +29,14 @@ function CheckoutItemThumb({ src, alt }) {
   );
 }
 
-export default function CheckoutItemsSection({ items, previewLoading, previewError, breakdown, formatCurrency }) {
+export default function CheckoutItemsSection({
+  items,
+  previewLoading,
+  previewError,
+  breakdown,
+  itemWarningsById,
+  formatCurrency,
+}) {
   const subOrders = groupCheckoutItemsBySubOrder(items, breakdown?.shops);
   const hasMultipleSubOrders = subOrders.length > 1;
   const anySubOrderHasServerShipping =
@@ -69,10 +77,19 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
               </div>
 
               <div className="p-4 space-y-4">
-                {group.items.map((item) => (
+                {group.items.map((item) => {
+                  const lineItemId = resolveCartLineItemId(item);
+                  const lineWarnings =
+                    lineItemId && itemWarningsById instanceof Map
+                      ? itemWarningsById.get(lineItemId) || []
+                      : [];
+                  const hasLineError = lineWarnings.some((w) => w.severity === 'error');
+                  return (
                   <div
                     key={item.id}
-                    className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 last:border-0 last:pb-0"
+                    className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 last:border-0 last:pb-0 ${
+                      hasLineError ? 'opacity-80' : ''
+                    }`}
                   >
                     <div className="flex items-start min-w-0">
                       <CheckoutItemThumb src={item.image} alt={item.name} />
@@ -83,13 +100,30 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
                         <p className="text-[11px] font-medium text-taca-text-muted mt-1 break-words">
                           {item.variant} - SL: {item.quantity}
                         </p>
+                        {lineWarnings.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {lineWarnings.map((warning) => (
+                              <span
+                                key={`${lineItemId}-${warning.code}`}
+                                className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                                  warning.severity === 'error'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {warning.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="text-[13px] font-extrabold text-taca-sale sm:pt-1 flex-shrink-0 sm:ml-4 text-right tabular-nums whitespace-nowrap">
                       {formatCurrency(item.price * item.quantity)}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-100 space-y-1.5 text-[12px]">
@@ -184,8 +218,12 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
             <span>Đang tính phí vận chuyển từ hệ thống...</span>
           ) : previewError ? (
             <span className="text-amber-700">Chưa thể xác định phí vận chuyển. Vui lòng thử tạm tính lại.</span>
-          ) : !breakdown.hasValidPreview ? (
-            <span>Phí vận chuyển tiêu chuẩn sẽ được tính sau khi chọn địa chỉ nhận hàng.</span>
+          ) : !breakdown.hasValidPreview || !breakdown.hasValidShippingQuote ? (
+            <span className="text-slate-500">
+              {breakdown.isBlocked
+                ? 'Chưa thể xác định phí vận chuyển do đơn hàng có sản phẩm hoặc thông tin chưa hợp lệ.'
+                : 'Phí vận chuyển tiêu chuẩn sẽ được tính sau khi chọn địa chỉ nhận hàng.'}
+            </span>
           ) : (breakdown.netShippingFee ?? breakdown.shippingFee) === 0 ? (
             <span className="text-emerald-600 flex items-center gap-1.5">
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
