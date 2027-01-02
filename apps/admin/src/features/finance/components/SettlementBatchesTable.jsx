@@ -1,15 +1,9 @@
 import { Search, X, Eye } from 'lucide-react';
 import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
-import { formatSettlementPeriod } from '../utils/adminFinanceState';
-
-const SETTLEMENT_STATUS_META = {
-  OPEN: { label: 'Đang mở kỳ', className: 'bg-sky-50 text-sky-700 border border-sky-200' },
-  PROCESSING: { label: 'Đang xử lý', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  PENDING_RECONCILIATION: { label: 'Chờ đối soát', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  COMPLETED: { label: 'Đã quyết toán', className: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
-  PARTIALLY_COMPLETED: { label: 'Hoàn tất một phần', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  FAILED: { label: 'Lỗi quyết toán', className: 'bg-rose-50 text-rose-700 border border-rose-200' },
-};
+import {
+  SETTLEMENT_STATUS_META,
+  formatSettlementPeriod,
+} from '../utils/adminFinanceState';
 
 const formatBatchMoney = (amount) => {
   const num = Number(amount ?? 0);

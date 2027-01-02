@@ -509,14 +509,24 @@ export default function AdminDashboardPage() {
                 <WalletCards className="w-4 h-4 text-emerald-600" aria-hidden="true" />
                 <h3 className="text-[14px] font-bold text-slate-900">Chi tiết tài chính tích lũy</h3>
               </div>
-              {canFinance && (
-                <Link
-                  to={`${basePath}/finance`}
-                  className="text-[11px] font-bold text-[#0A68FF] hover:text-blue-700 no-underline"
-                >
-                  Mở Tài chính →
-                </Link>
-              )}
+              <div className="flex items-center gap-3">
+                {canFinance && (
+                  <Link
+                    to={`${basePath}/finance/dashboard`}
+                    className="text-[11px] font-bold text-slate-700 hover:text-[#0A68FF] no-underline"
+                  >
+                    Dashboard Tài chính
+                  </Link>
+                )}
+                {canFinance && (
+                  <Link
+                    to={`${basePath}/finance`}
+                    className="text-[11px] font-bold text-[#0A68FF] hover:text-blue-700 no-underline"
+                  >
+                    Mở Tài chính →
+                  </Link>
+                )}
+              </div>
             </div>
             {financeSummary.loading ? (
               <div className="grid grid-cols-2 gap-3">

@@ -14,6 +14,7 @@ import {
   loadAdminFinanceBundle,
   runFinanceExport,
   normalizeSettlementDetail,
+  triggerBlobDownload,
 } from '../utils/adminFinanceState';
 
 export function useAdminFinance({ showNotice, setNotice }) {
@@ -429,16 +430,8 @@ export function useAdminFinance({ showNotice, setNotice }) {
         openExternal: (url) => {
           window.open(url, '_blank', 'noopener,noreferrer');
         },
-        downloadBlob: (downloaded) => {
-          const blobUrl = URL.createObjectURL(downloaded.blob);
-          const link = document.createElement('a');
-          link.href = blobUrl;
-          link.download = downloaded.filename || `bao-cao-tai-chinh-${today}.csv`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-        },
+        downloadBlob: (downloaded) =>
+          triggerBlobDownload(downloaded, `bao-cao-tai-chinh-${today}.csv`),
       });
       if (result.status === 'stale' || !isMountedRef.current || controller.signal.aborted || reqEpoch !== sessionEpochRef.current) {
         return;
