@@ -392,6 +392,17 @@ const getSessionOnlyStorage = () => {
   }
 };
 
+export const resolveRecoveryOwnerKey = (user) => {
+  if (!user || typeof user !== 'object') return null;
+  const raw = user.id ?? user.user_id ?? null;
+  if (raw === null || raw === undefined) return null;
+  const normalized = String(raw).trim();
+  if (!normalized || normalized === 'authenticated' || normalized.includes('@')) {
+    return null;
+  }
+  return normalized;
+};
+
 export const saveCheckoutGroupRecovery = ({
   ownerKey = null,
   checkoutGroupId = null,
@@ -401,6 +412,8 @@ export const saveCheckoutGroupRecovery = ({
   expiresAt = null,
   now = Date.now(),
 } = {}) => {
+  const safeOwnerKey = ownerKey === null || ownerKey === undefined ? '' : String(ownerKey).trim();
+  if (!safeOwnerKey || safeOwnerKey === 'authenticated' || safeOwnerKey.includes('@')) return null;
   if (!checkoutGroupId && !paymentId) return null;
   const storage = getSessionOnlyStorage();
   if (!storage) return null;
@@ -417,7 +430,7 @@ export const saveCheckoutGroupRecovery = ({
     })
     .filter(Boolean);
   const payload = {
-    ownerKey: ownerKey ? String(ownerKey) : null,
+    ownerKey: safeOwnerKey,
     checkoutGroupId: checkoutGroupId ? String(checkoutGroupId) : null,
     paymentId: paymentId ? String(paymentId) : null,
     orders: safeOrders,
@@ -435,6 +448,8 @@ export const saveCheckoutGroupRecovery = ({
 };
 
 export const loadCheckoutGroupRecovery = ({ ownerKey = null, now = Date.now() } = {}) => {
+  const safeOwnerKey = ownerKey === null || ownerKey === undefined ? '' : String(ownerKey).trim();
+  if (!safeOwnerKey || safeOwnerKey === 'authenticated' || safeOwnerKey.includes('@')) return null;
   const storage = getSessionOnlyStorage();
   if (!storage) return null;
   try {
@@ -446,7 +461,7 @@ export const loadCheckoutGroupRecovery = ({ ownerKey = null, now = Date.now() } 
       storage.removeItem(CHECKOUT_GROUP_RECOVERY_KEY);
       return null;
     }
-    if (ownerKey && parsed.ownerKey && String(parsed.ownerKey) !== String(ownerKey)) {
+    if (!parsed.ownerKey || String(parsed.ownerKey) !== safeOwnerKey) {
       return null;
     }
     if (!parsed.checkoutGroupId && !parsed.paymentId) return null;
@@ -456,10 +471,18 @@ export const loadCheckoutGroupRecovery = ({ ownerKey = null, now = Date.now() } 
   }
 };
 
-export const clearCheckoutGroupRecovery = () => {
+export const clearCheckoutGroupRecovery = (ownerKey = null) => {
   const storage = getSessionOnlyStorage();
   if (!storage) return;
   try {
+    if (ownerKey !== null && ownerKey !== undefined && String(ownerKey).trim()) {
+      const raw = storage.getItem(CHECKOUT_GROUP_RECOVERY_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed?.ownerKey && String(parsed.ownerKey) !== String(ownerKey).trim()) {
+        return;
+      }
+    }
     storage.removeItem(CHECKOUT_GROUP_RECOVERY_KEY);
   } catch {
     // ignore storage access errors

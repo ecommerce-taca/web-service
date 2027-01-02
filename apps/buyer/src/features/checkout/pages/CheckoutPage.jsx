@@ -23,6 +23,7 @@ import {
   parseCheckoutIntentRaw,
   readCheckoutIntentRaw,
   resolveCheckoutItemsFromIntent,
+  resolveRecoveryOwnerKey,
   saveCheckoutGroupRecovery,
 } from '../utils/checkoutIntent';
 import {
@@ -230,11 +231,13 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
   const [checkingCheckoutStatus, setCheckingCheckoutStatus] = useState(false);
   const recoveryHydratedRef = useRef(false);
 
+  const recoveryOwnerKey = useMemo(() => resolveRecoveryOwnerKey(user), [user]);
+
   // Khôi phục nhóm checkout đang chờ thanh toán sau khi reload/redirect
   useEffect(() => {
-    if (recoveryHydratedRef.current || !checkoutSessionIdentity) return;
+    if (recoveryHydratedRef.current || !recoveryOwnerKey) return;
     recoveryHydratedRef.current = true;
-    const saved = loadCheckoutGroupRecovery({ ownerKey: checkoutSessionIdentity });
+    const saved = loadCheckoutGroupRecovery({ ownerKey: recoveryOwnerKey });
     if (!saved) return;
     if (saved.paymentId) {
       setPendingPayment((prev) => prev || {
@@ -259,14 +262,14 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         message: 'Hệ thống đã khôi phục phiên đặt hàng gần nhất. Bạn có thể kiểm tra lại trạng thái thanh toán.',
       });
     }
-  }, [checkoutSessionIdentity]);
+  }, [recoveryOwnerKey]);
 
-  // Đồng bộ recovery metadata vào sessionStorage (không lưu secret/token/PII)
+  // Đồng bộ recovery metadata vào sessionStorage (chỉ khi có stable user ID; không lưu secret/token/PII)
   useEffect(() => {
-    if (!recoveryHydratedRef.current) return;
+    if (!recoveryHydratedRef.current || !recoveryOwnerKey) return;
     if (pendingPayment?.paymentId || pendingPaymentNotice?.checkoutGroupId) {
       saveCheckoutGroupRecovery({
-        ownerKey: checkoutSessionIdentity,
+        ownerKey: recoveryOwnerKey,
         checkoutGroupId: pendingPayment?.checkoutGroupId || pendingPaymentNotice?.checkoutGroupId,
         paymentId: pendingPayment?.paymentId || null,
         orders: pendingPayment?.orders?.length ? pendingPayment.orders : pendingPaymentNotice?.orders || [],
@@ -274,7 +277,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         expiresAt: pendingPayment?.expiresAt || pendingPaymentNotice?.expiresAt || null,
       });
     }
-  }, [checkoutSessionIdentity, pendingPayment, pendingPaymentNotice]);
+  }, [recoveryOwnerKey, pendingPayment, pendingPaymentNotice]);
   const [checkoutError, setCheckoutError] = useState('');
   const [previewWarnings, setPreviewWarnings] = useState([]);
   const [previewSummary, setPreviewSummary] = useState(null);
@@ -1152,7 +1155,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           expiresAt={pendingPayment.expiresAt}
           qrPayload={pendingPayment.qrPayload}
           paymentUrl={pendingPayment.paymentUrl}
-          amount={pendingPayment.amount ?? breakdown.grandTotal ?? itemsSubtotal}
+          amount={pendingPayment.amount ?? null}
           onPaymentSuccess={handlePaymentSuccess}
         />
       )}

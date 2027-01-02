@@ -890,7 +890,7 @@ const OrderDetailPage = () => {
           paymentId={order.payment.paymentId}
           orderId={order.id}
           orders={[{ orderId: order.id, orderNumber: order.orderNumber }]}
-          amount={order.payment?.amount ?? finalTotal}
+          amount={order.payment?.amount ?? null}
           expiresAt={order.expiresAt}
           qrPayload={order.payment?.qrPayload}
           paymentUrl={order.payment?.paymentUrl}

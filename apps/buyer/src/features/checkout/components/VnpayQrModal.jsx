@@ -12,7 +12,7 @@ export default function VnpayQrModal({
   paymentId,
   orderId,
   orders = [],
-  amount = 0,
+  amount = null,
   expiresAt,
   qrPayload = '',
   paymentUrl = '',
@@ -21,6 +21,7 @@ export default function VnpayQrModal({
   const [timeLeft, setTimeLeft] = useState(15 * 60);
   const [paymentStatus, setPaymentStatus] = useState('PENDING'); // PENDING | SUCCESS | EXPIRED | FAILED | CANCELLED | REFUNDED | PENDING_COD
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isAmountLoading, setIsAmountLoading] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState('');
   const [liveQrPayload, setLiveQrPayload] = useState(qrPayload || '');
   const [livePaymentUrl, setLivePaymentUrl] = useState(paymentUrl || '');
@@ -70,6 +71,7 @@ export default function VnpayQrModal({
     setLivePaymentUrl(paymentUrl || '');
     setServerAmount(null);
     setServerOrders([]);
+    setIsAmountLoading(Boolean(isOpen && paymentId && (amount === null || amount === undefined || amount === '')));
     setCopiedPayload(false);
 
     if (expiresAt) {
@@ -122,6 +124,9 @@ export default function VnpayQrModal({
     if (manual) {
       setIsVerifying(true);
       setVerifyMessage('Đang kiểm tra kết quả giao dịch với cổng VNPAY...');
+    }
+    if (serverAmount === null) {
+      setIsAmountLoading(true);
     }
 
     try {
@@ -189,11 +194,14 @@ export default function VnpayQrModal({
         );
       }
     } finally {
-      if (manual && isMountedRef.current && abortControllerRef.current === controller) {
-        setIsVerifying(false);
+      if (isMountedRef.current && abortControllerRef.current === controller) {
+        setIsAmountLoading(false);
+        if (manual) {
+          setIsVerifying(false);
+        }
       }
     }
-  }, [paymentId, orderId, paymentStatus]);
+  }, [paymentId, orderId, paymentStatus, serverAmount]);
 
   // Tự động Polling có Exponential Backoff: 2.5s (2 phút đầu), 5s (phút 2-5), 10s (sau 5 phút)
   useEffect(() => {
@@ -214,8 +222,8 @@ export default function VnpayQrModal({
       }, intervalMs);
     };
 
-    // Lấy qr_payload / payment_url ngay nếu mở modal chưa có sẵn
-    if (!hasInitialQrRef.current) {
+    // Lấy qr_payload / payment_url / amount authoritative ngay nếu chưa có sẵn
+    if (!hasInitialQrRef.current || serverAmount === null) {
       checkStatus(false);
     }
     scheduleNext();
@@ -226,7 +234,7 @@ export default function VnpayQrModal({
         clearTimeout(pollingRef.current);
       }
     };
-  }, [isOpen, paymentId, paymentStatus, checkStatus]);
+  }, [isOpen, paymentId, paymentStatus, serverAmount, checkStatus]);
 
   // Hỗ trợ phím tắt Enter để kiểm tra thanh toán (tránh cướp Enter khi focus nằm trên button/link/input)
   useEffect(() => {
@@ -253,12 +261,11 @@ export default function VnpayQrModal({
   const seconds = safeTimeLeft % 60;
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
-  const safeAmount =
-    serverAmount !== null
-      ? serverAmount
-      : Number.isFinite(Number(amount))
-        ? Number(amount)
-        : 0;
+  const parsedPropAmount =
+    amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
+      ? Number(amount)
+      : null;
+  const authoritativeAmount = serverAmount !== null ? serverAmount : parsedPropAmount;
   const rawOrders = serverOrders.length > 0 ? serverOrders : Array.isArray(orders) ? orders : [];
   const seenOrderKeys = new Set();
   const displayOrders = [];
@@ -412,7 +419,11 @@ export default function VnpayQrModal({
                 : 'Số tiền thanh toán:'}
             </span>
             <span className="font-extrabold text-[#e11d48] text-[18px]">
-              {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(safeAmount)}
+              {authoritativeAmount !== null
+                ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(authoritativeAmount)
+                : isAmountLoading
+                  ? 'Đang cập nhật...'
+                  : 'Chưa xác định'}
             </span>
           </div>
           {displayOrders.length > 1 && (
@@ -495,6 +506,7 @@ VnpayQrModal.propTypes = {
   onClose: PropTypes.func.isRequired,
   paymentId: PropTypes.string,
   orderId: PropTypes.string,
+  orders: PropTypes.array,
   amount: PropTypes.number,
   expiresAt: PropTypes.string,
   qrPayload: PropTypes.string,

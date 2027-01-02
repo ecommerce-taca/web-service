@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, ShoppingBag, Smartphone } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { paymentApi } from '../services/payment.api';
+import { clearCheckoutGroupRecovery } from '../../checkout/utils/checkoutIntent';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const MAX_POLL_ATTEMPTS = 5;
@@ -115,7 +116,9 @@ export default function VnpayReturnPage() {
         setErrorMessage('');
         setStatus(nextStatus);
 
-        if (!TERMINAL_STATUSES.has(nextStatus)) {
+        if (TERMINAL_STATUSES.has(nextStatus)) {
+          clearCheckoutGroupRecovery();
+        } else {
           if (pollCountRef.current < MAX_POLL_ATTEMPTS) {
             pollCountRef.current += 1;
             timerId = setTimeout(verifyStatus, POLL_INTERVAL_MS);

@@ -107,12 +107,16 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
   const paidAt = paymentObj.paid_at || paymentObj.paidAt || rawOrder.paid_at || null;
   const qrPayload = paymentObj.qr_payload || paymentObj.qrPayload || rawOrder.qr_payload || '';
   const paymentUrl = paymentObj.payment_url || paymentObj.paymentUrl || rawOrder.payment_url || '';
+  const amount = parseOptionalFiniteNumber(
+    paymentObj.amount ?? paymentObj.total_amount ?? rawOrder.payment_amount
+  );
 
   return {
     method,
     status,
     paymentId,
     paidAt,
+    amount,
     qrPayload,
     paymentUrl,
   };
