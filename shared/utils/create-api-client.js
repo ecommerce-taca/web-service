@@ -271,7 +271,9 @@ export function createApiClient({
       const newRefreshToken = tokens?.refresh_token || data?.refresh_token || refreshToken;
 
       if (!newAccessToken) {
-        throw new Error('AUTH_REFRESH_TOKEN_INVALID: Không tìm thấy access_token trong response.');
+        const refreshInvalidErr = new Error('AUTH_REFRESH_TOKEN_INVALID: Không tìm thấy access_token trong response.');
+        refreshInvalidErr.code = 'AUTH_REFRESH_TOKEN_INVALID';
+        throw refreshInvalidErr;
       }
 
       const latestRefreshToken = await getRefreshToken();
@@ -308,6 +310,7 @@ export function createApiClient({
         refreshStatus === 400 ||
         refreshStatus === 401 ||
         refreshStatus === 403 ||
+        err?.code === 'AUTH_REFRESH_TOKEN_INVALID' ||
         String(err?.message || '').includes('AUTH_REFRESH_TOKEN_INVALID');
 
       if (isAuthRejection) {
@@ -378,8 +381,11 @@ export function createApiClient({
     }
   );
 
-  client.refreshAccessToken = (failedAccessToken = null) =>
-    resolveRefreshedAccessToken(failedAccessToken, new Error('AUTH_TOKEN_EXPIRED'));
+  client.refreshAccessToken = (failedAccessToken = null) => {
+    const expiredErr = new Error('AUTH_TOKEN_EXPIRED');
+    expiredErr.code = 'AUTH_TOKEN_EXPIRED';
+    return resolveRefreshedAccessToken(failedAccessToken, expiredErr);
+  };
 
   return client;
 }
