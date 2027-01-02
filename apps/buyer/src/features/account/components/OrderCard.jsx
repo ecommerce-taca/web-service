@@ -203,11 +203,42 @@ const OrderCard = ({ order }) => {
       )}
 
       {/* Total Price Row: Dòng riêng biệt, căn phải chuẩn, tuyệt đối không bị gãy hay chèn ép */}
-      <div className="pt-3.5 border-t border-slate-100 flex items-baseline justify-end gap-2 text-right">
-        <span className="text-[13px] text-slate-500 font-medium">Thành tiền:</span>
-        <span className="text-[19px] sm:text-[20px] font-black text-taca-sale whitespace-nowrap tracking-tight">
-          {normalizedOrder.totalPrice.toLocaleString('vi-VN')} ₫
-        </span>
+      <div className="pt-3.5 border-t border-slate-100 space-y-1.5 text-right">
+        {(normalizedOrder.amounts?.hasSubtotal || normalizedOrder.amounts?.hasShippingFee) && (
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[12px] text-slate-500">
+            {normalizedOrder.amounts?.hasSubtotal && (
+              <span className="tabular-nums">
+                Tiền hàng: <strong className="text-slate-700 font-semibold">{normalizedOrder.amounts.subtotal.toLocaleString('vi-VN')} ₫</strong>
+              </span>
+            )}
+            {normalizedOrder.amounts?.hasShippingFee && (
+              <span className="tabular-nums">
+                Phí vận chuyển:{' '}
+                <strong className={normalizedOrder.amounts.netShippingFee === 0 ? 'text-emerald-600 font-semibold' : 'text-slate-700 font-semibold'}>
+                  {normalizedOrder.amounts.netShippingFee === 0
+                    ? 'Miễn phí'
+                    : `${normalizedOrder.amounts.netShippingFee.toLocaleString('vi-VN')} ₫`}
+                </strong>
+                {normalizedOrder.amounts.freeshipDiscount > 0 && (
+                  <span className="text-slate-400 ml-1">
+                    (gốc {normalizedOrder.amounts.shippingFee.toLocaleString('vi-VN')} ₫)
+                  </span>
+                )}
+              </span>
+            )}
+            {normalizedOrder.amounts?.freeshipDiscount > 0 && (
+              <span className="tabular-nums text-emerald-600">
+                Freeship: −{normalizedOrder.amounts.freeshipDiscount.toLocaleString('vi-VN')} ₫
+              </span>
+            )}
+          </div>
+        )}
+        <div className="flex items-baseline justify-end gap-2">
+          <span className="text-[13px] text-slate-500 font-medium">Thành tiền:</span>
+          <span className="text-[19px] sm:text-[20px] font-black text-taca-sale whitespace-nowrap tracking-tight tabular-nums">
+            {normalizedOrder.totalPrice.toLocaleString('vi-VN')} ₫
+          </span>
+        </div>
       </div>
 
       {/* Action Bar: Dòng nghiệp vụ bên dưới rõ ràng */}

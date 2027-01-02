@@ -320,6 +320,17 @@ export const sellerProductApi = {
       if (Array.isArray(s.media_ids)) {
         item.media_ids = s.media_ids;
       }
+      for (const field of ['weight_gram', 'length_mm', 'width_mm', 'height_mm']) {
+        if (s[field] === undefined) continue;
+        if (s[field] === null || (typeof s[field] === 'string' && s[field].trim() === '')) {
+          item[field] = null;
+        } else {
+          const num = Number(s[field]);
+          if (Number.isInteger(num)) {
+            item[field] = num;
+          }
+        }
+      }
       return item;
     });
 

@@ -2,6 +2,7 @@ import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { AuthContext } from './AuthContext';
 import { authApi } from '../services/auth.api';
+import { clearCheckoutGroupRecovery } from '../../checkout/utils/checkoutIntent';
 import { broadcastAuthLogout, isMockMode } from '../../../../../../shared/utils/api-client';
 
 const getInitialUser = () => {
@@ -115,12 +116,22 @@ export const AuthProvider = ({ children }) => {
       // Đảm bảo vẫn đăng xuất cục bộ ngay cả khi BE signout thất bại
     } finally {
       broadcastAuthLogout();
+      try {
+        clearCheckoutGroupRecovery(state.user?.id ?? state.user?.user_id ?? null);
+      } catch {
+        // Không để lỗi cleanup chặn luồng đăng xuất
+      }
       dispatch({ type: 'LOGOUT' });
     }
-  }, []);
+  }, [state.user?.id, state.user?.user_id]);
 
   useEffect(() => {
     const handleAuthLogout = () => {
+      try {
+        clearCheckoutGroupRecovery();
+      } catch {
+        // Không để lỗi cleanup chặn luồng đăng xuất
+      }
       dispatch({ type: 'LOGOUT' });
     };
     

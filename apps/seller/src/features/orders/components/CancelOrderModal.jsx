@@ -25,6 +25,7 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
   const [reason, setReason] = useState('OUT_OF_STOCK');
   const [customNote, setCustomNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [loadingVersion, setLoadingVersion] = useState(needsVersionFetch);
   const [resolvedVersion, setResolvedVersion] = useState(
     needsVersionFetch ? null : (order?.version ?? null)
@@ -90,6 +91,8 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -140,6 +143,7 @@ function CancelOrderForm({ order, onClose, onSuccess, onRefreshOrder }) {
         setError(getSafeErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này. Vui lòng thử lại.'));
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

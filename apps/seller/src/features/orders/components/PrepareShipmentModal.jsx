@@ -379,7 +379,9 @@ export default function PrepareShipmentModal({
                     {activeOrder.product || `Đơn hàng #${activeOrder.orderNumber || activeOrder.id}`}
                   </h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng thu: {(activeOrder.grandTotal || 0).toLocaleString('vi-VN')} ₫
+                    {String(activeOrder.paymentMethod || '').toUpperCase() === 'COD'
+                      ? `Thu hộ (COD): ${(Number(activeOrder.codAmount ?? activeOrder.cod_amount ?? activeOrder.grandTotal) || 0).toLocaleString('vi-VN')} ₫`
+                      : 'Thu hộ (COD): 0 ₫ (đã thanh toán trước)'}
                   </p>
                 </div>
               </div>
@@ -478,6 +480,23 @@ export default function PrepareShipmentModal({
                   </div>
                 ) : (
                   <div className="space-y-2.5">
+                    {activeOrder?.amounts?.hasShippingFee && (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[12px] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-slate-600">
+                          Phí vận chuyển khách đã xác nhận trên đơn này (sau Freeship):
+                        </span>
+                        <strong className="text-slate-900 tabular-nums">
+                          {activeOrder.amounts.netShippingFee === 0
+                            ? 'Miễn phí'
+                            : formatPrice(activeOrder.amounts.netShippingFee)}
+                          {activeOrder.amounts.freeshipDiscount > 0 && (
+                            <span className="text-slate-500 font-normal ml-1">
+                              (gốc {formatPrice(activeOrder.amounts.shippingFee)})
+                            </span>
+                          )}
+                        </strong>
+                      </div>
+                    )}
                     {availableCarriers.length === 0 && (
                       <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[12px] flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2">

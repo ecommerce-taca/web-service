@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, ShoppingBag, Smartphone } from 'lucide-react';
 import { Button } from '@taca/ui-components';
 import { paymentApi } from '../services/payment.api';
+import { clearCheckoutGroupRecovery } from '../../checkout/utils/checkoutIntent';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const MAX_POLL_ATTEMPTS = 5;
@@ -69,8 +70,10 @@ export default function VnpayReturnPage() {
     vnpResponseCode && vnpResponseCode !== '00' ? 'FAILED' : 'LOADING'
   );
   const [resolvedOrderId, setResolvedOrderId] = useState(orderId);
+  const [resolvedOrders, setResolvedOrders] = useState([]);
   const [amount, setAmount] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [pollExhausted, setPollExhausted] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const pollCountRef = useRef(0);
 
@@ -85,21 +88,43 @@ export default function VnpayReturnPage() {
     let timerId = null;
     const controller = new AbortController();
     pollCountRef.current = 0;
+    setPollExhausted(false);
 
     const verifyStatus = async () => {
       try {
         const res = await paymentApi.getPaymentStatus(paymentId, { signal: controller.signal });
         if (cancelled) return;
-        const data = res?.data || res || {};
+        const data = res?.data?.data || res?.data || {};
         const nextStatus = String(data.status || '').toUpperCase() || 'PENDING';
         if (data.order_id) setResolvedOrderId(data.order_id);
-        if (Number.isFinite(Number(data.amount))) setAmount(Number(data.amount));
+        if (Array.isArray(data.orders) && data.orders.length > 0) {
+          const seen = new Set();
+          const deduped = [];
+          for (const item of data.orders) {
+            const oid = item?.order_id ?? item?.orderId ?? item?.id;
+            const key = oid ? String(oid) : '';
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            deduped.push({ id: key, label: item?.order_number || item?.orderNumber || key.slice(0, 8) });
+          }
+          setResolvedOrders(deduped);
+          if (!data.order_id && deduped.length === 1) setResolvedOrderId(deduped[0].id);
+        }
+        if (data.amount !== undefined && data.amount !== null && data.amount !== '' && Number.isFinite(Number(data.amount))) {
+          setAmount(Number(data.amount));
+        }
         setErrorMessage('');
         setStatus(nextStatus);
 
-        if (!TERMINAL_STATUSES.has(nextStatus) && pollCountRef.current < MAX_POLL_ATTEMPTS) {
-          pollCountRef.current += 1;
-          timerId = setTimeout(verifyStatus, POLL_INTERVAL_MS);
+        if (TERMINAL_STATUSES.has(nextStatus)) {
+          clearCheckoutGroupRecovery();
+        } else {
+          if (pollCountRef.current < MAX_POLL_ATTEMPTS) {
+            pollCountRef.current += 1;
+            timerId = setTimeout(verifyStatus, POLL_INTERVAL_MS);
+          } else {
+            setPollExhausted(true);
+          }
         }
       } catch (err) {
         if (cancelled || isCancellation(err)) return;
@@ -137,16 +162,22 @@ export default function VnpayReturnPage() {
   }, [isMobileUa, mobileAppReturnUrl, searchParams]);
 
   const isSuccess = status === 'SUCCESS';
-  const isPending = status === 'PENDING' || status === 'LOADING';
+  const isWaiting = (status === 'PENDING' || status === 'LOADING') && !pollExhausted;
+  const isPollTimeout = (status === 'PENDING' || status === 'LOADING') && pollExhausted;
+  const isPending = isWaiting || isPollTimeout;
   const isFailed = status === 'FAILED' || status === 'CANCELLED' || status === 'EXPIRED' || status === 'ERROR';
 
   return (
     <div className="max-w-lg mx-auto my-12 px-4">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 text-center space-y-5">
         <div className="flex justify-center">
-          {isPending ? (
+          {isWaiting ? (
             <div className="w-16 h-16 rounded-2xl bg-blue-50 text-taca-primary flex items-center justify-center">
               <Loader2 className="w-8 h-8 animate-spin" aria-hidden="true" />
+            </div>
+          ) : isPollTimeout ? (
+            <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Clock className="w-9 h-9" aria-hidden="true" />
             </div>
           ) : isSuccess ? (
             <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -165,28 +196,32 @@ export default function VnpayReturnPage() {
 
         <div className="space-y-1.5">
           <h1 className="text-xl font-extrabold text-slate-900 m-0">
-            {isPending
+            {isWaiting
               ? 'Đang xác nhận thanh toán VNPAY'
-              : isSuccess
-                ? 'Thanh toán thành công'
-                : status === 'EXPIRED'
-                  ? 'Phiên thanh toán đã hết hạn'
-                  : status === 'CANCELLED'
-                    ? 'Giao dịch đã bị hủy'
-                    : status === 'REFUNDED' || status === 'PARTIALLY_REFUNDED'
-                      ? 'Giao dịch đã được hoàn tiền'
-                      : isFailed
-                        ? 'Thanh toán chưa hoàn tất'
-                        : 'Đang chờ cập nhật giao dịch'}
+              : isPollTimeout
+                ? 'Chưa nhận được kết quả cuối cùng'
+                : isSuccess
+                  ? 'Thanh toán thành công'
+                  : status === 'EXPIRED'
+                    ? 'Phiên thanh toán đã hết hạn'
+                    : status === 'CANCELLED'
+                      ? 'Giao dịch đã bị hủy'
+                      : status === 'REFUNDED' || status === 'PARTIALLY_REFUNDED'
+                        ? 'Giao dịch đã được hoàn tiền'
+                        : isFailed
+                          ? 'Thanh toán chưa hoàn tất'
+                          : 'Đang chờ cập nhật giao dịch'}
           </h1>
           <p className="text-[13px] text-slate-600 leading-relaxed m-0">
             {errorMessage
               ? errorMessage
-              : isPending
+              : isWaiting
                 ? 'Hệ thống đang đối chiếu kết quả giao dịch với cổng VNPAY. Vui lòng giữ nguyên trang trong giây lát.'
-                : isSuccess
-                  ? 'Đơn hàng của bạn đã được ghi nhận thanh toán và đang được chuẩn bị.'
-                  : 'Giao dịch chưa hoàn tất hoặc đã bị hủy. Bạn có thể kiểm tra trạng thái mới nhất trong mục Đơn hàng của tôi.'}
+                : isPollTimeout
+                  ? 'Giao dịch vẫn đang được cổng thanh toán đối chiếu. Bạn có thể bấm "Kiểm tra lại" hoặc xem trạng thái cập nhật trong mục Đơn hàng của tôi.'
+                  : isSuccess
+                    ? 'Đơn hàng của bạn đã được ghi nhận thanh toán và đang được chuẩn bị.'
+                    : 'Giao dịch chưa hoàn tất hoặc đã bị hủy. Bạn có thể kiểm tra trạng thái mới nhất trong mục Đơn hàng của tôi.'}
           </p>
         </div>
 
@@ -196,6 +231,25 @@ export default function VnpayReturnPage() {
             <span className="font-extrabold text-taca-sale">
               {amount.toLocaleString('vi-VN')} ₫
             </span>
+          </div>
+        )}
+
+        {resolvedOrders.length > 1 && (
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-left space-y-1.5">
+            <div className="text-[12px] font-bold text-slate-700">
+              Các đơn hàng thuộc giao dịch ({resolvedOrders.length})
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {resolvedOrders.map((ord) => (
+                <Link
+                  key={ord.id}
+                  to={`/account/orders/${encodeURIComponent(ord.id)}`}
+                  className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-taca-primary hover:bg-indigo-50 no-underline"
+                >
+                  {ord.label}
+                </Link>
+              ))}
+            </div>
           </div>
         )}
 

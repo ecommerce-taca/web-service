@@ -7,6 +7,62 @@ import { UUID_REGEX, getAttrKey } from './productEditorHelpers';
 
 export const DEFAULT_SINGLE_SKU_UI_ID = 'sku-single';
 
+export const SKU_SHIPPING_FIELDS = ['weight_gram', 'length_mm', 'width_mm', 'height_mm'];
+
+export const SKU_SHIPPING_LIMITS = {
+  weight_gram: { min: 0, max: 1000000, label: 'Khối lượng (g)' },
+  length_mm: { min: 1, max: 10000, label: 'Chiều dài (mm)' },
+  width_mm: { min: 1, max: 10000, label: 'Chiều rộng (mm)' },
+  height_mm: { min: 1, max: 10000, label: 'Chiều cao (mm)' },
+};
+
+/**
+ * Parse an optional integer shipping field while strictly preserving null (missing) vs 0.
+ * Never coerces empty string/null/undefined to 0.
+ */
+export function parseOptionalShippingInt(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || !Number.isInteger(num)) return NaN;
+  return num;
+}
+
+export function normalizeSkuShippingInput(sku = {}) {
+  return {
+    weight_gram: sku?.weight_gram === null || sku?.weight_gram === undefined ? '' : String(sku.weight_gram),
+    length_mm: sku?.length_mm === null || sku?.length_mm === undefined ? '' : String(sku.length_mm),
+    width_mm: sku?.width_mm === null || sku?.width_mm === undefined ? '' : String(sku.width_mm),
+    height_mm: sku?.height_mm === null || sku?.height_mm === undefined ? '' : String(sku.height_mm),
+  };
+}
+
+export function validateSkuShippingFields(skus = []) {
+  for (let i = 0; i < skus.length; i += 1) {
+    const sku = skus[i] || {};
+    const label = sku.seller_sku || sku.code || sku.name || `SKU #${i + 1}`;
+    const parsed = {};
+    for (const field of SKU_SHIPPING_FIELDS) {
+      const value = parseOptionalShippingInt(sku[field]);
+      if (Number.isNaN(value)) {
+        return `${SKU_SHIPPING_LIMITS[field].label} của ${label} phải là số nguyên hợp lệ.`;
+      }
+      if (value !== null) {
+        const { min, max, label: fieldLabel } = SKU_SHIPPING_LIMITS[field];
+        if (value < min || value > max) {
+          return `${fieldLabel} của ${label} phải nằm trong khoảng ${min.toLocaleString('vi-VN')} – ${max.toLocaleString('vi-VN')}.`;
+        }
+      }
+      parsed[field] = value;
+    }
+    const dimCount = ['length_mm', 'width_mm', 'height_mm'].filter((f) => parsed[f] !== null).length;
+    if (dimCount !== 0 && dimCount !== 3) {
+      return `Kích thước đóng gói (dài, rộng, cao) của ${label} phải nhập đầy đủ cả 3 chiều hoặc để trống.`;
+    }
+  }
+  return null;
+}
+
 export function getStableAttributeKey(attr = {}, idx = 0) {
   const rawKey = typeof attr?.key === 'string' ? attr.key.trim() : '';
   if (rawKey) return rawKey;
@@ -167,6 +223,7 @@ export function initializeEditorSkuState(product) {
             seller_sku: customCode,
             name: displayName,
             price: formatSkuPriceValue(s),
+            ...normalizeSkuShippingInput(s),
             stock: s.stock_display ?? s.stock ?? 0,
             status,
             enabled: status === 'ACTIVE',
@@ -180,6 +237,7 @@ export function initializeEditorSkuState(product) {
             seller_sku: '',
             name: 'Tiêu chuẩn',
             price: '',
+            ...normalizeSkuShippingInput({}),
             stock: 0,
             status: 'ACTIVE',
             enabled: true,
@@ -228,6 +286,7 @@ export function buildSingleSkuEntry({
       seller_sku: code,
       name: existingSingle.name || 'Tiêu chuẩn',
       price,
+      ...normalizeSkuShippingInput(existingSingle),
       stock: existingSingle.stock_display ?? existingSingle.stock ?? 0,
       status,
       enabled: status === 'ACTIVE',
@@ -241,6 +300,7 @@ export function buildSingleSkuEntry({
     seller_sku: code,
     name: 'Tiêu chuẩn',
     price,
+    ...normalizeSkuShippingInput({}),
     stock: 0,
     status: 'ACTIVE',
     enabled: true,
@@ -396,6 +456,7 @@ export function generateSkusFromCombos(
         seller_sku: code,
         name: matchOld.name || Object.values(normalizedCombo).join(' / '),
         price: matchOld.price !== undefined && matchOld.price !== null ? matchOld.price : formatSkuPriceValue(matchOld),
+        ...normalizeSkuShippingInput(matchOld),
         stock: matchOld.stock_display ?? matchOld.stock ?? fallbackStock,
         status,
         enabled: status === 'ACTIVE',
@@ -413,6 +474,7 @@ export function generateSkusFromCombos(
       seller_sku: code,
       name,
       price: fallbackPrice,
+      ...normalizeSkuShippingInput({}),
       stock: fallbackStock,
       status: 'ACTIVE',
       enabled: true,
@@ -548,6 +610,13 @@ export function buildReplaceSkusPayload({
 
     if (priceNum > 0) {
       item.price_override = priceNum;
+    }
+
+    for (const field of SKU_SHIPPING_FIELDS) {
+      const parsed = parseOptionalShippingInt(s[field]);
+      if (parsed !== null && !Number.isNaN(parsed)) {
+        item[field] = parsed;
+      }
     }
 
     if (Array.isArray(s.media_ids) && s.media_ids.length > 0) {

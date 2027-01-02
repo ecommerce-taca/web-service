@@ -27,8 +27,10 @@ import {
   extractShipmentErrorMessage,
   sortShipmentTimelineDesc,
   formatEstimatedDeliveryRange,
+  resolveShipmentFeeInfo,
 } from '../../../../../../shared/utils/shipment';
 import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const VOUCHER_SCOPE_LABELS = {
@@ -129,10 +131,18 @@ export default function OrderDetailModal({
   );
 
   useEffect(() => {
-    if (!isOpen || !orderId) return;
     const controller = new AbortController();
     Promise.resolve().then(() => {
-      if (!controller.signal.aborted) {
+      if (controller.signal.aborted) return;
+      setDetail(null);
+      setDetailError('');
+      setCoverMap({});
+      setBrokenThumbs(new Set());
+      setShipment(null);
+      setShipmentError('');
+      setInvoice(null);
+      setInvoiceNotice('');
+      if (isOpen && orderId) {
         fetchDetailAndShipment(controller.signal);
       }
     });
@@ -479,6 +489,71 @@ export default function OrderDetailModal({
                         Dự kiến giao: {estimatedRange}
                       </p>
                     )}
+                    {(() => {
+                      const rawCreateError = shipment?.create_error || viewOrder.shipmentSummary?.create_error || '';
+                      if (!rawCreateError) return null;
+                      const errorCode = String(rawCreateError).split(':')[0].trim();
+                      const friendly = lookupBusinessError(errorCode)?.message
+                        || 'Không thể khởi tạo vận đơn. Vui lòng kiểm tra lại thông tin đóng gói hoặc liên hệ hỗ trợ.';
+                      return (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2 text-[11px] text-rose-800">
+                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="font-bold m-0 text-rose-900">Tạo vận đơn thất bại</p>
+                            <p className="m-0 leading-relaxed">{friendly}</p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    {(() => {
+                      const feeInfo = resolveShipmentFeeInfo(shipment);
+                      if (!feeInfo.hasAnyFee) return null;
+                      return (
+                        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1 text-[11px]">
+                          {feeInfo.checkoutShippingFee !== null && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Phí ship xác nhận (checkout):</span>
+                              <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.checkoutShippingFee)}</strong>
+                            </div>
+                          )}
+                          {feeInfo.carrierQuotedFee !== null && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Báo giá hãng vận chuyển:</span>
+                              <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.carrierQuotedFee)}</strong>
+                            </div>
+                          )}
+                          {feeInfo.hasQuoteDelta && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Chênh lệch hãng báo giá:</span>
+                              <strong
+                                className={`tabular-nums ${
+                                  feeInfo.carrierQuoteDelta > 0
+                                    ? 'text-rose-600'
+                                    : feeInfo.carrierQuoteDelta < 0
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-700'
+                                }`}
+                              >
+                                {feeInfo.carrierQuoteDelta > 0 ? '+' : ''}
+                                {formatMoneyVnd(feeInfo.carrierQuoteDelta)}
+                              </strong>
+                            </div>
+                          )}
+                          {feeInfo.carrierActualFee !== null && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Thực tế hãng thu:</span>
+                              <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.carrierActualFee)}</strong>
+                            </div>
+                          )}
+                          {feeInfo.shippingFee !== null && feeInfo.checkoutShippingFee === null && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Phí vận chuyển (legacy):</span>
+                              <strong className="text-slate-900 tabular-nums">{formatMoneyVnd(feeInfo.shippingFee)}</strong>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {sortedTimeline.length > 0 && (
                       <div className="pt-2 space-y-0">
                         {sortedTimeline.map((step, idx) => {
@@ -540,20 +615,34 @@ export default function OrderDetailModal({
               <div className="flex justify-between text-slate-600">
                 <span>Tiền hàng</span>
                 <span className="font-semibold text-slate-900">
-                  {formatMoneyVnd(amounts.subtotal ?? viewOrder.grandTotal)}
+                  {amounts.hasSubtotal ? formatMoneyVnd(amounts.subtotal) : '—'}
                 </span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Phí vận chuyển</span>
-                <span className="font-semibold text-slate-900">
-                  {amounts.shippingFee === 0 ? 'Miễn phí' : formatMoneyVnd(amounts.shippingFee)}
+                <span>{amounts.freeshipDiscount > 0 ? 'Phí vận chuyển (gốc)' : 'Phí vận chuyển'}</span>
+                <span className={`font-semibold ${
+                  amounts.hasShippingFee && amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900'
+                }`}>
+                  {!amounts.hasShippingFee
+                    ? '—'
+                    : amounts.netShippingFee === 0 && amounts.freeshipDiscount === 0
+                      ? 'Miễn phí'
+                      : formatMoneyVnd(amounts.shippingFee)}
                 </span>
               </div>
-              {amounts.freeshipDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Hỗ trợ vận chuyển (Freeship)</span>
-                  <span className="font-semibold">−{formatMoneyVnd(amounts.freeshipDiscount)}</span>
-                </div>
+              {amounts.hasShippingFee && amounts.freeshipDiscount > 0 && (
+                <>
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Hỗ trợ vận chuyển (Freeship)</span>
+                    <span className="font-semibold">−{formatMoneyVnd(amounts.freeshipDiscount)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600 text-[12px]">
+                    <span>Phí vận chuyển thực trả</span>
+                    <span className={`font-semibold ${amounts.netShippingFee === 0 ? 'text-emerald-600' : 'text-slate-900'}`}>
+                      {amounts.netShippingFee === 0 ? 'Miễn phí' : formatMoneyVnd(amounts.netShippingFee)}
+                    </span>
+                  </div>
+                </>
               )}
               {amounts.shopDiscount > 0 && (
                 <div className="flex justify-between text-rose-600">
@@ -565,6 +654,12 @@ export default function OrderDetailModal({
                 <div className="flex justify-between text-indigo-700">
                   <span>Voucher toàn sàn</span>
                   <span className="font-semibold">−{formatMoneyVnd(amounts.platformDiscount)}</span>
+                </div>
+              )}
+              {amounts.shopDiscount === 0 && amounts.platformDiscount === 0 && amounts.discount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Giảm giá voucher</span>
+                  <span className="font-semibold">−{formatMoneyVnd(amounts.discount)}</span>
                 </div>
               )}
               {vouchers.length > 0 && (

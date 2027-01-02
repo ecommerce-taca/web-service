@@ -36,7 +36,7 @@ export const paymentApi = {
    * Lấy trạng thái giao dịch thanh toán: GET /payments/{paymentId}
    * Tuân thủ contract payment-wallet-service §3.2
    * @param {string} paymentId - ID của giao dịch thanh toán
-   * @returns {Promise<{ data: { payment_id, order_id, method, amount, status, payment_url, qr_payload, expires_at } }>}
+   * @returns {Promise<{ data: { payment_id, checkout_group_id?, order_id?, orders?, method, amount, currency?, status, payment_url, qr_payload, expires_at } }>}
    */
   getPaymentStatus: async (paymentId, options = {}) => {
     if (!paymentId) {
@@ -59,11 +59,23 @@ export const paymentApi = {
     let payment = stored[paymentId];
 
     if (!payment) {
+      const mockOrderId = `ord-${paymentId.replace('pay-', '')}`;
       payment = {
         payment_id: paymentId,
-        order_id: `ord-${paymentId.replace('pay-', '')}`,
+        checkout_group_id: `grp-${paymentId.replace('pay-', '')}`,
+        order_id: mockOrderId,
+        orders: [
+          {
+            order_id: mockOrderId,
+            shop_id: 'shop-mock-1',
+            merchandise_amount: 24970000,
+            shipping_fee: 30000,
+            amount: 25000000,
+          },
+        ],
         method: 'VNPAY',
         amount: 25000000,
+        currency: 'VND',
         status: 'PENDING',
         payment_url: `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=25000000&vnp_TxnRef=${paymentId}`,
         qr_payload: `00020101021238580010A00000072701280006970454011400011234567890208QRIBFTTA53037045408250000005802VN6304${paymentId}`,

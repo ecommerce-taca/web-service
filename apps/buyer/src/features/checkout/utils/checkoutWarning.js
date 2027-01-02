@@ -112,6 +112,27 @@ export const formatCheckoutWarning = (warning, context = {}) => {
       }
     }
 
+    if (code === 'PARCEL_DATA_MISSING') {
+      const itemLabel = resolveItemLabel(meta, context);
+      const rawFields = Array.isArray(meta.missing_fields)
+        ? meta.missing_fields.map((f) => String(f || '').trim().toUpperCase())
+        : [];
+      const needsWeight = rawFields.includes('WEIGHT');
+      const needsDims = rawFields.includes('DIMENSIONS');
+      const fieldText =
+        needsWeight && needsDims
+          ? 'khối lượng và kích thước đóng gói ước tính'
+          : needsWeight
+            ? 'khối lượng đóng gói ước tính'
+            : needsDims
+              ? 'kích thước đóng gói ước tính'
+              : 'khối lượng hoặc kích thước đóng gói ước tính';
+      if (itemLabel) {
+        return `Sản phẩm${itemLabel} chưa có thông tin ${fieldText} để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm này hoặc liên hệ cửa hàng.`;
+      }
+      return `Một gian hàng có sản phẩm chưa khai báo ${fieldText} để tính phí vận chuyển.`;
+    }
+
     if (code === 'VOUCHER_NOT_APPLICABLE') {
       const voucherCode = extractSafeToken(meta.voucher_code || meta.voucherCode);
       if (voucherCode) {

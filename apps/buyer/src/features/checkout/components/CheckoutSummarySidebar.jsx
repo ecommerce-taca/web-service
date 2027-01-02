@@ -44,16 +44,20 @@ export default function CheckoutSummarySidebar({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-taca-text-muted">Phí vận chuyển</span>
+                <span className="text-taca-text-muted">
+                  {breakdown.hasValidPreview && breakdown.freeshipDiscount > 0 ? 'Phí vận chuyển (gốc)' : 'Phí vận chuyển'}
+                </span>
                 <span className="font-bold text-taca-text-main">
                   {previewLoading ? (
                     <span className="text-slate-500 font-medium">Đang tính...</span>
-                  ) : !breakdown.hasValidPreview || breakdown.shippingFee === null ? (
+                  ) : !breakdown.hasValidPreview || (breakdown.netShippingFee ?? breakdown.shippingFee) === null ? (
                     <span className="text-slate-500 font-medium">Chưa xác định</span>
-                  ) : breakdown.shippingFee === 0 ? (
+                  ) : breakdown.freeshipDiscount > 0 ? (
+                    formatCurrency(breakdown.shippingFee)
+                  ) : (breakdown.netShippingFee ?? breakdown.shippingFee) === 0 ? (
                     <span className="text-emerald-600">Miễn phí</span>
                   ) : (
-                    formatCurrency(breakdown.shippingFee)
+                    formatCurrency(breakdown.netShippingFee ?? breakdown.shippingFee)
                   )}
                 </span>
               </div>

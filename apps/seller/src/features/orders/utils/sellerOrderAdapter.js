@@ -320,17 +320,60 @@ export const normalizeSellerOrder = (raw = {}) => {
   const phoneMasked = String(addrObj?.phone_masked || raw.phone || '').trim();
   const addressText = composeAddressText(addrObj || raw.shipping_address || raw.address);
 
+  const toOptionalNum = (val) => {
+    if (val === null || val === undefined || typeof val === 'boolean') return null;
+    if (typeof val === 'string' && val.trim() === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
   const amountsRaw = raw.amounts && typeof raw.amounts === 'object' ? raw.amounts : {};
-  const grandTotal = toFiniteNumber(
-    amountsRaw.grand_total ?? raw.grand_total ?? parseLegacyMoney(raw.cod_amount ?? raw.amount),
-    0
+  const parsedGrossShipping = toOptionalNum(
+    amountsRaw.gross_shipping_fee ??
+      amountsRaw.shipping_fee ??
+      amountsRaw.shippingFee ??
+      raw.gross_shipping_fee ??
+      raw.shipping_fee ??
+      raw.shippingFee
   );
-  const subtotal = toFiniteNumber(amountsRaw.subtotal ?? raw.subtotal, grandTotal);
+  const parsedNetShipping = toOptionalNum(
+    amountsRaw.net_shipping_fee ??
+      amountsRaw.netShippingFee ??
+      raw.net_shipping_fee ??
+      raw.netShippingFee
+  );
+  const parsedSubtotal = toOptionalNum(amountsRaw.subtotal ?? raw.subtotal);
+  const hasRawShippingFee = parsedGrossShipping !== null || parsedNetShipping !== null;
+  const hasRawSubtotal = parsedSubtotal !== null;
+  const parsedGrandTotal = toOptionalNum(amountsRaw.grand_total ?? raw.grand_total);
+  const grandTotal =
+    parsedGrandTotal !== null
+      ? parsedGrandTotal
+      : toFiniteNumber(
+          parseLegacyMoney(
+            typeof raw.cod_amount === 'string' ? raw.cod_amount : raw.amount
+          ),
+          0
+        );
+  const subtotal = parsedSubtotal ?? 0;
   const shopDiscount = toFiniteNumber(amountsRaw.shop_discount, 0);
   const platformDiscount = toFiniteNumber(amountsRaw.platform_discount, 0);
-  const shippingFee = toFiniteNumber(amountsRaw.shipping_fee, 0);
-  const freeshipDiscount = toFiniteNumber(amountsRaw.freeship_discount, 0);
-  const discount = toFiniteNumber(amountsRaw.discount ?? raw.discount, shopDiscount + platformDiscount);
+  const parsedGoodsDiscount = toOptionalNum(amountsRaw.goods_discount ?? raw.goods_discount);
+  const parsedTotalDiscount = toOptionalNum(amountsRaw.total_discount ?? raw.total_discount);
+  const shippingFee = parsedGrossShipping ?? parsedNetShipping ?? 0;
+  const freeshipDiscount = toFiniteNumber(amountsRaw.freeship_discount ?? raw.freeship_discount, 0);
+  const netShippingFee =
+    parsedNetShipping !== null
+      ? parsedNetShipping
+      : hasRawShippingFee
+        ? Math.max(0, shippingFee - freeshipDiscount)
+        : 0;
+  const discount = toFiniteNumber(
+    amountsRaw.discount ?? raw.discount,
+    parsedGoodsDiscount ?? shopDiscount + platformDiscount
+  );
+  const goodsDiscount = parsedGoodsDiscount !== null ? parsedGoodsDiscount : discount;
+  const totalDiscount =
+    parsedTotalDiscount !== null ? parsedTotalDiscount : goodsDiscount + freeshipDiscount;
   const tax = toFiniteNumber(amountsRaw.tax, 0);
 
   const appliedVouchers = Array.isArray(raw.applied_vouchers)
@@ -386,13 +429,19 @@ export const normalizeSellerOrder = (raw = {}) => {
     appliedVouchers,
     amounts: {
       subtotal,
+      hasSubtotal: hasRawSubtotal,
       shopDiscount,
       platformDiscount,
       shippingFee,
+      hasShippingFee: hasRawShippingFee,
+      netShippingFee,
       freeshipDiscount,
+      goodsDiscount,
+      totalDiscount,
       discount,
       tax,
       grandTotal,
+      hasGrandTotal: parsedGrandTotal !== null,
       currency: amountsRaw.currency || raw.currency || 'VND',
     },
     grandTotal,

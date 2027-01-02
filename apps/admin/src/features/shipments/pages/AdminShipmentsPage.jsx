@@ -3,7 +3,8 @@ import { Search, RefreshCw, AlertCircle, Truck, ChevronLeft, ChevronRight, Rotat
 import { Modal } from '@taca/ui-components';
 import { adminOperationsApi } from '../../../services/admin-operations.api';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
-import { getCarrierDisplayName, sortShipmentTimelineDesc } from '../../../../../../shared/utils/shipment';
+import { getCarrierDisplayName, resolveShipmentFeeInfo, sortShipmentTimelineDesc } from '../../../../../../shared/utils/shipment';
+import { formatCurrencyVnd } from '../../../../../../shared/utils/format';
 
 // Chỉ gồm 7 trạng thái chính thức BE v1 ShipmentStatus.java
 const SHIPMENT_STATUS_OPTIONS = [
@@ -221,16 +222,19 @@ export default function AdminShipmentsPage() {
                 <th className="py-3 px-4">Mã vận đơn</th>
                 <th className="py-3 px-4">Đơn hàng</th>
                 <th className="py-3 px-4">Hãng vận chuyển</th>
+                <th className="py-3 px-4 text-right">Phí checkout</th>
+                <th className="py-3 px-4 text-right">Hãng báo giá</th>
+                <th className="py-3 px-4 text-right">Chênh lệch</th>
                 <th className="py-3 px-4">Trạng thái</th>
                 <th className="py-3 px-4 text-right">Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[13px]">
               {loading ? (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-400">Đang tải vận đơn...</td></tr>
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400">Đang tải vận đơn...</td></tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400 space-y-2">
+                  <td colSpan={8} className="py-10 text-center text-slate-400 space-y-2">
                     <Truck className="w-7 h-7 mx-auto text-slate-300" aria-hidden="true" />
                     <div>Không có vận đơn phù hợp với bộ lọc hiện tại.</div>
                     {hasFilters && (
@@ -246,12 +250,31 @@ export default function AdminShipmentsPage() {
                   </td>
                 </tr>
               ) : (
-                items.map((s) => (
+                items.map((s) => {
+                  const feeInfo = resolveShipmentFeeInfo(s);
+                  return (
                   <tr key={s.shipment_id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">{s.tracking_code || s.shipment_id}</td>
                     <td className="py-3 px-4 font-mono text-[12px] text-slate-600">{s.order_code || s.order_id}</td>
                     <td className="py-3 px-4 text-slate-700">
                       {s.carrier ? getCarrierDisplayName(s.carrier) : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums text-slate-700">
+                      {feeInfo.checkoutShippingFee !== null ? formatCurrencyVnd(feeInfo.checkoutShippingFee) : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums text-slate-700">
+                      {feeInfo.carrierQuotedFee !== null ? formatCurrencyVnd(feeInfo.carrierQuotedFee) : '—'}
+                    </td>
+                    <td className={`py-3 px-4 text-right tabular-nums font-semibold ${
+                      feeInfo.carrierQuoteDelta > 0
+                        ? 'text-rose-600'
+                        : feeInfo.carrierQuoteDelta < 0
+                          ? 'text-emerald-700'
+                          : 'text-slate-500'
+                    }`}>
+                      {feeInfo.hasQuoteDelta
+                        ? `${feeInfo.carrierQuoteDelta > 0 ? '+' : ''}${formatCurrencyVnd(feeInfo.carrierQuoteDelta)}`
+                        : '—'}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -269,7 +292,8 @@ export default function AdminShipmentsPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -326,7 +350,58 @@ export default function AdminShipmentsPage() {
               <div><span className="text-slate-500">Hãng vận chuyển:</span> <strong>{detail.carrier ? getCarrierDisplayName(detail.carrier) : '—'}</strong></div>
               <div><span className="text-slate-500">Mã đơn hàng:</span> <strong className="font-mono">{detail.order_code || detail.order_id || '—'}</strong></div>
               <div><span className="text-slate-500">Mã vận đơn:</span> <strong className="font-mono">{detail.tracking_code || '—'}</strong></div>
+              {detail.checkout_group_id && (
+                <div className="sm:col-span-2"><span className="text-slate-500">Checkout Group:</span> <strong className="font-mono text-[12px]">{detail.checkout_group_id}</strong></div>
+              )}
             </div>
+            {(() => {
+              const feeInfo = resolveShipmentFeeInfo(detail);
+              if (!feeInfo.hasAnyFee) return null;
+              return (
+                <div className="p-3.5 rounded-xl border border-slate-200/80 space-y-1.5">
+                  <div className="font-bold text-slate-700">Đối soát phí vận chuyển</div>
+                  {feeInfo.checkoutShippingFee !== null && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Phí vận chuyển xác nhận (checkout)</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{formatCurrencyVnd(feeInfo.checkoutShippingFee)}</span>
+                    </div>
+                  )}
+                  {feeInfo.carrierQuotedFee !== null && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Báo giá hãng vận chuyển (tạo vận đơn)</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{formatCurrencyVnd(feeInfo.carrierQuotedFee)}</span>
+                    </div>
+                  )}
+                  {feeInfo.hasQuoteDelta && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Chênh lệch (báo giá hãng − checkout)</span>
+                      <span className={`font-bold tabular-nums ${
+                        feeInfo.carrierQuoteDelta > 0
+                          ? 'text-rose-600'
+                          : feeInfo.carrierQuoteDelta < 0
+                            ? 'text-emerald-700'
+                            : 'text-slate-700'
+                      }`}>
+                        {feeInfo.carrierQuoteDelta > 0 ? '+' : ''}
+                        {formatCurrencyVnd(feeInfo.carrierQuoteDelta)}
+                      </span>
+                    </div>
+                  )}
+                  {feeInfo.carrierActualFee !== null && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Phí thực tế hãng thu</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{formatCurrencyVnd(feeInfo.carrierActualFee)}</span>
+                    </div>
+                  )}
+                  {feeInfo.shippingFee !== null && feeInfo.checkoutShippingFee === null && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Phí vận chuyển (legacy)</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{formatCurrencyVnd(feeInfo.shippingFee)}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {Array.isArray(detail.timeline) && detail.timeline.length > 0 && (
               <div className="space-y-2">
                 <div className="font-bold text-slate-700">Lịch sử hành trình</div>

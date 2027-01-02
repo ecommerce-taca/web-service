@@ -1,5 +1,6 @@
 import { formatPhoneDisplay } from '../../../../../../shared/utils/phone';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
+import { parseOptionalFiniteNumber } from '../../../../../../shared/utils/format';
 
 const toFiniteNumber = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -106,12 +107,16 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
   const paidAt = paymentObj.paid_at || paymentObj.paidAt || rawOrder.paid_at || null;
   const qrPayload = paymentObj.qr_payload || paymentObj.qrPayload || rawOrder.qr_payload || '';
   const paymentUrl = paymentObj.payment_url || paymentObj.paymentUrl || rawOrder.payment_url || '';
+  const amount = parseOptionalFiniteNumber(
+    paymentObj.amount ?? paymentObj.total_amount ?? rawOrder.payment_amount
+  );
 
   return {
     method,
     status,
     paymentId,
     paidAt,
+    amount,
     qrPayload,
     paymentUrl,
   };
@@ -122,20 +127,60 @@ export const normalizePaymentInfo = (rawOrder = {}) => {
  */
 const normalizeOrderAmounts = (rawOrder = {}) => {
   const amounts = rawOrder.amounts && typeof rawOrder.amounts === 'object' ? rawOrder.amounts : {};
+  const parsedGrossShipping = parseOptionalFiniteNumber(
+    amounts.gross_shipping_fee ??
+      amounts.shipping_fee ??
+      amounts.shippingFee ??
+      rawOrder.gross_shipping_fee ??
+      rawOrder.shipping_fee ??
+      rawOrder.shippingFee
+  );
+  const parsedNetShipping = parseOptionalFiniteNumber(
+    amounts.net_shipping_fee ??
+      amounts.netShippingFee ??
+      rawOrder.net_shipping_fee ??
+      rawOrder.netShippingFee
+  );
+  const parsedSubtotal = parseOptionalFiniteNumber(amounts.subtotal ?? rawOrder.subtotal);
+  const hasRawShippingFee = parsedGrossShipping !== null || parsedNetShipping !== null;
+  const hasRawSubtotal = parsedSubtotal !== null;
   const shopDiscount = toFiniteNumber(amounts.shop_discount ?? amounts.shopDiscount, 0);
   const platformDiscount = toFiniteNumber(amounts.platform_discount ?? amounts.platformDiscount, 0);
-  const freeshipDiscount = toFiniteNumber(amounts.freeship_discount ?? amounts.freeshipDiscount, 0);
-  const shippingFee = toFiniteNumber(amounts.shipping_fee ?? amounts.shippingFee ?? rawOrder.shipping_fee, 0);
-  const discount = toFiniteNumber(
-    amounts.discount ?? rawOrder.discount_amount,
-    shopDiscount + platformDiscount
-  );
-  const subtotal = toFiniteNumber(
-    amounts.subtotal ?? rawOrder.subtotal ?? rawOrder.total_amount,
+  const freeshipDiscount = toFiniteNumber(
+    amounts.freeship_discount ?? amounts.freeshipDiscount ?? rawOrder.freeship_discount,
     0
   );
+  const shippingFee = parsedGrossShipping ?? parsedNetShipping ?? 0;
+  const netShippingFee =
+    parsedNetShipping !== null
+      ? parsedNetShipping
+      : hasRawShippingFee
+        ? Math.max(0, shippingFee - freeshipDiscount)
+        : 0;
+  const parsedGoodsDiscount = parseOptionalFiniteNumber(
+    amounts.goods_discount ?? amounts.goodsDiscount ?? rawOrder.goods_discount
+  );
+  const parsedTotalDiscount = parseOptionalFiniteNumber(
+    amounts.total_discount ?? amounts.totalDiscount ?? rawOrder.total_discount
+  );
+  const discount = toFiniteNumber(
+    amounts.discount ?? rawOrder.discount ?? rawOrder.discount_amount,
+    parsedGoodsDiscount ?? shopDiscount + platformDiscount
+  );
+  const subtotal = parsedSubtotal ?? 0;
   const tax = toFiniteNumber(amounts.tax, 0);
-  const fallbackTotal = Math.max(0, subtotal + shippingFee - freeshipDiscount - discount);
+  // Prefer explicit goods_discount; otherwise avoid subtracting freeshipDiscount twice when discount bundled it
+  const goodsDiscount =
+    parsedGoodsDiscount !== null
+      ? parsedGoodsDiscount
+      : freeshipDiscount > 0 && discount >= freeshipDiscount && discount === shopDiscount + platformDiscount + freeshipDiscount
+        ? shopDiscount + platformDiscount
+        : discount;
+  const totalDiscount =
+    parsedTotalDiscount !== null ? parsedTotalDiscount : goodsDiscount + freeshipDiscount;
+  const fallbackTotal = hasRawSubtotal
+    ? Math.max(0, subtotal + shippingFee - freeshipDiscount - goodsDiscount)
+    : 0;
   const grandTotal = toFiniteNumber(
     amounts.grand_total ?? amounts.grandTotal ?? rawOrder.grand_total ?? rawOrder.totalPrice ?? rawOrder.total_amount,
     fallbackTotal
@@ -143,10 +188,15 @@ const normalizeOrderAmounts = (rawOrder = {}) => {
 
   return {
     subtotal,
+    hasSubtotal: hasRawSubtotal,
     shippingFee,
+    hasShippingFee: hasRawShippingFee,
+    netShippingFee,
     freeshipDiscount,
     shopDiscount,
     platformDiscount,
+    goodsDiscount,
+    totalDiscount,
     discount,
     tax,
     grandTotal,

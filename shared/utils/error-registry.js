@@ -414,6 +414,13 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
       retryable: true,
     }
   ),
+  CHECKOUT_QUOTE_EXPIRED: createEntry(
+    'Báo giá vận chuyển đã hết hạn. Hệ thống sẽ cập nhật lại báo giá mới để bạn xác nhận.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
   CHECKOUT_VOUCHER_INVALID: createEntry(
     'Mã voucher áp dụng không hợp lệ, chưa tới thời gian áp dụng hoặc đã hết hạn sử dụng.',
     {
@@ -479,6 +486,34 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     {
       category: 'business',
       retryable: false,
+    }
+  ),
+  CHECKOUT_PARCEL_DATA_MISSING: createEntry(
+    'Sản phẩm chưa có thông tin khối lượng hoặc kích thước đóng gói để tính phí vận chuyển. Vui lòng liên hệ cửa hàng hoặc bỏ chọn sản phẩm này.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  PARCEL_DATA_MISSING: createEntry(
+    'Sản phẩm chưa được khai báo khối lượng hoặc kích thước đóng gói ước tính để tính phí vận chuyển.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_CARRIER_NOT_CONFIGURED: createEntry(
+    'Đơn vị vận chuyển chưa được cấu hình. Vui lòng thử lại sau.',
+    {
+      category: 'server',
+      retryable: false,
+    }
+  ),
+  CHECKOUT_CARRIER_UNAVAILABLE: createEntry(
+    'Đơn vị vận chuyển hiện tạm ngưng hoạt động. Vui lòng thử lại sau ít phút.',
+    {
+      category: 'server',
+      retryable: true,
     }
   ),
   CHECKOUT_GROUP_NOT_FOUND: createEntry(
@@ -1246,6 +1281,13 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
   }),
   SHIPMENT_CARRIER_UNAVAILABLE_FOR_ORDER: createEntry(
     'Đơn vị vận chuyển đã chọn hiện không khả dụng cho đơn hàng này. Vui lòng chọn hãng khác.',
+    {
+      category: 'business',
+      retryable: false,
+    }
+  ),
+  SHIPMENT_PARCEL_DATA_MISSING: createEntry(
+    'Sản phẩm trong đơn chưa được khai báo khối lượng hoặc kích thước đóng gói ước tính. Vui lòng cập nhật trước khi tạo vận đơn.',
     {
       category: 'business',
       retryable: false,

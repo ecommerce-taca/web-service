@@ -34,7 +34,8 @@ const makeErr = (status, code, message = 'raw BE message', hasResponse = true) =
 describe('Batch 3 — Duplicate Error Maps & Fallback Hardcodes', () => {
   it('shipment.js derives SHIPMENT_ERROR_MESSAGES from registry and delegates extractShipmentErrorMessage', () => {
     const keys = Object.keys(SHIPMENT_ERROR_MESSAGES);
-    assert.equal(keys.length, 17);
+    assert.equal(keys.length, 18);
+    assert.ok(keys.includes('SHIPMENT_PARCEL_DATA_MISSING'));
     assert.ok(Object.isFrozen(SHIPMENT_ERROR_MESSAGES));
     for (const code of keys) {
       assert.equal(SHIPMENT_ERROR_MESSAGES[code], lookupBusinessError(code).message);
