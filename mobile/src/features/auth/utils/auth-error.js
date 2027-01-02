@@ -30,6 +30,10 @@ export const getAuthErrorMessage = (err, context = 'signin') => {
     return '';
   }
 
+  if (err?.isUserFacing === true && typeof err.message === 'string' && err.message.trim()) {
+    return err.message.trim();
+  }
+
   const normalized =
     err && typeof err === 'object' && err.normalizedError
       ? err.normalizedError

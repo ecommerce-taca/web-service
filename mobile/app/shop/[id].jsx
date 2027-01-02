@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -38,6 +38,7 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { catalogApi } from '../../src/features/home/services/catalog.api';
+import { flattenCategoryTree } from '../../src/features/home/services/catalog-mapper';
 import { orderApi } from '../../src/features/orders/services/order.api';
 import {
   generateMessageIdempotencyKey,
@@ -161,14 +162,33 @@ export default function ShopScreen() {
     return list;
   }, [productsInfinite]);
 
+  const flatCategories = useMemo(
+    () => flattenCategoryTree(categories),
+    [categories]
+  );
+
   const shopCategories = useMemo(() => {
-    const knownCategoryIds = new Set(
-      products.map((p) => String(p?.categoryId || '')).filter(Boolean)
-    );
+    const cachedAllEntries = resolvedShopId
+      ? queryClient.getQueriesData({
+          queryKey: ['shop', 'products', resolvedShopId, 'ALL'],
+        })
+      : [];
+    const knownCategoryIds = new Set();
+    for (const [, cached] of cachedAllEntries) {
+      const pages = cached?.pages || [];
+      for (const page of pages) {
+        for (const item of page?.items || []) {
+          if (item?.categoryId) knownCategoryIds.add(String(item.categoryId));
+        }
+      }
+    }
+    for (const item of products) {
+      if (item?.categoryId) knownCategoryIds.add(String(item.categoryId));
+    }
     if (knownCategoryIds.size === 0) return categories.slice(0, 12);
-    const matched = categories.filter((c) => knownCategoryIds.has(String(c.id)));
+    const matched = flatCategories.filter((c) => knownCategoryIds.has(String(c.id)));
     return matched.length > 0 ? matched : categories.slice(0, 12);
-  }, [categories, products]);
+  }, [categories, flatCategories, queryClient, resolvedShopId, products]);
 
   const totalProducts = Number(
     productsInfinite?.pages?.[productsInfinite.pages.length - 1]?.total ??

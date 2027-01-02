@@ -15,6 +15,7 @@ import { Button } from '../../../components/ui';
 import {
   flattenCategoryTree,
   formatFacetAttributeLabel,
+  resolveCategoryIdFromTree,
 } from '../../home/services/catalog-mapper';
 import { isMockMode } from '../../../lib/api';
 import { MOCK_BRANDS } from '../../../lib/mock-data';
@@ -60,12 +61,18 @@ function FilterBottomSheetContent({
   }));
   const [priceError, setPriceError] = useState('');
 
-  const brandChips =
+  const baseBrandChips =
     availableBrands.length > 0
       ? availableBrands
       : isMock
         ? MOCK_BRANDS
         : [];
+  const brandChips =
+    draft.brand && !baseBrandChips.includes(draft.brand)
+      ? [draft.brand, ...baseBrandChips]
+      : baseBrandChips;
+  const resolvedDraftCategoryId =
+    resolveCategoryIdFromTree(categories, draft.category) || draft.category;
 
   const applyPresetPrice = (preset) => {
     const isSame =
@@ -148,7 +155,9 @@ function FilterBottomSheetContent({
               </Text>
             </Pressable>
             {flattenCategoryTree(categories).map((cat) => {
-              const active = draft.category === cat.id;
+              const active =
+                resolvedDraftCategoryId === cat.id ||
+                (Boolean(cat.slug) && draft.category === cat.slug);
               const prefix = cat.depth > 0 ? `${'› '.repeat(Math.min(cat.depth, 3))}` : '';
               return (
                 <Pressable

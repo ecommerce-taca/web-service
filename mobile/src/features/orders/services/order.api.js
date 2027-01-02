@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { apiClient, isMockMode, unwrapApiResponse } from '../../../lib/api';
 import { fetchProductCoverMap } from '../../../../../shared/utils/adapters/product.adapter';
+import { parseOptionalFiniteNumber } from '../../../../../shared/utils/format';
 import { mockDelay } from '../../../lib/mock-data';
 import { appStorage, STORAGE_KEYS, tokenStorage } from '../../../lib/storage';
 import {
@@ -244,24 +245,26 @@ export const orderApi = {
       throw new Error('Phản hồi báo giá từ máy chủ không hợp lệ. Vui lòng thử tải lại.');
     }
     const subtotal = Number(summary.subtotal ?? 0);
-    const grossShippingFee = Number(
-      summary.gross_shipping_fee ?? summary.shipping_fee ?? summary.shippingFee ?? 0
+    const grossShippingFee = parseOptionalFiniteNumber(
+      summary.gross_shipping_fee ?? summary.shipping_fee ?? summary.shippingFee
     );
     const shopDiscount = Number(summary.shop_discount ?? summary.shopDiscount ?? 0);
     const platformDiscount = Number(summary.platform_discount ?? summary.platformDiscount ?? 0);
     const freeshipDiscount = Number(summary.freeship_discount ?? summary.freeshipDiscount ?? 0);
-    const explicitNetShipping =
-      summary.net_shipping_fee ?? summary.total_shipping_fee ?? summary.netShippingFee;
+    const explicitNetShipping = parseOptionalFiniteNumber(
+      summary.net_shipping_fee ?? summary.total_shipping_fee ?? summary.netShippingFee
+    );
     const netShippingFee =
-      explicitNetShipping !== undefined &&
-      explicitNetShipping !== null &&
-      Number.isFinite(Number(explicitNetShipping))
-        ? Math.max(0, Number(explicitNetShipping))
-        : Math.max(0, grossShippingFee - freeshipDiscount);
+      explicitNetShipping !== null
+        ? Math.max(0, explicitNetShipping)
+        : grossShippingFee !== null
+          ? Math.max(0, grossShippingFee - freeshipDiscount)
+          : null;
     const hasSplitDiscounts =
       shopDiscount > 0 || platformDiscount > 0 || freeshipDiscount > 0;
-    const explicitGoodsDiscount =
-      summary.goods_discount ?? summary.goodsDiscount;
+    const explicitGoodsDiscount = parseOptionalFiniteNumber(
+      summary.goods_discount ?? summary.goodsDiscount
+    );
     const totalDiscount = Number(
       summary.total_discount ??
         summary.discount ??
@@ -269,10 +272,8 @@ export const orderApi = {
         shopDiscount + platformDiscount + freeshipDiscount
     );
     const goodsDiscount =
-      explicitGoodsDiscount !== undefined &&
-      explicitGoodsDiscount !== null &&
-      Number.isFinite(Number(explicitGoodsDiscount))
-        ? Math.max(0, Number(explicitGoodsDiscount))
+      explicitGoodsDiscount !== null
+        ? Math.max(0, explicitGoodsDiscount)
         : hasSplitDiscounts
           ? Math.max(0, shopDiscount + platformDiscount)
           : Math.max(0, totalDiscount - freeshipDiscount);
@@ -286,16 +287,21 @@ export const orderApi = {
     const normalizedShops = Array.isArray(data.shops)
       ? data.shops.map((shop) => {
           if (!shop || typeof shop !== 'object') return shop;
-          const sGrossShip = Number(
-            shop.gross_shipping_fee ?? shop.shipping_fee ?? shop.shippingFee ?? 0
+          const sGrossShip = parseOptionalFiniteNumber(
+            shop.gross_shipping_fee ?? shop.shipping_fee ?? shop.shippingFee
           );
-          const sFreeship = Number(shop.freeship_discount ?? shop.freeshipDiscount ?? 0);
+          const sFreeship = parseOptionalFiniteNumber(
+            shop.freeship_discount ?? shop.freeshipDiscount
+          );
+          const explicitShopNet = parseOptionalFiniteNumber(
+            shop.net_shipping_fee ?? shop.netShippingFee
+          );
           const sNetShip =
-            shop.net_shipping_fee !== undefined &&
-            shop.net_shipping_fee !== null &&
-            Number.isFinite(Number(shop.net_shipping_fee))
-              ? Math.max(0, Number(shop.net_shipping_fee))
-              : Math.max(0, sGrossShip - sFreeship);
+            explicitShopNet !== null
+              ? Math.max(0, explicitShopNet)
+              : sGrossShip !== null
+                ? Math.max(0, sGrossShip - (sFreeship ?? 0))
+                : null;
           return {
             ...shop,
             shop_id: shop.shop_id ?? shop.shopId ?? null,
@@ -304,8 +310,9 @@ export const orderApi = {
             gross_shipping_fee: sGrossShip,
             net_shipping_fee: sNetShip,
             freeship_discount: sFreeship,
-            grand_total:
-              shop.grand_total ?? shop.shop_total ?? shop.total ?? null,
+            grand_total: parseOptionalFiniteNumber(
+              shop.grand_total ?? shop.shop_total ?? shop.total
+            ),
             carrier: shop.carrier ?? shop.shipping_method ?? null,
             estimate:
               shop.estimate && typeof shop.estimate === 'object' ? shop.estimate : null,

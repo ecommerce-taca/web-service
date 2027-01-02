@@ -177,21 +177,25 @@ export default function NotificationsScreen() {
     return items.filter((item) => !item.read).length;
   }, [data, liveUnreadCount, items]);
   const activeScopeRef = useRef(userScopeKey);
+  const previousScopeRef = useRef(userScopeKey);
   const mutationControllersRef = useRef(new Set());
 
   useEffect(() => {
+    const scopeChanged = previousScopeRef.current !== userScopeKey;
+    if (scopeChanged) {
+      mutationControllersRef.current.forEach((ctrl) => ctrl.abort());
+      mutationControllersRef.current.clear();
+      previousScopeRef.current = userScopeKey;
+    }
     activeScopeRef.current = userScopeKey;
-    const controllers = mutationControllersRef.current;
-    return () => {
-      controllers.forEach((ctrl) => ctrl.abort());
-      controllers.clear();
-    };
   }, [userScopeKey]);
 
-  const runScopedMutation = async (fn) => {
+  const runScopedMutation = async (fn, { abortOnUnmount = false } = {}) => {
     const scopeAtStart = activeScopeRef.current;
     const controller = new AbortController();
-    mutationControllersRef.current.add(controller);
+    if (abortOnUnmount) {
+      mutationControllersRef.current.add(controller);
+    }
     try {
       const result = await fn(controller.signal);
       return { result, scopeAtStart };
@@ -202,7 +206,9 @@ export default function NotificationsScreen() {
 
   const markReadMutation = useMutation({
     mutationFn: (id) =>
-      runScopedMutation((signal) => notificationApi.markRead(id, { signal })),
+      runScopedMutation((signal) => notificationApi.markRead(id, { signal }), {
+        abortOnUnmount: false,
+      }),
     onSuccess: ({ scopeAtStart } = {}) => {
       if (scopeAtStart !== activeScopeRef.current) return;
       queryClient.invalidateQueries({ queryKey: ['notifications'] });

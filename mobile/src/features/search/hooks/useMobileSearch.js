@@ -21,22 +21,23 @@ export function useMobileSearch() {
   const initialQuery = typeof params.q === 'string' ? params.q : '';
   const initialShopId = typeof params.shopId === 'string' ? params.shopId : '';
   const initialShopName = typeof params.shopName === 'string' ? params.shopName : '';
-  const shouldStartWithResults = Boolean(initialCategory || initialQuery || initialShopId);
+  const shouldOpenFilterOnMount = params.openFilter === '1';
+  const shouldStartWithResults = Boolean(
+    initialCategory || initialQuery || initialShopId || shouldOpenFilterOnMount
+  );
 
   const [keyword, setKeyword] = useState(initialQuery);
   const [debouncedKeyword, setDebouncedKeyword] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
   const [isShowingResults, setIsShowingResults] = useState(shouldStartWithResults);
-  const [sort, setSort] = useState('relevance');
+  const [sort, setSort] = useState(initialQuery.trim() ? 'relevance' : 'newest');
   const [filters, setFilters] = useState({
     ...EMPTY_FILTERS,
     category: initialCategory,
     shopId: initialShopId,
     shopName: initialShopName,
   });
-  const [filterSheetOpen, setFilterSheetOpen] = useState(
-    params.openFilter === '1'
-  );
+  const [filterSheetOpen, setFilterSheetOpen] = useState(shouldOpenFilterOnMount);
   const [recentSearches, setRecentSearches] = useState([]);
 
   useEffect(() => {
@@ -77,6 +78,9 @@ export function useMobileSearch() {
     enabled: !isShowingResults && debouncedKeyword.length >= 2,
   });
 
+  const effectiveSort =
+    !submittedQuery.trim() && sort === 'relevance' ? 'newest' : sort;
+
   const {
     data: infiniteResult,
     isLoading: isSearching,
@@ -88,7 +92,7 @@ export function useMobileSearch() {
     error,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ['search', 'products', submittedQuery, sort, filters, resolvedCategoryId],
+    queryKey: ['search', 'products', submittedQuery, effectiveSort, filters, resolvedCategoryId],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
       catalogApi.searchProducts(
@@ -100,7 +104,7 @@ export function useMobileSearch() {
           minPrice: filters.minPrice || undefined,
           maxPrice: filters.maxPrice || undefined,
           attributes: filters.attributes,
-          sort,
+          sort: effectiveSort,
           page: pageParam,
           size: PAGE_SIZE,
         },

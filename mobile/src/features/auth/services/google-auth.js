@@ -10,6 +10,12 @@ import { isMockMode } from '../../../lib/api';
 
 let configured = false;
 
+const createGoogleClientError = (message) => {
+  const err = new Error(message);
+  err.isUserFacing = true;
+  return err;
+};
+
 const getWebClientId = () =>
   String(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
 
@@ -32,12 +38,14 @@ export const requestGoogleIdToken = async () => {
   }
 
   if (Platform.OS === 'web') {
-    throw new Error('Đăng nhập Google trên bản Web vui lòng sử dụng trình duyệt chính của Taca.');
+    throw createGoogleClientError(
+      'Đăng nhập Google trên bản Web vui lòng sử dụng trình duyệt chính của Taca.'
+    );
   }
 
   const webClientId = getWebClientId();
   if (!webClientId) {
-    throw new Error(
+    throw createGoogleClientError(
       'Tính năng Đăng nhập Google chưa được cấu hình Client ID trên bản dựng này.'
     );
   }
@@ -46,14 +54,14 @@ export const requestGoogleIdToken = async () => {
   try {
     GoogleSigninModule = require('@react-native-google-signin/google-signin');
   } catch {
-    throw new Error(
+    throw createGoogleClientError(
       'Đăng nhập Google yêu cầu bản dựng Development/Production (không khả dụng trong Expo Go).'
     );
   }
 
   const { GoogleSignin, statusCodes } = GoogleSigninModule || {};
   if (!GoogleSignin) {
-    throw new Error(
+    throw createGoogleClientError(
       'Đăng nhập Google yêu cầu bản dựng Development/Production (không khả dụng trong Expo Go).'
     );
   }
@@ -83,7 +91,9 @@ export const requestGoogleIdToken = async () => {
         ? (await GoogleSignin.getTokens())?.idToken
         : null);
     if (!idToken) {
-      throw new Error('Không lấy được mã xác thực (ID token) từ Google. Vui lòng thử lại.');
+      throw createGoogleClientError(
+        'Không lấy được mã xác thực (ID token) từ Google. Vui lòng thử lại.'
+      );
     }
     return { cancelled: false, idToken: String(idToken) };
   } catch (err) {
@@ -95,7 +105,9 @@ export const requestGoogleIdToken = async () => {
       return { cancelled: true, idToken: null };
     }
     if (statusCodes && code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-      throw new Error('Thiết bị chưa cài đặt hoặc cần cập nhật Google Play Services.');
+      throw createGoogleClientError(
+        'Thiết bị chưa cài đặt hoặc cần cập nhật Google Play Services.'
+      );
     }
     throw err;
   }

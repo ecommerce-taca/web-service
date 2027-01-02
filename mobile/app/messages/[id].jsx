@@ -277,6 +277,17 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
     wsRef.current = client;
 
     let typingTimer = null;
+    let unreadInvalidateTimer = null;
+    const scheduleUnreadRefresh = () => {
+      if (unreadInvalidateTimer) clearTimeout(unreadInvalidateTimer);
+      unreadInvalidateTimer = setTimeout(() => {
+        unreadInvalidateTimer = null;
+        queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
+        queryClient.invalidateQueries({
+          queryKey: ['messages', 'conversations', userScopeKey],
+        });
+      }, 300);
+    };
     const unsubStatus = client.subscribeStatus((st) => setWsStatus(st));
     const unsub = client.subscribe((frame) => {
       const { event, data } = frame || {};
@@ -289,10 +300,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
           if (String(data.sender_user_id) !== String(currentUserId)) {
             client.sendDelivered(conversationId, data.sequence);
             client.sendRead(conversationId, data.sequence);
-            queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
-            queryClient.invalidateQueries({
-              queryKey: ['messages', 'conversations', userScopeKey],
-            });
+            scheduleUnreadRefresh();
           }
         }
       } else if (event === 'message.edited' || event === 'message.deleted') {
@@ -309,6 +317,15 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
               : m
           )
         );
+        if (event === 'message.deleted' && data.message_id) {
+          setEditingMsg((prev) => {
+            if (prev?.message_id === data.message_id) {
+              setDraftText('');
+              return null;
+            }
+            return prev;
+          });
+        }
       } else if (event === 'conversation.sync' && Array.isArray(data.messages)) {
         setMessages((prev) => mergeMessagesBySequence(prev, data.messages));
         if (Number.isInteger(data.next_after_sequence)) {
@@ -323,10 +340,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
         if (maxIncomingSeq > 0) {
           client.sendDelivered(conversationId, maxIncomingSeq);
           client.sendRead(conversationId, maxIncomingSeq);
-          queryClient.invalidateQueries({ queryKey: CHAT_UNREAD_COUNT_KEY });
-          queryClient.invalidateQueries({
-            queryKey: ['messages', 'conversations', userScopeKey],
-          });
+          scheduleUnreadRefresh();
         }
       } else if (event === 'message.read' || event === 'message.delivered') {
         // Bỏ qua self-echo từ BE để không đánh dấu sai "Đã xem" cho tin của chính mình
@@ -373,6 +387,7 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
     return () => {
       appStateSub?.remove?.();
       if (typingTimer) clearTimeout(typingTimer);
+      if (unreadInvalidateTimer) clearTimeout(unreadInvalidateTimer);
       stopSelfTyping(conversationId);
       unsubStatus();
       unsub();
@@ -571,9 +586,10 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
           version: msg.version,
         });
         if (deleted) {
+          const targetDeletedId = deleted.message_id || msgId;
           setMessages((prev) =>
             prev.map((m) =>
-              m.message_id === (deleted.message_id || msgId)
+              m.message_id === targetDeletedId
                 ? {
                     ...m,
                     ...deleted,
@@ -585,6 +601,10 @@ function ChatRoomContent({ conversationId, headerTitleParam, userScopeKey }) {
                 : m
             )
           );
+          if (editingMsg?.message_id === targetDeletedId) {
+            setEditingMsg(null);
+            setDraftText('');
+          }
         }
       } catch (err) {
         if (err?.response?.status === 409) {
