@@ -252,7 +252,7 @@ export default function AdminFinancePage() {
         >
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại chưa có quyền này nên hệ thống đã khóa các thao tác tải dữ liệu và phê duyệt.
+            Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>SUPER_ADMIN</strong> hoặc <strong>FINANCE_OPS</strong>.
           </span>
         </div>
       )}
