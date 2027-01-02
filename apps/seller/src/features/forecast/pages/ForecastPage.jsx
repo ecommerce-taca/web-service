@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Button, Input, Modal } from '@taca/ui-components';
 import MetricCard from '../../../components/common/MetricCard';
 import { forecastApi } from '../services/seller-forecast.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 const risks = {
   STOCKOUT_CRITICAL: 'Nguy cơ hết hàng', REORDER_SOON: 'Sắp cần nhập',
@@ -13,7 +14,6 @@ const labels = {
   moq: 'Số lượng đặt tối thiểu', on_order_qty: 'Hàng đang về', planned_discount_pct: 'Giảm giá dự kiến (%)',
 };
 const panel = 'rounded-xl border border-slate-200 bg-white p-5';
-const errorText = (e) => e?.response?.data?.error?.message || e?.message || 'Không thể tải dữ liệu.';
 
 function ForecastChart({ history, forecast }) {
   const points = useMemo(() => [
@@ -83,7 +83,11 @@ export default function ForecastPage() {
       .then(([d, a]) => {
         if (!controller.signal.aborted) { setDashboard(d); setAlerts(a.data || []); setMeta(a.meta || {}); }
       })
-      .catch((e) => { if (!controller.signal.aborted) setError(errorText(e)); })
+      .catch((e) => {
+        if (!controller.signal.aborted && !isCancellation(e)) {
+          setError(getSafeErrorMessage(e, 'Không thể tải dữ liệu dự báo tồn kho.'));
+        }
+      })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [page, revision]);
@@ -99,7 +103,11 @@ export default function ForecastPage() {
       setForm({ ...d.config, on_order_qty: d.on_order_qty,
         planned_promo_dates: (dates || []).join(', '),
         planned_discount_pct: d.config?.planned_discount_pct ?? 0 });
-    }).catch((e) => { if (!controller.signal.aborted) setError(errorText(e)); });
+    }).catch((e) => {
+      if (!controller.signal.aborted && !isCancellation(e)) {
+        setError(getSafeErrorMessage(e, 'Không thể tải chi tiết dự báo cho SKU này.'));
+      }
+    });
     return () => controller.abort();
   }, [selected, horizon, revision]);
 
@@ -110,12 +118,20 @@ export default function ForecastPage() {
       const body = Object.fromEntries(Object.keys(labels).map((k) => [k, Number(form[k])]));
       await forecastApi.update(selected, { ...body, planned_promo_dates: dates });
       reload();
-    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+    } catch (err) {
+      if (!isCancellation(err)) {
+        setError(getSafeErrorMessage(err, 'Không thể lưu cấu hình dự báo. Vui lòng thử lại.'));
+      }
+    } finally { setBusy(false); }
   }
   async function confirmOrder(e) {
     e.preventDefault(); setBusy(true); setError('');
     try { await forecastApi.acknowledge(order.alert_id, Number(quantity)); setOrder(null); reload(); }
-    catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+    catch (err) {
+      if (!isCancellation(err)) {
+        setError(getSafeErrorMessage(err, 'Không thể xác nhận đã đặt hàng. Vui lòng thử lại.'));
+      }
+    } finally { setBusy(false); }
   }
   const summary = dashboard?.summary || {};
   return <main className="space-y-5 p-4 sm:p-6">

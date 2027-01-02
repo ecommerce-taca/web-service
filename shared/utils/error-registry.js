@@ -1426,6 +1426,41 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
     category: 'conflict',
     retryable: false,
   }),
+
+  // INVENTORY FORECAST (ecommerce-taca/inventory-forecast-service app/api/* & app/main.py)
+  FORECAST_UNAUTHENTICATED: createEntry('Vui lòng đăng nhập để truy cập dữ liệu dự báo.', {
+    category: 'authentication',
+    requiresAuth: true,
+    retryable: false,
+  }),
+  FORECAST_FORBIDDEN: createEntry('Bạn không có quyền truy cập dữ liệu dự báo này.', {
+    category: 'permission',
+    retryable: false,
+  }),
+  FORECAST_INVALID_CONFIG: createEntry('Cấu hình hoặc tham số dự báo không hợp lệ. Vui lòng kiểm tra lại.', {
+    category: 'validation',
+    retryable: false,
+  }),
+  FORECAST_INVALID_HORIZON: createEntry('Khoảng thời gian dự báo không hợp lệ (chỉ hỗ trợ 7, 14 hoặc 30 ngày).', {
+    category: 'validation',
+    retryable: false,
+  }),
+  FORECAST_SKU_NOT_FOUND: createEntry('Không tìm thấy dữ liệu dự báo cho SKU này.', {
+    category: 'business',
+    retryable: false,
+  }),
+  FORECAST_ALERT_NOT_FOUND: createEntry('Không tìm thấy cảnh báo nhập hàng yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  FORECAST_MODEL_NOT_FOUND: createEntry('Không tìm thấy mô hình dự báo yêu cầu.', {
+    category: 'business',
+    retryable: false,
+  }),
+  FORECAST_INTERNAL_ERROR: createEntry('Hệ thống dự báo tồn kho đang gặp sự cố. Vui lòng thử lại sau.', {
+    category: 'server',
+    retryable: true,
+  }),
 });
 
 /**

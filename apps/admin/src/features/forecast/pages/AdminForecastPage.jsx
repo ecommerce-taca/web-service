@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal } from '@taca/ui-components';
 import { adminForecastApi } from '../../../services/admin-forecast.api';
+import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 
 export default function AdminForecastPage() {
   const [models, setModels] = useState([]);
@@ -14,7 +15,11 @@ export default function AdminForecastPage() {
     const c = new AbortController();
     Promise.all([adminForecastApi.models(c.signal), adminForecastApi.accuracy(c.signal)])
       .then(([rows, metrics]) => { if (!c.signal.aborted) { setModels(rows || []); setAccuracy(metrics); } })
-      .catch((e) => { if (!c.signal.aborted) setError(e?.response?.data?.error?.message || e.message); })
+      .catch((e) => {
+        if (!c.signal.aborted && !isCancellation(e)) {
+          setError(getSafeErrorMessage(e, 'Không thể tải dữ liệu mô hình dự báo.'));
+        }
+      })
       .finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
   }, [revision]);
@@ -28,7 +33,11 @@ export default function AdminForecastPage() {
       await adminForecastApi.rollback(target.model_id);
       setTarget(null); setLoading(true); setRevision((n) => n+1);
     }
-    catch (e) { setError(e?.response?.data?.error?.message || e.message); }
+    catch (e) {
+      if (!isCancellation(e)) {
+        setError(getSafeErrorMessage(e, 'Không thể khôi phục mô hình dự báo. Vui lòng thử lại.'));
+      }
+    }
     finally { setBusy(false); }
   }
   return <main className="space-y-4 p-5">
