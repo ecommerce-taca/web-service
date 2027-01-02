@@ -289,7 +289,7 @@ test('buildActionableFinanceAlerts surfaces failed settlements, VNPAY mismatches
   assert.match(alerts[2].detail, /01\/01\/2027/);
 });
 
-test('loadAdminFinanceDashboardBundle is strictly fail-closed without FINANCE_OPS', async () => {
+test('loadAdminFinanceDashboardBundle is strictly fail-closed without FINANCE_OPS or SUPER_ADMIN', async () => {
   let apiCalls = 0;
   const mockApi = {
     getFinanceSummary: async () => { apiCalls += 1; return {}; },
@@ -299,14 +299,20 @@ test('loadAdminFinanceDashboardBundle is strictly fail-closed without FINANCE_OP
     getTaxes: async () => { apiCalls += 1; return []; },
   };
 
-  const result = await loadAdminFinanceDashboardBundle({
-    user: { id: 'u1', roles: ['SUPER_ADMIN', 'ADMIN'] },
-    api: mockApi,
-  });
+  for (const user of [
+    null,
+    { id: 'u1', roles: ['ADMIN'] },
+    { id: 'u2', roles: ['SUPPORT_VIEWER', 'CATALOG_ADMIN'] },
+  ]) {
+    const result = await loadAdminFinanceDashboardBundle({
+      user,
+      api: mockApi,
+    });
+    assert.equal(result.status, 'forbidden');
+    assert.equal(result.summary, null);
+  }
 
-  assert.equal(result.status, 'forbidden');
   assert.equal(apiCalls, 0);
-  assert.equal(result.summary, null);
 });
 
 test('loadAdminFinanceDashboardBundle reports partial status when one stream fails', async () => {
@@ -356,12 +362,15 @@ test('deriveAdminFinanceDashboardViewState clears data on session mismatch or mi
   assert.equal(state.isDetailModalOpen, false);
 });
 
-test('canAccessAdminPath enforces FINANCE_OPS strictly on /admin/finance/dashboard', () => {
+test('canAccessAdminPath enforces FINANCE_OPS or SUPER_ADMIN on /admin/finance/dashboard', () => {
+  const adminOnly = { id: 'ad', roles: ['ADMIN'] };
   const superAdmin = { id: 'sa', roles: ['SUPER_ADMIN'] };
   const financeOps = { id: 'fo', roles: ['FINANCE_OPS'] };
 
-  assert.equal(canAccessAdminPath(superAdmin, '/admin/finance/dashboard'), false);
-  assert.equal(canAccessAdminPath(superAdmin, '/finance/dashboard'), false);
+  assert.equal(canAccessAdminPath(adminOnly, '/admin/finance/dashboard'), false);
+  assert.equal(canAccessAdminPath(adminOnly, '/finance/dashboard'), false);
+  assert.equal(canAccessAdminPath(superAdmin, '/admin/finance/dashboard'), true);
+  assert.equal(canAccessAdminPath(superAdmin, '/finance/dashboard'), true);
   assert.equal(canAccessAdminPath(financeOps, '/admin/finance/dashboard'), true);
   assert.equal(canAccessAdminPath(financeOps, '/finance/dashboard'), true);
   assert.equal(canAccessAdminPath(superAdmin, '/admin/finance-unrelated'), true);

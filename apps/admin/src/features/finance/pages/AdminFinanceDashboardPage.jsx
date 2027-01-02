@@ -248,7 +248,7 @@ export default function AdminFinanceDashboardPage() {
               Không đủ quyền truy cập Dashboard Tài chính
             </h2>
             <p className="text-[13px] text-amber-900/90 leading-relaxed">
-              Dịch vụ Tài chính &amp; Ví yêu cầu vai trò chuyên trách <strong>Vận hành tài chính (FINANCE_OPS)</strong>. Tài khoản hiện tại không có vai trò này nên hệ thống đã khóa toàn bộ luồng đọc số liệu, biểu đồ và xuất báo cáo.
+              Dịch vụ Tài chính &amp; Ví yêu cầu vai trò <strong>SUPER_ADMIN</strong> hoặc <strong>FINANCE_OPS</strong>. Tài khoản hiện tại không có quyền này nên hệ thống đã khóa toàn bộ luồng đọc số liệu, biểu đồ và xuất báo cáo.
             </p>
           </div>
         </div>
