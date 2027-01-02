@@ -72,7 +72,8 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
     !forceVerifyFromServer &&
     !hasRawVnpayParams &&
     !requiresServerVerifyForVnpaySuccess &&
-    rawStatusParam.length > 0;
+    typeof params.status === 'string' &&
+    params.status.trim().length > 0;
   const shouldVerifyPaymentOnMount = Boolean(paymentIdParam) && !hasExplicitStatus;
   const checkoutGroupId =
     typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';

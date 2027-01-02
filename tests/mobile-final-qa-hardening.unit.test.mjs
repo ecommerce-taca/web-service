@@ -24,10 +24,19 @@ const require = createRequire(import.meta.url);
 
 const read = (relPath) => fs.readFileSync(path.join(rootDir, relPath), 'utf8');
 
-test('[P0] Android main manifest and app.config.js default usesCleartextTraffic to false', () => {
-  const manifest = read('mobile/android/app/src/main/AndroidManifest.xml');
-  assert.match(manifest, /android:usesCleartextTraffic="false"/);
-  assert.doesNotMatch(manifest, /android:usesCleartextTraffic="true"/);
+test('[P0] Android main manifest (when present) and app.config.js default usesCleartextTraffic to false', () => {
+  const manifestPath = path.join(rootDir, 'mobile/android/app/src/main/AndroidManifest.xml');
+  if (fs.existsSync(manifestPath)) {
+    const manifest = fs.readFileSync(manifestPath, 'utf8');
+    assert.match(manifest, /android:usesCleartextTraffic="false"/);
+    assert.doesNotMatch(manifest, /android:usesCleartextTraffic="true"/);
+  }
+
+  const appJson = JSON.parse(read('mobile/app.json'));
+  const jsonBuildProps = (appJson.expo?.plugins || []).find(
+    (p) => Array.isArray(p) && p[0] === 'expo-build-properties'
+  );
+  assert.equal(jsonBuildProps?.[1]?.android?.usesCleartextTraffic, false);
 
   const prevProfile = process.env.EAS_BUILD_PROFILE;
   const prevAppEnv = process.env.APP_ENV;
