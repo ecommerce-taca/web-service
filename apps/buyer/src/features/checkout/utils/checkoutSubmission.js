@@ -73,15 +73,27 @@ export const normalizePreviewSummary = (previewData) => {
         ? Math.max(0, grossShipping - (freeshipDiscount ?? 0))
         : null;
 
+  const explicitGoodsDiscount = parseFiniteMoney(summarySource.goods_discount ?? summarySource.goodsDiscount);
+  const explicitTotalDiscount = parseFiniteMoney(summarySource.total_discount ?? summarySource.totalDiscount);
+  const shopDiscountVal = parseFiniteMoney(summarySource.shop_discount ?? summarySource.shopDiscount);
+  const platformDiscountVal = parseFiniteMoney(summarySource.platform_discount ?? summarySource.platformDiscount);
+
   return {
     subtotal: parseFiniteMoney(summarySource.subtotal),
     shipping_fee: grossShipping,
     gross_shipping_fee: grossShipping,
     net_shipping_fee: netShipping,
     total_shipping_fee: netShipping,
-    shop_discount: parseFiniteMoney(summarySource.shop_discount ?? summarySource.shopDiscount),
-    platform_discount: parseFiniteMoney(summarySource.platform_discount ?? summarySource.platformDiscount),
+    shop_discount: shopDiscountVal,
+    platform_discount: platformDiscountVal,
     freeship_discount: freeshipDiscount,
+    goods_discount:
+      explicitGoodsDiscount !== null
+        ? explicitGoodsDiscount
+        : shopDiscountVal !== null || platformDiscountVal !== null
+          ? (shopDiscountVal ?? 0) + (platformDiscountVal ?? 0)
+          : null,
+    total_discount: explicitTotalDiscount,
     discount: parseFiniteMoney(summarySource.discount ?? summarySource.discount_amount),
     tax: parseFiniteMoney(summarySource.tax),
     grand_total: grandTotal,
@@ -107,6 +119,10 @@ export const normalizePreviewSummary = (previewData) => {
               : grossShipping !== null
                 ? Math.max(0, grossShipping - (freeship ?? 0))
                 : null;
+          const shopDisc = parseFiniteMoney(shop.shop_discount ?? shop.shopDiscount);
+          const platDisc = parseFiniteMoney(shop.platform_discount ?? shop.platformDiscount);
+          const goodsDisc = parseFiniteMoney(shop.goods_discount ?? shop.goodsDiscount);
+          const totalDisc = parseFiniteMoney(shop.total_discount ?? shop.totalDiscount);
           return {
             ...shop,
             shop_id: shop.shop_id ?? shop.shopId ?? null,
@@ -116,8 +132,15 @@ export const normalizePreviewSummary = (previewData) => {
             gross_shipping_fee: grossShipping,
             net_shipping_fee: netShipping,
             freeship_discount: freeship,
-            shop_discount: parseFiniteMoney(shop.shop_discount ?? shop.shopDiscount),
-            platform_discount: parseFiniteMoney(shop.platform_discount ?? shop.platformDiscount),
+            shop_discount: shopDisc,
+            platform_discount: platDisc,
+            goods_discount:
+              goodsDisc !== null
+                ? goodsDisc
+                : shopDisc !== null || platDisc !== null
+                  ? (shopDisc ?? 0) + (platDisc ?? 0)
+                  : null,
+            total_discount: totalDisc,
             discount: parseFiniteMoney(shop.discount ?? shop.discount_amount),
             tax: parseFiniteMoney(shop.tax),
             grand_total: parseFiniteMoney(shop.grand_total ?? shop.shop_total ?? shop.total),
@@ -185,6 +208,8 @@ export const resolveCheckoutBreakdown = ({
       shopDiscount: normalizedSummary.shop_discount,
       platformDiscount: normalizedSummary.platform_discount,
       freeshipDiscount: normalizedSummary.freeship_discount,
+      goodsDiscount: normalizedSummary.goods_discount,
+      totalDiscount: normalizedSummary.total_discount,
       discount: normalizedSummary.discount,
       tax: normalizedSummary.tax,
       grandTotal: normalizedSummary.grand_total,
@@ -204,6 +229,8 @@ export const resolveCheckoutBreakdown = ({
     shopDiscount: null,
     platformDiscount: null,
     freeshipDiscount: null,
+    goodsDiscount: null,
+    totalDiscount: null,
     discount: null,
     tax: null,
     grandTotal: null,

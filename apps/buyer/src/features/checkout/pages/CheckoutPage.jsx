@@ -18,9 +18,12 @@ import { isMockMode } from '../../../../../../shared/utils/api-client';
 import { formatCheckoutWarnings } from '../utils/checkoutWarning';
 import { createCheckoutAttemptTracker } from '../utils/checkoutIdempotency';
 import {
+  clearCheckoutGroupRecovery,
+  loadCheckoutGroupRecovery,
   parseCheckoutIntentRaw,
   readCheckoutIntentRaw,
   resolveCheckoutItemsFromIntent,
+  saveCheckoutGroupRecovery,
 } from '../utils/checkoutIntent';
 import {
   createCheckoutSessionController,
@@ -223,7 +226,55 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
 
   const [pendingPayment, setPendingPayment] = useState(null);
   const [pendingPaymentNotice, setPendingPaymentNotice] = useState(null);
+  const [checkoutPollTimedOut, setCheckoutPollTimedOut] = useState(false);
   const [checkingCheckoutStatus, setCheckingCheckoutStatus] = useState(false);
+  const recoveryHydratedRef = useRef(false);
+
+  // Khôi phục nhóm checkout đang chờ thanh toán sau khi reload/redirect
+  useEffect(() => {
+    if (recoveryHydratedRef.current || !checkoutSessionIdentity) return;
+    recoveryHydratedRef.current = true;
+    const saved = loadCheckoutGroupRecovery({ ownerKey: checkoutSessionIdentity });
+    if (!saved) return;
+    if (saved.paymentId) {
+      setPendingPayment((prev) => prev || {
+        paymentId: saved.paymentId,
+        checkoutGroupId: saved.checkoutGroupId,
+        orderId: saved.orders?.[0]?.orderId || null,
+        orderNumber: saved.orders?.[0]?.orderNumber || '',
+        orders: saved.orders || [],
+        amount: null,
+        expiresAt: saved.expiresAt || null,
+        qrPayload: '',
+        paymentUrl: '',
+      });
+    }
+    if (saved.checkoutGroupId) {
+      setPendingPaymentNotice((prev) => prev || {
+        checkoutGroupId: saved.checkoutGroupId,
+        orderId: saved.orders?.[0]?.orderId || null,
+        orderNumber: saved.orders?.[0]?.orderNumber || '',
+        orders: saved.orders || [],
+        expiresAt: saved.expiresAt || null,
+        message: 'Hệ thống đã khôi phục phiên đặt hàng gần nhất. Bạn có thể kiểm tra lại trạng thái thanh toán.',
+      });
+    }
+  }, [checkoutSessionIdentity]);
+
+  // Đồng bộ recovery metadata vào sessionStorage (không lưu secret/token/PII)
+  useEffect(() => {
+    if (!recoveryHydratedRef.current) return;
+    if (pendingPayment?.paymentId || pendingPaymentNotice?.checkoutGroupId) {
+      saveCheckoutGroupRecovery({
+        ownerKey: checkoutSessionIdentity,
+        checkoutGroupId: pendingPayment?.checkoutGroupId || pendingPaymentNotice?.checkoutGroupId,
+        paymentId: pendingPayment?.paymentId || null,
+        orders: pendingPayment?.orders?.length ? pendingPayment.orders : pendingPaymentNotice?.orders || [],
+        status: 'PENDING',
+        expiresAt: pendingPayment?.expiresAt || pendingPaymentNotice?.expiresAt || null,
+      });
+    }
+  }, [checkoutSessionIdentity, pendingPayment, pendingPaymentNotice]);
   const [checkoutError, setCheckoutError] = useState('');
   const [previewWarnings, setPreviewWarnings] = useState([]);
   const [previewSummary, setPreviewSummary] = useState(null);
@@ -520,6 +571,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
             }))
           : pendingPaymentNotice?.orders || [];
         setPendingPaymentNotice(null);
+        setCheckoutPollTimedOut(false);
         setPendingPayment({
           paymentId: nextAction.payment_id,
           checkoutGroupId: groupId,
@@ -540,6 +592,8 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       } else if (checkoutStatus === 'ORDERS_CREATED' && nextAction?.type === 'NONE') {
         const createdOrders = pendingPaymentNotice?.orders || statusData?.orders || [];
         setPendingPaymentNotice(null);
+        setCheckoutPollTimedOut(false);
+        clearCheckoutGroupRecovery();
         toast.success(
           createdOrders.length > 1
             ? `${createdOrders.length} đơn hàng con đã được khởi tạo thành công.`
@@ -591,7 +645,11 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     const controller = new AbortController();
 
     const schedulePoll = () => {
-      if (cancelled || attempts >= 5) return;
+      if (cancelled) return;
+      if (attempts >= 5) {
+        setCheckoutPollTimedOut(true);
+        return;
+      }
       timerId = setTimeout(async () => {
         if (cancelled) return;
         attempts += 1;
@@ -599,8 +657,12 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           silent: true,
           signal: controller.signal,
         });
-        if (!cancelled && outcome === 'PENDING' && attempts < 5) {
-          schedulePoll();
+        if (!cancelled && outcome === 'PENDING') {
+          if (attempts < 5) {
+            schedulePoll();
+          } else {
+            setCheckoutPollTimedOut(true);
+          }
         }
       }, 4000);
     };
@@ -625,6 +687,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         await orderApi.markOrderPaid(orderId, paymentId);
       }
       if (!isStillSameSession()) return;
+      clearCheckoutGroupRecovery();
       if (typeof refreshCart === 'function') {
         refreshCart();
       }
@@ -632,6 +695,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       navigate('/account/orders');
     } catch (err) {
       if (!isStillSameSession()) return;
+      clearCheckoutGroupRecovery();
       if (typeof refreshCart === 'function') {
         refreshCart();
       }
@@ -741,7 +805,11 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
                     ? `Đơn hàng #${pendingPaymentNotice.orderNumber} đang chờ thanh toán`
                     : 'Đơn hàng đang chờ thanh toán'
               }
-              message={pendingPaymentNotice.message}
+              message={
+                checkoutPollTimedOut
+                  ? `${pendingPaymentNotice.message || ''} Hệ thống đã tạm dừng tự kiểm tra sau 5 lần — vui lòng bấm "Kiểm tra trạng thái thanh toán" hoặc xem trong Đơn hàng của tôi.`.trim()
+                  : pendingPaymentNotice.message
+              }
               action={(
                 <div className="flex flex-wrap gap-2">
                   {pendingPaymentNotice.checkoutGroupId && (
@@ -1080,6 +1148,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           onClose={() => setIsVnpayModalOpen(false)}
           paymentId={pendingPayment.paymentId}
           orderId={pendingPayment.orderId}
+          orders={pendingPayment.orders || []}
           expiresAt={pendingPayment.expiresAt}
           qrPayload={pendingPayment.qrPayload}
           paymentUrl={pendingPayment.paymentUrl}

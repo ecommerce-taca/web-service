@@ -31,6 +31,7 @@ export function useOrderDetail({ id, toast }) {
   const [invoiceError, setInvoiceError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const cancelIdempotencyKeyRef = useRef('');
+  const cancellingRef = useRef(false);
   const activeDetailControllerRef = useRef(null);
 
   const openCancelModal = () => {
@@ -41,16 +42,18 @@ export function useOrderDetail({ id, toast }) {
 
   const handleConfirmCancelOrder = async (e) => {
     e.preventDefault();
-    if (!order) return;
+    if (!order || cancellingRef.current || cancelling) return;
     if (!cancelReason.trim()) {
       setCancelError('Vui lòng nhập lý do hủy đơn hàng.');
       return;
     }
+    const targetOrderId = order.order_id || order.id;
+    cancellingRef.current = true;
     setCancelling(true);
     setCancelError('');
     try {
       await orderApi.cancelOrder(
-        order.order_id || order.id,
+        targetOrderId,
         order.version ?? 1,
         cancelReason.trim(),
         { idempotencyKey: cancelIdempotencyKeyRef.current }
@@ -61,7 +64,7 @@ export function useOrderDetail({ id, toast }) {
         try {
           window.dispatchEvent(
             new CustomEvent('taca:inventory-changed', {
-              detail: { action: 'ORDER_CANCELLED', orderId: order.order_id || order.id },
+              detail: { action: 'ORDER_CANCELLED', orderId: targetOrderId },
             })
           );
         } catch {
@@ -83,6 +86,7 @@ export function useOrderDetail({ id, toast }) {
         }
       }
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   };
@@ -157,8 +161,19 @@ export function useOrderDetail({ id, toast }) {
   );
 
   useEffect(() => {
+    cancelOrderDetailFetch(activeDetailControllerRef);
+    cancellingRef.current = false;
+    setOrder(null);
+    setShipment(null);
+    setError('');
+    setShipmentError('');
+    setPaymentSyncError('');
+    setCancelReason('Thay đổi nhu cầu mua hàng');
+    setCancelling(false);
     setInvoice(null);
     setInvoiceError('');
+    setInvoiceLoading(false);
+    setDownloadingPdf(false);
     setCancelError('');
     setIsCancelModalOpen(false);
     setIsVnpayModalOpen(false);

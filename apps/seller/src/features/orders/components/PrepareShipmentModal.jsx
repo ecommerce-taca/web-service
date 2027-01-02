@@ -379,7 +379,9 @@ export default function PrepareShipmentModal({
                     {activeOrder.product || `Đơn hàng #${activeOrder.orderNumber || activeOrder.id}`}
                   </h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng thu: {(activeOrder.grandTotal || 0).toLocaleString('vi-VN')} ₫
+                    {String(activeOrder.paymentMethod || '').toUpperCase() === 'COD'
+                      ? `Thu hộ (COD): ${(Number(activeOrder.codAmount ?? activeOrder.cod_amount ?? activeOrder.grandTotal) || 0).toLocaleString('vi-VN')} ₫`
+                      : 'Thu hộ (COD): 0 ₫ (đã thanh toán trước)'}
                   </p>
                 </div>
               </div>

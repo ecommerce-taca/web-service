@@ -186,12 +186,12 @@ export default function CheckoutItemsSection({ items, previewLoading, previewErr
             <span className="text-amber-700">Chưa thể xác định phí vận chuyển. Vui lòng thử tạm tính lại.</span>
           ) : !breakdown.hasValidPreview ? (
             <span>Phí vận chuyển tiêu chuẩn sẽ được tính sau khi chọn địa chỉ nhận hàng.</span>
-          ) : breakdown.shippingFee === 0 ? (
+          ) : (breakdown.netShippingFee ?? breakdown.shippingFee) === 0 ? (
             <span className="text-emerald-600 flex items-center gap-1.5">
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Miễn phí vận chuyển tiêu chuẩn</span>
             </span>
-          ) : breakdown.shippingFee !== null ? (
+          ) : (breakdown.netShippingFee ?? breakdown.shippingFee) !== null ? (
             <span className="text-emerald-700">
               {anySubOrderHasServerShipping && hasMultipleSubOrders
                 ? `Tổng phí vận chuyển dự kiến (${subOrders.length} đơn con): ${formatCurrency(breakdown.netShippingFee ?? breakdown.shippingFee)}`

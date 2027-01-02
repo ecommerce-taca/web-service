@@ -344,13 +344,21 @@ export const normalizeSellerOrder = (raw = {}) => {
   const parsedSubtotal = toOptionalNum(amountsRaw.subtotal ?? raw.subtotal);
   const hasRawShippingFee = parsedGrossShipping !== null || parsedNetShipping !== null;
   const hasRawSubtotal = parsedSubtotal !== null;
-  const grandTotal = toFiniteNumber(
-    amountsRaw.grand_total ?? raw.grand_total ?? parseLegacyMoney(raw.cod_amount ?? raw.amount),
-    0
-  );
-  const subtotal = parsedSubtotal ?? grandTotal;
+  const parsedGrandTotal = toOptionalNum(amountsRaw.grand_total ?? raw.grand_total);
+  const grandTotal =
+    parsedGrandTotal !== null
+      ? parsedGrandTotal
+      : toFiniteNumber(
+          parseLegacyMoney(
+            typeof raw.cod_amount === 'string' ? raw.cod_amount : raw.amount
+          ),
+          0
+        );
+  const subtotal = parsedSubtotal ?? 0;
   const shopDiscount = toFiniteNumber(amountsRaw.shop_discount, 0);
   const platformDiscount = toFiniteNumber(amountsRaw.platform_discount, 0);
+  const parsedGoodsDiscount = toOptionalNum(amountsRaw.goods_discount ?? raw.goods_discount);
+  const parsedTotalDiscount = toOptionalNum(amountsRaw.total_discount ?? raw.total_discount);
   const shippingFee = parsedGrossShipping ?? parsedNetShipping ?? 0;
   const freeshipDiscount = toFiniteNumber(amountsRaw.freeship_discount ?? raw.freeship_discount, 0);
   const netShippingFee =
@@ -359,7 +367,13 @@ export const normalizeSellerOrder = (raw = {}) => {
       : hasRawShippingFee
         ? Math.max(0, shippingFee - freeshipDiscount)
         : 0;
-  const discount = toFiniteNumber(amountsRaw.discount ?? raw.discount, shopDiscount + platformDiscount);
+  const discount = toFiniteNumber(
+    amountsRaw.discount ?? raw.discount,
+    parsedGoodsDiscount ?? shopDiscount + platformDiscount
+  );
+  const goodsDiscount = parsedGoodsDiscount !== null ? parsedGoodsDiscount : discount;
+  const totalDiscount =
+    parsedTotalDiscount !== null ? parsedTotalDiscount : goodsDiscount + freeshipDiscount;
   const tax = toFiniteNumber(amountsRaw.tax, 0);
 
   const appliedVouchers = Array.isArray(raw.applied_vouchers)
@@ -422,9 +436,12 @@ export const normalizeSellerOrder = (raw = {}) => {
       hasShippingFee: hasRawShippingFee,
       netShippingFee,
       freeshipDiscount,
+      goodsDiscount,
+      totalDiscount,
       discount,
       tax,
       grandTotal,
+      hasGrandTotal: parsedGrandTotal !== null,
       currency: amountsRaw.currency || raw.currency || 'VND',
     },
     grandTotal,

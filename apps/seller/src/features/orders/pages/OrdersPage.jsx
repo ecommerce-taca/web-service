@@ -298,7 +298,9 @@ export default function OrdersPage() {
   };
 
   const handleCancelSuccess = (res) => {
-    toast.success(`Đã hủy đơn hàng ${res.order_id || ''} thành công!`);
+    const matched = (ordersData?.items || []).find((o) => o.id === res?.order_id);
+    const label = res?.order_number || res?.orderNumber || matched?.orderNumber || '';
+    toast.success(label ? `Đã hủy đơn hàng #${label} thành công!` : 'Đã hủy đơn hàng thành công!');
     fetchOrders({ refreshCounts: true });
   };
 
@@ -458,12 +460,16 @@ export default function OrdersPage() {
             </button>
           </div>
           <ul className="text-[12px] text-amber-800 space-y-1 pl-4 list-disc m-0">
-            {bulkFailures.map((f, idx) => (
-              <li key={`${f.order_id}-${idx}`}>
-                <span className="font-mono font-semibold">{f.order_id}</span>:{' '}
-                {f.message || lookupBusinessError(f.error_code)?.message || 'Không thể xác nhận đơn hàng'}
-              </li>
-            ))}
+            {bulkFailures.map((f, idx) => {
+              const matched = (ordersData?.items || []).find((o) => o.id === f.order_id);
+              const label = f.order_number || matched?.orderNumber || `đơn #${idx + 1}`;
+              return (
+                <li key={`${f.order_id}-${idx}`}>
+                  <span className="font-semibold">{label}</span>:{' '}
+                  {f.message || lookupBusinessError(f.error_code)?.message || 'Không thể xác nhận đơn hàng'}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

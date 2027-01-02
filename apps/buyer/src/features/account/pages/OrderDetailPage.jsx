@@ -889,7 +889,8 @@ const OrderDetailPage = () => {
           onClose={() => setIsVnpayModalOpen(false)}
           paymentId={order.payment.paymentId}
           orderId={order.id}
-          amount={finalTotal}
+          orders={[{ orderId: order.id, orderNumber: order.orderNumber }]}
+          amount={order.payment?.amount ?? finalTotal}
           expiresAt={order.expiresAt}
           qrPayload={order.payment?.qrPayload}
           paymentUrl={order.payment?.paymentUrl}

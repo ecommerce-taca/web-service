@@ -379,3 +379,89 @@ export const resolveCheckoutItemsFromIntent = ({
     errorReason: null,
   };
 };
+
+export const CHECKOUT_GROUP_RECOVERY_KEY = 'taca_checkout_group_recovery';
+const CHECKOUT_GROUP_RECOVERY_TTL_MS = 30 * 60 * 1000;
+
+const getSessionOnlyStorage = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage || null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveCheckoutGroupRecovery = ({
+  ownerKey = null,
+  checkoutGroupId = null,
+  paymentId = null,
+  orders = [],
+  status = 'PENDING',
+  expiresAt = null,
+  now = Date.now(),
+} = {}) => {
+  if (!checkoutGroupId && !paymentId) return null;
+  const storage = getSessionOnlyStorage();
+  if (!storage) return null;
+  const safeOrders = (Array.isArray(orders) ? orders : [])
+    .map((o) => {
+      const orderId = o?.orderId ?? o?.order_id ?? o?.id ?? null;
+      if (!orderId) return null;
+      return {
+        orderId: String(orderId),
+        orderNumber: String(o?.orderNumber ?? o?.order_number ?? ''),
+        shopId: o?.shopId ?? o?.shop_id ? String(o.shopId ?? o.shop_id) : null,
+        status: o?.status ? String(o.status) : null,
+      };
+    })
+    .filter(Boolean);
+  const payload = {
+    ownerKey: ownerKey ? String(ownerKey) : null,
+    checkoutGroupId: checkoutGroupId ? String(checkoutGroupId) : null,
+    paymentId: paymentId ? String(paymentId) : null,
+    orders: safeOrders,
+    status: String(status || 'PENDING'),
+    expiresAt: typeof expiresAt === 'string' ? expiresAt : null,
+    updatedAt: now,
+    ttlExpiresAt: now + CHECKOUT_GROUP_RECOVERY_TTL_MS,
+  };
+  try {
+    storage.setItem(CHECKOUT_GROUP_RECOVERY_KEY, JSON.stringify(payload));
+    return payload;
+  } catch {
+    return null;
+  }
+};
+
+export const loadCheckoutGroupRecovery = ({ ownerKey = null, now = Date.now() } = {}) => {
+  const storage = getSessionOnlyStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CHECKOUT_GROUP_RECOVERY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.ttlExpiresAt && Number(parsed.ttlExpiresAt) <= now) {
+      storage.removeItem(CHECKOUT_GROUP_RECOVERY_KEY);
+      return null;
+    }
+    if (ownerKey && parsed.ownerKey && String(parsed.ownerKey) !== String(ownerKey)) {
+      return null;
+    }
+    if (!parsed.checkoutGroupId && !parsed.paymentId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const clearCheckoutGroupRecovery = () => {
+  const storage = getSessionOnlyStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(CHECKOUT_GROUP_RECOVERY_KEY);
+  } catch {
+    // ignore storage access errors
+  }
+};

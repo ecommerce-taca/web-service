@@ -414,6 +414,13 @@ export const BUSINESS_ERROR_REGISTRY = Object.freeze({
       retryable: true,
     }
   ),
+  CHECKOUT_QUOTE_EXPIRED: createEntry(
+    'Báo giá vận chuyển đã hết hạn. Hệ thống sẽ cập nhật lại báo giá mới để bạn xác nhận.',
+    {
+      category: 'conflict',
+      retryable: true,
+    }
+  ),
   CHECKOUT_VOUCHER_INVALID: createEntry(
     'Mã voucher áp dụng không hợp lệ, chưa tới thời gian áp dụng hoặc đã hết hạn sử dụng.',
     {

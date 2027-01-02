@@ -153,18 +153,30 @@ const normalizeOrderAmounts = (rawOrder = {}) => {
       : hasRawShippingFee
         ? Math.max(0, shippingFee - freeshipDiscount)
         : 0;
+  const parsedGoodsDiscount = parseOptionalFiniteNumber(
+    amounts.goods_discount ?? amounts.goodsDiscount ?? rawOrder.goods_discount
+  );
+  const parsedTotalDiscount = parseOptionalFiniteNumber(
+    amounts.total_discount ?? amounts.totalDiscount ?? rawOrder.total_discount
+  );
   const discount = toFiniteNumber(
     amounts.discount ?? rawOrder.discount ?? rawOrder.discount_amount,
-    shopDiscount + platformDiscount
+    parsedGoodsDiscount ?? shopDiscount + platformDiscount
   );
-  const subtotal = parsedSubtotal ?? toFiniteNumber(rawOrder.total_amount, 0);
+  const subtotal = parsedSubtotal ?? 0;
   const tax = toFiniteNumber(amounts.tax, 0);
-  // Avoid subtracting freeshipDiscount twice when fallback discount already bundled it
-  const effectiveProductDiscount =
-    freeshipDiscount > 0 && discount === shopDiscount + platformDiscount + freeshipDiscount
-      ? shopDiscount + platformDiscount
-      : discount;
-  const fallbackTotal = Math.max(0, subtotal + shippingFee - freeshipDiscount - effectiveProductDiscount);
+  // Prefer explicit goods_discount; otherwise avoid subtracting freeshipDiscount twice when discount bundled it
+  const goodsDiscount =
+    parsedGoodsDiscount !== null
+      ? parsedGoodsDiscount
+      : freeshipDiscount > 0 && discount >= freeshipDiscount && discount === shopDiscount + platformDiscount + freeshipDiscount
+        ? shopDiscount + platformDiscount
+        : discount;
+  const totalDiscount =
+    parsedTotalDiscount !== null ? parsedTotalDiscount : goodsDiscount + freeshipDiscount;
+  const fallbackTotal = hasRawSubtotal
+    ? Math.max(0, subtotal + shippingFee - freeshipDiscount - goodsDiscount)
+    : 0;
   const grandTotal = toFiniteNumber(
     amounts.grand_total ?? amounts.grandTotal ?? rawOrder.grand_total ?? rawOrder.totalPrice ?? rawOrder.total_amount,
     fallbackTotal
@@ -179,6 +191,8 @@ const normalizeOrderAmounts = (rawOrder = {}) => {
     freeshipDiscount,
     shopDiscount,
     platformDiscount,
+    goodsDiscount,
+    totalDiscount,
     discount,
     tax,
     grandTotal,

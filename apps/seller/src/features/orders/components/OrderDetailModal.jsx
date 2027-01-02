@@ -30,6 +30,7 @@ import {
   resolveShipmentFeeInfo,
 } from '../../../../../../shared/utils/shipment';
 import { getSafeErrorMessage } from '../../../../../../shared/utils/error-normalizer';
+import { lookupBusinessError } from '../../../../../../shared/utils/error-registry';
 import { sanitizeMediaUrl } from '../../../../../../shared/utils/adapters/product.adapter';
 
 const VOUCHER_SCOPE_LABELS = {
@@ -488,6 +489,22 @@ export default function OrderDetailModal({
                         Dự kiến giao: {estimatedRange}
                       </p>
                     )}
+                    {(() => {
+                      const rawCreateError = shipment?.create_error || viewOrder.shipmentSummary?.create_error || '';
+                      if (!rawCreateError) return null;
+                      const errorCode = String(rawCreateError).split(':')[0].trim();
+                      const friendly = lookupBusinessError(errorCode)?.message
+                        || 'Không thể khởi tạo vận đơn. Vui lòng kiểm tra lại thông tin đóng gói hoặc liên hệ hỗ trợ.';
+                      return (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2 text-[11px] text-rose-800">
+                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="font-bold m-0 text-rose-900">Tạo vận đơn thất bại</p>
+                            <p className="m-0 leading-relaxed">{friendly}</p>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {(() => {
                       const feeInfo = resolveShipmentFeeInfo(shipment);
                       if (!feeInfo.hasAnyFee) return null;

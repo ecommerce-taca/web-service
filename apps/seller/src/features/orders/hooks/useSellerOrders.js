@@ -82,13 +82,27 @@ export function useSellerOrders({ initialTab }) {
       setSelectedIds([]);
       setReconcilingIds((prev) => {
         if (Object.keys(prev).length === 0) return prev;
+        let changed = false;
         const next = { ...prev };
         for (const item of listData.items || []) {
-          if (item.status === 'SHIPPED' || item.status === 'DELIVERED' || item.status === 'CANCELLED') {
-            delete next[item.id];
+          const shipStatus = String(item.shipmentStatus || item.shipment?.status || '').toUpperCase();
+          const hasTerminalError = Boolean(item.shipment?.create_error || item.shipmentCreateError);
+          if (
+            item.status === 'SHIPPED' ||
+            item.status === 'DELIVERED' ||
+            item.status === 'CANCELLED' ||
+            hasTerminalError ||
+            shipStatus === 'FAILED' ||
+            shipStatus === 'CANCELLED' ||
+            shipStatus === 'NOT_CREATED'
+          ) {
+            if (next[item.id]) {
+              delete next[item.id];
+              changed = true;
+            }
           }
         }
-        return next;
+        return changed ? next : prev;
       });
     } catch (err) {
       if (isCancellation(err) || controller.signal.aborted || !isMountedRef.current) return;
