@@ -581,7 +581,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           orderId: pendingPaymentNotice?.orderId || polledOrders[0]?.orderId || null,
           orderNumber: pendingPaymentNotice?.orderNumber || polledOrders[0]?.orderNumber || '',
           orders: polledOrders,
-          amount: breakdown.grandTotal ?? itemsSubtotal,
+          amount: Number(nextAction?.amount) > 0 ? Number(nextAction.amount) : null,
           expiresAt:
             nextAction?.expires_at ||
             statusData?.reservation_expires_at ||
