@@ -158,4 +158,93 @@ describe('Shipping Fee Per Sub-Order (Shared + Buyer + Seller)', () => {
     assert.equal(sellerFreeShip.amounts.shippingFee, 0);
     assert.equal(sellerFreeShip.amounts.netShippingFee, 0);
   });
+
+  it('parses real checkout-service preview shops[] using shop_total, gross/net shipping, carrier, and estimate', () => {
+    const items = [
+      { id: 'i1', shop_id: 'shop-a', shopName: 'Shop A', price: 500000, quantity: 1 },
+      { id: 'i2', shop_id: 'shop-b', shopName: 'Shop B', price: 300000, quantity: 1 },
+      { id: 'i3', shop_id: 'shop-c', shopName: 'Shop C', price: 200000, quantity: 1 },
+    ];
+    const realPreviewShape = {
+      quote_token: 'qt-real',
+      expires_at: '2099-01-01T00:00:00Z',
+      summary: {
+        subtotal: 1000000,
+        shipping_fee: 55000,
+        gross_shipping_fee: 55000,
+        net_shipping_fee: 33000,
+        total_shipping_fee: 33000,
+        shop_discount: 0,
+        platform_discount: 0,
+        freeship_discount: 22000,
+        discount: 22000,
+        tax: 0,
+        grand_total: 1033000,
+        currency: 'VND',
+      },
+      shops: [
+        {
+          shop_id: 'shop-a',
+          shop_name: 'Shop A',
+          cod_enabled: true,
+          carrier: 'MOCK',
+          estimate: { min_days: 1, max_days: 2 },
+          subtotal: 500000,
+          shipping_fee: 25000,
+          gross_shipping_fee: 25000,
+          freeship_discount: 10000,
+          net_shipping_fee: 15000,
+          shop_discount: 0,
+          platform_discount: 0,
+          discount: 10000,
+          shop_total: 515000,
+        },
+        {
+          shop_id: 'shop-b',
+          shop_name: 'Shop B',
+          cod_enabled: true,
+          carrier: 'MOCK',
+          estimate: { min_days: 1, max_days: 3 },
+          subtotal: 300000,
+          shipping_fee: 0,
+          gross_shipping_fee: 0,
+          freeship_discount: 0,
+          net_shipping_fee: 0,
+          shop_discount: 0,
+          platform_discount: 0,
+          discount: 0,
+          shop_total: 300000,
+        },
+        {
+          shop_id: 'shop-c',
+          shop_name: 'Shop C',
+          cod_enabled: true,
+          carrier: 'MOCK',
+          estimate: { min_days: 2, max_days: 4 },
+          subtotal: 200000,
+          shipping_fee: 30000,
+          gross_shipping_fee: 30000,
+          freeship_discount: 12000,
+          net_shipping_fee: 18000,
+          shop_discount: 0,
+          platform_discount: 0,
+          discount: 12000,
+          shop_total: 218000,
+        },
+      ],
+    };
+
+    const normalizedPreview = normalizePreviewSummary(realPreviewShape);
+    const breakdown = resolveCheckoutBreakdown({ items, previewSummary: normalizedPreview });
+    const groups = groupCheckoutItemsBySubOrder(items, breakdown.shops);
+
+    assert.equal(groups.every((g) => g.hasServerShippingFee), true);
+    assert.deepEqual(groups.map((g) => g.grossShippingFee), [25000, 0, 30000]);
+    assert.deepEqual(groups.map((g) => g.netShippingFee), [15000, 0, 18000]);
+    assert.deepEqual(groups.map((g) => g.grandTotal), [515000, 300000, 218000]);
+    assert.equal(groups[0].carrier, 'MOCK');
+    assert.deepEqual(groups[0].estimate, { min_days: 1, max_days: 2 });
+    assert.equal(groups.reduce((s, g) => s + g.netShippingFee, 0), 33000);
+    assert.equal(groups.reduce((s, g) => s + g.grandTotal, 0), breakdown.grandTotal);
+  });
 });
