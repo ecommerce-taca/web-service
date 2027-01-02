@@ -373,6 +373,8 @@ export const formatCheckoutWarning = (warning, context = {}) => {
         ? `Sản phẩm${itemLabel} chưa có thông tin ${fieldText} để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm này hoặc liên hệ cửa hàng.`
         : `Một gian hàng có sản phẩm chưa khai báo ${fieldText} để tính phí vận chuyển.`;
     }
+    case 'SHOP_WAREHOUSE_MISSING':
+      return 'Gian hàng chưa cấu hình địa chỉ kho lấy hàng để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm của gian hàng này hoặc liên hệ cửa hàng.';
     case 'VOUCHER_NOT_APPLICABLE': {
       const voucherCode =
         warning.voucher_code ||
@@ -391,6 +393,7 @@ const BLOCKING_PREVIEW_WARNING_CODES = new Set([
   'PARCEL_DATA_MISSING',
   'ITEM_UNAVAILABLE',
   'INSUFFICIENT_STOCK',
+  'SHOP_WAREHOUSE_MISSING',
 ]);
 
 export const isBlockingCheckoutWarning = (warning) => {
@@ -422,6 +425,129 @@ export const sanitizeVnpayGatewayUrl = (rawUrl) => {
   } catch {
     return '';
   }
+};
+
+const SAFE_ITEM_TOKEN_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+
+const resolveMobileItemWarningBadge = (code, warning) => {
+  switch (code) {
+    case 'ITEM_UNAVAILABLE':
+      return { label: 'Không khả dụng', severity: 'danger' };
+    case 'STOCK_LOW':
+    case 'INSUFFICIENT_STOCK': {
+      const qty = warning?.available_qty ?? warning?.available ?? warning?.stock;
+      return {
+        label: qty !== undefined && qty !== null && qty !== '' ? `Còn ${qty} sản phẩm` : 'Không đủ tồn kho',
+        severity: 'danger',
+      };
+    }
+    case 'PARCEL_DATA_MISSING':
+      return { label: 'Thiếu thông tin vận chuyển', severity: 'warning' };
+    case 'SHOP_WAREHOUSE_MISSING':
+      return { label: 'Chưa cấu hình kho lấy hàng', severity: 'warning' };
+    case 'PRICE_CHANGED':
+      return { label: 'Giá đã thay đổi', severity: 'warning' };
+    default:
+      return null;
+  }
+};
+
+export const mapMobilePreviewWarningsByItemId = (warnings) => {
+  const byItemId = new Map();
+  if (!Array.isArray(warnings) || warnings.length === 0) return byItemId;
+  for (const warning of warnings) {
+    if (!warning || typeof warning !== 'object') continue;
+    const rawId = String(warning.item_id || warning.itemId || '').trim();
+    if (!rawId || !SAFE_ITEM_TOKEN_REGEX.test(rawId)) continue;
+    const code = String(warning.type || warning.code || '').trim().toUpperCase();
+    const badge = resolveMobileItemWarningBadge(code, warning);
+    if (!badge) continue;
+    if (!byItemId.has(rawId)) byItemId.set(rawId, []);
+    const list = byItemId.get(rawId);
+    if (!list.some((entry) => entry.code === code)) {
+      list.push({ code, label: badge.label, severity: badge.severity });
+    }
+  }
+  return byItemId;
+};
+
+export const resolveMobileCheckoutPreviewState = ({
+  preview = null,
+  isPreviewing = false,
+  isPreviewError = false,
+  isQuoteExpired = false,
+  mockMode = false,
+  voucherEval = null,
+} = {}) => {
+  const warnings = Array.isArray(preview?.warnings) ? preview.warnings : [];
+  const hasBlockingPreviewWarnings = warnings.some((w) => isBlockingCheckoutWarning(w));
+  const isBlocked = preview?.blocked === true;
+  const hasValidQuote =
+    Boolean(mockMode) ||
+    (Boolean(preview?.quoteToken) && !isQuoteExpired && !isBlocked);
+  const hasValidPreview =
+    Boolean(mockMode) ||
+    (Boolean(preview) &&
+      !isPreviewing &&
+      !isPreviewError &&
+      !isBlocked &&
+      !hasBlockingPreviewWarnings &&
+      hasValidQuote);
+
+  const safeVoucher = voucherEval || {
+    subtotal: 0,
+    shippingFee: 0,
+    shopDiscount: 0,
+    platformDiscount: 0,
+    freeshipDiscount: 0,
+    voucherDiscount: 0,
+    totalSavings: 0,
+    grandTotal: 0,
+  };
+
+  const displayTotals = hasValidPreview && preview
+    ? preview
+    : mockMode
+      ? preview || {
+          subtotal: safeVoucher.subtotal,
+          shippingFee: safeVoucher.shippingFee,
+          grossShippingFee: safeVoucher.shippingFee,
+          netShippingFee: Math.max(0, safeVoucher.shippingFee - safeVoucher.freeshipDiscount),
+          shopDiscount: safeVoucher.shopDiscount,
+          platformDiscount: safeVoucher.platformDiscount,
+          freeshipDiscount: safeVoucher.freeshipDiscount,
+          goodsDiscount: safeVoucher.voucherDiscount,
+          voucherDiscount: safeVoucher.voucherDiscount,
+          discount: safeVoucher.totalSavings,
+          tax: 0,
+          totalSavings: safeVoucher.totalSavings,
+          grandTotal: safeVoucher.grandTotal,
+          warnings: [],
+        }
+      : {
+          subtotal: safeVoucher.subtotal,
+          shippingFee: null,
+          grossShippingFee: null,
+          netShippingFee: null,
+          shopDiscount: null,
+          platformDiscount: null,
+          freeshipDiscount: null,
+          goodsDiscount: null,
+          voucherDiscount: null,
+          discount: null,
+          tax: 0,
+          totalSavings: 0,
+          grandTotal: null,
+          warnings,
+        };
+
+  return {
+    hasBlockingPreviewWarnings,
+    hasValidQuote,
+    hasValidPreview,
+    isBlocked,
+    displayTotals,
+  };
 };
 
 /**

@@ -50,7 +50,7 @@ export default function CheckoutSummarySidebar({
                 <span className="font-bold text-taca-text-main">
                   {previewLoading ? (
                     <span className="text-slate-500 font-medium">Đang tính...</span>
-                  ) : !breakdown.hasValidPreview || (breakdown.netShippingFee ?? breakdown.shippingFee) === null ? (
+                  ) : !breakdown.hasValidPreview || !breakdown.hasValidShippingQuote || (breakdown.netShippingFee ?? breakdown.shippingFee) === null ? (
                     <span className="text-slate-500 font-medium">Chưa xác định</span>
                   ) : breakdown.freeshipDiscount > 0 ? (
                     formatCurrency(breakdown.shippingFee)
@@ -130,10 +130,10 @@ export default function CheckoutSummarySidebar({
                 <span className="text-[20px] font-extrabold text-taca-sale">
                   {previewLoading ? (
                     <span className="text-[15px] font-bold text-slate-500">Đang tạm tính...</span>
-                  ) : breakdown.hasValidPreview ? (
+                  ) : breakdown.hasValidPreview && breakdown.grandTotal !== null ? (
                     formatCurrency(breakdown.grandTotal)
                   ) : (
-                    <span className="text-[15px] font-bold text-slate-600">Chưa tạm tính</span>
+                    <span className="text-[15px] font-bold text-slate-600">Chưa xác định</span>
                   )}
                 </span>
               </div>
@@ -141,11 +141,13 @@ export default function CheckoutSummarySidebar({
                 <p className="text-[11px] text-slate-500 mt-1.5 mb-0">
                   {previewError
                     ? 'Không thể tải tạm tính từ máy chủ. Nhấn "Thử lại" hoặc kiểm tra lại trước khi đặt hàng.'
-                    : !canFetchAccountData
-                      ? 'Vui lòng đăng nhập để hệ thống tạm tính phí vận chuyển và ưu đãi.'
-                      : !selectedAddressId
-                        ? 'Vui lòng chọn địa chỉ nhận hàng để tạm tính chi tiết.'
-                        : 'Đang chờ đồng bộ giỏ hàng để tạm tính.'}
+                    : breakdown.isBlocked || missingQuoteToken
+                      ? 'Đơn hàng chưa thể xác nhận tổng thanh toán do có cảnh báo sản phẩm hoặc vận chuyển. Vui lòng kiểm tra thông báo phía trên.'
+                      : !canFetchAccountData
+                        ? 'Vui lòng đăng nhập để hệ thống tạm tính phí vận chuyển và ưu đãi.'
+                        : !selectedAddressId
+                          ? 'Vui lòng chọn địa chỉ nhận hàng để tạm tính chi tiết.'
+                          : 'Đang chờ đồng bộ giỏ hàng để tạm tính.'}
                 </p>
               )}
             </div>

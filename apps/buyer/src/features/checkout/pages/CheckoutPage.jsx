@@ -15,7 +15,11 @@ import CheckoutSummarySidebar from '../components/CheckoutSummarySidebar';
 import { AlertTriangle, LogIn, MapPin, Plus, RefreshCw } from 'lucide-react';
 import { getSafeErrorMessage, isCancellation } from '../../../../../../shared/utils/error-normalizer';
 import { isMockMode } from '../../../../../../shared/utils/api-client';
-import { formatCheckoutWarnings } from '../utils/checkoutWarning';
+import {
+  formatCheckoutWarnings,
+  hasBlockingPreviewWarnings,
+  mapPreviewWarningsByItemId,
+} from '../utils/checkoutWarning';
 import { createCheckoutAttemptTracker } from '../utils/checkoutIdempotency';
 import {
   clearCheckoutGroupRecovery,
@@ -280,6 +284,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
   }, [recoveryOwnerKey, pendingPayment, pendingPaymentNotice]);
   const [checkoutError, setCheckoutError] = useState('');
   const [previewWarnings, setPreviewWarnings] = useState([]);
+  const [previewRawWarnings, setPreviewRawWarnings] = useState([]);
   const [previewSummary, setPreviewSummary] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
@@ -319,6 +324,15 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
     Boolean(previewSummary) &&
     !previewSummary.quote_token;
 
+  const itemWarningsById = useMemo(
+    () => mapPreviewWarningsByItemId(previewRawWarnings),
+    [previewRawWarnings]
+  );
+  const hasBlockingWarnings = useMemo(
+    () => hasBlockingPreviewWarnings(previewRawWarnings),
+    [previewRawWarnings]
+  );
+
   const breakdown = useMemo(
     () =>
       resolveCheckoutBreakdown({
@@ -326,8 +340,10 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         previewSummary,
         previewLoading,
         previewError,
+        mockMode: isMockMode(),
+        quoteExpired: isQuoteExpired,
       }),
-    [items, previewSummary, previewLoading, previewError]
+    [items, previewSummary, previewLoading, previewError, isQuoteExpired]
   );
 
   // Tải danh sách địa chỉ đã lưu theo phiên hiện tại (cô lập hoàn toàn khi logout hoặc đổi A -> B)
@@ -362,6 +378,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       setCheckoutError,
       setPreviewSummary,
       setPreviewWarnings,
+      setPreviewRawWarnings,
       setPreviewLoading,
       setPreviewError,
       setSelectedShopVoucher,
@@ -426,12 +443,14 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       setPreviewError('');
       setPreviewSummary(null);
       setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
+      setPreviewRawWarnings((prev) => (prev.length === 0 ? prev : []));
       return undefined;
     }
 
     // Xóa preview cũ ngay khi dependency thay đổi để không hiển thị tổng tiền stale trong thời gian chờ
     setPreviewSummary(null);
     setPreviewWarnings((prev) => (prev.length === 0 ? prev : []));
+    setPreviewRawWarnings((prev) => (prev.length === 0 ? prev : []));
     setPreviewError('');
     setPreviewLoading(true);
 
@@ -447,6 +466,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
         formatCheckoutWarnings,
         setPreviewSummary,
         setPreviewWarnings,
+        setPreviewRawWarnings,
         setPreviewLoading,
         setPreviewError,
         isMockModeFn: isMockMode,
@@ -524,7 +544,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
       selectedFreeshipVoucher,
       paymentMethod: effectivePaymentMethod,
       total: breakdown.grandTotal ?? itemsSubtotal,
-      effectiveShippingFee: breakdown.shippingFee ?? 0,
+      effectiveShippingFee: breakdown.shippingFee ?? null,
       orderNote,
       quoteToken: previewSummary?.quote_token || null,
       quoteExpiresAt: previewSummary?.expires_at || null,
@@ -882,6 +902,17 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
               variant="warning"
               title="Lưu ý cập nhật từ giỏ hàng"
               message={previewWarnings.join(' ')}
+              action={missingQuoteToken && !previewLoading && !previewError ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRetryPreview}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Cập nhật báo giá
+                </Button>
+              ) : undefined}
             />
           </div>
         )}
@@ -936,7 +967,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
           </div>
         )}
 
-        {(isQuoteExpired || missingQuoteToken) && !previewLoading && !previewError && (
+        {(isQuoteExpired || (missingQuoteToken && !hasBlockingWarnings)) && !previewLoading && !previewError && (
           <div className="mb-6">
             <AlertBanner
               variant="warning"
@@ -1067,6 +1098,7 @@ function CheckoutPageContent({ canFetchAccountData, checkoutSessionIdentity }) {
               previewLoading={previewLoading}
               previewError={previewError}
               breakdown={breakdown}
+              itemWarningsById={itemWarningsById}
               formatCurrency={formatCurrency}
             />
 

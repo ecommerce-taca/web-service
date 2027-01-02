@@ -133,6 +133,10 @@ export const formatCheckoutWarning = (warning, context = {}) => {
       return `Một gian hàng có sản phẩm chưa khai báo ${fieldText} để tính phí vận chuyển.`;
     }
 
+    if (code === 'SHOP_WAREHOUSE_MISSING') {
+      return 'Gian hàng hiện chưa cấu hình kho lấy hàng để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm của gian hàng này hoặc liên hệ cửa hàng.';
+    }
+
     if (code === 'VOUCHER_NOT_APPLICABLE') {
       const voucherCode = extractSafeToken(meta.voucher_code || meta.voucherCode);
       if (voucherCode) {
@@ -147,4 +151,85 @@ export const formatCheckoutWarning = (warning, context = {}) => {
 export const formatCheckoutWarnings = (warnings, context = {}) => {
   if (!Array.isArray(warnings) || warnings.length === 0) return [];
   return Array.from(new Set(warnings.map((w) => formatCheckoutWarning(w, context))));
+};
+
+const BLOCKING_WARNING_CODES = new Set([
+  'ITEM_UNAVAILABLE',
+  'STOCK_LOW',
+  'PARCEL_DATA_MISSING',
+  'SHOP_WAREHOUSE_MISSING',
+]);
+
+export const hasBlockingPreviewWarnings = (warnings) => {
+  if (!Array.isArray(warnings) || warnings.length === 0) return false;
+  return warnings.some((warning) => {
+    const { code } = resolveWarningCodeAndMeta(warning);
+    return BLOCKING_WARNING_CODES.has(code);
+  });
+};
+
+const resolveItemWarningBadge = (code, meta) => {
+  switch (code) {
+    case 'ITEM_UNAVAILABLE':
+      return { label: 'Sản phẩm không khả dụng', severity: 'error' };
+    case 'STOCK_LOW': {
+      const availableQty = parseStrictNonNegativeNumber(
+        meta?.available_qty ?? meta?.availableQty ?? meta?.stock
+      );
+      return {
+        label: availableQty !== null ? `Không đủ tồn kho (còn ${availableQty})` : 'Không đủ tồn kho',
+        severity: 'error',
+      };
+    }
+    case 'PARCEL_DATA_MISSING':
+      return { label: 'Thiếu thông tin vận chuyển', severity: 'warning' };
+    case 'SHOP_WAREHOUSE_MISSING':
+      return { label: 'Gian hàng chưa cấu hình kho lấy hàng', severity: 'warning' };
+    case 'PRICE_CHANGED':
+      return { label: 'Giá sản phẩm đã thay đổi', severity: 'warning' };
+    default:
+      return null;
+  }
+};
+
+/**
+ * Ánh xạ cảnh báo preview sang từng dòng sản phẩm chỉ khi có `item_id` / `itemId` hợp lệ.
+ * Tuyệt đối không gắn nhầm cảnh báo thiếu identifier lên sản phẩm khác.
+ */
+export const mapPreviewWarningsByItemId = (warnings, context = {}) => {
+  const byItemId = new Map();
+  if (!Array.isArray(warnings) || warnings.length === 0) return byItemId;
+
+  for (const warning of warnings) {
+    if (!warning || typeof warning !== 'object') continue;
+    const { code, meta } = resolveWarningCodeAndMeta(warning);
+    const badge = resolveItemWarningBadge(code, meta);
+    if (!badge) continue;
+    const itemId = extractSafeToken(meta?.item_id || meta?.itemId);
+    if (!itemId) continue;
+
+    const entry = {
+      itemId,
+      code,
+      label: badge.label,
+      severity: badge.severity,
+      message: formatCheckoutWarning(warning, context),
+      missingFields: Array.isArray(meta?.missing_fields)
+        ? meta.missing_fields.map((f) => String(f || '').trim().toUpperCase()).filter(Boolean)
+        : [],
+      availableQty: parseStrictNonNegativeNumber(
+        meta?.available_qty ?? meta?.availableQty ?? meta?.stock
+      ),
+    };
+
+    if (!byItemId.has(itemId)) {
+      byItemId.set(itemId, []);
+    }
+    const existing = byItemId.get(itemId);
+    if (!existing.some((item) => item.code === entry.code)) {
+      existing.push(entry);
+    }
+  }
+
+  return byItemId;
 };

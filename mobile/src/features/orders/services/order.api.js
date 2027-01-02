@@ -340,6 +340,7 @@ export const orderApi = {
           ? data.quote_token.trim()
           : null,
       expiresAt: typeof data.expires_at === 'string' ? data.expires_at : null,
+      blocked: data.blocked === true,
       shops: normalizedShops,
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
     };
