@@ -210,12 +210,13 @@ export default function ShopScreen() {
       );
     },
     onError: (err) => {
-      setNotice(
-        getSafeErrorMessage(
+      setNotice({
+        type: 'error',
+        text: getSafeErrorMessage(
           err,
           'Không thể cập nhật trạng thái theo dõi cửa hàng. Vui lòng thử lại.'
-        )
-      );
+        ),
+      });
     },
   });
 
@@ -319,7 +320,7 @@ export default function ShopScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
+    <SafeAreaView className="flex-1 bg-taca-buyer" edges={['top', 'bottom']}>
       {/* Brand Blue Shop Header matching Penpot 10 - Shop Storefront */}
       <View className="bg-taca-buyer px-3 pb-4 pt-2">
         <View className="flex-row items-center justify-between">
@@ -337,7 +338,7 @@ export default function ShopScreen() {
             numberOfLines={1}
             className="flex-1 px-2 text-center text-sm font-bold text-white"
           >
-            Gian hàng chính hãng
+            {shop?.is_official ? 'Gian hàng chính hãng' : shop?.name || 'Gian hàng'}
           </Text>
 
           <Pressable
@@ -467,6 +468,7 @@ export default function ShopScreen() {
         ) : null}
       </View>
 
+      <View className="flex-1 bg-taca-surface">
       {isLoadingShop ? (
         <LoadingState message="Đang tải gian hàng..." />
       ) : isShopError || !shop ? (
@@ -481,10 +483,16 @@ export default function ShopScreen() {
       ) : (
         <>
           {/* Shop Tabs */}
-          <View className="flex-row border-b border-taca-border bg-white px-4">
+          <View
+            accessibilityRole="tablist"
+            className="flex-row border-b border-taca-border bg-white px-4"
+          >
             <Pressable
               onPress={() => setActiveTab('products')}
-              className={`mr-6 border-b-2 py-3 ${
+              accessibilityRole="tab"
+              accessibilityLabel="Sản phẩm của gian hàng"
+              accessibilityState={{ selected: activeTab === 'products' }}
+              className={`mr-6 border-b-2 py-3 active:opacity-75 ${
                 activeTab === 'products'
                   ? 'border-taca-buyer'
                   : 'border-transparent'
@@ -503,7 +511,10 @@ export default function ShopScreen() {
 
             <Pressable
               onPress={() => setActiveTab('about')}
-              className={`border-b-2 py-3 ${
+              accessibilityRole="tab"
+              accessibilityLabel="Giới thiệu gian hàng"
+              accessibilityState={{ selected: activeTab === 'about' }}
+              className={`border-b-2 py-3 active:opacity-75 ${
                 activeTab === 'about'
                   ? 'border-taca-buyer'
                   : 'border-transparent'
@@ -522,12 +533,37 @@ export default function ShopScreen() {
           </View>
 
           {notice ? (
-            <View className="mx-4 mt-3 flex-row items-center justify-between rounded-card border border-taca-buyer-border bg-taca-buyer-light px-3.5 py-2.5">
-              <Text className="flex-1 pr-2 text-xs font-medium text-taca-buyer">
-                {notice}
+            <View
+              className={`mx-4 mt-3 flex-row items-center justify-between rounded-card border px-3.5 py-2.5 ${
+                typeof notice === 'object' && notice.type === 'error'
+                  ? 'border-rose-200 bg-rose-50'
+                  : 'border-taca-buyer-border bg-taca-buyer-light'
+              }`}
+            >
+              <Text
+                className={`flex-1 pr-2 text-xs font-medium ${
+                  typeof notice === 'object' && notice.type === 'error'
+                    ? 'text-taca-sale'
+                    : 'text-taca-buyer'
+                }`}
+              >
+                {typeof notice === 'object' ? notice.text : notice}
               </Text>
-              <Pressable onPress={() => setNotice('')} hitSlop={8}>
-                <Text className="text-xs font-bold text-taca-buyer">Đóng</Text>
+              <Pressable
+                onPress={() => setNotice('')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng thông báo"
+              >
+                <Text
+                  className={`text-xs font-bold ${
+                    typeof notice === 'object' && notice.type === 'error'
+                      ? 'text-taca-sale'
+                      : 'text-taca-buyer'
+                  }`}
+                >
+                  Đóng
+                </Text>
               </Pressable>
             </View>
           ) : null}
@@ -775,23 +811,23 @@ export default function ShopScreen() {
                     Thông tin hoạt động
                   </Text>
 
-                  <View className="flex-row items-center gap-2.5">
-                    <MapPin size={15} color="#0068A0" />
-                    <Text className="text-xs text-slate-700">
+                  <View className="flex-row items-start gap-2.5">
+                    <MapPin size={15} color="#0068A0" style={{ marginTop: 1 }} />
+                    <Text className="flex-1 text-xs leading-4 text-slate-700">
                       Kho giao hàng: <Text className="font-semibold">{shop.location || 'Chưa cập nhật'}</Text>
                     </Text>
                   </View>
 
-                  <View className="flex-row items-center gap-2.5">
-                    <Clock size={15} color="#0068A0" />
-                    <Text className="text-xs text-slate-700">
+                  <View className="flex-row items-start gap-2.5">
+                    <Clock size={15} color="#0068A0" style={{ marginTop: 1 }} />
+                    <Text className="flex-1 text-xs leading-4 text-slate-700">
                       Trạng thái: <Text className="font-semibold">{shop.response_time || 'Hoạt động gần đây'}</Text>
                     </Text>
                   </View>
 
-                  <View className="flex-row items-center gap-2.5">
-                    <ShieldCheck size={15} color="#10A048" />
-                    <Text className="text-xs text-slate-700">
+                  <View className="flex-row items-start gap-2.5">
+                    <ShieldCheck size={15} color="#10A048" style={{ marginTop: 1 }} />
+                    <Text className="flex-1 text-xs leading-4 text-slate-700">
                       Đơn vị vận hành:{' '}
                       <Text className="font-semibold">
                         {shop.business_name || shop.name}
@@ -804,6 +840,7 @@ export default function ShopScreen() {
           </ScrollView>
         </>
       )}
+      </View>
     </SafeAreaView>
   );
 }

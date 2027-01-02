@@ -175,6 +175,14 @@ export function SkuBottomSheet({
   const [missingGroup, setMissingGroup] = useState('');
   const [stockNotice, setStockNotice] = useState('');
   const [failedImageUri, setFailedImageUri] = useState(null);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible && !wasVisible) {
+    setWasVisible(true);
+    if (missingGroup) setMissingGroup('');
+    if (stockNotice) setStockNotice('');
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
   const imageFailed = Boolean(product?.image) && failedImageUri === product.image;
 
   if (!product) return null;
@@ -423,8 +431,12 @@ export function SkuBottomSheet({
                         <Pressable
                           key={val}
                           disabled={!inStock}
+                          hitSlop={4}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${group.name} ${val}${!inStock ? ', hết hàng' : ''}`}
+                          accessibilityState={{ selected: active, disabled: !inStock }}
                           onPress={() => handleSelectOption(attrKey, val)}
-                          className={`flex-row items-center gap-2 rounded-control border px-3.5 py-2.5 ${
+                          className={`min-h-[40px] flex-row items-center gap-2 rounded-control border px-3.5 py-2.5 active:opacity-75 ${
                             !inStock
                               ? 'border-slate-200 bg-slate-100 opacity-50'
                               : active

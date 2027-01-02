@@ -925,12 +925,24 @@ export const normalizeOrderItem = (raw = {}) => {
   };
 };
 
+const UUID_ORDER_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Chỉ trả về mã đơn dễ đọc cho người dùng (loại bỏ chuỗi UUID kỹ thuật 36 ký tự).
+ */
+export const formatHumanOrderNumber = (value) => {
+  const clean = String(value || '').trim();
+  if (!clean || UUID_ORDER_RE.test(clean)) return '';
+  return clean;
+};
+
 /**
  * Chuẩn hóa Order từ GET /orders và GET /orders/{orderId} (order-docs/docs/api/order.md §3.1)
  */
 export const normalizeOrder = (raw = {}) => {
   const id = String(raw.order_id || raw.id || '');
-  const orderNumber = String(raw.order_number || raw.orderNumber || id || '');
+  const orderNumber = formatHumanOrderNumber(raw.order_number || raw.orderNumber || '');
   const rawItems = Array.isArray(raw.items)
     ? raw.items
     : Array.isArray(raw.order_items)

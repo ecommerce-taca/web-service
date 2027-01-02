@@ -96,7 +96,18 @@ function ForgotPasswordForm({ initialToken }) {
     <SafeAreaView className="flex-1 bg-white">
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border px-4">
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/login'))}
+          onPress={() => {
+            if (step === 'reset' && !initialToken) {
+              setError('');
+              setStep('request');
+              return;
+            }
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(auth)/login');
+            }
+          }}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
@@ -228,6 +239,15 @@ function ForgotPasswordForm({ initialToken }) {
                     title="Xác nhận & Đổi mật khẩu"
                     onPress={handleResetPassword}
                     loading={submitting}
+                  />
+                  <Button
+                    title="Gửi lại mã / Đổi email"
+                    variant="outline"
+                    disabled={submitting}
+                    onPress={() => {
+                      setError('');
+                      setStep('request');
+                    }}
                   />
                 </View>
               )}

@@ -46,7 +46,7 @@ import { showAlert } from '../src/lib/alert';
 import { safeGoBack } from '../src/lib/navigation';
 import { getSafeErrorMessage } from '../src/lib/api';
 import { isCancellation } from '../../shared/utils/error-normalizer';
-import { formatDateVi } from '../src/lib/format';
+import { formatDateTimeVi } from '../src/lib/format';
 import { useAuth } from '../src/providers/AuthProvider';
 import { getUserScopeKey } from '../src/providers/auth-session';
 
@@ -342,7 +342,11 @@ export default function NotificationsScreen() {
         >
           <Pressable
             onPress={() => setOnlyUnread((prev) => !prev)}
-            className={`rounded-pill border px-3 py-1.5 ${
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Lọc thông báo chưa đọc"
+            accessibilityState={{ selected: onlyUnread }}
+            className={`min-h-[36px] justify-center rounded-pill border px-3 py-1.5 active:opacity-75 ${
               onlyUnread
                 ? 'border-taca-sale bg-rose-50'
                 : 'border-taca-border bg-taca-surface'
@@ -363,7 +367,11 @@ export default function NotificationsScreen() {
               <Pressable
                 key={cat}
                 onPress={() => setCategory(cat)}
-                className={`rounded-pill border px-3 py-1.5 ${
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`Lọc thông báo ${NOTIFICATION_CATEGORY_LABELS[cat] || cat}`}
+                accessibilityState={{ selected: active }}
+                className={`min-h-[36px] justify-center rounded-pill border px-3 py-1.5 active:opacity-75 ${
                   active
                     ? 'border-taca-buyer bg-taca-buyer-light'
                     : 'border-taca-border bg-white'
@@ -421,7 +429,9 @@ export default function NotificationsScreen() {
             return (
               <Pressable
                 onPress={() => handlePressItem(item)}
-                className={`flex-row items-start gap-3 rounded-card border p-3.5 ${
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title}${item.read ? '' : ', chưa đọc'}`}
+                className={`flex-row items-start gap-3 rounded-card border p-3.5 active:opacity-90 ${
                   item.read
                     ? 'border-taca-border bg-white'
                     : 'border-sky-200 bg-sky-50/50'
@@ -449,7 +459,7 @@ export default function NotificationsScreen() {
                       {NOTIFICATION_CATEGORY_LABELS[item.category] || item.category}
                     </Text>
                     <Text className="text-[11px] text-slate-400">
-                      {formatDateVi(item.created_at)}
+                      {formatDateTimeVi(item.created_at)}
                     </Text>
                   </View>
                 </View>
@@ -465,6 +475,7 @@ export default function NotificationsScreen() {
                     : `Xem thêm thông báo (${items.length}/${totalNotifications})`
                 }
                 variant="outline"
+                loading={isFetchingNextPage}
                 disabled={isFetchingNextPage}
                 onPress={() => fetchNextPage()}
               />

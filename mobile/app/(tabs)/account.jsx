@@ -118,40 +118,38 @@ export default function AccountScreen() {
                   ? user?.email || formatPhoneDisplay(user?.phone)
                   : 'Đăng nhập để đồng bộ giỏ hàng & đơn mua'}
               </Text>
-              {isAuthenticated ? (
+              {isAuthenticated && user?.email_verified !== false ? (
                 <View className="mt-1.5 flex-row items-center">
-                  {user?.email_verified === false ? (
-                    <Pressable
-                      onPress={(e) => {
-                        e?.stopPropagation?.();
-                        router.push({
-                          pathname: '/(auth)/verify-email',
-                          params: { email: user?.email || '' },
-                        });
-                      }}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel="Xác minh địa chỉ email ngay"
-                    >
-                      <Badge
-                        label="Chưa xác minh email · Xác minh ngay"
-                        variant="warning"
-                        className="bg-white"
-                      />
-                    </Pressable>
-                  ) : (
-                    <Badge
-                      label="Đã xác minh"
-                      variant="success"
-                      className="bg-white"
-                    />
-                  )}
+                  <Badge
+                    label="Đã xác minh"
+                    variant="success"
+                    className="bg-white"
+                  />
                 </View>
               ) : null}
             </View>
             {isAuthenticated ? <ChevronRight size={18} color="#BAE6FD" /> : null}
           </Pressable>
         </View>
+
+        {isAuthenticated && user?.email_verified === false ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/(auth)/verify-email',
+                params: { email: user?.email || '' },
+              })
+            }
+            accessibilityRole="button"
+            accessibilityLabel="Xác minh địa chỉ email ngay"
+            className="mt-3 min-h-[42px] flex-row items-center justify-between rounded-control bg-amber-50 px-3 py-2 active:opacity-85"
+          >
+            <Text className="flex-1 pr-2 text-xs font-semibold text-amber-800">
+              Email chưa xác minh — Xác minh ngay để bảo vệ tài khoản
+            </Text>
+            <ChevronRight size={15} color="#B45309" />
+          </Pressable>
+        ) : null}
 
         {!isAuthenticated ? (
           <View className="mt-4 flex-row gap-2.5">

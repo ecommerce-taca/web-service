@@ -59,6 +59,7 @@ export function Button({
         <View className="flex-row items-center justify-center gap-2.5">
           {icon}
           <Text
+            numberOfLines={1}
             className={`font-bold ${TEXT_CLASSES[variant] || TEXT_CLASSES.primary} ${TEXT_SIZE_CLASSES[size] || TEXT_SIZE_CLASSES.md} ${textClassName}`}
           >
             {title}

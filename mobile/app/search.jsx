@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Image } from 'expo-image';
 import {
   FlatList,
@@ -45,6 +46,7 @@ const SORT_TABS = [
 ];
 
 export default function SearchScreen() {
+  const searchInputRef = useRef(null);
   const {
     categories,
     searchResult,
@@ -112,6 +114,7 @@ export default function SearchScreen() {
           <View className="h-11 flex-1 flex-row items-center rounded-card border border-taca-border bg-taca-surface px-3">
             <SearchIcon size={16} color="#0068A0" />
             <TextInput
+              ref={searchInputRef}
               value={keyword}
               onChangeText={(text) => {
                 setKeyword(text);
@@ -139,6 +142,7 @@ export default function SearchScreen() {
                   setKeyword('');
                   setSubmittedQuery('');
                   setIsShowingResults(false);
+                  searchInputRef.current?.focus();
                 }}
                 hitSlop={8}
                 accessibilityRole="button"
@@ -518,7 +522,8 @@ export default function SearchScreen() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              className="max-h-12 border-b border-taca-border bg-white"
+              style={{ flexGrow: 0 }}
+              className="border-b border-taca-border bg-white"
               contentContainerStyle={{
                 paddingHorizontal: 14,
                 paddingVertical: 8,
@@ -669,6 +674,8 @@ export default function SearchScreen() {
               className="flex-1"
               data={products}
               numColumns={2}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
               keyExtractor={(product) => String(product.id)}
               contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
               columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}

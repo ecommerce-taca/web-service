@@ -128,20 +128,26 @@ export function ProductCard({
           ) : null}
         </View>
 
-        <View className="mt-1.5 flex-row items-center justify-between">
+        <View className="mt-1.5 flex-row items-center justify-between gap-1.5">
           {Number(product.rating) > 0 ? (
-            <View className="flex-row items-center gap-0.5">
+            <View className="flex-row items-center gap-0.5 shrink-0">
               <Star size={11} color="#D97706" fill="#D97706" />
               <Text className="text-[11px] font-semibold text-taca-text-main">
                 {Number(product.rating).toFixed(1)}
               </Text>
             </View>
           ) : (
-            <Text className="text-[10px] text-taca-text-muted">
-              Chưa có đánh giá
+            <Text
+              numberOfLines={1}
+              className="flex-1 text-[10px] text-taca-text-muted"
+            >
+              Chưa đánh giá
             </Text>
           )}
-          <Text numberOfLines={1} className="text-[10px] text-taca-text-muted">
+          <Text
+            numberOfLines={1}
+            className="shrink-0 text-[10px] text-taca-text-muted"
+          >
             {formatSoldCount(product.soldCount)}
           </Text>
         </View>

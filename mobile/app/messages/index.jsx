@@ -32,7 +32,7 @@ import {
 import { CHAT_UNREAD_COUNT_KEY } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { safeGoBack } from '../../src/lib/navigation';
-import { formatDateVi } from '../../src/lib/format';
+import { formatDateTimeVi } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
@@ -204,7 +204,7 @@ export default function MessagesListScreen() {
 
   if (!user) {
     return (
-      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+      <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
         <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
           <Pressable
             onPress={() => safeGoBack(router)}
@@ -230,7 +230,7 @@ export default function MessagesListScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top', 'bottom']}>
       <View className="h-14 flex-row items-center justify-between border-b border-taca-border bg-white px-3">
         <Pressable
           onPress={() => safeGoBack(router)}
@@ -320,7 +320,9 @@ export default function MessagesListScreen() {
                   },
                 })
               }
-              className="rounded-card border border-taca-border bg-white p-3.5"
+              accessibilityRole="button"
+              accessibilityLabel={`Cuộc trò chuyện với ${item.shop?.shop_name || 'Hỗ trợ Taca'}${item.unread_count > 0 ? `, ${item.unread_count} tin chưa đọc` : ''}`}
+              className="rounded-card border border-taca-border bg-white p-3.5 active:opacity-90"
             >
               <View className="flex-row items-center justify-between gap-2">
                 <View className="flex-1 flex-row items-center gap-2">
@@ -348,7 +350,7 @@ export default function MessagesListScreen() {
                 <View className="items-end gap-1">
                   {item.last_message?.created_at ? (
                     <Text className="text-[10px] text-taca-text-muted">
-                      {formatDateVi(item.last_message.created_at)}
+                      {formatDateTimeVi(item.last_message.created_at)}
                     </Text>
                   ) : null}
                   {item.unread_count > 0 ? (

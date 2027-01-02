@@ -205,9 +205,16 @@ export default function VnpayPaymentScreen() {
         item?.amount !== undefined && item?.amount !== null && Number.isFinite(Number(item.amount))
           ? Number(item.amount)
           : null;
+      const rawLabel = String(
+        item?.order_number || item?.orderNumber || item?.label || ''
+      ).trim();
+      const safeLabel =
+        rawLabel && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(rawLabel)
+          ? rawLabel
+          : `Đơn hàng ${result.length + 1}`;
       result.push({
         id,
-        label: String(item?.order_number || item?.orderNumber || item?.label || id.slice(0, 8)),
+        label: safeLabel,
         amount: parsedItemAmt,
       });
     }
@@ -457,6 +464,7 @@ export default function VnpayPaymentScreen() {
             <Button
               title={isFetching ? 'Đang kiểm tra trạng thái...' : 'Kiểm tra trạng thái thanh toán'}
               variant="outline"
+              loading={isFetching}
               disabled={isFetching}
               icon={<RefreshCw size={15} color="#0068A0" />}
               textClassName="text-taca-buyer"

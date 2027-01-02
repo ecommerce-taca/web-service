@@ -268,29 +268,39 @@ export default function MyVouchersScreen() {
             ) : null}
           </View>
 
-          <View className="flex-row border-b border-taca-border bg-white px-2">
-            {VOUCHER_TABS.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <Pressable
-                  key={tab.id}
-                  onPress={() => setActiveTab(tab.id)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  className={`flex-1 items-center border-b-2 py-3 ${
-                    active ? 'border-taca-buyer' : 'border-transparent'
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-bold ${
-                      active ? 'text-taca-buyer' : 'text-taca-text-muted'
+          <View className="border-b border-taca-border bg-white">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              accessibilityRole="tablist"
+              contentContainerStyle={{ paddingHorizontal: 8, gap: 4 }}
+            >
+              {VOUCHER_TABS.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    onPress={() => setActiveTab(tab.id)}
+                    hitSlop={4}
+                    accessibilityRole="tab"
+                    accessibilityLabel={tab.label}
+                    accessibilityState={{ selected: active }}
+                    className={`min-h-[44px] items-center justify-center border-b-2 px-3.5 py-2.5 active:opacity-75 ${
+                      active ? 'border-taca-buyer' : 'border-transparent'
                     }`}
                   >
-                    {tab.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                    <Text
+                      numberOfLines={1}
+                      className={`text-xs font-bold ${
+                        active ? 'text-taca-buyer' : 'text-taca-text-muted'
+                      }`}
+                    >
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
         </>
       ) : null}
@@ -425,8 +435,8 @@ export default function MyVouchersScreen() {
                   isExpired ? 'border-slate-200 opacity-60' : 'border-taca-border'
                 }`}
               >
-                <View className="flex-row items-center justify-between gap-2">
-                  <View className="flex-row flex-wrap items-center gap-1.5">
+                <View className="flex-row items-start justify-between gap-2">
+                  <View className="flex-1 flex-row flex-wrap items-center gap-1.5">
                     <Badge
                       label={badgeText}
                       variant={
@@ -454,7 +464,10 @@ export default function MyVouchersScreen() {
                       variant="neutral"
                     />
                   </View>
-                  <Text className="text-[11px] text-slate-400">
+                  <Text
+                    numberOfLines={1}
+                    className="shrink-0 text-[11px] text-slate-400"
+                  >
                     HSD: {v.expiresAt ? formatDateVi(v.expiresAt) : 'Không giới hạn'}
                   </Text>
                 </View>

@@ -18,6 +18,10 @@ export function Input({
   editable = true,
   className = '',
   inputClassName = '',
+  onFocus,
+  onBlur,
+  accessibilityLabel,
+  accessibilityState,
   ...rest
 }) {
   const [focused, setFocused] = useState(false);
@@ -43,6 +47,7 @@ export function Input({
       >
         {leftIcon ? <View className="mr-2.5">{leftIcon}</View> : null}
         <TextInput
+          {...rest}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
@@ -51,18 +56,17 @@ export function Input({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           editable={editable}
-          accessibilityLabel={rest.accessibilityLabel || label || placeholder}
-          accessibilityState={{ disabled: !editable }}
+          accessibilityLabel={accessibilityLabel || label || placeholder}
+          accessibilityState={{ disabled: !editable, ...(accessibilityState || {}) }}
           onFocus={(e) => {
             setFocused(true);
-            rest.onFocus?.(e);
+            onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
-            rest.onBlur?.(e);
+            onBlur?.(e);
           }}
           className={`flex-1 font-sans text-sm text-taca-text-main ${inputClassName}`}
-          {...rest}
         />
         {showPasswordToggle && secureTextEntry ? (
           <Pressable

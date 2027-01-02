@@ -82,7 +82,7 @@ export default function DealsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-taca-surface" edges={['top']}>
+    <SafeAreaView className="flex-1 bg-taca-sale" edges={['top']}>
       {/* Rose Flash Sale Header matching Penpot 29 - Deals & Flash Sale */}
       <View className="bg-taca-sale px-4 pb-3 pt-2.5">
         <View className="flex-row items-center justify-between">
@@ -95,7 +95,9 @@ export default function DealsScreen() {
             <View className="flex-row items-center gap-1.5 rounded-pill bg-black/25 px-2.5 py-1">
               <Clock size={12} color="#FFFFFF" />
               <Text className="text-xs font-bold text-white">
-                {formatCountdown(remainingSeconds)}
+                {remainingSeconds > 0
+                  ? formatCountdown(remainingSeconds)
+                  : 'Đã kết thúc'}
               </Text>
             </View>
           ) : null}
@@ -103,14 +105,17 @@ export default function DealsScreen() {
 
         {/* Time Slot Selector — chỉ hiển thị khi có khung giờ thực từ dữ liệu */}
         {slots.length > 0 ? (
-          <View className="mt-3 flex-row gap-2">
+          <View accessibilityRole="tablist" className="mt-3 flex-row gap-2">
             {slots.map((slot) => {
               const isSelected = selectedSlot === slot.id;
               return (
                 <Pressable
                   key={slot.id}
                   onPress={() => setSelectedSlotOverride(slot.id)}
-                  className={`flex-1 items-center rounded-control py-1.5 ${
+                  accessibilityRole="tab"
+                  accessibilityLabel={`Khung giờ ${slot.time}, ${slot.status}`}
+                  accessibilityState={{ selected: isSelected }}
+                  className={`flex-1 items-center rounded-control py-2 active:opacity-80 ${
                     isSelected ? 'bg-white' : 'bg-white/15'
                   }`}
                 >
@@ -136,6 +141,7 @@ export default function DealsScreen() {
         ) : null}
       </View>
 
+      <View className="flex-1 bg-taca-surface">
       {isLoading ? (
         <View className="flex-1 p-4">
           <LoadingState message="Đang tải chương trình ưu đãi..." />
@@ -250,7 +256,7 @@ export default function DealsScreen() {
                         {deal.name}
                       </Text>
 
-                      <View className="mt-1 flex-row items-baseline gap-2">
+                      <View className="mt-1 flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <Text className="text-base font-bold text-taca-sale">
                           {formatPriceVnd(deal.price)}
                         </Text>
@@ -320,6 +326,7 @@ export default function DealsScreen() {
           }}
         />
       )}
+      </View>
     </SafeAreaView>
   );
 }
