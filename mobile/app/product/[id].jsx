@@ -35,6 +35,7 @@ import {
   LoadingState,
 } from '../../src/components/ui';
 import { useMobileProductDetail } from '../../src/features/products/hooks/useMobileProductDetail';
+import { MobileRecommendationSection } from '../../src/features/recommendations/components/MobileRecommendationSection';
 import {
   generateMessageIdempotencyKey,
   mobileMessageApi,
@@ -755,9 +756,16 @@ export default function ProductDetailScreen() {
 
                       {rv.seller_reply ? (
                         <View className="mt-2.5 rounded-control bg-taca-surface p-2.5">
-                          <Text className="text-[11px] font-bold text-taca-buyer">
-                            Phản hồi của Shop
-                          </Text>
+                          <View className="flex-row items-center justify-between gap-2">
+                            <Text className="text-[11px] font-bold text-taca-buyer">
+                              Phản hồi của Shop
+                            </Text>
+                            {rv.seller_reply_at ? (
+                              <Text className="text-[10px] text-taca-text-muted">
+                                {formatDateVi(rv.seller_reply_at)}
+                              </Text>
+                            ) : null}
+                          </View>
                           <Text className="mt-0.5 text-xs leading-4 text-slate-600">
                             {rv.seller_reply}
                           </Text>
@@ -779,6 +787,24 @@ export default function ProductDetailScreen() {
                   ) : null}
                 </View>
               )}
+            </View>
+
+            <View className="px-4 pb-4">
+              <MobileRecommendationSection
+                placement="PDP"
+                title="Có thể bạn sẽ thích"
+                seedSku={
+                  matchedSku?.sku_id ||
+                  matchedSku?.id ||
+                  product.skus?.[0]?.sku_id ||
+                  product.skus?.[0]?.id ||
+                  product.id
+                }
+                categoryId={product.categoryId}
+                excludeProductIds={[product.id]}
+                limit={6}
+                onPressProduct={(p) => router.push(`/product/${p.id}`)}
+              />
             </View>
           </ScrollView>
 

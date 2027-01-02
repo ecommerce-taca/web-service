@@ -104,6 +104,8 @@ function OrderDetailContent({ orderId }) {
     invoiceMutation,
     invoicePdfMutation,
     cancelMutation,
+    confirmDeliveryMutation,
+    canConfirmDelivery,
     reorderMutation,
     statusMeta,
     paymentMeta,
@@ -135,6 +137,25 @@ function OrderDetailContent({ orderId }) {
     } catch {
       Alert.alert('Mã vận đơn', String(trackingCode));
     }
+  };
+
+  const handleConfirmDeliveryPress = () => {
+    if (confirmDeliveryMutation.isPending) return;
+    const message =
+      'Bạn xác nhận đã nhận đủ hàng và đúng mô tả? Đơn hàng sẽ hoàn tất và mở tính năng đánh giá sản phẩm.';
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(message)) {
+        confirmDeliveryMutation.mutate();
+      }
+      return;
+    }
+    Alert.alert('Xác nhận đã nhận được hàng', message, [
+      { text: 'Chưa nhận', style: 'cancel' },
+      {
+        text: 'Đã nhận hàng',
+        onPress: () => confirmDeliveryMutation.mutate(),
+      },
+    ]);
   };
 
   return (
@@ -338,6 +359,27 @@ function OrderDetailContent({ orderId }) {
                       Dự kiến giao: {formatEstimatedDeliveryRange(shipment.estimated_delivery)}
                     </Text>
                   ) : null}
+                  {order.amounts?.hasShippingFee ? (
+                    <View className="mt-1 flex-row items-center justify-between border-t border-slate-200/70 pt-1.5">
+                      <Text className="text-xs text-taca-text-muted">
+                        Phí vận chuyển của đơn này
+                      </Text>
+                      <Text
+                        className={`text-xs font-bold ${
+                          order.amounts.netShippingFee === 0
+                            ? 'text-emerald-600'
+                            : 'text-taca-text-main'
+                        }`}
+                      >
+                        {order.amounts.netShippingFee === 0
+                          ? 'Miễn phí'
+                          : formatCurrencyVnd(order.amounts.netShippingFee)}
+                        {order.amounts.freeshipDiscount > 0
+                          ? ` (gốc ${formatCurrencyVnd(order.amounts.shippingFee)})`
+                          : ''}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {Array.isArray(shipment.timeline) && shipment.timeline.length > 0 ? (
@@ -461,7 +503,10 @@ function OrderDetailContent({ orderId }) {
                         {
                           type: 'ORDER_CONTEXT',
                           participant_user_ids: [
-                            resolveShopConversationParticipantId({ shopId: order.shopId }),
+                            resolveShopConversationParticipantId({
+                              shopId: order.shopId,
+                              sellerUserId: order.shopOwnerUserId || undefined,
+                            }),
                           ],
                           shop_id: String(order.shopId),
                           shop_name: order.shopName || 'Gian hàng Taca',
@@ -563,11 +608,20 @@ function OrderDetailContent({ orderId }) {
                 {isDeliveredStatus(order.status) ? (
                   <View className="mt-2.5 items-end">
                     {Array.isArray(myReviews) &&
-                    myReviews.some(
-                      (rv) =>
-                        String(rv.order_id || '') === String(order.id) &&
-                        String(rv.sku_id || '') === String(item.skuId || '')
-                    ) ? (
+                    myReviews.some((rv) => {
+                      if (String(rv.order_id || '') !== String(order.id)) return false;
+                      const rvProductId = String(rv.product_id || '');
+                      const itemProductId = String(item.productId || '');
+                      if (rvProductId && itemProductId && rvProductId !== itemProductId) {
+                        return false;
+                      }
+                      const rvSkuId = String(rv.sku_id || '');
+                      const itemSkuId = String(item.skuId || '');
+                      if (rvSkuId && itemSkuId) {
+                        return rvSkuId === itemSkuId;
+                      }
+                      return Boolean(rvProductId && itemProductId && rvProductId === itemProductId);
+                    }) ? (
                       <Button
                         title="Đã đánh giá"
                         size="sm"
@@ -609,15 +663,52 @@ function OrderDetailContent({ orderId }) {
             <View className="flex-row justify-between">
               <Text className="text-xs text-taca-text-muted">Tạm tính</Text>
               <Text className="text-xs font-semibold text-taca-text-main">
-                {formatCurrencyVnd(order.amounts.subtotal)}
+                {order.amounts.hasSubtotal
+                  ? formatCurrencyVnd(order.amounts.subtotal)
+                  : '—'}
               </Text>
             </View>
             <View className="flex-row justify-between">
-              <Text className="text-xs text-taca-text-muted">Phí vận chuyển</Text>
-              <Text className="text-xs font-semibold text-taca-text-main">
-                {formatCurrencyVnd(order.amounts.shippingFee)}
+              <Text className="text-xs text-taca-text-muted">
+                {order.amounts.freeshipDiscount > 0
+                  ? 'Phí vận chuyển (gốc)'
+                  : 'Phí vận chuyển'}
+              </Text>
+              <Text
+                className={`text-xs font-semibold ${
+                  order.amounts.hasShippingFee &&
+                  order.amounts.netShippingFee === 0 &&
+                  order.amounts.freeshipDiscount === 0
+                    ? 'text-emerald-600'
+                    : 'text-taca-text-main'
+                }`}
+              >
+                {!order.amounts.hasShippingFee
+                  ? '—'
+                  : order.amounts.netShippingFee === 0 &&
+                      order.amounts.freeshipDiscount === 0
+                    ? 'Miễn phí'
+                    : formatCurrencyVnd(order.amounts.shippingFee)}
               </Text>
             </View>
+            {order.amounts.hasShippingFee && order.amounts.freeshipDiscount > 0 ? (
+              <View className="flex-row justify-between">
+                <Text className="text-xs text-taca-text-muted">
+                  Phí vận chuyển thực trả
+                </Text>
+                <Text
+                  className={`text-xs font-semibold ${
+                    order.amounts.netShippingFee === 0
+                      ? 'text-emerald-600'
+                      : 'text-taca-text-main'
+                  }`}
+                >
+                  {order.amounts.netShippingFee === 0
+                    ? 'Miễn phí'
+                    : formatCurrencyVnd(order.amounts.netShippingFee)}
+                </Text>
+              </View>
+            ) : null}
             {order.amounts.freeshipDiscount > 0 ? (
               <View className="flex-row justify-between">
                 <Text className="text-xs text-taca-text-muted">Giảm vận chuyển</Text>
@@ -626,11 +717,34 @@ function OrderDetailContent({ orderId }) {
                 </Text>
               </View>
             ) : null}
-            {order.amounts.discount > 0 ? (
+            {order.amounts.shopDiscount > 0 || order.amounts.platformDiscount > 0 ? (
+              <>
+                {order.amounts.shopDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="text-xs text-taca-text-muted">
+                      Voucher cửa hàng
+                    </Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      -{formatCurrencyVnd(order.amounts.shopDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
+                {order.amounts.platformDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="text-xs text-taca-text-muted">
+                      Voucher toàn sàn
+                    </Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      -{formatCurrencyVnd(order.amounts.platformDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </>
+            ) : order.amounts.goodsDiscount > 0 ? (
               <View className="flex-row justify-between">
                 <Text className="text-xs text-taca-text-muted">Giảm giá Voucher</Text>
                 <Text className="text-xs font-semibold text-emerald-600">
-                  -{formatCurrencyVnd(order.amounts.discount)}
+                  -{formatCurrencyVnd(order.amounts.goodsDiscount)}
                 </Text>
               </View>
             ) : null}
@@ -732,6 +846,15 @@ function OrderDetailContent({ orderId }) {
 
           {/* Actions */}
           <View className="gap-2.5">
+            {canConfirmDelivery ? (
+              <Button
+                title="Đã nhận được hàng"
+                icon={<Check size={16} color="#FFFFFF" />}
+                loading={confirmDeliveryMutation.isPending}
+                onPress={handleConfirmDeliveryPress}
+              />
+            ) : null}
+
             {canPayOrderWithVnpay(order) && order.payment?.paymentId ? (
               <Button
                 title="Thanh toán lại VNPAY"
@@ -742,7 +865,11 @@ function OrderDetailContent({ orderId }) {
                     params: {
                       paymentId: order.payment.paymentId,
                       orderId: order.id,
-                      amount: String(order.amounts.grandTotal),
+                      orderNumber: order.orderNumber || '',
+                      amount:
+                        order.payment?.amount !== null && order.payment?.amount > 0
+                          ? String(order.payment.amount)
+                          : '',
                     },
                   })
                 }

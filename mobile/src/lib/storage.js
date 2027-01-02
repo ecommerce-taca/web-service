@@ -20,6 +20,8 @@ export const STORAGE_KEYS = Object.freeze({
   MOCK_ORDERS: 'taca_mock_orders',
   MOCK_PAYMENTS: 'taca_mock_payments',
   SAVED_VOUCHERS: 'taca_saved_vouchers',
+  REC_DEVICE_ID: 'taca_rec_device_id',
+  CHECKOUT_GROUP_RECOVERY: 'taca_checkout_group_recovery',
 });
 
 const isWebPlatform = Platform.OS === 'web';

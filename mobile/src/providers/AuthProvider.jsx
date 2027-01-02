@@ -78,6 +78,7 @@ export function AuthProvider({ children }) {
       userRef.current = null;
       setMobileMessageCurrentUserId(null);
       setUser(null);
+      appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
       queryClient.clear();
     });
 
@@ -154,7 +155,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(
     async ({ fullName, email, phone, password }) => {
       const session = await authApi.signUp({ fullName, email, phone, password });
-      if (session.accessToken && session.user?.email_verified !== false) {
+      if (session.accessToken && session.user?.email_verified === true) {
         await persistSession(session);
       }
       return session;
@@ -183,6 +184,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Phiên cục bộ đã được dọn trong finally của performAuthLogout
     } finally {
+      appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
       setUser(null);
       loggingOutRef.current = false;
       setIsLoggingOut(false);

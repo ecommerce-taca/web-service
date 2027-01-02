@@ -14,6 +14,7 @@ import { orderApi } from '../services/order.api';
 import { accountListsApi } from '../../account/services/account-lists.api';
 import {
   CANCEL_ORDER_REASONS,
+  canBuyerConfirmDelivery,
   createCheckoutIdempotencyKey,
   getOrderStatusMeta,
   getPaymentStatusMeta,
@@ -41,6 +42,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
   const [invoiceErrorRetryable, setInvoiceErrorRetryable] = useState(false);
   const cancelKeyRef = useRef(createCheckoutIdempotencyKey());
   const cancelFingerprintRef = useRef('');
+  const cancellingRef = useRef(false);
+  const confirmingDeliveryRef = useRef(false);
 
   const {
     data: order,
@@ -230,6 +233,10 @@ export function useMobileOrderDetail({ orderId } = {}) {
 
   const cancelMutation = useMutation({
     mutationFn: () => {
+      if (cancellingRef.current) {
+        return Promise.reject(new Error('CANCEL_IN_PROGRESS'));
+      }
+      cancellingRef.current = true;
       const resolvedReason = resolveCancelOrderReason(selectedReason, customCancelReason);
       const nextFingerprint = `${order.id}|${order.version ?? ''}|${resolvedReason}`;
       if (cancelFingerprintRef.current !== nextFingerprint) {
@@ -259,6 +266,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
       setActionNotice({ type: 'success', text: 'Đã hủy đơn hàng thành công.' });
     },
     onError: (err) => {
+      if (err?.message === 'CANCEL_IN_PROGRESS') return;
       setCancelModalVisible(false);
       const status = Number(err?.response?.status || 0);
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
@@ -285,6 +293,47 @@ export function useMobileOrderDetail({ orderId } = {}) {
             ? 'Trạng thái đơn hàng vừa thay đổi. Hệ thống đã tải lại thông tin mới nhất.'
             : getSafeErrorMessage(err, 'Không thể hủy đơn hàng lúc này.'),
       });
+    },
+    onSettled: () => {
+      cancellingRef.current = false;
+    },
+  });
+
+  const confirmDeliveryMutation = useMutation({
+    mutationFn: () => {
+      if (confirmingDeliveryRef.current) {
+        return Promise.reject(new Error('CONFIRM_DELIVERY_IN_PROGRESS'));
+      }
+      confirmingDeliveryRef.current = true;
+      return orderApi.confirmDelivery(order.id);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      handleRefreshAll();
+      setActionNotice({
+        type: 'success',
+        text: 'Đã xác nhận nhận hàng thành công. Bạn có thể đánh giá sản phẩm ngay bây giờ.',
+      });
+    },
+    onError: (err) => {
+      if (err?.message === 'CONFIRM_DELIVERY_IN_PROGRESS') return;
+      const errCode = String(
+        err?.response?.data?.error?.code || err?.response?.data?.code || ''
+      ).toUpperCase();
+      if (errCode === 'ORDER_DELIVERY_NOT_READY' || err?.response?.status === 409) {
+        handleRefreshAll();
+      }
+      setActionNotice({
+        type: 'error',
+        text: getSafeErrorMessage(
+          err,
+          'Chưa thể xác nhận đã nhận hàng lúc này. Vui lòng thử lại sau.'
+        ),
+      });
+    },
+    onSettled: () => {
+      confirmingDeliveryRef.current = false;
     },
   });
 
@@ -342,6 +391,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     ? getPaymentStatusMeta(order.payment?.status, order.payment?.method)
     : null;
   const shipmentStatusInfo = shipment ? getShipmentStatusInfo(shipment.status) : null;
+  const canConfirmDelivery = canBuyerConfirmDelivery(order, shipment);
   const shipmentError = shipmentIsError
     ? extractShipmentErrorMessage(shipmentQueryError) ||
       'Không thể tải thông tin vận chuyển. Vui lòng thử lại.'
@@ -380,6 +430,8 @@ export function useMobileOrderDetail({ orderId } = {}) {
     invoiceMutation,
     invoicePdfMutation,
     cancelMutation,
+    confirmDeliveryMutation,
+    canConfirmDelivery,
     reorderMutation,
     statusMeta,
     paymentMeta,

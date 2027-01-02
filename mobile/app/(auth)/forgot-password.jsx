@@ -19,7 +19,7 @@ import {
 } from 'lucide-react-native';
 import { Button, Input } from '../../src/components/ui';
 import { authApi } from '../../src/features/auth/services/auth.api';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import { getAuthErrorMessage } from '../../src/features/auth/utils/auth-error';
 
 export default function ForgotPasswordScreen() {
   const params = useLocalSearchParams();
@@ -60,12 +60,7 @@ function ForgotPasswordForm({ initialToken }) {
       await authApi.forgotPassword(identifier);
       setStep('reset');
     } catch (err) {
-      setError(
-        getSafeErrorMessage(
-          err,
-          'Không thể gửi yêu cầu khôi phục mật khẩu. Vui lòng thử lại.'
-        )
-      );
+      setError(getAuthErrorMessage(err, 'forgot'));
     } finally {
       setSubmitting(false);
     }
@@ -91,12 +86,7 @@ function ForgotPasswordForm({ initialToken }) {
       await authApi.resetPassword({ token, newPassword });
       setStep('done');
     } catch (err) {
-      setError(
-        getSafeErrorMessage(
-          err,
-          'Mã xác thực không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.'
-        )
-      );
+      setError(getAuthErrorMessage(err, 'reset'));
     } finally {
       setSubmitting(false);
     }

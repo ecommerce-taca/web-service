@@ -5,16 +5,21 @@ import { formatAddressSummary } from '../../account/services/account-mapper';
 import { addressApi } from '../../account/services/address.api';
 import { CART_QUERY_KEY, useCart } from '../../cart/hooks/useCart';
 import { groupCartItemsByShop } from '../../cart/services/cart-mapper';
+import { groupCheckoutItemsBySubOrder } from '../../../../../shared/utils/shipment';
 import { ORDERS_PENDING_COUNT_KEY } from './useOrders';
 import { orderApi } from '../services/order.api';
 import {
   createCheckoutIdempotencyKey,
   evaluateVoucherSelection,
   formatCheckoutSubmitError,
+  isBlockingCheckoutWarning,
   resolveCheckoutNextRoute,
   shouldPreserveCheckoutIdempotencyKey,
 } from '../services/order-mapper';
 import { getSafeErrorMessage, isMockMode } from '../../../lib/api';
+import { appStorage, STORAGE_KEYS } from '../../../lib/storage';
+
+const CHECKOUT_RECOVERY_TTL_MS = 30 * 60 * 1000;
 
 export function useMobileCheckout({ userScopeKey } = {}) {
   const router = useRouter();
@@ -38,12 +43,25 @@ export function useMobileCheckout({ userScopeKey } = {}) {
       .filter(Boolean);
   }, [params.itemIds]);
 
+  const buyNowProductId =
+    typeof params.buyNowProductId === 'string' ? params.buyNowProductId.trim() : '';
+  const buyNowSkuId =
+    typeof params.buyNowSkuId === 'string' ? params.buyNowSkuId.trim() : '';
+
   const checkoutItems = useMemo(() => {
     const available = cartItems.filter((item) => item.available);
+    if (buyNowSkuId) {
+      const matched = available.filter(
+        (item) =>
+          String(item.skuId || '') === buyNowSkuId &&
+          (!buyNowProductId || String(item.productId || '') === buyNowProductId)
+      );
+      if (matched.length > 0) return matched;
+    }
     if (requestedIds.length === 0) return available;
     const set = new Set(requestedIds);
     return available.filter((item) => set.has(item.id) || set.has(item.itemId));
-  }, [cartItems, requestedIds]);
+  }, [cartItems, requestedIds, buyNowProductId, buyNowSkuId]);
 
   const shopGroups = useMemo(
     () => groupCartItemsByShop(checkoutItems),
@@ -62,6 +80,33 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const [paymentMethod, setPaymentMethod] = useState('COD'); // 'COD' | 'VNPAY'
   const [submitError, setSubmitError] = useState('');
   const [quoteNowMs, setQuoteNowMs] = useState(() => Date.now());
+  const [pendingRecovery, setPendingRecovery] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadRecovery = async () => {
+      if (!userScopeKey || userScopeKey === 'anon') return;
+      const saved = await appStorage.getJSON(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY, null);
+      if (!active || !saved || typeof saved !== 'object') return;
+      if (saved.ownerKey !== String(userScopeKey)) return;
+      if (saved.ttlExpiresAt && Number(saved.ttlExpiresAt) <= Date.now()) {
+        await appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY);
+        return;
+      }
+      if (saved.checkoutGroupId || saved.paymentId) {
+        setPendingRecovery(saved);
+      }
+    };
+    loadRecovery();
+    return () => {
+      active = false;
+    };
+  }, [userScopeKey]);
+
+  const dismissRecovery = () => {
+    setPendingRecovery(null);
+    appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
+  };
 
   // Giữ Idempotency-Key ổn định theo payload cho retry an toàn
   const idempotencyRef = useRef({ fingerprint: '', key: '' });
@@ -278,12 +323,26 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const hasValidQuote =
     isMockMode() || (Boolean(preview?.quoteToken) && !isQuoteExpired);
 
+  const subOrderGroups = useMemo(
+    () => groupCheckoutItemsBySubOrder(checkoutItems, preview?.shops),
+    [checkoutItems, preview?.shops]
+  );
+
+  const hasBlockingPreviewWarnings =
+    Array.isArray(preview?.warnings) &&
+    preview.warnings.some((w) => isBlockingCheckoutWarning(w));
+
   const displayTotals = preview || {
     subtotal: voucherEval.subtotal,
     shippingFee: isMockMode() ? voucherEval.shippingFee : 0,
+    grossShippingFee: isMockMode() ? voucherEval.shippingFee : 0,
+    netShippingFee: isMockMode()
+      ? Math.max(0, voucherEval.shippingFee - voucherEval.freeshipDiscount)
+      : 0,
     shopDiscount: voucherEval.shopDiscount,
     platformDiscount: voucherEval.platformDiscount,
     freeshipDiscount: voucherEval.freeshipDiscount,
+    goodsDiscount: voucherEval.voucherDiscount,
     voucherDiscount: voucherEval.voucherDiscount,
     discount: voucherEval.totalSavings,
     tax: 0,
@@ -349,6 +408,27 @@ export function useMobileCheckout({ userScopeKey } = {}) {
         effectivePaymentMethod,
         displayTotals.grandTotal
       );
+      if (
+        userScopeKey &&
+        userScopeKey !== 'anon' &&
+        (nextRoute.pathname === '/payment/vnpay' || nextRoute.params?.reason === 'RETRY_LATER')
+      ) {
+        const now = Date.now();
+        appStorage
+          .setJSON(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY, {
+            ownerKey: String(userScopeKey),
+            checkoutGroupId: String(result?.checkout_group_id || ''),
+            paymentId: String(nextRoute.params?.paymentId || ''),
+            orderId: String(nextRoute.params?.orderId || ''),
+            orderNumber: String(nextRoute.params?.orderNumber || ''),
+            ordersJson: String(nextRoute.params?.ordersJson || ''),
+            expiresAt: String(nextRoute.params?.expiresAt || ''),
+            ttlExpiresAt: now + CHECKOUT_RECOVERY_TTL_MS,
+          })
+          .catch(() => {});
+      } else {
+        appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
+      }
       router.replace(nextRoute);
     },
     onError: (err) => {
@@ -532,6 +612,10 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     router,
     checkoutItems,
     shopGroups,
+    subOrderGroups,
+    hasBlockingPreviewWarnings,
+    pendingRecovery,
+    dismissRecovery,
     setSelectedAddressIdOverride,
     addressModalVisible,
     setAddressModalVisible,

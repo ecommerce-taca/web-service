@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
@@ -19,6 +20,7 @@ import { ORDERS_PENDING_COUNT_KEY } from '../../src/features/orders/hooks/useOrd
 import { orderApi } from '../../src/features/orders/services/order.api';
 import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
 import { formatCurrencyVnd } from '../../src/lib/format';
+import { appStorage, STORAGE_KEYS } from '../../src/lib/storage';
 import { useAuth } from '../../src/providers/AuthProvider';
 import { getUserScopeKey } from '../../src/providers/auth-session';
 
@@ -53,12 +55,26 @@ export default function VnpayPaymentScreen() {
   );
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
   const orderNumber = typeof params.orderNumber === 'string' ? params.orderNumber : '';
-  const fallbackAmount = Number(params.amount || 0);
+  const parsedFallbackAmount =
+    typeof params.amount === 'string' && params.amount.trim() !== '' && Number.isFinite(Number(params.amount)) && Number(params.amount) > 0
+      ? Number(params.amount)
+      : null;
+  const initialOrders = (() => {
+    if (typeof params.ordersJson !== 'string' || !params.ordersJson.trim()) return [];
+    try {
+      const parsed = JSON.parse(params.ordersJson);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
   const initialPaymentUrl = typeof params.paymentUrl === 'string' ? params.paymentUrl : '';
+  const initialQrPayload = typeof params.qrPayload === 'string' ? params.qrPayload : '';
   const initialExpiresAt = typeof params.expiresAt === 'string' ? params.expiresAt : '';
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [browserError, setBrowserError] = useState('');
+  const [copiedQr, setCopiedQr] = useState(false);
   const navigatedRef = useRef(false);
   const pollAttemptsRef = useRef(0);
 
@@ -111,8 +127,22 @@ export default function VnpayPaymentScreen() {
     if (navigatedRef.current) return;
     if (!payment?.status || payment.status === 'PENDING') return;
     navigatedRef.current = true;
+    appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ['orders'] });
     queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
+    const mergedOrders =
+      Array.isArray(payment.orders) && payment.orders.length > 0
+        ? payment.orders
+            .map((o) => {
+              const id = String(o?.order_id || o?.orderId || o?.id || '').trim();
+              if (!id) return null;
+              return {
+                id,
+                label: String(o?.order_number || o?.orderNumber || id.slice(0, 8)),
+              };
+            })
+            .filter(Boolean)
+        : initialOrders;
     router.replace({
       pathname: '/payment/result',
       params: {
@@ -120,12 +150,15 @@ export default function VnpayPaymentScreen() {
         method: 'VNPAY',
         orderId: payment.orderId || orderId,
         orderNumber: payment.orderNumber || orderNumber,
+        ...(mergedOrders.length > 1 ? { ordersJson: JSON.stringify(mergedOrders) } : {}),
         paymentId: payment.paymentId || paymentId,
-        amount: String(payment.amount || fallbackAmount),
+        amount: String(
+          Number(payment.amount) > 0 ? Number(payment.amount) : parsedFallbackAmount || 0
+        ),
         ref: payment.providerRefMasked || '',
       },
     });
-  }, [payment, orderId, orderNumber, paymentId, fallbackAmount, router, queryClient]);
+  }, [payment, orderId, orderNumber, paymentId, parsedFallbackAmount, initialOrders, router, queryClient]);
 
   const mockConfirmMutation = useMutation({
     mutationFn: () => orderApi.confirmMockPaymentSuccess(paymentId),
@@ -134,8 +167,40 @@ export default function VnpayPaymentScreen() {
     },
   });
 
-  const displayAmount = payment?.amount || fallbackAmount;
+  // Khớp Web PR #173: chỉ chấp nhận số tiền authoritative > 0 từ GET /payments/{id} hoặc payment_next_action.amount
+  const serverAmount =
+    payment?.amount !== undefined &&
+    payment?.amount !== null &&
+    Number.isFinite(Number(payment.amount)) &&
+    Number(payment.amount) > 0
+      ? Number(payment.amount)
+      : null;
+  const authoritativeAmount = serverAmount !== null ? serverAmount : parsedFallbackAmount;
+  const displayOrders = (() => {
+    const rawList =
+      Array.isArray(payment?.orders) && payment.orders.length > 0
+        ? payment.orders
+        : initialOrders;
+    const seen = new Set();
+    const result = [];
+    for (const item of rawList) {
+      const id = String(item?.order_id || item?.orderId || item?.id || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const parsedItemAmt =
+        item?.amount !== undefined && item?.amount !== null && Number.isFinite(Number(item.amount))
+          ? Number(item.amount)
+          : null;
+      result.push({
+        id,
+        label: String(item?.order_number || item?.orderNumber || item?.label || id.slice(0, 8)),
+        amount: parsedItemAmt,
+      });
+    }
+    return result;
+  })();
   const effectivePaymentUrl = payment?.paymentUrl || initialPaymentUrl || '';
+  const effectiveQrPayload = payment?.qrPayload || initialQrPayload || '';
 
   useEffect(() => {
     if (isTerminalState || !paymentId) return undefined;
@@ -175,8 +240,11 @@ export default function VnpayPaymentScreen() {
         method: 'VNPAY',
         orderId: payment?.orderId || orderId,
         orderNumber: payment?.orderNumber || orderNumber,
+        ...(displayOrders.length > 1
+          ? { ordersJson: JSON.stringify(displayOrders.map((o) => ({ id: o.id, label: o.label }))) }
+          : {}),
         paymentId,
-        amount: String(displayAmount),
+        amount: authoritativeAmount !== null ? String(authoritativeAmount) : '',
       },
     });
   };
@@ -232,10 +300,38 @@ export default function VnpayPaymentScreen() {
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
           <View className="items-center rounded-card border border-taca-border bg-white p-5">
             <Badge label="Cổng thanh toán VNPAY" variant="info" />
-            <Text className="mt-3 text-xs text-taca-text-muted">Số tiền cần thanh toán</Text>
-            <Text className="mt-1 text-2xl font-bold text-taca-sale">
-              {formatCurrencyVnd(displayAmount)}
+            <Text className="mt-3 text-xs text-taca-text-muted">
+              {displayOrders.length > 1
+                ? `Tổng thanh toán (${displayOrders.length} đơn con)`
+                : 'Số tiền cần thanh toán'}
             </Text>
+            <Text className="mt-1 text-2xl font-bold text-taca-sale">
+              {authoritativeAmount !== null
+                ? formatCurrencyVnd(authoritativeAmount)
+                : isFetching
+                  ? 'Đang cập nhật...'
+                  : 'Chưa xác định'}
+            </Text>
+
+            {displayOrders.length > 1 ? (
+              <View className="mt-3 w-full gap-1.5 rounded-control border border-slate-100 bg-taca-surface p-2.5">
+                <Text className="text-[11px] font-semibold text-taca-text-muted">
+                  Giao dịch gộp thanh toán cho các đơn hàng:
+                </Text>
+                {displayOrders.map((ord) => (
+                  <View key={ord.id} className="flex-row items-center justify-between">
+                    <Text className="text-xs font-semibold text-taca-text-main">
+                      #{ord.label}
+                    </Text>
+                    {ord.amount !== null ? (
+                      <Text className="text-xs font-semibold text-taca-text-main">
+                        {formatCurrencyVnd(ord.amount)}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             {expiresMs > 0 ? (
               <View className={`mt-3 flex-row items-center gap-1.5 rounded-pill px-3 py-1 ${isLocallyExpired ? 'bg-rose-50' : 'bg-amber-50'}`}>
@@ -266,17 +362,41 @@ export default function VnpayPaymentScreen() {
           ) : null}
 
           <View className="gap-3">
-            {effectivePaymentUrl && !isLocallyExpired ? (
+            {effectivePaymentUrl && authoritativeAmount !== null && !isLocallyExpired ? (
               <Button
                 title="Mở cổng thanh toán VNPAY"
                 icon={<ExternalLink size={16} color="#FFFFFF" />}
                 onPress={handleOpenVnpayGateway}
               />
+            ) : effectivePaymentUrl && authoritativeAmount === null && !isLocallyExpired ? (
+              <View className="rounded-card border border-amber-200 bg-amber-50 p-3">
+                <Text className="text-xs leading-5 text-amber-800">
+                  Đang đồng bộ số tiền giao dịch hợp lệ từ máy chủ. Vui lòng bấm &quot;Kiểm tra trạng thái thanh toán&quot; trước khi mở cổng VNPAY.
+                </Text>
+              </View>
             ) : isLocallyExpired ? (
               <View className="rounded-card border border-rose-200 bg-rose-50 p-3">
                 <Text className="text-xs leading-5 text-rose-700">
                   Phiên thanh toán VNPAY đã hết hạn hiệu lực. Vui lòng quay lại chi tiết đơn hàng để hủy đơn và đặt lại nếu cần.
                 </Text>
+              </View>
+            ) : effectiveQrPayload ? (
+              <View className="gap-2.5 rounded-card border border-taca-buyer-border bg-taca-buyer-light p-3.5">
+                <Text className="text-xs font-semibold leading-5 text-taca-buyer">
+                  Mã thanh toán VNPAY QR đã sẵn sàng
+                </Text>
+                <Text className="text-xs leading-5 text-slate-700" numberOfLines={2}>
+                  {effectiveQrPayload}
+                </Text>
+                <Button
+                  title={copiedQr ? 'Đã sao chép mã QR thanh toán' : 'Sao chép mã QR thanh toán'}
+                  size="sm"
+                  variant="outline"
+                  onPress={async () => {
+                    await Clipboard.setStringAsync(effectiveQrPayload).catch(() => {});
+                    setCopiedQr(true);
+                  }}
+                />
               </View>
             ) : (
               <View className="rounded-card border border-amber-200 bg-amber-50 p-3.5">

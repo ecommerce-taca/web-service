@@ -22,6 +22,7 @@ import {
   Package,
   Store,
   Ticket,
+  Truck,
   X,
 } from 'lucide-react-native';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../src/components/ui';
 import { useMobileCheckout } from '../src/features/orders/hooks/useMobileCheckout';
 import { formatPhoneDisplay } from '../../shared/utils/phone';
+import { getCarrierDisplayName } from '../../shared/utils/shipment';
 import {
   formatAddressSummary,
 } from '../src/features/account/services/account-mapper';
@@ -98,7 +100,10 @@ function CheckoutScreenContent({ userScopeKey }) {
     preview,
     router,
     checkoutItems,
-    shopGroups,
+    subOrderGroups,
+    hasBlockingPreviewWarnings,
+    pendingRecovery,
+    dismissRecovery,
     setSelectedAddressIdOverride,
     addressModalVisible,
     setAddressModalVisible,
@@ -271,7 +276,69 @@ function CheckoutScreenContent({ userScopeKey }) {
             </View>
           ) : null}
 
-          {!isMockMode() && !isPreviewing && !isPreviewError && preview && (isQuoteExpired || !preview.quoteToken) ? (
+          {pendingRecovery ? (
+            <View className="gap-2 rounded-card border border-sky-200 bg-sky-50 p-3">
+              <View className="flex-row items-start justify-between gap-2">
+                <Text className="flex-1 text-xs font-semibold leading-4 text-taca-buyer">
+                  Bạn có phiên thanh toán VNPAY đang chờ xử lý gần đây.
+                </Text>
+                <Pressable onPress={dismissRecovery} hitSlop={8}>
+                  <X size={15} color="#0068A0" />
+                </Pressable>
+              </View>
+              <View className="flex-row gap-2">
+                <Pressable
+                  onPress={() => {
+                    if (pendingRecovery.paymentId) {
+                      router.push({
+                        pathname: '/payment/vnpay',
+                        params: {
+                          paymentId: pendingRecovery.paymentId,
+                          checkoutGroupId: pendingRecovery.checkoutGroupId || '',
+                          orderId: pendingRecovery.orderId || '',
+                          orderNumber: pendingRecovery.orderNumber || '',
+                          ...(pendingRecovery.ordersJson
+                            ? { ordersJson: pendingRecovery.ordersJson }
+                            : {}),
+                          expiresAt: pendingRecovery.expiresAt || '',
+                        },
+                      });
+                    } else if (pendingRecovery.checkoutGroupId) {
+                      router.push({
+                        pathname: '/payment/result',
+                        params: {
+                          status: 'PENDING',
+                          method: 'VNPAY',
+                          reason: 'RETRY_LATER',
+                          checkoutGroupId: pendingRecovery.checkoutGroupId,
+                          orderId: pendingRecovery.orderId || '',
+                          orderNumber: pendingRecovery.orderNumber || '',
+                          ...(pendingRecovery.ordersJson
+                            ? { ordersJson: pendingRecovery.ordersJson }
+                            : {}),
+                          expiresAt: pendingRecovery.expiresAt || '',
+                        },
+                      });
+                    }
+                  }}
+                  className="rounded-control bg-taca-buyer px-3 py-1.5"
+                >
+                  <Text className="text-xs font-bold text-white">Tiếp tục thanh toán</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    dismissRecovery();
+                    router.push('/(tabs)/orders');
+                  }}
+                  className="rounded-control border border-sky-300 bg-white px-3 py-1.5"
+                >
+                  <Text className="text-xs font-semibold text-taca-buyer">Xem đơn hàng</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {!isMockMode() && !isPreviewing && !isPreviewError && preview && (isQuoteExpired || (!preview.quoteToken && !hasBlockingPreviewWarnings)) ? (
             <View className="flex-row items-center justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 p-3">
               <Text className="flex-1 text-xs leading-4 text-amber-800">
                 {isQuoteExpired
@@ -290,13 +357,25 @@ function CheckoutScreenContent({ userScopeKey }) {
           {Array.isArray(displayTotals.warnings) && displayTotals.warnings.length > 0 ? (
             <View className="rounded-card border border-amber-200 bg-amber-50 p-3">
               <Text className="text-xs font-bold text-amber-800">
-                Lưu ý trước khi đặt hàng
+                {hasBlockingPreviewWarnings
+                  ? 'Không thể đặt hàng — vui lòng xử lý các mục sau'
+                  : 'Lưu ý trước khi đặt hàng'}
               </Text>
               {displayTotals.warnings.map((w, idx) => (
                 <Text key={idx} className="mt-1 text-xs leading-4 text-amber-700">
                   • {formatCheckoutWarning(w, { itemsById })}
                 </Text>
               ))}
+              {hasBlockingPreviewWarnings ? (
+                <Pressable
+                  onPress={() => router.replace('/(tabs)/cart')}
+                  className="mt-2.5 self-start rounded-control border border-amber-300 bg-white px-3 py-1.5"
+                >
+                  <Text className="text-xs font-bold text-amber-800">
+                    Quay lại giỏ hàng để chỉnh sửa
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -366,17 +445,33 @@ function CheckoutScreenContent({ userScopeKey }) {
             )}
           </Pressable>
 
-          {/* Sản phẩm theo Shop */}
-          {shopGroups.map((group) => (
+          {/* Sản phẩm & Vận chuyển tách theo từng đơn con / Shop */}
+          {subOrderGroups.length > 1 ? (
+            <View className="flex-row items-center justify-between px-1">
+              <Text className="text-xs font-bold text-taca-text-main">
+                Sản phẩm & Vận chuyển
+              </Text>
+              <Badge label={`${subOrderGroups.length} đơn hàng con`} variant="info" />
+            </View>
+          ) : null}
+
+          {subOrderGroups.map((group, groupIndex) => (
             <View
-              key={group.shopId}
+              key={group.key}
               className="overflow-hidden rounded-card border border-taca-border bg-white"
             >
-              <View className="flex-row items-center gap-2 border-b border-slate-100 px-4 py-2.5">
-                <Store size={15} color="#0068A0" />
-                <Text className="text-[13px] font-bold text-taca-text-main">
-                  {group.shopName}
-                </Text>
+              <View className="flex-row items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+                <View className="flex-1 flex-row items-center gap-2">
+                  <Store size={15} color="#0068A0" />
+                  <Text numberOfLines={1} className="flex-1 text-[13px] font-bold text-taca-text-main">
+                    {group.shopName}
+                  </Text>
+                </View>
+                {subOrderGroups.length > 1 ? (
+                  <Text className="text-[11px] font-semibold text-taca-text-muted">
+                    Đơn {groupIndex + 1}/{subOrderGroups.length}
+                  </Text>
+                ) : null}
               </View>
 
               {group.items.map((item, idx) => (
@@ -418,6 +513,53 @@ function CheckoutScreenContent({ userScopeKey }) {
                   </View>
                 </View>
               ))}
+
+              {hasValidPreview && (group.hasServerShippingFee || group.grandTotal !== null) ? (
+                <View className="gap-1.5 border-t border-slate-100 bg-taca-surface/70 px-4 py-2.5">
+                  {group.hasServerShippingFee ? (
+                    <View className="flex-row items-center justify-between gap-2">
+                      <View className="flex-1 flex-row items-center gap-1.5">
+                        <Truck size={13} color="#059669" />
+                        <Text numberOfLines={2} className="flex-1 text-[11px] text-taca-text-muted">
+                          Vận chuyển
+                          {group.carrier ? ` (${getCarrierDisplayName(group.carrier)})` : ''}
+                          {group.estimate?.min_days != null && group.estimate?.max_days != null
+                            ? ` · ${group.estimate.min_days}–${group.estimate.max_days} ngày`
+                            : ''}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center gap-1">
+                        <Text
+                          className={`text-xs font-semibold ${
+                            (group.netShippingFee ?? group.shippingFee) === 0
+                              ? 'text-emerald-600'
+                              : 'text-taca-text-main'
+                          }`}
+                        >
+                          {(group.netShippingFee ?? group.shippingFee) === 0
+                            ? 'Miễn phí'
+                            : formatCurrencyVnd(group.netShippingFee ?? group.shippingFee)}
+                        </Text>
+                        {group.freeshipDiscount > 0 && group.shippingFee > 0 ? (
+                          <Text className="text-[10px] text-slate-400 line-through">
+                            {formatCurrencyVnd(group.shippingFee)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
+                  {group.grandTotal !== null && subOrderGroups.length > 1 ? (
+                    <View className="flex-row items-center justify-between pt-1">
+                      <Text className="text-xs font-semibold text-taca-text-main">
+                        Tổng đơn con
+                      </Text>
+                      <Text className="text-xs font-bold text-taca-sale">
+                        {formatCurrencyVnd(group.grandTotal)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           ))}
 
@@ -577,13 +719,31 @@ function CheckoutScreenContent({ userScopeKey }) {
               </Text>
             </View>
             <View className="flex-row justify-between">
-              <Text className="text-xs text-taca-text-muted">Phí vận chuyển</Text>
-              <Text className="text-xs font-semibold text-taca-text-main">
+              <Text className="text-xs text-taca-text-muted">
+                {hasValidPreview && displayTotals.freeshipDiscount > 0
+                  ? 'Phí vận chuyển (gốc)'
+                  : 'Phí vận chuyển'}
+              </Text>
+              <Text
+                className={`text-xs font-semibold ${
+                  hasValidPreview &&
+                  displayTotals.freeshipDiscount === 0 &&
+                  (displayTotals.netShippingFee ?? displayTotals.shippingFee) === 0
+                    ? 'text-emerald-600'
+                    : 'text-taca-text-main'
+                }`}
+              >
                 {!isMockMode() && !hasValidPreview
                   ? isPreviewing
                     ? 'Đang tính...'
                     : 'Chưa xác định'
-                  : formatCurrencyVnd(displayTotals.shippingFee)}
+                  : displayTotals.freeshipDiscount > 0
+                    ? formatCurrencyVnd(displayTotals.shippingFee)
+                    : (displayTotals.netShippingFee ?? displayTotals.shippingFee) === 0
+                      ? 'Miễn phí'
+                      : formatCurrencyVnd(
+                          displayTotals.netShippingFee ?? displayTotals.shippingFee
+                        )}
               </Text>
             </View>
             {hasValidPreview &&

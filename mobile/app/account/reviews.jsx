@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import {
   Alert,
   FlatList,
@@ -76,9 +77,31 @@ export default function MyReviewsScreen() {
     enabled: Boolean(user) && activeTab === 'pending',
   });
 
-  const deliveredOrders = Array.isArray(deliveredOrdersRes?.items)
-    ? deliveredOrdersRes.items
-    : [];
+  const deliveredOrders = useMemo(() => {
+    const rawOrders = Array.isArray(deliveredOrdersRes?.items)
+      ? deliveredOrdersRes.items
+      : [];
+    if (!Array.isArray(reviews) || reviews.length === 0) return rawOrders;
+    return rawOrders.filter((order) => {
+      const orderId = String(order?.id || '');
+      const orderReviews = reviews.filter((rv) => String(rv?.order_id || '') === orderId);
+      if (orderReviews.length === 0) return true;
+      const orderItems = Array.isArray(order?.items) ? order.items : [];
+      if (orderItems.length === 0) return true;
+      return orderItems.some(
+        (it) =>
+          !orderReviews.some((rv) => {
+            const rvPid = String(rv?.product_id || '');
+            const itPid = String(it?.productId || it?.product_id || '');
+            if (rvPid && itPid && rvPid !== itPid) return false;
+            const rvSku = String(rv?.sku_id || '');
+            const itSku = String(it?.skuId || it?.sku_id || '');
+            if (rvSku && itSku) return rvSku === itSku;
+            return Boolean(rvPid && itPid && rvPid === itPid);
+          })
+      );
+    });
+  }, [deliveredOrdersRes, reviews]);
 
   const updateMutation = useMutation({
     mutationFn: ({ reviewId, version, rating, comment }) =>
@@ -93,8 +116,9 @@ export default function MyReviewsScreen() {
       setEditError('');
     },
     onError: (err) => {
+      const status = Number(err?.response?.status ?? err?.status ?? 0);
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-      if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+      if (status === 404 || errCode === 'REVIEW_NOT_FOUND') {
         queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
         setEditingReview(null);
         Alert.alert(
@@ -102,6 +126,9 @@ export default function MyReviewsScreen() {
           'Đánh giá này đã bị xóa trước đó nên đã được gỡ khỏi danh sách.'
         );
         return;
+      }
+      if (status === 409 || errCode === 'REVIEW_VERSION_CONFLICT') {
+        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
       }
       setEditError(
         getSafeErrorMessage(
@@ -123,8 +150,14 @@ export default function MyReviewsScreen() {
       }
     },
     onError: (err) => {
+      const status = Number(err?.response?.status ?? err?.status ?? 0);
       const errCode = err?.response?.data?.error?.code || err?.response?.data?.code;
-      if (err?.response?.status === 404 || errCode === 'REVIEW_NOT_FOUND') {
+      if (
+        status === 404 ||
+        status === 409 ||
+        errCode === 'REVIEW_NOT_FOUND' ||
+        errCode === 'REVIEW_VERSION_CONFLICT'
+      ) {
         queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
       }
       Alert.alert(
@@ -371,6 +404,27 @@ export default function MyReviewsScreen() {
                   <Text className="mt-2 text-xs leading-5 text-taca-text-main">
                     {review.comment}
                   </Text>
+                ) : null}
+
+                {Array.isArray(review.media) && review.media.length > 0 ? (
+                  <View className="mt-2.5 flex-row flex-wrap gap-2">
+                    {review.media.map((m, mIdx) => {
+                      const uri = typeof m === 'string' ? m : m?.url || '';
+                      if (!uri) return null;
+                      return (
+                        <View
+                          key={`${uri}-${mIdx}`}
+                          className="h-16 w-16 overflow-hidden rounded-control bg-slate-100"
+                        >
+                          <Image
+                            source={{ uri }}
+                            style={{ width: '100%', height: '100%' }}
+                            contentFit="cover"
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
                 ) : null}
 
                 {review.seller_reply ? (

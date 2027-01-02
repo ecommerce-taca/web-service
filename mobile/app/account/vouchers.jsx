@@ -137,6 +137,11 @@ export default function MyVouchersScreen() {
     router.push('/(tabs)/cart');
   };
 
+  const requestedScope =
+    activeTab === 'PLATFORM' || activeTab === 'SHOP' || activeTab === 'FREESHIP'
+      ? activeTab
+      : undefined;
+
   const {
     data: vouchersResult,
     isLoading,
@@ -145,16 +150,17 @@ export default function MyVouchersScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['account', 'vouchers', userScopeKey, cartId || ''],
+    queryKey: ['account', 'vouchers', userScopeKey, cartId || '', requestedScope || 'ALL'],
     queryFn: ({ signal }) =>
       orderApi.getAvailableVouchersWithMeta(
         {
           status: 'AVAILABLE',
+          ...(requestedScope ? { scope: requestedScope } : {}),
           ...(cartId && !isMockMode() ? { cartId: String(cartId) } : {}),
         },
         { signal }
       ),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && activeTab !== 'REDEEMED',
   });
 
   const vouchers = useMemo(

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react-native';
 import { Button, Input } from '../../src/components/ui';
 import { authApi } from '../../src/features/auth/services/auth.api';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import { getAuthErrorMessage } from '../../src/features/auth/utils/auth-error';
 import { useAuth } from '../../src/providers/AuthProvider';
 
 export default function VerifyEmailScreen() {
@@ -70,12 +70,7 @@ export default function VerifyEmailScreen() {
       .catch((err) => {
         if (!cancelled) {
           setStatus('idle');
-          setError(
-            getSafeErrorMessage(
-              err,
-              'Liên kết hoặc mã xác thực không hợp lệ hoặc đã hết hạn.'
-            )
-          );
+          setError(getAuthErrorMessage(err, 'verify'));
         }
       });
 
@@ -98,12 +93,7 @@ export default function VerifyEmailScreen() {
       setStatus('verified');
     } catch (err) {
       setStatus('idle');
-      setError(
-        getSafeErrorMessage(
-          err,
-          'Liên kết hoặc mã xác thực không hợp lệ hoặc đã hết hạn.'
-        )
-      );
+      setError(getAuthErrorMessage(err, 'verify'));
     }
   };
 
@@ -117,9 +107,7 @@ export default function VerifyEmailScreen() {
       setResendMessage('Đã gửi lại email xác minh mới. Vui lòng kiểm tra hộp thư.');
       setCooldown(60);
     } catch (err) {
-      setError(
-        getSafeErrorMessage(err, 'Chưa thể gửi lại email xác minh lúc này.')
-      );
+      setError(getAuthErrorMessage(err, 'resend'));
     } finally {
       setResending(false);
     }

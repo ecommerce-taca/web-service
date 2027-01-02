@@ -235,38 +235,96 @@ export const orderApi = {
     });
     const data = unwrapApiResponse(response) || {};
     const summary = data.summary || data;
+    const rawGrandTotal = summary?.grand_total;
+    const parsedGrandTotal =
+      rawGrandTotal !== undefined && rawGrandTotal !== null && rawGrandTotal !== ''
+        ? Number(rawGrandTotal)
+        : NaN;
+    if (!Number.isFinite(parsedGrandTotal)) {
+      throw new Error('Phản hồi báo giá từ máy chủ không hợp lệ. Vui lòng thử tải lại.');
+    }
     const subtotal = Number(summary.subtotal ?? 0);
-    const shippingFee = Number(summary.shipping_fee ?? 0);
+    const grossShippingFee = Number(
+      summary.gross_shipping_fee ?? summary.shipping_fee ?? summary.shippingFee ?? 0
+    );
     const shopDiscount = Number(summary.shop_discount ?? summary.shopDiscount ?? 0);
     const platformDiscount = Number(summary.platform_discount ?? summary.platformDiscount ?? 0);
     const freeshipDiscount = Number(summary.freeship_discount ?? summary.freeshipDiscount ?? 0);
+    const explicitNetShipping =
+      summary.net_shipping_fee ?? summary.total_shipping_fee ?? summary.netShippingFee;
+    const netShippingFee =
+      explicitNetShipping !== undefined &&
+      explicitNetShipping !== null &&
+      Number.isFinite(Number(explicitNetShipping))
+        ? Math.max(0, Number(explicitNetShipping))
+        : Math.max(0, grossShippingFee - freeshipDiscount);
     const hasSplitDiscounts =
       shopDiscount > 0 || platformDiscount > 0 || freeshipDiscount > 0;
+    const explicitGoodsDiscount =
+      summary.goods_discount ?? summary.goodsDiscount;
     const totalDiscount = Number(
-      summary.discount ??
+      summary.total_discount ??
+        summary.discount ??
         summary.discount_amount ??
         shopDiscount + platformDiscount + freeshipDiscount
     );
-    const voucherDiscount = hasSplitDiscounts
-      ? Math.max(0, shopDiscount + platformDiscount)
-      : Math.max(0, totalDiscount - freeshipDiscount);
+    const goodsDiscount =
+      explicitGoodsDiscount !== undefined &&
+      explicitGoodsDiscount !== null &&
+      Number.isFinite(Number(explicitGoodsDiscount))
+        ? Math.max(0, Number(explicitGoodsDiscount))
+        : hasSplitDiscounts
+          ? Math.max(0, shopDiscount + platformDiscount)
+          : Math.max(0, totalDiscount - freeshipDiscount);
+    const voucherDiscount = goodsDiscount;
     const totalSavings = hasSplitDiscounts
       ? Math.max(totalDiscount, shopDiscount + platformDiscount + freeshipDiscount)
       : totalDiscount;
     const tax = Number(summary.tax ?? 0);
-    const grandTotal = Number(
-      summary.grand_total ??
-        Math.max(0, subtotal + shippingFee - totalSavings)
-    );
+    const grandTotal = Math.max(0, parsedGrandTotal);
+
+    const normalizedShops = Array.isArray(data.shops)
+      ? data.shops.map((shop) => {
+          if (!shop || typeof shop !== 'object') return shop;
+          const sGrossShip = Number(
+            shop.gross_shipping_fee ?? shop.shipping_fee ?? shop.shippingFee ?? 0
+          );
+          const sFreeship = Number(shop.freeship_discount ?? shop.freeshipDiscount ?? 0);
+          const sNetShip =
+            shop.net_shipping_fee !== undefined &&
+            shop.net_shipping_fee !== null &&
+            Number.isFinite(Number(shop.net_shipping_fee))
+              ? Math.max(0, Number(shop.net_shipping_fee))
+              : Math.max(0, sGrossShip - sFreeship);
+          return {
+            ...shop,
+            shop_id: shop.shop_id ?? shop.shopId ?? null,
+            shop_name: shop.shop_name ?? shop.shopName ?? null,
+            shipping_fee: sGrossShip,
+            gross_shipping_fee: sGrossShip,
+            net_shipping_fee: sNetShip,
+            freeship_discount: sFreeship,
+            grand_total:
+              shop.grand_total ?? shop.shop_total ?? shop.total ?? null,
+            carrier: shop.carrier ?? shop.shipping_method ?? null,
+            estimate:
+              shop.estimate && typeof shop.estimate === 'object' ? shop.estimate : null,
+          };
+        })
+      : [];
 
     return {
       subtotal,
-      shippingFee,
+      shippingFee: grossShippingFee,
+      grossShippingFee,
+      netShippingFee,
       shopDiscount,
       platformDiscount,
       freeshipDiscount,
+      goodsDiscount,
       voucherDiscount,
       discount: totalDiscount,
+      totalDiscount,
       tax,
       totalSavings,
       grandTotal,
@@ -275,7 +333,7 @@ export const orderApi = {
           ? data.quote_token.trim()
           : null,
       expiresAt: typeof data.expires_at === 'string' ? data.expires_at : null,
-      shops: Array.isArray(data.shops) ? data.shops : [],
+      shops: normalizedShops,
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
     };
   },
@@ -529,6 +587,30 @@ export const orderApi = {
   },
 
   /**
+   * Người mua xác nhận đã nhận được hàng (order-service PR #15):
+   * POST /api/v1/orders/{orderId}/confirm-delivery
+   */
+  confirmDelivery: async (orderId) => {
+    if (!orderId) throw new Error('Thiếu mã đơn hàng.');
+    if (isMockMode()) {
+      await mockDelay(220);
+      const nowIso = new Date().toISOString();
+      const all = await readMockOrders();
+      const next = all.map((o) =>
+        String(o.order_id || o.id) === String(orderId)
+          ? { ...o, status: 'DELIVERED', delivered_at: nowIso }
+          : o
+      );
+      await writeMockOrders(next);
+      return { order_id: String(orderId), status: 'DELIVERED', delivered_at: nowIso };
+    }
+    const response = await apiClient.post(
+      `/orders/${encodeURIComponent(orderId)}/confirm-delivery`
+    );
+    return unwrapApiResponse(response) || { order_id: String(orderId), status: 'DELIVERED' };
+  },
+
+  /**
    * Lịch sử chuyển trạng thái đơn hàng: GET /api/v1/orders/{orderId}/status
    */
   getOrderStatusTimeline: async (orderId) => {
@@ -741,8 +823,8 @@ export const orderApi = {
       : [];
     const voucher = data.voucher
       ? normalizeVoucher(data.voucher)
-      : data.voucher_id
-        ? normalizeVoucher(data)
+      : data.voucher_id || data.valid === true
+        ? normalizeVoucher({ ...data, code: data.code || cleanCode })
         : null;
     const reasonMessages = {
       NOT_FOUND: 'Mã giảm giá không tồn tại hoặc đã hết hiệu lực.',
@@ -752,9 +834,12 @@ export const orderApi = {
       USAGE_LIMIT_REACHED: 'Mã giảm giá đã hết lượt sử dụng.',
       SCOPE_MISMATCH: 'Mã giảm giá không áp dụng cho cửa hàng hoặc sản phẩm đã chọn.',
       ALREADY_USED: 'Bạn đã sử dụng mã giảm giá này trước đó.',
+      NOT_APPLICABLE: 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng hiện tại.',
+      CART_REQUIRED: 'Vui lòng chọn sản phẩm trong giỏ hàng để kiểm tra mã giảm giá.',
+      AMBIGUOUS_CODE: 'Có nhiều mã trùng khớp. Vui lòng chọn đúng mã của gian hàng bạn muốn dùng.',
     };
     return {
-      valid: data.valid !== false && Boolean(voucher),
+      valid: data.valid === true || (data.valid !== false && Boolean(voucher?.id)),
       ambiguous: data.reason === 'AMBIGUOUS_CODE' || candidates.length > 1,
       voucher,
       candidates,

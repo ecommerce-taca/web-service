@@ -23,7 +23,8 @@ import {
   isGoogleSignInConfigured,
   requestGoogleIdToken,
 } from '../../src/features/auth/services/google-auth';
-import { getSafeErrorMessage, isMockMode } from '../../src/lib/api';
+import { getAuthErrorMessage } from '../../src/features/auth/utils/auth-error';
+import { isMockMode } from '../../src/lib/api';
 import { MOCK_BUYER_USER } from '../../src/lib/mock-data';
 import { dismissAuthModal } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -115,7 +116,7 @@ export default function LoginScreen() {
       });
       dismissAuthModal(router);
     } catch (err) {
-      const code = err?.response?.data?.error?.code;
+      const code = err?.normalizedError?.code || err?.response?.data?.error?.code;
       if (code === 'AUTH_EMAIL_NOT_VERIFIED') {
         router.push({
           pathname: '/(auth)/verify-email',
@@ -123,12 +124,7 @@ export default function LoginScreen() {
         });
         return;
       }
-      setFormError(
-        getSafeErrorMessage(
-          err,
-          'Email/Số điện thoại hoặc mật khẩu không chính xác. Vui lòng thử lại.'
-        )
-      );
+      setFormError(getAuthErrorMessage(err, 'signin'));
     } finally {
       setSubmitting(false);
     }
@@ -143,9 +139,7 @@ export default function LoginScreen() {
       await loginWithGoogle(idToken);
       dismissAuthModal(router);
     } catch (err) {
-      setFormError(
-        getSafeErrorMessage(err, 'Không thể đăng nhập bằng Google lúc này. Vui lòng thử lại.')
-      );
+      setFormError(getAuthErrorMessage(err, 'google'));
     } finally {
       setGoogleSubmitting(false);
     }

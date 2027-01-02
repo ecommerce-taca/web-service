@@ -161,6 +161,15 @@ export default function ShopScreen() {
     return list;
   }, [productsInfinite]);
 
+  const shopCategories = useMemo(() => {
+    const knownCategoryIds = new Set(
+      products.map((p) => String(p?.categoryId || '')).filter(Boolean)
+    );
+    if (knownCategoryIds.size === 0) return categories.slice(0, 12);
+    const matched = categories.filter((c) => knownCategoryIds.has(String(c.id)));
+    return matched.length > 0 ? matched : categories.slice(0, 12);
+  }, [categories, products]);
+
   const totalProducts = Number(
     productsInfinite?.pages?.[productsInfinite.pages.length - 1]?.total ??
       products.length
@@ -638,7 +647,7 @@ export default function ShopScreen() {
                         Tất cả danh mục
                       </Text>
                     </Pressable>
-                    {categories.slice(0, 12).map((cat) => {
+                    {shopCategories.slice(0, 12).map((cat) => {
                       const active = selectedCategoryId === cat.id;
                       return (
                         <Pressable

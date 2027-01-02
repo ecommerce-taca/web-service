@@ -32,6 +32,7 @@ import {
 } from '../../src/components/ui';
 import { useCart } from '../../src/features/cart/hooks/useCart';
 import { calculateSelectedTotals } from '../../src/features/cart/services/cart-mapper';
+import { MobileRecommendationSection } from '../../src/features/recommendations/components/MobileRecommendationSection';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { formatCurrencyVnd, formatPriceVnd } from '../../src/lib/format';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -136,6 +137,15 @@ export default function CartScreen() {
   const totals = useMemo(
     () => calculateSelectedTotals(items, selectedIds),
     [items, selectedIds]
+  );
+
+  const cartRecSkus = useMemo(
+    () => items.map((item) => item.skuId).filter(Boolean),
+    [items]
+  );
+  const cartRecProductIds = useMemo(
+    () => items.map((item) => item.productId).filter(Boolean),
+    [items]
   );
 
   const toggleItem = (itemId) => {
@@ -589,6 +599,15 @@ export default function CartScreen() {
                 </View>
               );
             })}
+
+            <MobileRecommendationSection
+              placement="CART"
+              title="Gợi ý mua thêm"
+              cartSkus={cartRecSkus}
+              excludeProductIds={cartRecProductIds}
+              limit={6}
+              onPressProduct={(p) => router.push(`/product/${p.id}`)}
+            />
           </ScrollView>
 
           {/* Sticky Checkout Bar */}

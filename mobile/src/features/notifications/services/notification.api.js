@@ -107,11 +107,11 @@ export const notificationApi = {
           : [];
 
     const items = list.map(normalizeNotificationItem);
-    const unreadCount = Number(
-      response?.meta?.unread_count ??
-        payload?.unread_count ??
-        items.filter((item) => !item.read).length
-    );
+    const metaUnread = response?.meta?.unread_count ?? payload?.unread_count;
+    const unreadCount =
+      metaUnread !== undefined && metaUnread !== null && Number.isFinite(Number(metaUnread))
+        ? Number(metaUnread)
+        : null;
 
     return {
       items,

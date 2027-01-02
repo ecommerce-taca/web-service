@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -26,6 +27,11 @@ import { catalogApi } from '../../src/features/home/services/catalog.api';
 import { useUnreadNotificationCount } from '../../src/features/notifications/hooks/useNotifications';
 import { useUnreadChatCount } from '../../src/features/messages/hooks/useUnreadChatCount';
 import { useWishlist } from '../../src/features/products/hooks/useWishlist';
+import { useMobileRecommendations } from '../../src/features/recommendations/hooks/useMobileRecommendations';
+import {
+  trackMobileRecommendationClick,
+  trackMobileRecommendationImpression,
+} from '../../src/features/recommendations/services/telemetry';
 import { getSafeErrorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -69,16 +75,35 @@ export default function HomeScreen() {
   ];
 
   const {
-    data: products = [],
+    items: products,
+    requestId: recRequestId,
+    source: recSource,
     isLoading,
     isRefetching,
     isError,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['home', 'featured-products'],
-    queryFn: () => catalogApi.getFeaturedProducts({ limit: 12 }),
+  } = useMobileRecommendations({
+    placement: 'HOME',
+    limit: 12,
+    fallbackToCatalog: true,
   });
+
+  useEffect(() => {
+    if (recSource !== 'recommendation' || !products.length) return;
+    products.forEach((product, index) => {
+      const meta = product?._recMeta;
+      trackMobileRecommendationImpression({
+        skuId: meta?.skuId || product.id,
+        productId: meta?.productId || product.id,
+        categoryId: meta?.categoryId || product.categoryId,
+        shopId: meta?.shopId || product.shopId,
+        placement: 'HOME',
+        requestId: recRequestId,
+        rankPosition: meta?.rankPosition || index + 1,
+      });
+    });
+  }, [products, recRequestId, recSource]);
 
   const handleOpenChat = () => {
     requireAuth(
@@ -330,12 +355,26 @@ export default function HomeScreen() {
           />
         ) : (
           <View className="flex-row flex-wrap justify-between gap-y-3">
-            {products.map((product) => (
+            {products.map((product, index) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 isLiked={isLiked(product.id)}
-                onPress={(p) => router.push(`/product/${p.id}`)}
+                onPress={(p) => {
+                  if (recSource === 'recommendation') {
+                    const meta = product?._recMeta;
+                    trackMobileRecommendationClick({
+                      skuId: meta?.skuId || product.id,
+                      productId: meta?.productId || product.id,
+                      categoryId: meta?.categoryId || product.categoryId,
+                      shopId: meta?.shopId || product.shopId,
+                      placement: 'HOME',
+                      requestId: recRequestId,
+                      rankPosition: meta?.rankPosition || index + 1,
+                    });
+                  }
+                  router.push(`/product/${p.id}`);
+                }}
                 onToggleWishlist={toggleWishlist}
               />
             ))}

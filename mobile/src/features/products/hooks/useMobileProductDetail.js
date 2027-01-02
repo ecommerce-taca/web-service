@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCart } from '../../cart/hooks/useCart';
@@ -10,9 +10,22 @@ import {
   partitionProductAttributes,
 } from '../components/SkuBottomSheet';
 import { useWishlist } from './useWishlist';
+import {
+  trackMobileAddToCart,
+  trackMobileProductView,
+} from '../../recommendations/services/telemetry';
 import { getSafeErrorMessage } from '../../../lib/api';
 import { formatPriceVnd } from '../../../lib/format';
 import { useAuth } from '../../../providers/AuthProvider';
+
+const UNAVAILABLE_PRODUCT_STATUSES = new Set([
+  'DRAFT',
+  'INACTIVE',
+  'BLOCKED',
+  'ARCHIVED',
+  'DELETED',
+  'SUSPENDED',
+]);
 
 export function useMobileProductDetail() {
   const router = useRouter();
@@ -159,6 +172,24 @@ export function useMobileProductDetail() {
   );
 
   const matchedSku = product ? findMatchingSku(product.skus, selectedAttrs) : null;
+  const viewTelemetrySkuId = String(
+    matchedSku?.sku_id ||
+      matchedSku?.id ||
+      defaultSku?.sku_id ||
+      defaultSku?.id ||
+      product?.id ||
+      ''
+  ).trim();
+
+  useEffect(() => {
+    if (!product?.id || !viewTelemetrySkuId) return;
+    trackMobileProductView({
+      skuId: viewTelemetrySkuId,
+      productId: product.id,
+      categoryId: product.categoryId,
+      shopId: product.shop?.id || product.shopId,
+    });
+  }, [product?.categoryId, product?.id, product?.shop?.id, product?.shopId, viewTelemetrySkuId]);
   const activePrice = matchedSku?.price ?? product?.price ?? 0;
   const activeOriginalPrice =
     matchedSku?.original_price ?? product?.originalPrice ?? activePrice;
@@ -176,7 +207,11 @@ export function useMobileProductDetail() {
     product.skus.length > 0 &&
     allGroupsSelected &&
     !matchedSku;
+  const isProductUnavailable = Boolean(
+    product?.status && UNAVAILABLE_PRODUCT_STATUSES.has(String(product.status).toUpperCase())
+  );
   const isOutOfStock =
+    isProductUnavailable ||
     hasMissingSku ||
     isStockUnavailable({
       stock: activeStock,
@@ -250,17 +285,31 @@ export function useMobileProductDetail() {
         },
       });
       addIdempotencyRef.current = { fingerprint: '', key: '' };
+      trackMobileAddToCart({
+        skuId: resolvedSkuId,
+        productId: product.id,
+        categoryId: product.categoryId,
+        shopId: product.shop?.id || product.shopId,
+        placement: 'PDP',
+      });
 
       if (mode === 'buy') {
+        const buyNowRoute = {
+          pathname: '/checkout',
+          params: {
+            buyNowProductId: String(product.id),
+            buyNowSkuId: resolvedSkuId,
+          },
+        };
         if (!isAuthenticated) {
-          requireAuth(() => router.push('/(tabs)/cart'), {
+          requireAuth(() => router.push(buyNowRoute), {
             heading: 'Đăng nhập để tiến hành mua ngay',
             title: product.name,
             subtitle: `${qty} sản phẩm${variantDesc} · ${formatPriceVnd(activePrice * qty)}`,
           });
           return;
         }
-        router.push('/(tabs)/cart');
+        router.push(buyNowRoute);
         return;
       }
 

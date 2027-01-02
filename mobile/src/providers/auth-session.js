@@ -61,11 +61,16 @@ export async function persistAuthSession({
   });
 
   let resolvedUser = nextUser || null;
-  if (!resolvedUser && accessToken) {
+  if (accessToken && typeof authApi?.getCurrentUser === 'function') {
     try {
-      resolvedUser = await authApi.getCurrentUser();
+      const freshProfile = await authApi.getCurrentUser();
+      if (freshProfile && typeof freshProfile === 'object') {
+        resolvedUser = resolvedUser
+          ? { ...resolvedUser, ...freshProfile }
+          : freshProfile;
+      }
     } catch {
-      resolvedUser = null;
+      // Giữ nextUser từ /auth/signin nếu /users/me lỗi tạm thời
     }
   }
 

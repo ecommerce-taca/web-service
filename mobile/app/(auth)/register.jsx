@@ -24,7 +24,7 @@ import {
   isGoogleSignInConfigured,
   requestGoogleIdToken,
 } from '../../src/features/auth/services/google-auth';
-import { getSafeErrorMessage } from '../../src/lib/api';
+import { getAuthErrorMessage } from '../../src/features/auth/utils/auth-error';
 import { dismissAuthModal } from '../../src/lib/navigation';
 import { useAuth } from '../../src/providers/AuthProvider';
 
@@ -105,7 +105,7 @@ export default function RegisterScreen() {
         password,
       });
 
-      if (session?.accessToken && session?.user?.email_verified !== false) {
+      if (session?.accessToken && session?.user?.email_verified === true) {
         dismissAuthModal(router);
         return;
       }
@@ -115,12 +115,7 @@ export default function RegisterScreen() {
         params: { email: email.trim().toLowerCase() },
       });
     } catch (err) {
-      setFormError(
-        getSafeErrorMessage(
-          err,
-          'Không thể tạo tài khoản lúc này. Vui lòng kiểm tra thông tin và thử lại.'
-        )
-      );
+      setFormError(getAuthErrorMessage(err, 'signup'));
     } finally {
       setSubmitting(false);
     }
@@ -135,9 +130,7 @@ export default function RegisterScreen() {
       await loginWithGoogle(idToken);
       dismissAuthModal(router);
     } catch (err) {
-      setFormError(
-        getSafeErrorMessage(err, 'Không thể đăng ký nhanh bằng Google lúc này. Vui lòng thử lại.')
-      );
+      setFormError(getAuthErrorMessage(err, 'google'));
     } finally {
       setGoogleSubmitting(false);
     }
