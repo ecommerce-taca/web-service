@@ -53,6 +53,8 @@ export default function VnpayPaymentScreen() {
         ? params.payment_id
         : ''
   );
+  const checkoutGroupId =
+    typeof params.checkoutGroupId === 'string' ? params.checkoutGroupId : '';
   const orderId = typeof params.orderId === 'string' ? params.orderId : '';
   const orderNumber = typeof params.orderNumber === 'string' ? params.orderNumber : '';
   const parsedFallbackAmount =
@@ -199,11 +201,17 @@ export default function VnpayPaymentScreen() {
     }
     return result;
   })();
-  const effectivePaymentUrl = payment?.paymentUrl || initialPaymentUrl || '';
   const effectiveQrPayload = payment?.qrPayload || initialQrPayload || '';
+  const effectivePaymentUrl =
+    payment?.paymentUrl ||
+    initialPaymentUrl ||
+    (effectiveQrPayload && /^https?:\/\//i.test(effectiveQrPayload)
+      ? effectiveQrPayload
+      : '');
+  const isServerTerminal = Boolean(payment?.status && payment.status !== 'PENDING');
 
   useEffect(() => {
-    if (isTerminalState || !paymentId) return undefined;
+    if (isServerTerminal || !paymentId) return undefined;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         pollAttemptsRef.current = 0;
@@ -211,7 +219,7 @@ export default function VnpayPaymentScreen() {
       }
     });
     return () => sub.remove();
-  }, [isTerminalState, paymentId, refetch]);
+  }, [isServerTerminal, paymentId, refetch]);
 
   const handleOpenVnpayGateway = async () => {
     setBrowserError('');
@@ -238,6 +246,9 @@ export default function VnpayPaymentScreen() {
       params: {
         status: 'PENDING',
         method: 'VNPAY',
+        ...(checkoutGroupId || payment?.checkoutGroupId
+          ? { checkoutGroupId: String(checkoutGroupId || payment?.checkoutGroupId || '') }
+          : {}),
         orderId: payment?.orderId || orderId,
         orderNumber: payment?.orderNumber || orderNumber,
         ...(displayOrders.length > 1

@@ -737,13 +737,16 @@ function CheckoutScreenContent({ userScopeKey }) {
                   ? isPreviewing
                     ? 'Đang tính...'
                     : 'Chưa xác định'
-                  : displayTotals.freeshipDiscount > 0
-                    ? formatCurrencyVnd(displayTotals.shippingFee)
-                    : (displayTotals.netShippingFee ?? displayTotals.shippingFee) === 0
-                      ? 'Miễn phí'
-                      : formatCurrencyVnd(
-                          displayTotals.netShippingFee ?? displayTotals.shippingFee
-                        )}
+                  : (displayTotals.netShippingFee ?? displayTotals.shippingFee) === null ||
+                      (displayTotals.netShippingFee ?? displayTotals.shippingFee) === undefined
+                    ? 'Chưa xác định'
+                    : displayTotals.freeshipDiscount > 0
+                      ? formatCurrencyVnd(displayTotals.shippingFee ?? 0)
+                      : (displayTotals.netShippingFee ?? displayTotals.shippingFee) === 0
+                        ? 'Miễn phí'
+                        : formatCurrencyVnd(
+                            displayTotals.netShippingFee ?? displayTotals.shippingFee
+                          )}
               </Text>
             </View>
             {hasValidPreview &&
@@ -841,6 +844,7 @@ function CheckoutScreenContent({ userScopeKey }) {
                 loading={checkoutMutation.isPending}
                 disabled={
                   checkoutMutation.isPending ||
+                  hasBlockingPreviewWarnings ||
                   (!isMockMode() && (isPreviewing || isPreviewError || !hasValidQuote))
                 }
                 onPress={handlePlaceOrder}

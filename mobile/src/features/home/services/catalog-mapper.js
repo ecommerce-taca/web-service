@@ -199,15 +199,10 @@ export const normalizeCatalogCard = (raw = {}) => {
     '';
   const image = sanitizeMediaUrl(rawImage);
 
-  const stockStatus = raw.stock_display?.status || '';
-  const numericStock =
-    typeof raw.stock_display === 'object' && raw.stock_display !== null
-      ? raw.stock_display.available_qty_snapshot !== undefined
-        ? Number(raw.stock_display.available_qty_snapshot)
-        : stockStatus === 'OUT_OF_STOCK'
-          ? 0
-          : -1
-      : Number(raw.stock_display ?? raw.stock ?? -1);
+  const { stock: parsedStock, stockStatus } = parseStockDisplay(
+    raw.stock_display,
+    raw.stock
+  );
 
   return {
     id: String(raw.product_id || raw.id || ''),
@@ -220,7 +215,7 @@ export const normalizeCatalogCard = (raw = {}) => {
     rating: Number(raw.rating_summary?.avg ?? raw.rating_summary?.average_rating ?? raw.rating ?? 0),
     reviewCount: Number(raw.rating_summary?.count ?? raw.rating_summary?.review_count ?? raw.review_count ?? 0),
     soldCount: Number(raw.sold_count ?? raw.soldCount ?? 0),
-    stock: Number.isNaN(numericStock) ? -1 : numericStock,
+    stock: parsedStock,
     stockStatus,
     status: raw.status ? String(raw.status).trim().toUpperCase() : undefined,
     categoryId: String(raw.primary_category_id || raw.category_id || ''),
@@ -288,7 +283,7 @@ export const isStockUnavailable = ({ stock, stockStatus, status: skuStatus } = {
     stock !== null &&
     stock !== undefined &&
     Number.isFinite(Number(stock)) &&
-    Number(stock) <= 0 &&
+    Number(stock) === 0 &&
     status !== 'UNKNOWN' &&
     status !== 'STALE'
   ) {

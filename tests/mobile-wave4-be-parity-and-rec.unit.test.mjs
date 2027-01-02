@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isStockUnavailable,
   normalizeCatalogCard,
   normalizePublicShop,
   normalizeRemoteProductDetail,
@@ -68,6 +69,33 @@ describe('Mobile Wave 1 — BE & Web Parity Fixes', () => {
     assert.equal(card.originalPrice, 1500000);
     assert.equal(card.status, 'DRAFT');
     assert.equal(card.categoryId, 'cat-kb');
+  });
+
+  it('normalizeCatalogCard does NOT mark IN_STOCK products as out-of-stock when available_qty_snapshot is omitted by BE list API', () => {
+    const inStockCard = normalizeCatalogCard({
+      product_id: 'prod-in-stock',
+      title: 'Ổ cắm thông minh TP-Link Tapo P110',
+      price: { base_price: 250000, sale_price: 210000 },
+      stock_display: { status: 'IN_STOCK', as_of: '2026-12-27T10:31:13.288Z' },
+    });
+
+    assert.equal(inStockCard.stock, null);
+    assert.equal(inStockCard.stockStatus, 'IN_STOCK');
+    assert.equal(
+      isStockUnavailable({ stock: inStockCard.stock, stockStatus: inStockCard.stockStatus }),
+      false
+    );
+
+    const oosCard = normalizeCatalogCard({
+      product_id: 'prod-oos',
+      title: 'Sản phẩm hết hàng',
+      stock_display: { status: 'OUT_OF_STOCK', as_of: '2026-12-27T10:31:13.288Z' },
+    });
+    assert.equal(oosCard.stock, 0);
+    assert.equal(
+      isStockUnavailable({ stock: oosCard.stock, stockStatus: oosCard.stockStatus }),
+      true
+    );
   });
 
   it('normalizeRemoteProductDetail and normalizePublicShop preserve owner_user_id for Buyer-Seller chat', () => {
@@ -419,5 +447,44 @@ describe('Mobile Wave 3 — Latest BE/Web Production Parity (PR #172/#173, Order
     assert.ok(lookupBusinessError('CHECKOUT_PARCEL_DATA_MISSING')?.message);
     assert.ok(lookupBusinessError('CHECKOUT_QUOTE_EXPIRED')?.message);
     assert.ok(lookupBusinessError('SHIPMENT_PARCEL_DATA_MISSING')?.message);
+  });
+
+  it('resolveCheckoutNextRoute enforces PR #173 authoritative amount > 0 even for single-order VNPAY', () => {
+    const singleWithoutActionAmount = resolveCheckoutNextRoute(
+      {
+        checkout_group_id: 'grp-single-1',
+        orders: [{ id: 'ord-1', orderNumber: 'TC-001', amounts: { grandTotal: 250000 } }],
+        payment_next_action: {
+          type: 'VNPAY_QR',
+          payment_id: 'pay-single-1',
+          payment_url: 'https://sandbox.vnpayment.vn/pay',
+        },
+      },
+      'VNPAY',
+      250000
+    );
+    assert.equal(singleWithoutActionAmount.pathname, '/payment/vnpay');
+    assert.equal(singleWithoutActionAmount.params.amount, '');
+  });
+
+  it('formatCheckoutWarning & isBlockingCheckoutWarning support warning.type payloads and getAuthErrorMessage preserves isUserFacing errors', () => {
+    const voucherMsg = formatCheckoutWarning({
+      type: 'VOUCHER_NOT_APPLICABLE',
+      code: 'SAVE10',
+    });
+    assert.match(voucherMsg, /SAVE10/);
+    assert.match(voucherMsg, /không đủ điều kiện/i);
+
+    assert.equal(
+      isBlockingCheckoutWarning({ type: 'PARCEL_DATA_MISSING', missing_fields: ['WEIGHT'] }),
+      true
+    );
+
+    const clientErr = new Error('Thiết bị chưa cài đặt hoặc cần cập nhật Google Play Services.');
+    clientErr.isUserFacing = true;
+    assert.equal(
+      getAuthErrorMessage(clientErr, 'google'),
+      'Thiết bị chưa cài đặt hoặc cần cập nhật Google Play Services.'
+    );
   });
 });

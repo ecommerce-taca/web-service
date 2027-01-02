@@ -124,9 +124,13 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
   }, []);
 
   // Khi quay về từ deep-link VNPAY (/payment/vnpay/return hoặc /payment/vnpay-return),
+  // hoặc khi người dùng bấm "Kiểm tra lại trạng thái thanh toán" từ màn chờ có paymentIdParam,
   // luôn xác minh trực tiếp qua GET /payments/{paymentId}, KHÔNG tin query param vnp_ResponseCode.
+  const shouldRunPaymentVerify = Boolean(
+    paymentIdParam && (shouldVerifyPaymentOnMount || verifyRetryToken > 0)
+  );
   useEffect(() => {
-    if (!shouldVerifyPaymentOnMount || !paymentIdParam) return undefined;
+    if (!shouldRunPaymentVerify || !paymentIdParam) return undefined;
 
     let cancelled = false;
     let timerId = null;
@@ -204,7 +208,7 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       controller.abort();
       if (timerId) clearTimeout(timerId);
     };
-  }, [shouldVerifyPaymentOnMount, paymentIdParam, verifyRetryToken, queryClient]);
+  }, [shouldRunPaymentVerify, paymentIdParam, verifyRetryToken, queryClient]);
 
   const effectiveStatus = resolvedStatusOverride || status;
 
@@ -269,6 +273,31 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
 
       if (checkoutStatus === 'ORDERS_CREATED' && nextAction.type === 'NONE') {
         appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
+        const createdOrders = Array.isArray(data?.orders)
+          ? data.orders
+              .map((o) => {
+                const oid = String(o?.order_id || o?.id || '').trim();
+                if (!oid) return null;
+                return {
+                  id: oid,
+                  label: String(o?.order_number || o?.orderNumber || oid.slice(0, 8)),
+                };
+              })
+              .filter(Boolean)
+          : [];
+        if (createdOrders.length > 0) {
+          setResolvedOrders(createdOrders);
+          const first = data.orders[0];
+          const firstRawNum = String(first?.order_number || first?.orderNumber || '').trim();
+          setResolvedPaymentDetails((prev) => ({
+            orderId: prev?.orderId || createdOrders[0].id,
+            orderNumber:
+              prev?.orderNumber ||
+              (firstRawNum && !UUID_REGEX.test(firstRawNum) ? firstRawNum : ''),
+            amount: prev?.amount || Number(first?.grand_total || amount || 0),
+            providerRef: prev?.providerRef || '',
+          }));
+        }
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ORDERS_PENDING_COUNT_KEY });
         setPollExhausted(false);
@@ -299,6 +328,7 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
       return 'PENDING';
     } catch (err) {
       if (err?.response?.status === 404 && !signal?.aborted) {
+        appStorage.remove(STORAGE_KEYS.CHECKOUT_GROUP_RECOVERY).catch(() => {});
         setStatusNotice(
           'Không tìm thấy phiên thanh toán này trên máy chủ. Vui lòng kiểm tra trong mục Đơn hàng của tôi.'
         );
@@ -586,7 +616,7 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
             {statusNotice}
           </Text>
         ) : null}
-        {shouldVerifyPaymentOnMount && paymentIdParam && (isPending || isError) ? (
+        {paymentIdParam && (isPending || isError) ? (
           <Button
             title="Kiểm tra lại trạng thái thanh toán"
             variant="secondary"
@@ -597,8 +627,7 @@ export default function PaymentResultScreen({ forceVerifyFromServer = false } = 
               setVerifyRetryToken((v) => v + 1);
             }}
           />
-        ) : null}
-        {isPending && checkoutGroupId ? (
+        ) : isPending && checkoutGroupId ? (
           <Button
             title="Kiểm tra lại trạng thái thanh toán"
             variant="secondary"

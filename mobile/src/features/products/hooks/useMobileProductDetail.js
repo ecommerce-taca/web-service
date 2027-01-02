@@ -18,14 +18,12 @@ import { getSafeErrorMessage } from '../../../lib/api';
 import { formatPriceVnd } from '../../../lib/format';
 import { useAuth } from '../../../providers/AuthProvider';
 
-const UNAVAILABLE_PRODUCT_STATUSES = new Set([
-  'DRAFT',
-  'INACTIVE',
-  'BLOCKED',
-  'ARCHIVED',
-  'DELETED',
-  'SUSPENDED',
-]);
+const AVAILABLE_PRODUCT_STATUSES = new Set(['ACTIVE', 'PUBLISHED']);
+
+const isUnavailableProductStatus = (status) => {
+  const normalized = String(status || '').trim().toUpperCase();
+  return Boolean(normalized && !AVAILABLE_PRODUCT_STATUSES.has(normalized));
+};
 
 export function useMobileProductDetail() {
   const router = useRouter();
@@ -172,13 +170,9 @@ export function useMobileProductDetail() {
   );
 
   const matchedSku = product ? findMatchingSku(product.skus, selectedAttrs) : null;
+  // Dùng defaultSku ổn định thay vì matchedSku tương tác để tránh spam VIEW_PDP khi chọn màu/size
   const viewTelemetrySkuId = String(
-    matchedSku?.sku_id ||
-      matchedSku?.id ||
-      defaultSku?.sku_id ||
-      defaultSku?.id ||
-      product?.id ||
-      ''
+    defaultSku?.sku_id || defaultSku?.id || product?.id || ''
   ).trim();
 
   useEffect(() => {
@@ -207,9 +201,7 @@ export function useMobileProductDetail() {
     product.skus.length > 0 &&
     allGroupsSelected &&
     !matchedSku;
-  const isProductUnavailable = Boolean(
-    product?.status && UNAVAILABLE_PRODUCT_STATUSES.has(String(product.status).toUpperCase())
-  );
+  const isProductUnavailable = isUnavailableProductStatus(product?.status);
   const isOutOfStock =
     isProductUnavailable ||
     hasMissingSku ||
@@ -244,6 +236,14 @@ export function useMobileProductDetail() {
 
   const handleConfirmSku = async ({ sku, quantity: qty, mode }) => {
     setSkuSheetState((prev) => ({ ...prev, visible: false }));
+    if (isProductUnavailable) {
+      setActionToast({
+        type: 'error',
+        text: 'Sản phẩm hiện đã ngừng kinh doanh và không thể thêm vào giỏ hàng.',
+        showCartLink: false,
+      });
+      return;
+    }
     const variantDesc = selectedLabel ? ` (${selectedLabel})` : '';
     const effectiveSku = sku || matchedSku || defaultSku;
     const resolvedSkuId = String(
@@ -353,6 +353,7 @@ export function useMobileProductDetail() {
 
   return {
     product,
+    defaultSku,
     matchedSku,
     isLoading,
     isRefetching,

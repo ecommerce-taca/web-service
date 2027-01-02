@@ -197,8 +197,16 @@ export default function AddressesScreen() {
 
   const handleSubmitForm = () => {
     setFormError('');
-    if (!form.recipient.trim()) {
+    const trimmedRecipient = form.recipient.trim();
+    const trimmedLine1 = form.line1.trim();
+    const trimmedLine2 = form.line2.trim();
+    const trimmedPostal = form.postal_code.trim();
+    if (!trimmedRecipient) {
       setFormError('Vui lòng nhập tên người nhận.');
+      return;
+    }
+    if (trimmedRecipient.length > 120) {
+      setFormError('Tên người nhận không được vượt quá 120 ký tự.');
       return;
     }
     if (!form.phone.trim()) {
@@ -217,8 +225,20 @@ export default function AddressesScreen() {
       setFormError('Vui lòng chọn Phường / Xã.');
       return;
     }
-    if (!form.line1.trim()) {
+    if (!trimmedLine1) {
       setFormError('Vui lòng nhập số nhà, tên đường.');
+      return;
+    }
+    if (trimmedLine1.length > 255) {
+      setFormError('Địa chỉ chi tiết (dòng 1) không được vượt quá 255 ký tự.');
+      return;
+    }
+    if (trimmedLine2.length > 255) {
+      setFormError('Địa chỉ bổ sung (dòng 2) không được vượt quá 255 ký tự.');
+      return;
+    }
+    if (trimmedPostal.length > 12) {
+      setFormError('Mã bưu chính không được vượt quá 12 ký tự.');
       return;
     }
     saveMutation.mutate(form);

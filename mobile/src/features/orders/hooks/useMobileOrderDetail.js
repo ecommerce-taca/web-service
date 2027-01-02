@@ -310,6 +310,7 @@ export function useMobileOrderDetail({ orderId } = {}) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['account', 'pending-review-orders'] });
       handleRefreshAll();
       setActionNotice({
         type: 'success',

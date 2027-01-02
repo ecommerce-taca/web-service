@@ -72,6 +72,7 @@ export default function ProductDetailScreen() {
   const [failedImages, setFailedImages] = useState({});
   const {
     product,
+    defaultSku,
     matchedSku,
     isLoading,
     isRefetching,
@@ -794,14 +795,16 @@ export default function ProductDetailScreen() {
                 placement="PDP"
                 title="Có thể bạn sẽ thích"
                 seedSku={
-                  matchedSku?.sku_id ||
-                  matchedSku?.id ||
+                  defaultSku?.sku_id ||
+                  defaultSku?.id ||
                   product.skus?.[0]?.sku_id ||
                   product.skus?.[0]?.id ||
                   product.id
                 }
-                categoryId={product.categoryId}
                 excludeProductIds={[product.id]}
+                excludeSkuIds={(product.skus || [])
+                  .map((s) => s?.sku_id || s?.id)
+                  .filter(Boolean)}
                 limit={6}
                 onPressProduct={(p) => router.push(`/product/${p.id}`)}
               />

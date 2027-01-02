@@ -29,11 +29,13 @@ export function useMobileCheckout({ userScopeKey } = {}) {
   const {
     cartId,
     items: cartItems,
-    isLoading: isLoadingCart,
+    isLoading: isLoadingCartRaw,
+    isSyncingGuestCart,
     isError: isCartError,
     error: cartErrorObj,
     refetch: refetchCart,
   } = useCart();
+  const isLoadingCart = isLoadingCartRaw || Boolean(isSyncingGuestCart);
 
   const requestedIds = useMemo(() => {
     const raw = typeof params.itemIds === 'string' ? params.itemIds : '';
@@ -50,13 +52,13 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   const checkoutItems = useMemo(() => {
     const available = cartItems.filter((item) => item.available);
+    // Buy Now tuyệt đối không fallback sang toàn bộ giỏ hàng nếu SKU chưa đồng bộ hoặc không khả dụng
     if (buyNowSkuId) {
-      const matched = available.filter(
+      return available.filter(
         (item) =>
           String(item.skuId || '') === buyNowSkuId &&
           (!buyNowProductId || String(item.productId || '') === buyNowProductId)
       );
-      if (matched.length > 0) return matched;
     }
     if (requestedIds.length === 0) return available;
     const set = new Set(requestedIds);
@@ -269,9 +271,25 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     gcTime: 0,
   });
 
-  const effectiveShippingFee = Number.isFinite(Number(preview?.shippingFee))
-    ? Number(preview.shippingFee)
-    : baseShippingFee;
+  const effectiveShippingFee =
+    preview?.shippingFee !== null &&
+    preview?.shippingFee !== undefined &&
+    Number.isFinite(Number(preview.shippingFee))
+      ? Number(preview.shippingFee)
+      : baseShippingFee;
+
+  // Đánh giá lại hiển thị ưu đãi (gồm Freeship) theo phí vận chuyển thực tế từ preview
+  const resolvedVoucherEval = useMemo(
+    () =>
+      evaluateVoucherSelection(
+        mergedVouchers,
+        localSubtotal,
+        effectiveShippingFee,
+        selectedVoucherIds,
+        { shopSubtotals }
+      ),
+    [mergedVouchers, localSubtotal, effectiveShippingFee, selectedVoucherIds, shopSubtotals]
+  );
 
   const draftVoucherEval = useMemo(
     () =>
@@ -530,6 +548,9 @@ export function useMobileCheckout({ userScopeKey } = {}) {
 
   const handleOpenVoucherModal = () => {
     setDraftVoucherIds(voucherEval.appliedVoucherIds);
+    setVoucherCodeInput('');
+    setVoucherCodeError('');
+    setVoucherCandidates([]);
     setVoucherModalVisible(true);
     refetchVouchers();
   };
@@ -564,6 +585,12 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     }
     if (selectedItemIds.length > 100) {
       setSubmitError('Mỗi lần đặt hàng hỗ trợ tối đa 100 dòng sản phẩm. Vui lòng tách đơn.');
+      return;
+    }
+    if (hasBlockingPreviewWarnings) {
+      setSubmitError(
+        'Một số sản phẩm trong đơn không đủ điều kiện đặt hàng. Vui lòng quay lại giỏ hàng để chỉnh sửa.'
+      );
       return;
     }
     if (!isMockMode() && (isPreviewing || isPreviewError || !preview)) {
@@ -639,7 +666,7 @@ export function useMobileCheckout({ userScopeKey } = {}) {
     hasValidQuote,
     submitError,
     selectedAddress,
-    voucherEval,
+    voucherEval: resolvedVoucherEval,
     draftVoucherEval,
     displayTotals,
     checkoutMutation,

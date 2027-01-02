@@ -240,15 +240,12 @@ export const resolveCheckoutNextRoute = (result, paymentMethod = 'COD', fallback
     firstOrder?.payment_id ||
     null;
 
-  // Khớp order-service PR #17 & web-service PR #173: ưu tiên payment_next_action.amount (> 0) cho VNPAY
+  // Khớp order-service PR #17 & web-service PR #173:
+  // Chỉ dùng payment_next_action.amount (> 0) cho /payment/vnpay, không fallback về tổng preview
   const parsedActionAmount = parseOptionalFiniteNumber(paymentAction.amount);
   const parsedFallbackAmount = parseOptionalFiniteNumber(fallbackAmount);
   const vnpayAmount =
-    parsedActionAmount !== null && parsedActionAmount > 0
-      ? parsedActionAmount
-      : serializedOrders.length <= 1 && parsedFallbackAmount !== null && parsedFallbackAmount > 0
-        ? parsedFallbackAmount
-        : null;
+    parsedActionAmount !== null && parsedActionAmount > 0 ? parsedActionAmount : null;
 
   if (actionType === 'RETRY_LATER') {
     return {
@@ -333,7 +330,7 @@ const resolveWarningItemLabel = (warning, context = {}) => {
 export const formatCheckoutWarning = (warning, context = {}) => {
   if (!warning) return '';
   if (typeof warning === 'string') return warning;
-  const code = String(warning.code || '').trim().toUpperCase();
+  const code = String(warning.type || warning.code || '').trim().toUpperCase();
   const itemLabel = resolveWarningItemLabel(warning, context);
   switch (code) {
     case 'PRICE_CHANGED': {
@@ -376,10 +373,15 @@ export const formatCheckoutWarning = (warning, context = {}) => {
         ? `Sản phẩm${itemLabel} chưa có thông tin ${fieldText} để tính phí vận chuyển. Vui lòng bỏ chọn sản phẩm này hoặc liên hệ cửa hàng.`
         : `Một gian hàng có sản phẩm chưa khai báo ${fieldText} để tính phí vận chuyển.`;
     }
-    case 'VOUCHER_NOT_APPLICABLE':
-      return warning.voucher_code
-        ? `Mã giảm giá ${warning.voucher_code} không đủ điều kiện áp dụng cho đơn hàng này.`
+    case 'VOUCHER_NOT_APPLICABLE': {
+      const voucherCode =
+        warning.voucher_code ||
+        warning.voucherCode ||
+        (warning.type && warning.code ? warning.code : '');
+      return voucherCode
+        ? `Mã giảm giá ${voucherCode} không đủ điều kiện áp dụng cho đơn hàng này.`
         : 'Một mã giảm giá đã chọn không đủ điều kiện áp dụng cho đơn hàng này.';
+    }
     default:
       return warning.message || 'Vui lòng kiểm tra lại thông tin đơn hàng trước khi đặt.';
   }
@@ -394,7 +396,7 @@ const BLOCKING_PREVIEW_WARNING_CODES = new Set([
 
 export const isBlockingCheckoutWarning = (warning) => {
   if (!warning || typeof warning !== 'object') return false;
-  const code = String(warning.code || '').trim().toUpperCase();
+  const code = String(warning.type || warning.code || '').trim().toUpperCase();
   return BLOCKING_PREVIEW_WARNING_CODES.has(code);
 };
 

@@ -73,7 +73,35 @@ export default function MyReviewsScreen() {
     refetch: refetchDelivered,
   } = useQuery({
     queryKey: ['account', 'pending-review-orders', userScopeKey],
-    queryFn: () => orderApi.getOrders({ status: 'DELIVERED', page: 1, size: 20 }),
+    queryFn: async () => {
+      const res = await orderApi.getOrders({ status: 'DELIVERED', page: 1, size: 20 });
+      const rawList = Array.isArray(res?.items) ? res.items : [];
+      // Live GET /orders trả summary (items: []) — hydrate tối đa 12 đơn (concurrency 4) để lọc chính xác đơn đã đánh giá
+      const needsHydrate = rawList.filter(
+        (o) => o?.id && (!Array.isArray(o.items) || o.items.length === 0)
+      );
+      if (needsHydrate.length === 0) return res;
+
+      const toHydrate = needsHydrate.slice(0, 12);
+      const detailById = new Map();
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < toHydrate.length; i += BATCH_SIZE) {
+        const chunk = toHydrate.slice(i, i + BATCH_SIZE);
+        const settled = await Promise.allSettled(
+          chunk.map((o) => orderApi.getOrderDetail(o.id))
+        );
+        settled.forEach((entry, idx) => {
+          if (entry.status === 'fulfilled' && entry.value) {
+            detailById.set(String(chunk[idx].id), entry.value);
+          }
+        });
+      }
+
+      return {
+        ...res,
+        items: rawList.map((o) => detailById.get(String(o.id)) || o),
+      };
+    },
     enabled: Boolean(user) && activeTab === 'pending',
   });
 
@@ -128,7 +156,24 @@ export default function MyReviewsScreen() {
         return;
       }
       if (status === 409 || errCode === 'REVIEW_VERSION_CONFLICT') {
-        queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+        queryClient
+          .fetchQuery({
+            queryKey: ['account', 'my-reviews', userScopeKey],
+            queryFn: () => accountListsApi.getMyReviews(),
+          })
+          .then((freshList) => {
+            if (!Array.isArray(freshList)) return;
+            setEditingReview((prev) => {
+              if (!prev) return null;
+              const latest = freshList.find(
+                (r) => String(r?.review_id || '') === String(prev.review_id || '')
+              );
+              return latest ? { ...prev, ...latest } : null;
+            });
+          })
+          .catch(() => {
+            queryClient.invalidateQueries({ queryKey: ['account', 'my-reviews'] });
+          });
       }
       setEditError(
         getSafeErrorMessage(
@@ -175,23 +220,34 @@ export default function MyReviewsScreen() {
   };
 
   const handleDelete = (review) => {
-    Alert.alert(
-      'Xóa đánh giá',
-      'Bạn chắc chắn muốn xóa đánh giá này? Hành động không thể hoàn tác.',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: () =>
-            deleteMutation.mutate({
-              reviewId: review.review_id,
-              productId: review.product_id,
-              version: review.version || 1,
-            }),
-        },
-      ]
-    );
+    const confirmMsg =
+      'Bạn chắc chắn muốn xóa đánh giá này? Hành động không thể hoàn tác.';
+    const runDelete = () =>
+      deleteMutation.mutate({
+        reviewId: review.review_id,
+        productId: review.product_id,
+        version: review.version || 1,
+      });
+
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.confirm === 'function'
+    ) {
+      if (window.confirm(confirmMsg)) {
+        runDelete();
+      }
+      return;
+    }
+
+    Alert.alert('Xóa đánh giá', confirmMsg, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: runDelete,
+      },
+    ]);
   };
 
   return (

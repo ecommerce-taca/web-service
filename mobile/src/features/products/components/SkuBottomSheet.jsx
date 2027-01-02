@@ -170,7 +170,14 @@ export function SkuBottomSheet({
   );
   const hasMissingSelectedSku =
     skus.length > 0 && attributeGroups.length > 0 && allGroupsSelected && !matchedSku;
+  const normalizedProductStatus = String(product.status || '').trim().toUpperCase();
+  const isProductUnavailable = Boolean(
+    normalizedProductStatus &&
+      normalizedProductStatus !== 'ACTIVE' &&
+      normalizedProductStatus !== 'PUBLISHED'
+  );
   const isOutOfStock =
+    isProductUnavailable ||
     hasMissingSelectedSku ||
     isStockUnavailable({
       stock: maxStock,

@@ -19,12 +19,18 @@ export function ProductCard({
   const imageFailed = Boolean(product.image) && failedImageUri === product.image;
   const hasOriginalPrice =
     Number(product.originalPrice) > Number(product.price);
+  const normalizedStatus = String(product.status || '').trim().toUpperCase();
+  const isProductDiscontinued = Boolean(
+    normalizedStatus && normalizedStatus !== 'ACTIVE' && normalizedStatus !== 'PUBLISHED'
+  );
   const stockStatus = String(product.stockStatus || '').toUpperCase();
-  const isOutOfStock = isStockUnavailable({
-    stock: product.stock,
-    stockStatus,
-  });
-  const isLowStock = !isOutOfStock && stockStatus === 'LOW_STOCK';
+  const isOutOfStock =
+    !isProductDiscontinued &&
+    isStockUnavailable({
+      stock: product.stock,
+      stockStatus,
+    });
+  const isLowStock = !isProductDiscontinued && !isOutOfStock && stockStatus === 'LOW_STOCK';
 
   return (
     <View className="w-[48.5%] overflow-hidden rounded-card border border-taca-border bg-white">
@@ -50,13 +56,15 @@ export function ProductCard({
           )}
         </Pressable>
 
-        {isOutOfStock ? (
+        {isProductDiscontinued || isOutOfStock ? (
           <View
             pointerEvents="none"
             className="absolute inset-0 items-center justify-center bg-slate-900/45"
           >
             <View className="rounded-pill bg-slate-900/80 px-2.5 py-1">
-              <Text className="text-[10px] font-bold text-white">Hết hàng</Text>
+              <Text className="text-[10px] font-bold text-white">
+                {isProductDiscontinued ? 'Ngừng bán' : 'Hết hàng'}
+              </Text>
             </View>
           </View>
         ) : isLowStock ? (

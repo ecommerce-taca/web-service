@@ -391,11 +391,11 @@ export const authApi = {
       all_sessions: Boolean(allSessions),
     });
     const session = extractSessionFromResponse(response);
-    if (session.accessToken || session.refreshToken) {
-      await tokenStorage.setTokens({
-        accessToken: session.accessToken,
-        refreshToken: session.refreshToken,
-      });
+    const tokenUpdates = {};
+    if (session.accessToken) tokenUpdates.accessToken = session.accessToken;
+    if (session.refreshToken) tokenUpdates.refreshToken = session.refreshToken;
+    if (tokenUpdates.accessToken || tokenUpdates.refreshToken) {
+      await tokenStorage.setTokens(tokenUpdates);
     }
     return unwrapApiResponse(response) || { success: true };
   },

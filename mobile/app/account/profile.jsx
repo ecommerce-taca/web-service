@@ -140,7 +140,10 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google lúc này.'),
+        text:
+          err?.isUserFacing === true && typeof err.message === 'string' && err.message.trim()
+            ? err.message.trim()
+            : getSafeErrorMessage(err, 'Không thể liên kết tài khoản Google lúc này.'),
       });
     } finally {
       setLinkingGoogle(false);
@@ -251,19 +254,32 @@ function AuthenticatedProfileSecurity({ user, updateUser }) {
         phone: trimmedPhone || null,
         date_of_birth: dateOfBirth.trim() || null,
       });
+      const freshProfile = await authApi.getCurrentUser().catch(() => null);
       const resolvedPhone =
-        updated?.phone !== undefined
-          ? updated.phone
-          : trimmedPhone
-            ? toBackendPhone(trimmedPhone)
-            : null;
+        freshProfile?.phone !== undefined
+          ? freshProfile.phone
+          : updated?.phone !== undefined
+            ? updated.phone
+            : trimmedPhone
+              ? toBackendPhone(trimmedPhone)
+              : null;
+      const phoneChangedOrCleared =
+        String(resolvedPhone || '') !== String(user?.phone || '');
+      const resolvedPhoneVerified =
+        freshProfile?.phone_verified !== undefined
+          ? Boolean(freshProfile.phone_verified)
+          : updated?.phone_verified !== undefined
+            ? Boolean(updated.phone_verified)
+            : updated?.phone_verification_required || !resolvedPhone || phoneChangedOrCleared
+              ? false
+              : Boolean(user?.phone_verified);
       await updateUser({
-        full_name: updated?.full_name || fullName.trim(),
+        ...(freshProfile && typeof freshProfile === 'object' ? freshProfile : {}),
+        full_name: freshProfile?.full_name || updated?.full_name || fullName.trim(),
         phone: resolvedPhone,
-        date_of_birth: updated?.date_of_birth ?? (dateOfBirth.trim() || null),
-        ...(updated?.phone_verified !== undefined
-          ? { phone_verified: Boolean(updated.phone_verified) }
-          : {}),
+        date_of_birth:
+          freshProfile?.date_of_birth ?? updated?.date_of_birth ?? (dateOfBirth.trim() || null),
+        phone_verified: resolvedPhoneVerified,
       });
       setPhone(resolvedPhone ? formatPhoneDisplay(resolvedPhone) : '');
       setFeedback({

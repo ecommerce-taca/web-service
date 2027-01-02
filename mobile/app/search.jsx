@@ -230,32 +230,44 @@ export default function SearchScreen() {
                 </View>
               ) : null}
 
-              {/* Keyword Suggestions */}
-              {suggestions.keywords.length > 0 ? (
-                <View>
-                  <Text className="mb-2 text-xs font-bold uppercase tracking-wide text-taca-text-muted">
-                    Gợi ý từ khóa
-                  </Text>
-                  {suggestions.keywords.map((kw) => (
-                    <Pressable
-                      key={kw}
-                      onPress={() => executeSearch(kw)}
-                      className="flex-row items-center justify-between border-b border-slate-100 py-3"
-                    >
-                      <View className="flex-1 flex-row items-center gap-2.5 pr-3">
-                        <SearchIcon size={15} color="#64748B" />
-                        <Text
-                          numberOfLines={1}
-                          className="text-sm text-taca-text-main"
-                        >
-                          {kw}
-                        </Text>
-                      </View>
-                      <ArrowUpLeft size={15} color="#94A3B8" />
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
+              {/* Keyword Suggestions (loại trùng tên thương hiệu đã hiện ở cụm Thương hiệu liên quan) */}
+              {(() => {
+                const brandSet = new Set(
+                  (Array.isArray(suggestions.brands) ? suggestions.brands : []).map((b) =>
+                    String(b || '').trim().toLowerCase()
+                  )
+                );
+                const dedupedKeywords = (Array.isArray(suggestions.keywords)
+                  ? suggestions.keywords
+                  : []
+                ).filter((kw) => !brandSet.has(String(kw || '').trim().toLowerCase()));
+                if (dedupedKeywords.length === 0) return null;
+                return (
+                  <View>
+                    <Text className="mb-2 text-xs font-bold uppercase tracking-wide text-taca-text-muted">
+                      Gợi ý từ khóa
+                    </Text>
+                    {dedupedKeywords.map((kw) => (
+                      <Pressable
+                        key={kw}
+                        onPress={() => executeSearch(kw)}
+                        className="flex-row items-center justify-between border-b border-slate-100 py-3"
+                      >
+                        <View className="flex-1 flex-row items-center gap-2.5 pr-3">
+                          <SearchIcon size={15} color="#64748B" />
+                          <Text
+                            numberOfLines={1}
+                            className="text-sm text-taca-text-main"
+                          >
+                            {kw}
+                          </Text>
+                        </View>
+                        <ArrowUpLeft size={15} color="#94A3B8" />
+                      </Pressable>
+                    ))}
+                  </View>
+                );
+              })()}
 
               {/* Matching Categories */}
               {suggestions.categories.length > 0 ? (
